@@ -67,7 +67,7 @@ pub(crate) fn read(
             | Target::AppFormat { .. }
     );
     let mut page = match request.target {
-        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()).search("settings-search"),
+        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::ZoteroProfile {} => choices(
@@ -310,6 +310,9 @@ pub(crate) fn read(
 
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
+    // Each service waits on Online actions: while it is off, the switches are
+    // dimmed, as every row that depends on another switch is.
+    let master = saved.preferences.online_actions;
     let rows = ibis_core::contract::settings::OnlineService::ALL
         .into_iter()
         .map(|service| {
@@ -318,7 +321,10 @@ fn online_services(saved: &SettingsResult) -> Page {
             let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
-                .toggle(on, Some(change(Change::SetOnlineService { service, on: !on })));
+                .toggle(
+                    on,
+                    master.then(|| change(Change::SetOnlineService { service, on: !on })),
+                );
             if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
                 row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
             }
@@ -446,6 +452,18 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
             main: true,
         });
     }
+    // Reload and Replace act on this library, so they sit on its row rather
+    // than on rows that only repeat their own button words.
+    for (label, fix) in [
+        ("picker-reload-library", PickerFix::ReloadLibrary),
+        ("picker-native-settings-replace-library", PickerFix::ChooseLibrary),
+    ] {
+        status.controls.push(Control::Button {
+            label: crate::catalogue::say(None, label, &[]),
+            action: Effect::Library { fix, file: None },
+            main: false,
+        });
+    }
     let mut rows = vec![status];
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
@@ -467,12 +485,6 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
                     value: PreferenceValue::Switch(!saved.preferences.search_library),
                 })),
             ),
-        library_button(
-            "replace",
-            "picker-native-settings-replace-library",
-            PickerFix::ChooseLibrary,
-        ),
-        library_button("reload", "picker-reload-library", PickerFix::ReloadLibrary),
         Row::new("zotero-web", crate::catalogue::say(None, "settings-zotero-web", &[]))
             .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
             .key("library.zotero-web")
@@ -622,7 +634,7 @@ fn zotero_groups(saved: &SettingsResult, engine: &crate::Engine) -> Result<Page,
             crate::catalogue::say(None, "settings-zotero-groups-unavailable", &[]),
         )),
     }
-    Ok(Page::new("settings-zotero-groups", rows).search("settings-search"))
+    Ok(Page::new("settings-zotero-groups", rows).search("settings-list-search"))
 }
 
 /// zotero.org libraries, for people who use Zotero without its app: the key,
@@ -777,7 +789,7 @@ fn choices(
                 .button("settings-detail-select", change(edit(Some(option.id)))),
         );
     }
-    Page::new(title, rows).search("settings-search")
+    Page::new(title, rows).search("settings-list-search")
 }
 
 fn pinned_styles(saved: &SettingsResult, catalogue: SettingsCatalogueResult) -> Page {
@@ -795,7 +807,7 @@ fn pinned_styles(saved: &SettingsResult, catalogue: SettingsCatalogueResult) -> 
             )
         })
         .collect();
-    Page::new("settings-pinned-styles", rows).search("settings-search")
+    Page::new("settings-pinned-styles", rows).search("settings-list-search")
 }
 
 fn custom_styles(saved: &SettingsResult) -> Page {
@@ -868,7 +880,7 @@ fn app_formats(saved: &SettingsResult, app: AppId, query: Option<String>) -> Res
             )
     })
     .collect();
-    Ok(Page::new("settings-app-formats", rows).search("settings-search"))
+    Ok(Page::new("settings-app-formats", rows).search("settings-list-search"))
 }
 
 fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, EngineError> {
@@ -974,7 +986,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
             crate::catalogue::say(None, "settings-remembered-empty", &[]),
         ));
     }
-    Ok(Page::new("settings-remembered", rows).search("settings-search"))
+    Ok(Page::new("settings-remembered", rows).search("settings-list-search"))
 }
 
 fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
@@ -1207,7 +1219,8 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
     }
     let mut page = Page {
         title: app.name,
-        search_prompt: Some(crate::catalogue::say(None, "settings-search", &[])),
+        // A short page: Settings' own search already finds its rows.
+        search_prompt: None,
         brand_mark: false,
         groups: vec![Group {
             title: None,
@@ -1642,7 +1655,7 @@ mod better_bibtex_tests {
     #[test]
     fn the_row_follows_better_bibtex_from_missing_to_keeping_files() {
         let missing = auto_export(&BetterBibtex::default());
-        assert_eq!(missing.value.as_deref(), Some("Better BibTeX is not installed"));
+        assert_eq!(missing.value.as_deref(), Some("Better BibTeX isn’t installed"));
         assert_eq!(
             link(&missing),
             Some("https://retorque.re/zotero-better-bibtex/installation/")
@@ -1700,5 +1713,42 @@ mod better_bibtex_tests {
             ..found
         };
         assert!(kept(&recursive, &other));
+    }
+}
+
+#[cfg(test)]
+mod online_services_tests {
+    use crate::settings::Owner;
+    use crate::settings::native::change_settings;
+    use ibis_core::contract::settings::{
+        Preference, PreferenceValue, SettingsChangeRequest, SettingsDetailControl as Control,
+    };
+
+    #[test]
+    fn service_switches_are_dimmed_while_online_actions_is_off() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let set = |on| {
+            change_settings(
+                SettingsChangeRequest::Set {
+                    key: Preference::OnlineActions,
+                    value: PreferenceValue::Switch(on),
+                },
+                &owner,
+                None,
+                |_| Ok(0),
+            )
+            .unwrap()
+        };
+        let usable = |on| {
+            super::online_services(&set(on))
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
+        };
+        assert!(!usable(false));
+        assert!(usable(true));
     }
 }

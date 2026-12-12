@@ -53,3 +53,9 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 /* Text size, as Settings saves it: the Mac's 0.85 and 1.5 scales. */
 window.ibis-text-smaller { font-size: 85%; }
 window.ibis-text-larger { font-size: 150%; }
+
+/* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
+.ibis-sample-page { padding: 12px 14px; }
+.ibis-sample { font-family: serif; }
+.ibis-sample-heading { font-weight: bold; }
+button.ibis-open { background-color: alpha(currentColor, .1); }

@@ -63,6 +63,8 @@ impl Server {
                 r#"{"online_actions":true,"unpaywall_email":"reader@example.org","online_services":["crossref","pubmed","arxiv","open-library","openalex","wayback","websites","unpaywall","orcid"]}"#,
             )
             .unwrap();
+        } else {
+            std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         }
         let mut engine = Engine::new()
             .unwrap()
@@ -449,7 +451,7 @@ fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
 }
 
 #[test]
-fn every_online_action_refuses_before_contacting_a_server_by_default() {
+fn every_online_action_refuses_before_contacting_a_server_when_online_actions_are_off() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -997,12 +999,15 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none());
     if cfg!(target_os = "macos") {
-        assert_eq!(state.palette_effect.unwrap().action, command);
+        assert_eq!(
+            state.effect,
+            Some(ibis_core::contract::picker::PickerEffect::Run { action: command })
+        );
         state = picker
             .act(&engine, PickerIntent::LookupText { text: state.query })
             .unwrap();
     } else {
-        assert!(state.palette_effect.is_none());
+        assert!(state.effect.is_none());
     }
     assert!(
         state
@@ -1621,6 +1626,46 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert!(!saved.exists());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
     assert!(folder.path().join("papers/kai.pdf").exists());
+}
+
+#[test]
+fn an_addition_to_no_named_library_goes_to_the_one_open_library_that_takes_additions() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let open = |name: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(
+            &path,
+            "@book{fen2024atlas,\n  title = {An Atlas of Lights},\n  year = {2024}\n}\n",
+        )
+        .unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":path}));
+        path
+    };
+    let made = open("My References.bib");
+    let add = json!({
+        "destination":{"kind":"library"},
+        "record":{"type":"book","title":"Invented Signals","author":[{"family":"Vale"}],"issued":{"date-parts":[[2025]]}}
+    });
+    let preview = dispatch(&engine, Method::AddLookup, add.clone());
+    assert_eq!(preview["preview"]["changes"]["file"], "My References.bib");
+    let mut confirmed = add.clone();
+    confirmed["confirm"] = preview["preview"]["changes"]["confirm"].clone();
+    let added = dispatch(&engine, Method::AddLookup, confirmed);
+    assert!(
+        std::fs::read_to_string(&made)
+            .unwrap()
+            .contains("title = {Invented Signals}")
+    );
+    dispatch(&engine, Method::UndoLookup, json!({"undo":added["undo"]}));
+    assert!(!std::fs::read_to_string(&made).unwrap().contains("Invented Signals"));
+    // With two that could take it, Ibis does not guess.
+    open("Other.bib");
+    let error = engine
+        .dispatch(Method::AddLookup, &add, &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.refusal, Some(ibis_core::contract::write::WriteProblem::NoTarget));
 }
 
 #[test]

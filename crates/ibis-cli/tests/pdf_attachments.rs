@@ -192,7 +192,7 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
         lines[0].ends_with("\ttext, 3 pages with printed page numbers"),
         "{stdout}"
     );
-    assert!(lines[1].ends_with("\tno text: the file is not a PDF"), "{stdout}");
+    assert!(lines[1].ends_with("\tno text: the file isn’t a PDF"), "{stdout}");
     assert!(
         lines[2].ends_with("\tno text: no file where the library says"),
         "{stdout}"

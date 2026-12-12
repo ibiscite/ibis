@@ -428,7 +428,7 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
             .check_document(&request, &Cancellation::default())
             .unwrap();
         let CheckResult::Checked(checked) = checked.value else {
-            panic!("{name} was not read: {:?}", checked.value)
+            panic!("{name} wasn’t read: {:?}", checked.value)
         };
         assert_eq!(checked.read.kind, kind);
         let found: Vec<_> = checked

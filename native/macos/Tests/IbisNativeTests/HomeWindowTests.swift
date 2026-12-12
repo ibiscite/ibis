@@ -21,7 +21,10 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.frame.width, 720)
         XCTAssertGreaterThanOrEqual(window.frame.height, 480)
         let sections = try XCTUnwrap(store.model?.sections)
-        try await eventually { window.title == sections.first?.title }
+        // With no document open, the first section is the Library start page and says so.
+        XCTAssertEqual(sections.first?.section, .thisDocument)
+        let library = try XCTUnwrap(store.model?.words.library)
+        try await eventually { window.title == library }
         XCTAssertTrue(store.select(index: sections.count - 2))
         try await eventually { window.title == sections[sections.count - 2].title }
         // Share opens its sheet with the chosen references, never an empty page.

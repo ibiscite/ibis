@@ -1174,6 +1174,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebKeyRefused = "zotero-web-key-refused"
     case zoteroWebKeyStore = "zotero-web-key-store"
     case zoteroWebUnfinished = "zotero-web-unfinished"
+    case settingsInvalid = "settings-invalid"
 }
 
 enum FeedbackKind: String, Codable, Hashable, Sendable {
@@ -2491,6 +2492,65 @@ struct PickerEditorWaitResult: Codable, Hashable, Sendable {
     let request: UInt64?
 }
 
+enum PickerEffect: Codable, Hashable, Sendable {
+    case run(action: PickerActionId)
+    case copy(text: String)
+    case open(page: UInt64?, uri: String)
+    case quickLook(uris: [String])
+    case reveal(uri: String)
+    case saveCopy(item: ItemRef, name: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case effect = "effect"
+        case action = "action"
+        case text = "text"
+        case page = "page"
+        case uri = "uri"
+        case uris = "uris"
+        case item = "item"
+        case name = "name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .effect) {
+        case "run": self = .run(action: try container.decode(PickerActionId.self, forKey: .action))
+        case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
+        case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
+        case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
+        case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
+        case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
+        default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerEffect")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .run(action):
+            try container.encode("run", forKey: .effect)
+            try container.encode(action, forKey: .action)
+        case let .copy(text):
+            try container.encode("copy", forKey: .effect)
+            try container.encode(text, forKey: .text)
+        case let .open(page, uri):
+            try container.encode("open", forKey: .effect)
+            try container.encodeIfPresent(page, forKey: .page)
+            try container.encode(uri, forKey: .uri)
+        case let .quickLook(uris):
+            try container.encode("quick-look", forKey: .effect)
+            try container.encode(uris, forKey: .uris)
+        case let .reveal(uri):
+            try container.encode("reveal", forKey: .effect)
+            try container.encode(uri, forKey: .uri)
+        case let .saveCopy(item, name):
+            try container.encode("save-copy", forKey: .effect)
+            try container.encode(item, forKey: .item)
+            try container.encode(name, forKey: .name)
+        }
+    }
+}
+
 struct PickerEmpty: Codable, Hashable, Sendable {
     let detail: String?
     let kind: PickerEmptyKind
@@ -3094,11 +3154,6 @@ struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
 }
 
-struct PickerPaletteEffect: Codable, Hashable, Sendable {
-    let action: PickerActionId
-    let uri: String?
-}
-
 struct PickerPdfPlace: Codable, Hashable, Sendable {
     let key: Fingerprint
     let offset: Int64?
@@ -3359,57 +3414,6 @@ struct PickerRowCommand: Codable, Hashable, Sendable {
     let label: String
 }
 
-enum PickerRowEffect: Codable, Hashable, Sendable {
-    case copy(text: String)
-    case open(uri: String)
-    case quickLook(uris: [String])
-    case reveal(uri: String)
-    case saveCopy(item: ItemRef, name: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case effect = "effect"
-        case text = "text"
-        case uri = "uri"
-        case uris = "uris"
-        case item = "item"
-        case name = "name"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .effect) {
-        case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
-        case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
-        case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
-        case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
-        case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
-        default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerRowEffect")
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case let .copy(text):
-            try container.encode("copy", forKey: .effect)
-            try container.encode(text, forKey: .text)
-        case let .open(uri):
-            try container.encode("open", forKey: .effect)
-            try container.encode(uri, forKey: .uri)
-        case let .quickLook(uris):
-            try container.encode("quick-look", forKey: .effect)
-            try container.encode(uris, forKey: .uris)
-        case let .reveal(uri):
-            try container.encode("reveal", forKey: .effect)
-            try container.encode(uri, forKey: .uri)
-        case let .saveCopy(item, name):
-            try container.encode("save-copy", forKey: .effect)
-            try container.encode(item, forKey: .item)
-            try container.encode(name, forKey: .name)
-        }
-    }
-}
-
 struct PickerRowFlag: Codable, Hashable, Sendable {
     let action: PickerRowCommand?
     let kind: PickerRowFlagKind
@@ -3475,6 +3479,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let sort: PickerSort
     let sortOptions: [PickerSortOption]
     let tokens: [PickerCitationToken]
+    let typedAdd: PickerKeyChord?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
@@ -3508,6 +3513,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case sort = "sort"
         case sortOptions = "sort_options"
         case tokens = "tokens"
+        case typedAdd = "typed_add"
     }
 }
 
@@ -3557,6 +3563,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let citationDecided: Bool
     let countLabel: String?
     let deliver: Bool
+    let effect: PickerEffect?
     let format: String?
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
@@ -3564,12 +3571,10 @@ struct PickerState: Codable, Hashable, Sendable {
     let highlight: ItemRef?
     let keepOrder: Bool
     let palette: PickerPalette?
-    let paletteEffect: PickerPaletteEffect?
     let query: String
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
-    let rowEffect: PickerRowEffect?
     let screen: PickerScreen
     let status: [PickerStatus]
     let suggestion: PickerSuggestion?
@@ -3584,6 +3589,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case citationDecided = "citation_decided"
         case countLabel = "count_label"
         case deliver = "deliver"
+        case effect = "effect"
         case format = "format"
         case formatHeld = "format_held"
         case formatScope = "format_scope"
@@ -3591,12 +3597,10 @@ struct PickerState: Codable, Hashable, Sendable {
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case palette = "palette"
-        case paletteEffect = "palette_effect"
         case query = "query"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"
-        case rowEffect = "row_effect"
         case screen = "screen"
         case status = "status"
         case suggestion = "suggestion"
@@ -3770,6 +3774,12 @@ struct ProjectUndoRequest: Codable, Hashable, Sendable {
 struct ProjectUndoResult: Codable, Hashable, Sendable {
     let message: String
     let undone: Bool
+}
+
+enum RecommendedState: String, Codable, Hashable, Sendable {
+    case on = "on"
+    case customised = "customised"
+    case off = "off"
 }
 
 typealias RecordId = String
@@ -4027,6 +4037,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case chooseWritingPlaces(places: [WritingPlace])
+    case useRecommended(on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -4117,6 +4128,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
+        case "use-recommended": self = .useRecommended(on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -4250,6 +4262,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .chooseWritingPlaces(places):
             try container.encode("choose-writing-places", forKey: .operation)
             try container.encode(places, forKey: .places)
+        case let .useRecommended(on):
+            try container.encode("use-recommended", forKey: .operation)
+            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -4937,6 +4952,11 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
     }
 }
 
+struct SettingsRecommendedState: Codable, Hashable, Sendable {
+    let state: RecommendedState
+    let text: String
+}
+
 struct SettingsResult: Codable, Hashable, Sendable {
     let aboutLinks: [AboutLink]
     let appDeliveries: [AppDelivery]
@@ -4967,6 +4987,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentPickerCitations: [PickerRecentCitation]?
+    let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
@@ -5009,6 +5030,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentPickerCitations = "recent_picker_citations"
+        case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"
@@ -5628,6 +5650,8 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let checkedAt: UInt64?
     let checks: Bool
     let file: String?
+    let managedBy: String?
+    let menuLabel: String?
     let notes: String?
     let restart: Bool
     let state: UpdatesState
@@ -5640,6 +5664,8 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case checkedAt = "checked_at"
         case checks = "checks"
         case file = "file"
+        case managedBy = "managed_by"
+        case menuLabel = "menu_label"
         case notes = "notes"
         case restart = "restart"
         case state = "state"

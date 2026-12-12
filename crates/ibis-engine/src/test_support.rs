@@ -59,7 +59,9 @@ impl TestHome {
             .env("LOCALAPPDATA", runtime)
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env("XDG_DATA_HOME", root.join("data"))
-            .env("XDG_RUNTIME_DIR", runtime);
+            .env("XDG_RUNTIME_DIR", runtime)
+            // A test home never reaches a real server.
+            .env("IBIS_TEST_PROFILE", "1");
         if cfg!(target_os = "macos") {
             command.env("TMPDIR", runtime);
         }

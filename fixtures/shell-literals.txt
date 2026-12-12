@@ -1,6 +1,8 @@
-# Phrases the apps write themselves rather than read from locales/.
+# Phrases the apps and plugins write themselves rather than read from locales/.
 # Names that are never translated (file names, fonts, product names) belong
 # here; anything a person reads as a sentence moves to the catalogue.
+# Scanned: the three apps (Swift, C#, XAML, Rust), the Word pane, the Obsidian
+# plugin and the LibreOffice macro. docs/later.md says how to empty it.
 # crates/ibis-engine/tests/parity.rs keeps this list exact; it may only shrink.
 native/linux/src/main.rs: Ibis Nightly
 native/linux/src/settings/login.rs: Desktop Entry
@@ -23,6 +25,7 @@ native/macos/Sources/IbisNative/App/ReviewState.swift: Reading Log
 native/macos/Sources/IbisNative/App/ReviewState.swift: Reduce Transparency is off
 native/macos/Sources/IbisNative/App/ReviewState.swift: Settings to load
 native/macos/Sources/IbisNative/App/ReviewState.swift: Thesis Drafts
+native/macos/Sources/IbisNative/App/WordPane.swift: For Word
 native/macos/Sources/IbisNative/Demo/DemoExternal.swift: Microsoft Word
 native/macos/Sources/IbisNative/Demo/DemoSession.swift: Demo Library Copy.json
 native/macos/Sources/IbisNative/Demo/DemoSession.swift: Sample References.json
@@ -73,3 +76,12 @@ native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an empty picker 
 native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an invalid error code.
 native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an invalid frame.
 native/windows/IbisPicker/PickerWindow.Peek.cs: Cascadia Mono, Consolas
+plugins/libreoffice/writer.mjs: Writer automation could not close cleanly.
+plugins/libreoffice/writer.mjs: Writer automation ended without a reply.
+plugins/libreoffice/writer.py: Edit one Writer document through a private, headless UNO session.
+plugins/libreoffice/writer.py: No body paragraph at the requested position.
+plugins/libreoffice/writer.py: The file is not a Writer text document.
+plugins/libreoffice/writer.py: The private LibreOffice instance did not start.
+plugins/libreoffice/writer.py: Writer could not open the document.
+plugins/libreoffice/writer.py: Writer opened the document read-only. Close it in other apps and check permissions.
+plugins/word/mac.mjs: Microsoft Word

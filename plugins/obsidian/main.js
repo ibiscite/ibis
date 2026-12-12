@@ -26,7 +26,9 @@ const LANGUAGES = {
 const WORDS = {
   "ar": {
     "addTo": "أضف إلى \u2068{library}\u2069",
+    "addUndone": "أُزيل \u2068{key}\u2069 مجددًا.",
     "addWhere": "Ibis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
+    "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
     "authorLeftOut": "المؤلف محذوف",
@@ -36,10 +38,10 @@ const WORDS = {
     "baseName": "المراجع",
     "before": "قبله",
     "beforeExample": "انظر",
-    "browseStyles": "Browse all",
+    "browseStyles": "تصفّح كل الأنماط",
     "cancel": "إلغاء",
     "chip": "\u2068{title}\u2069. انقر لتغيير صفحته أو صياغته.",
-    "chooseStyle": "Choose citation style for this note",
+    "chooseStyle": "اختر نمط الاستشهاد لهذه الملاحظة",
     "chosen": "مختار",
     "citations": "الاستشهادات",
     "citedCount": {
@@ -70,18 +72,18 @@ const WORDS = {
     "command": "أمر ibis",
     "commandAbout": "اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.",
     "copyList": "انسخ قائمة المراجع",
-    "copyNote": "Copy note with formatted citations",
-    "didYouMean": "Did you mean \u2068{keys}\u2069?",
+    "copyNote": "انسخ الملاحظة باستشهاداتها المنسّقة",
+    "didYouMean": "هل تقصد \u2068{keys}\u2069؟",
     "editCitation": "عدّل الاستشهاد",
     "editCitationAtCursor": "عدّل الاستشهاد عند المؤشر",
     "editPlaceholder": "أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد",
     "failed": "Ibis: \u2068{reason}\u2069",
-    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
+    "flatpakNoHost": "Ibis: لا يمكن لنسخة Obsidian من Flathub الوصول إلى الأمر ibis. اسمح لـ Obsidian في Flatseal بالتواصل مع org.freedesktop.Flatpak، أو شغّل الأمر `\u2066flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian\u2069`. ثم أعد تشغيل Obsidian.",
     "folder": "المجلد",
     "folderAbout": "حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 مجلد، وليس ملاحظة.",
     "inThisNote": "في هذه الملاحظة",
-    "inUse": "in use",
+    "inUse": "قيد الاستخدام",
     "insertCitation": "أدرج استشهادًا",
     "insertList": "أدرج قائمة المراجع",
     "insertListText": "أدرج قائمة المراجع كنص",
@@ -90,7 +92,7 @@ const WORDS = {
     "inserts": "يُدرج \u2068{citation}\u2069",
     "keyAdd": "أضف آخر",
     "keyCancel": "إلغاء",
-    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyChanged": "استُبدل \u2068{old}\u2069 بـ \u2068{new}\u2069 في هذه الملاحظة.",
     "keyInsert": "أدرج",
     "keyLink": "اربط ملاحظته",
     "keyNarrative": "المؤلف في الجملة",
@@ -122,7 +124,7 @@ const WORDS = {
     "noKeyToCite": "Ibis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.",
     "noKeyToName": "Ibis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.",
     "noLibrary": "لم يُعثر على أي ملف مكتبة: \u2068{path}\u2069. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
-    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+    "noLibraryChosen": "Ibis: لم تُختر مكتبة بعد. اختر مكتبة في تطبيق Ibis، أو حدّد ملف مكتبة أو فعّل Zotero في إعدادات هذا المكوّن الإضافي.",
     "noMatches": "لا مراجع مطابقة",
     "noNoteAt": "Ibis: لا ملاحظة في \u2068{path}\u2069.",
     "noNoteNamed": "لا ملاحظة باسم \u2068{links}\u2069.",
@@ -130,9 +132,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.",
     "notInstalled": "Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.",
     "noteChanged": "Ibis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.",
-    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
+    "noteCitesNothing": "لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.",
+    "noteCopied": "Ibis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط \u2068{style}\u2069.",
     "noteLink": "ملاحظة",
     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
+    "notesCiteNothing": "لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.",
+    "notesHeading": "ملاحظات",
     "onlineOff": "Ibis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.",
     "openANote": "افتح ملاحظة لترى ما تستشهد به.",
     "openBase": "افتح القاعدة",
@@ -154,13 +159,13 @@ const WORDS = {
     "quoteReferencePlaceholder": "ابحث عن المرجع الذي تقتبس منه",
     "quoteTypeWords": "اكتب ثلاثة أحرف أو أكثر من الكلمات التي تقتبسها",
     "quoted": "«\u2068{quote}\u2069»",
-    "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
-    "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readOnComputer": "افتح هذه الملاحظة مرةً على حاسوب عليه Ibis لتظهر مراجعها هنا أيضًا.",
+    "ready": "Ibis جاهز. اكتب @ في ملاحظة لإدراج استشهاد.",
     "recent": "حديث",
     "referenceNotes": "ملاحظات المراجع",
     "referencesBase": "قاعدة المراجع",
     "referencesBaseAbout": "قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.",
-    "referencesHeading": "References",
+    "referencesHeading": "المراجع",
     "remove": "أزل",
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
@@ -171,9 +176,9 @@ const WORDS = {
     "stoppedUnexpectedly": "توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.",
     "style": "نمط الاستشهاد",
     "styleAbout": "كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.",
-    "styleDefault": "Use the default style (\u2068{style}\u2069)",
-    "stylePlaceholder": "Search citation styles by name, field or journal",
-    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
+    "styleDefault": "استخدم النمط الافتراضي (\u2068{style}\u2069)",
+    "stylePlaceholder": "ابحث عن أنماط الاستشهاد بالاسم أو المجال أو اسم المجلة",
+    "styleSet": "Ibis: تستخدم هذه الملاحظة الآن نمط \u2068{style}\u2069 للاستشهاد.",
     "suggest": "اقترح المراجع أثناء الكتابة",
     "suggestAbout": "كتابة المحفّز في ملاحظة تسرد المراجع المطابقة، الأكثر استشهادًا مؤخرًا أولًا؛ يكتب Enter الرمز @ ومفتاح الاستشهاد. اختر [@ أو @@ إن كان مكوّن إضافي آخر يستجيب أيضًا لـ @.",
     "suppress": "احذف المؤلف",
@@ -183,13 +188,13 @@ const WORDS = {
     "tooLong": "هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.",
     "triggerBrackets": "[@ داخل أقواس",
     "typeToSearch": "اكتب للبحث في مراجعك",
-    "undo": "Undo",
+    "undo": "تراجع",
     "untitled": "بلا عنوان",
     "unwritten": "لا يستطيع Ibis كتابة هذا المرجع بهذا النمط. قد يكون سجله ناقصًا، كقائمة مؤلفين تنتهي بـ «وآخرون».",
     "updateIbis": "Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.",
     "updateRow": "حدّث إلى \u2068{citation}\u2069",
     "updates": "يحدّث إلى \u2068{citation}\u2069",
-    "useKey": "Use \u2068{key}\u2069",
+    "useKey": "استخدم \u2068{key}\u2069",
     "view": "المراجع",
     "writtenInFull": "مكتوب كاملًا.",
     "zoteroAbout": "ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.",
@@ -197,7 +202,9 @@ const WORDS = {
   },
   "en-US": {
     "addTo": "Add to \u2068{library}\u2069",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
@@ -239,7 +246,7 @@ const WORDS = {
     "editCitationAtCursor": "Edit citation at cursor",
     "editPlaceholder": "Add a reference, or press Enter to update the citation",
     "failed": "Ibis: \u2068{reason}\u2069",
-    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub can’t reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "Folder",
     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
@@ -260,8 +267,8 @@ const WORDS = {
     "keyUpdate": "update",
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
-    "libraryGone": "Ibis: a library file was not found. Check Library files in this plugin’s settings.",
-    "libraryNotFound": "Ibis: \u2068{path}\u2069 was not found, so it is left out. Check Library files in this plugin’s settings.",
+    "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
+    "libraryNotFound": "Ibis: \u2068{path}\u2069 wasn’t found, so it is left out. Check Library files in this plugin’s settings.",
     "listCopied": "Ibis: reference list copied.",
     "lookUp": "Look up \u2068{id}\u2069 online",
     "lookUpAbout": "Not in your libraries. Ibis shows the entry before adding it.",
@@ -285,13 +292,16 @@ const WORDS = {
     "noMatches": "No matching references",
     "noNoteAt": "Ibis: no note at \u2068{path}\u2069.",
     "noNoteNamed": "No note named \u2068{links}\u2069.",
-    "notInLibraries": "Ibis: \u2068{key}\u2069 is not in your libraries.",
-    "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 is not in your libraries, so this citation cannot be edited here.",
-    "notInstalled": "Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
+    "notInLibraries": "Ibis: \u2068{key}\u2069 isn’t in your libraries.",
+    "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 isn’t in your libraries, so this citation can’t be edited here.",
+    "notInstalled": "Ibis: the ibis command wasn’t found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
+    "noteCitesNothing": "This note cites nothing in your libraries yet.",
     "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "note",
-    "noteUnreadable": "Ibis could not read this note’s citations: \u2068{reason}\u2069",
+    "noteUnreadable": "Ibis couldn’t read this note’s citations: \u2068{reason}\u2069",
+    "notesCiteNothing": "These notes cite nothing in your libraries yet.",
+    "notesHeading": "Notes",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openBase": "Open base",
@@ -301,13 +311,13 @@ const WORDS = {
     "openReferencesBase": "Open references base",
     "pageOrPlace": "Page or place",
     "paragraphTooLong": "Ibis: this paragraph is too long to read at once.",
-    "paragraphUnreadable": "Ibis could not read this paragraph’s citations.",
-    "partlyRead": "The note is longer than Ibis reads at once; later citations are not listed.",
+    "paragraphUnreadable": "Ibis couldn’t read this paragraph’s citations.",
+    "partlyRead": "The note is longer than Ibis reads at once; later citations aren’t listed.",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
     "quoteFromPdf": "Quote from a reference’s PDF",
     "quoteNoPdf": "Ibis: \u2068{key}\u2069 has no PDF whose text Ibis can read.",
     "quotePage": "p. \u2068{page}\u2069",
-    "quotePageUnknown": "Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.",
+    "quotePageUnknown": "Ibis: this PDF doesn’t say which printed page the quotation is on, so the citation names none. Add the page by hand.",
     "quotePdfPage": "PDF page \u2068{page}\u2069",
     "quotePlaceholder": "Type words from \u2068{key}\u2069’s PDF",
     "quoteReferencePlaceholder": "Search for the reference to quote",
@@ -338,13 +348,13 @@ const WORDS = {
     "suppress": "Leave out the author",
     "template": "Template",
     "templateAbout": "A note in this vault to start each reference note from, using any of \u2068{fields}\u2069. Leave empty for Ibis’s own.",
-    "templateNotFound": "Ibis: the template \u2068{path}\u2069 was not found.",
-    "tooLong": "This note is longer than the panel reads at once (64 KB), so its citations are not listed.",
+    "templateNotFound": "Ibis: the template \u2068{path}\u2069 wasn’t found.",
+    "tooLong": "This note is longer than the panel reads at once (64 KB), so its citations aren’t listed.",
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "undo": "Undo",
     "untitled": "Untitled",
-    "unwritten": "Ibis cannot write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.",
+    "unwritten": "Ibis can’t write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.",
     "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
     "updateRow": "Update to \u2068{citation}\u2069",
     "updates": "Updates to \u2068{citation}\u2069",
@@ -352,11 +362,13 @@ const WORDS = {
     "view": "References",
     "writtenInFull": "Written out in full.",
     "zoteroAbout": "Also search the local Zotero library, open or closed.",
-    "zoteroFailed": "Ibis: Zotero could not open \u2068{key}\u2069."
+    "zoteroFailed": "Ibis: Zotero couldn’t open \u2068{key}\u2069."
   },
   "es": {
     "addTo": "Añadir a \u2068{library}\u2069",
+    "addUndone": "Se quitó \u2068{key}\u2069 de nuevo.",
     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
+    "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
     "authorLeftOut": "autor omitido",
@@ -366,10 +378,10 @@ const WORDS = {
     "baseName": "Referencias",
     "before": "Antes",
     "beforeExample": "ver",
-    "browseStyles": "Browse all",
+    "browseStyles": "Ver todos",
     "cancel": "Cancelar",
     "chip": "\u2068{title}\u2069. Haz clic para cambiar la página o la forma de citar la referencia.",
-    "chooseStyle": "Choose citation style for this note",
+    "chooseStyle": "Elegir el estilo de cita de esta nota",
     "chosen": "seleccionada",
     "citations": "Citas",
     "citedCount": {
@@ -392,18 +404,18 @@ const WORDS = {
     "command": "Comando ibis",
     "commandAbout": "Deja el campo vacío para usar el comando que incluye la app de Ibis o para que se busque en PATH y en las ubicaciones donde lo instalan Ibis y Homebrew. El ajuste solo se guarda en este equipo.",
     "copyList": "Copiar lista de referencias",
-    "copyNote": "Copy note with formatted citations",
-    "didYouMean": "Did you mean \u2068{keys}\u2069?",
+    "copyNote": "Copiar nota con las citas formateadas",
+    "didYouMean": "¿Querías decir \u2068{keys}\u2069?",
     "editCitation": "Editar cita",
     "editCitationAtCursor": "Editar cita en el cursor",
     "editPlaceholder": "Añade una referencia o pulsa Intro para actualizar la cita",
     "failed": "Ibis: \u2068{reason}\u2069",
-    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
+    "flatpakNoHost": "Ibis: Obsidian de Flathub no puede acceder al comando ibis. En Flatseal, permite que Obsidian se comunique con org.freedesktop.Flatpak, o ejecuta `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Luego reinicia Obsidian.",
     "folder": "Carpeta",
     "folderAbout": "Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 es una carpeta, no una nota.",
     "inThisNote": "en esta nota",
-    "inUse": "in use",
+    "inUse": "en uso",
     "insertCitation": "Insertar cita",
     "insertList": "Insertar lista de referencias",
     "insertListText": "Insertar lista de referencias como texto",
@@ -412,7 +424,7 @@ const WORDS = {
     "inserts": "Inserta \u2068{citation}\u2069",
     "keyAdd": "añadir otra referencia",
     "keyCancel": "cancelar",
-    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyChanged": "Se cambió \u2068{old}\u2069 por \u2068{new}\u2069 en esta nota.",
     "keyInsert": "insertar",
     "keyLink": "enlazar su nota",
     "keyNarrative": "nombre en la frase",
@@ -440,7 +452,7 @@ const WORDS = {
     "noKeyToCite": "Ibis: esta referencia no tiene clave de cita y no se puede citar por clave.",
     "noKeyToName": "Ibis: esta referencia no tiene clave de cita que se pueda usar como nombre de la nota.",
     "noLibrary": "No se ha encontrado el archivo de biblioteca \u2068{path}\u2069. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
-    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+    "noLibraryChosen": "Ibis: aún no has elegido una biblioteca. Elige una en la aplicación Ibis, o indica un archivo de biblioteca o activa Zotero en los ajustes de este complemento.",
     "noMatches": "No hay referencias coincidentes",
     "noNoteAt": "Ibis: no hay ninguna nota en \u2068{path}\u2069.",
     "noNoteNamed": "Ninguna nota denominada \u2068{links}\u2069.",
@@ -448,9 +460,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 no está en tus bibliotecas, por lo que esta cita no se puede editar aquí.",
     "notInstalled": "Ibis: no se ha encontrado el comando ibis. Instala Ibis desde ibiscite.org o indica la ruta del comando en los ajustes del complemento.",
     "noteChanged": "Ibis: la nota ha cambiado mientras se preparaba la cita. No se ha insertado nada. Inténtalo de nuevo.",
-    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
+    "noteCitesNothing": "Esta nota aún no cita ninguna referencia de tus bibliotecas.",
+    "noteCopied": "Ibis: se ha copiado la nota con las citas y las referencias en el estilo \u2068{style}\u2069.",
     "noteLink": "nota",
     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
+    "notesCiteNothing": "Estas notas aún no citan ninguna referencia de tus bibliotecas.",
+    "notesHeading": "Notas",
     "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Privacidad y permisos y vuelve a intentarlo.",
     "openANote": "Abre una nota para ver qué referencias cita.",
     "openBase": "Abrir base",
@@ -472,13 +487,13 @@ const WORDS = {
     "quoteReferencePlaceholder": "Busca la referencia que quieres citar",
     "quoteTypeWords": "Escribe al menos tres letras del fragmento que quieres citar.",
     "quoted": "“\u2068{quote}\u2069”",
-    "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
-    "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readOnComputer": "Abre esta nota una vez en un ordenador con Ibis para ver aquí sus referencias.",
+    "ready": "Ibis está listo. Escribe @ en una nota para citar.",
     "recent": "reciente",
     "referenceNotes": "Notas de referencia",
     "referencesBase": "Base de referencias",
     "referencesBaseAbout": "Se crea al abrirla por primera vez en la carpeta indicada arriba. Muestra tus notas de referencia por año y ofrece una vista agrupada por tipo.",
-    "referencesHeading": "References",
+    "referencesHeading": "Referencias",
     "remove": "Quitar",
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
@@ -489,9 +504,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibis se detuvo inesperadamente. Inténtalo de nuevo o actualiza Ibis.",
     "style": "Estilo de cita",
     "styleAbout": "Este estilo determina cómo se muestran las citas en las notas y cómo se genera la lista del panel de referencias y del comando «Insertar lista de referencias». Las propiedades csl y lang de cada nota, interpretadas según las reglas de Pandoc, tienen prioridad en esa nota.",
-    "styleDefault": "Use the default style (\u2068{style}\u2069)",
-    "stylePlaceholder": "Search citation styles by name, field or journal",
-    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
+    "styleDefault": "Usar el estilo predeterminado (\u2068{style}\u2069)",
+    "stylePlaceholder": "Busca estilos de cita por nombre, disciplina o revista",
+    "styleSet": "Ibis: esta nota ahora usa el estilo \u2068{style}\u2069.",
     "suggest": "Sugerir referencias mientras escribes",
     "suggestAbout": "Al escribir la secuencia de activación en una nota, se muestran las referencias que coinciden, empezando por las más citadas últimamente. Pulsa Intro para insertar @ y la clave de cita. Elige [@ o @@ si otro complemento también usa @.",
     "suppress": "Omitir autor",
@@ -501,13 +516,13 @@ const WORDS = {
     "tooLong": "Esta nota es más larga de lo que el panel lee de una vez (64 KB), por lo que sus citas no figuran en la lista.",
     "triggerBrackets": "[@ entre corchetes",
     "typeToSearch": "Escribe para buscar tus referencias",
-    "undo": "Undo",
+    "undo": "Deshacer",
     "untitled": "Sin título",
     "unwritten": "Ibis no puede dar formato a esta referencia con el estilo elegido. Puede que falten datos, por ejemplo, si la lista de autores termina con «y otros».",
     "updateIbis": "Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.",
     "updateRow": "Actualizar a \u2068{citation}\u2069",
     "updates": "Cambia la cita a \u2068{citation}\u2069",
-    "useKey": "Use \u2068{key}\u2069",
+    "useKey": "Usar \u2068{key}\u2069",
     "view": "Referencias",
     "writtenInFull": "Se ha generado la lista completa.",
     "zoteroAbout": "Incluye en la búsqueda la biblioteca local de Zotero, tanto si Zotero está abierto como si está cerrado.",
@@ -515,7 +530,9 @@ const WORDS = {
   },
   "ja": {
     "addTo": "\u2068{library}\u2069 に追加",
+    "addUndone": "追加した \u2068{key}\u2069 を削除しました。",
     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
+    "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
     "authorLeftOut": "著者名を省略",
@@ -525,10 +542,10 @@ const WORDS = {
     "baseName": "参考文献",
     "before": "前に付けるテキスト",
     "beforeExample": "参照",
-    "browseStyles": "Browse all",
+    "browseStyles": "すべて見る",
     "cancel": "キャンセル",
     "chip": "\u2068{title}\u2069。クリックすると、ページ番号や文言を変更できます。",
-    "chooseStyle": "Choose citation style for this note",
+    "chooseStyle": "このノートの引用スタイルを選ぶ",
     "chosen": "選択済み",
     "citations": "引用",
     "citedCount": {
@@ -549,18 +566,18 @@ const WORDS = {
     "command": "ibisコマンド",
     "commandAbout": "空欄の場合は、Ibisアプリに付属するコマンドか、PATHまたはIbisや Homebrewのインストール先にあるコマンドを使います。この設定はこのコンピュータだけに保存されます。",
     "copyList": "文献リストをコピー",
-    "copyNote": "Copy note with formatted citations",
-    "didYouMean": "Did you mean \u2068{keys}\u2069?",
+    "copyNote": "引用を整形してノートをコピー",
+    "didYouMean": "\u2068{keys}\u2069 ですか？",
     "editCitation": "引用を編集",
     "editCitationAtCursor": "カーソル位置の引用を編集",
     "editPlaceholder": "参考文献を追加するか、Enterキーで引用を更新",
     "failed": "Ibis：\u2068{reason}\u2069",
-    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
+    "flatpakNoHost": "Ibis：Flathub版のObsidianから ibis コマンドにアクセスできません。FlatsealでObsidianが org.freedesktop.Flatpak と通信できるようにするか、`flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian` を実行してください。その後、Obsidianを再起動してください。",
     "folder": "フォルダ",
     "folderAbout": "「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 はフォルダです。ノートを指定してください。",
     "inThisNote": "このノート内",
-    "inUse": "in use",
+    "inUse": "使用中",
     "insertCitation": "引用を挿入",
     "insertList": "文献リストを挿入",
     "insertListText": "文献リストをテキストとして挿入",
@@ -569,7 +586,7 @@ const WORDS = {
     "inserts": "\u2068{citation}\u2069を挿入します。",
     "keyAdd": "もう1件追加",
     "keyCancel": "キャンセル",
-    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyChanged": "このノートの \u2068{old}\u2069 を \u2068{new}\u2069 に変更しました。",
     "keyInsert": "挿入",
     "keyLink": "ノートにリンク",
     "keyNarrative": "著者名を文中に表示",
@@ -596,7 +613,7 @@ const WORDS = {
     "noKeyToCite": "Ibis：この参考文献に引用キーがありません。",
     "noKeyToName": "Ibis：この参考文献には、ノートの名前に使う引用キーがありません。",
     "noLibrary": "ライブラリファイルが見つかりませんでした：\u2068{path}\u2069。このプラグインの設定で「ライブラリファイル」を確認してください。",
-    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+    "noLibraryChosen": "Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。",
     "noMatches": "一致する参考文献がありません",
     "noNoteAt": "Ibis：\u2068{path}\u2069 にノートがありません。",
     "noNoteNamed": "\u2068{links}\u2069 というノートがありません。",
@@ -604,9 +621,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 がライブラリにないため、ここではこの引用を編集できません。",
     "notInstalled": "Ibis：ibisコマンドが見つかりませんでした。ibiscite.orgからIbisをインストールするか、このプラグインの設定でコマンドのパスを指定してください。",
     "noteChanged": "Ibis：引用中にノートが変更されたため、挿入できませんでした。もう一度お試しください。",
-    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
+    "noteCitesNothing": "このノートでは、ライブラリの参考文献をまだ引用していません。",
+    "noteCopied": "Ibis：引用と参考文献を \u2068{style}\u2069 で整形してノートをコピーしました。",
     "noteLink": "ノート",
     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
+    "notesCiteNothing": "これらのノートでは、ライブラリの参考文献をまだ引用していません。",
+    "notesHeading": "メモ",
     "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「プライバシーと権限」で「オンライン操作」をオンにしてから、もう一度お試しください。",
     "openANote": "ノートを開くと、引用している参考文献が表示されます。",
     "openBase": "ベースを開く",
@@ -628,13 +648,13 @@ const WORDS = {
     "quoteReferencePlaceholder": "引用する参考文献を検索",
     "quoteTypeWords": "引用する語句を3文字以上入力",
     "quoted": "「\u2068{quote}\u2069」",
-    "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
-    "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readOnComputer": "Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。",
+    "ready": "Ibisの準備ができました。ノートに @ を入力すると引用できます。",
     "recent": "最近",
     "referenceNotes": "参考文献ノート",
     "referencesBase": "参考文献ベース",
     "referencesBaseAbout": "上のフォルダにあるベースです。参考文献ノートを年順に並べ、種類別のビューも用意します。初めて開いたときに作成します。",
-    "referencesHeading": "References",
+    "referencesHeading": "参考文献",
     "remove": "削除",
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
@@ -645,9 +665,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibisは予期せず終了しました。もう一度試すか、Ibisをアップデートしてください。",
     "style": "引用スタイル",
     "styleAbout": "ノートに表示する引用や、「参考文献」パネルと「文献リストを挿入」で使う引用スタイルです。ノートにPandocが読み取れる csl や lang のプロパティがある場合、そのノートではそちらが優先されます。",
-    "styleDefault": "Use the default style (\u2068{style}\u2069)",
-    "stylePlaceholder": "Search citation styles by name, field or journal",
-    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
+    "styleDefault": "既定のスタイル（\u2068{style}\u2069）を使用",
+    "stylePlaceholder": "名前、分野、学術誌で引用スタイルを検索",
+    "styleSet": "Ibis：このノートの引用スタイルを \u2068{style}\u2069 に変更しました。",
     "suggest": "入力中に参考文献を表示",
     "suggestAbout": "ノートに起動文字を入力すると、一致する参考文献が最近よく引用された順に表示されます。Enterキーを押すと、@ と引用キーが挿入されます。別のプラグインも @ に反応する場合は、[@ または @@ を選んでください。",
     "suppress": "著者名を省略",
@@ -657,13 +677,13 @@ const WORDS = {
     "tooLong": "このノートはパネルが一度に読み込めるサイズ（64 KB）を超えているため、引用は一覧に表示されません。",
     "triggerBrackets": "括弧内の [@",
     "typeToSearch": "入力して参考文献を検索",
-    "undo": "Undo",
+    "undo": "取り消す",
     "untitled": "名称未設定",
     "unwritten": "Ibisはこの参考文献に指定のスタイルを適用できません。著者名が「ほか」で終わるなど、文献情報が不足している可能性があります。",
     "updateIbis": "Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。",
     "updateRow": "\u2068{citation}\u2069 に更新",
     "updates": "\u2068{citation}\u2069に更新します。",
-    "useKey": "Use \u2068{key}\u2069",
+    "useKey": "\u2068{key}\u2069 を使う",
     "view": "参考文献",
     "writtenInFull": "省略せずに記載しています。",
     "zoteroAbout": "Zoteroの起動状態にかかわらず、ローカルのZoteroライブラリも検索します。",
@@ -671,7 +691,9 @@ const WORDS = {
   },
   "zh-Hans": {
     "addTo": "添加到 \u2068{library}\u2069",
+    "addUndone": "已移除刚添加的 \u2068{key}\u2069。",
     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
+    "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
     "after": "后置",
     "afterExample": "着重号为引者所加",
     "authorLeftOut": "已省略作者",
@@ -681,10 +703,10 @@ const WORDS = {
     "baseName": "参考文献",
     "before": "前置",
     "beforeExample": "参见",
-    "browseStyles": "Browse all",
+    "browseStyles": "浏览所有样式",
     "cancel": "取消",
     "chip": "\u2068{title}\u2069。点按以更改页码或措辞。",
-    "chooseStyle": "Choose citation style for this note",
+    "chooseStyle": "为此笔记选择引文样式",
     "chosen": "已选择",
     "citations": "引用",
     "citedCount": {
@@ -705,18 +727,18 @@ const WORDS = {
     "command": "ibis 命令",
     "commandAbout": "留空则使用 Ibis 应用自带的命令，或在 PATH 中以及 Ibis 和 Homebrew 的安装位置查找。仅保存在这台电脑上。",
     "copyList": "拷贝参考文献列表",
-    "copyNote": "Copy note with formatted citations",
-    "didYouMean": "Did you mean \u2068{keys}\u2069?",
+    "copyNote": "复制笔记及格式化后的引文",
+    "didYouMean": "你是指 \u2068{keys}\u2069 吗？",
     "editCitation": "编辑引用",
     "editCitationAtCursor": "编辑光标处的引用",
     "editPlaceholder": "添加参考文献，或按 Enter 更新引用",
     "failed": "Ibis：\u2068{reason}\u2069",
-    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
+    "flatpakNoHost": "Ibis：通过 Flathub 安装的 Obsidian 无法访问 ibis 命令。请在 Flatseal 中允许 Obsidian 与 org.freedesktop.Flatpak 通信，或运行 `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`。然后重启 Obsidian。",
     "folder": "文件夹",
     "folderAbout": "“打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 是文件夹，不是笔记。",
     "inThisNote": "在此笔记中",
-    "inUse": "in use",
+    "inUse": "正在使用",
     "insertCitation": "插入引用",
     "insertList": "插入参考文献列表",
     "insertListText": "以文本形式插入参考文献列表",
@@ -725,7 +747,7 @@ const WORDS = {
     "inserts": "将插入 \u2068{citation}\u2069",
     "keyAdd": "再添加一条",
     "keyCancel": "取消",
-    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyChanged": "已将此笔记中的 \u2068{old}\u2069 改为 \u2068{new}\u2069。",
     "keyInsert": "插入",
     "keyLink": "链接其笔记",
     "keyNarrative": "作者在句中",
@@ -752,7 +774,7 @@ const WORDS = {
     "noKeyToCite": "Ibis：此参考文献没有可用于引用的引用键。",
     "noKeyToName": "Ibis：此参考文献没有可用于命名其笔记的引用键。",
     "noLibrary": "未找到任何文献库文件：\u2068{path}\u2069。请检查此插件设置中的“文献库文件”。",
-    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+    "noLibraryChosen": "Ibis：尚未选择文献库。请在 Ibis 应用中选择，或在此插件的设置中指定文献库文件或启用 Zotero。",
     "noMatches": "没有匹配的参考文献",
     "noNoteAt": "Ibis：\u2068{path}\u2069 处没有笔记。",
     "noNoteNamed": "没有名为 \u2068{links}\u2069 的笔记。",
@@ -760,9 +782,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 不在你的文献库中，因此无法在此编辑此引用。",
     "notInstalled": "Ibis：找不到 ibis 命令。请从 ibiscite.org 安装 Ibis，或在此插件的设置中指定命令路径。",
     "noteChanged": "Ibis：引用期间笔记发生了变化，因此没有插入任何内容。请重试。",
-    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
+    "noteCitesNothing": "此笔记尚未引用你文献库中的任何内容。",
+    "noteCopied": "Ibis：已复制笔记，其中的引文和参考文献均采用 \u2068{style}\u2069 样式。",
     "noteLink": "笔记",
     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
+    "notesCiteNothing": "这些笔记尚未引用你文献库中的任何内容。",
+    "notesHeading": "笔记",
     "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“权限”中打开“在线操作”，然后重试。",
     "openANote": "打开一条笔记以查看其引用的内容。",
     "openBase": "打开数据库",
@@ -784,13 +809,13 @@ const WORDS = {
     "quoteReferencePlaceholder": "搜索要引用的参考文献",
     "quoteTypeWords": "请输入要引用文字中的至少三个字符",
     "quoted": "“\u2068{quote}\u2069”",
-    "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
-    "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readOnComputer": "在安装了 Ibis 的电脑上打开一次此笔记，此处也会显示参考文献。",
+    "ready": "Ibis 已就绪。在笔记中输入 @ 即可引用。",
     "recent": "最近",
     "referenceNotes": "参考文献笔记",
     "referencesBase": "参考文献数据库",
     "referencesBaseAbout": "上述文件夹中的一个数据库，按年份列出你的参考文献笔记，并有一个按类型分组的视图。首次打开时创建。",
-    "referencesHeading": "References",
+    "referencesHeading": "参考文献",
     "remove": "移除",
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
@@ -801,9 +826,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibis 意外停止。请重试，或更新 Ibis。",
     "style": "引用样式",
     "styleAbout": "笔记如何显示引用，以及参考文献面板的列表和“插入参考文献列表”如何写出引用。笔记自身的 csl 和 lang 属性（按 Pandoc 的读法）会在该笔记中取而代之。",
-    "styleDefault": "Use the default style (\u2068{style}\u2069)",
-    "stylePlaceholder": "Search citation styles by name, field or journal",
-    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
+    "styleDefault": "使用默认样式（\u2068{style}\u2069）",
+    "stylePlaceholder": "按名称、学科或期刊搜索引文样式",
+    "styleSet": "Ibis：此笔记现在使用 \u2068{style}\u2069 样式引用。",
     "suggest": "输入时建议参考文献",
     "suggestAbout": "在笔记中输入触发符会列出匹配的参考文献，最近引用最多的排在前面；按 Enter 会写入 @ 和引用键。如果其他插件也响应 @，请选择 [@ 或 @@。",
     "suppress": "省略作者",
@@ -813,13 +838,13 @@ const WORDS = {
     "tooLong": "此笔记超过面板一次能读取的长度（64 KB），因此不会列出其引用。",
     "triggerBrackets": "括号内的 [@",
     "typeToSearch": "输入以搜索你的参考文献",
-    "undo": "Undo",
+    "undo": "撤销",
     "untitled": "无标题",
     "unwritten": "Ibis 无法用此样式写出这条参考文献。其记录可能不完整，例如作者列表以“等”结尾。",
     "updateIbis": "Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。",
     "updateRow": "更新为 \u2068{citation}\u2069",
     "updates": "将更新为 \u2068{citation}\u2069",
-    "useKey": "Use \u2068{key}\u2069",
+    "useKey": "使用 \u2068{key}\u2069",
     "view": "参考文献",
     "writtenInFull": "已完整写出。",
     "zoteroAbout": "同时搜索本地 Zotero 文献库，无论 Zotero 是否打开。",
@@ -891,7 +916,7 @@ added: {{date}}
 
 {{abstract}}
 
-## Notes
+## ${noteWord("notesHeading")}
 
 `;
 const NO_MATCHES = word("noMatches");
@@ -1378,18 +1403,47 @@ function identifierIn(query) {
   return null;
 }
 
-/** Where a looked-up reference is added: the first .bib file named, else Zotero. */
+/**
+ * Where a looked-up reference is added: the first .bib file named, else
+ * Zotero; with neither named, the library the Ibis app adds to, such as the
+ * file its Welcome made for someone with no reference manager.
+ */
 function destination(plugin) {
   const bib = libraryFiles(plugin).find((file) => /\.bib(tex)?$/i.test(file));
   if (bib) return { kind: "bibtex", path: bib };
   if (plugin.settings.zotero) return { kind: "zotero" };
+  if (!libraryFiles(plugin).length) return { kind: "library" };
   return null;
+}
+
+/** Says what was added, with Undo while the addition is as Ibis wrote it. */
+function addedNotice(plugin, key, library, undo) {
+  let link;
+  const notice = new Notice(
+    createFragment((el) => {
+      el.appendText(`${word("added", { key: `@${key}`, library })} `);
+      link = el.createEl("a", { text: word("undo"), href: "#" });
+    }),
+    6000,
+  );
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    notice.hide();
+    try {
+      await plugin.engine.call("undo", { undo });
+      new Notice(word("addUndone", { key: `@${key}` }));
+    } catch (error) {
+      new Notice(error.message);
+    }
+  });
 }
 
 /** Words for a failed lookup or addition, from the reason Ibis gives. */
 function onlineProblem(error) {
   if (error.data?.reason === "online-actions-off") return word("onlineOff");
   if (error.data?.reason === "online-service-off") return word("serviceOff");
+  // Ibis's app has several libraries that take additions and the plugin names none.
+  if (error.data?.refusal === "no-target") return word("addWhere");
   return error.message;
 }
 
@@ -1733,17 +1787,20 @@ class CiteModal extends SuggestModal {
       new Notice(word("addWhere"));
       return reopen(identifier);
     }
-    const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : "Zotero";
     try {
       const found = await this.plugin.engine.call("lookup", { identifier });
       const first = await this.plugin.engine.call("add", { record: found.record, destination: where });
       // The search that opens again: the key it now has, else the identifier.
       const keyOf = (record) => record?.citation_keys?.[0]?.value;
       if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
+      // The library by the name the person knows, as the change names it.
+      const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : first.preview.changes?.file || "Zotero";
       const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
       if (!yes) return reopen(identifier);
       const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });
-      reopen(added.key || keyOf(added.record) || identifier);
+      const key = added.key || keyOf(added.record);
+      if (key && added.undo) addedNotice(this.plugin, key, library, added.undo);
+      reopen(key || identifier);
     } catch (error) {
       new Notice(onlineProblem(error));
       reopen(identifier);
@@ -2419,7 +2476,7 @@ class Bibliography extends MarkdownRenderChild {
     const missing = new Set(found.citations.flatMap((one) => one.missing));
     const notes = [];
     if (!DESKTOP && !this.plugin.shown[this.path]) notes.push(word("readOnComputer"));
-    else if (!found.entries.length) notes.push(read.paths.length > 1 ? "These notes cite nothing in your libraries yet." : "This note cites nothing in your libraries yet.");
+    else if (!found.entries.length) notes.push(word(read.paths.length > 1 ? "notesCiteNothing" : "noteCitesNothing"));
     if (missing.size) notes.push(word("missingKeys", { keys: [...missing].map((key) => `@${key}`).join(", ") }));
     if (read.missing.length) notes.push(word("noNoteNamed", { links: read.missing.map((link) => `[[${link}]]`).join(", ") }));
     if (notes.length) el.createEl("small", { cls: "ibis-block-note", text: notes.join(" ") });

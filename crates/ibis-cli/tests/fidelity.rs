@@ -24,7 +24,7 @@ fn render(bibliography: &Path) -> String {
         .arg(bibliography)
         .arg(&doc)
         .output()
-        .unwrap_or_else(|e| panic!("cannot run pandoc: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run pandoc: {e}"));
     assert!(
         out.status.success(),
         "pandoc failed: {}",
@@ -206,7 +206,7 @@ fn pandoc_reads_back_keys_prefixes_and_suffixes_exactly() {
         let cite = ast["blocks"][0]["c"]
             .as_array()
             .and_then(|inlines| inlines.iter().find(|i| i["t"] == "Cite"))
-            .unwrap_or_else(|| panic!("Pandoc did not see a citation in {text}"));
+            .unwrap_or_else(|| panic!("Pandoc didn’t see a citation in {text}"));
         let citation = &cite["c"][0][0];
         assert_eq!(citation["citationId"], key, "{text}");
         assert_eq!(
@@ -252,7 +252,7 @@ fn pandoc_filter_renders_what_the_bib_renders() {
             .args(["--citeproc", "-t", "plain", "--wrap=none"])
             .arg(&doc)
             .output()
-            .unwrap_or_else(|e| panic!("cannot run pandoc: {e}"));
+            .unwrap_or_else(|e| panic!("can’t run pandoc: {e}"));
         assert!(
             out.status.success(),
             "pandoc failed: {}",

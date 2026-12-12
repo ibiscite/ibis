@@ -29,6 +29,9 @@ internal sealed class NotificationArea : IDisposable
     private bool version4;
 
     internal bool IsRegistered { get; private set; }
+
+    /// <summary>The engine's words for the newer version that waits, such as "Update to Ibis 0.5.0…".</summary>
+    internal string? UpdateLabel { get; set; }
     internal string? FindLibraryLabel { get; set; }
     internal bool CanOpenLibrary { get; set; }
     /// <summary>The last citations, newest first, each copied again with one click.</summary>
@@ -117,8 +120,9 @@ internal sealed class NotificationArea : IDisposable
     private bool Shows(StatusCommand command) => command switch
     {
         StatusCommand.RecentCitations => RecentLabels.Count > 0,
+        StatusCommand.Update => UpdateLabel is not null,
         StatusCommand.AddReference or StatusCommand.ReviewAiAdditions or StatusCommand.UndoProjectAppend
-            or StatusCommand.PasteAccess or StatusCommand.AiAccess or StatusCommand.Update => false,
+            or StatusCommand.PasteAccess or StatusCommand.AiAccess => false,
         StatusCommand.Open or StatusCommand.SearchFromScreen or StatusCommand.IbisWindow or StatusCommand.Library
             or StatusCommand.Settings or StatusCommand.Help or StatusCommand.Quit => true,
     };
@@ -178,6 +182,11 @@ internal sealed class NotificationArea : IDisposable
                     case StatusCommand.Settings:
                         Item(Command.Settings, SettingsDeclaration.Text("settings"));
                         break;
+                    case StatusCommand.Update:
+                        // Only while a newer version waits; Settings has Install.
+                        if (UpdateLabel is { } update)
+                            Item(Command.Settings, update);
+                        break;
                     case StatusCommand.Help:
                         nint help = CreatePopupMenu();
                         for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
@@ -200,7 +209,6 @@ internal sealed class NotificationArea : IDisposable
                     case StatusCommand.UndoProjectAppend:
                     case StatusCommand.PasteAccess:
                     case StatusCommand.AiAccess:
-                    case StatusCommand.Update:
                         break;
                 }
             }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
+import { pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -107,80 +108,8 @@ async function rpc(method, params) {
 /** Two references to the same record of the same library. */
 const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
 
-/**
- * One picker session on the engine, opened the way the desktop pickers open
- * theirs: the pane sends what the person does, one turn at a time and in
- * order, and draws the state each turn returns.
- */
-function pickerSession(opening) {
-  const session = crypto.randomUUID();
-  let frames = 0;
-  let opened = null;
-  let queue = Promise.resolve();
-  let waiting = 0;
-  let typed = null;
-  let typing = null;
-  async function send(method, params) {
-    const reply = await rpc("picker", { session, frame: { jsonrpc: "2.0", id: ++frames, method, params } });
-    if (reply?.error) throw new Error(reply.error.message || words.unavailable);
-    return reply.result;
-  }
-  // The server lets a quiet pane's engine go: the pane opens again and repeats the turn once.
-  async function opens(work) {
-    for (let again = false; ; again = true) {
-      try {
-        opened ??= await send("picker/open", opening());
-        return await work();
-      } catch (error) {
-        if (error.kind !== "picker" || again) throw error;
-        opened = null;
-      }
-    }
-  }
-  function enqueue(work) {
-    waiting += 1;
-    const turn = queue.then(() => opens(work)).finally(() => {
-      waiting -= 1;
-    });
-    queue = turn.catch(() => {});
-    return turn;
-  }
-  return {
-    open: () => enqueue(() => opened.state),
-    // Opening again, keeping the citation, reads what changed in the library
-    // and what was just highlighted in Zotero.
-    reopen: () => enqueue(async () => {
-      opened = await send("picker/open", { ...opening(), resume: true });
-      return opened.state;
-    }),
-    act: (intent) => enqueue(() => send("picker/act", intent)),
-    // Typing goes as the latest query once the turn before it ends.
-    type(query) {
-      const first = typed === null;
-      typed = query;
-      if (first) {
-        typing = enqueue(() => {
-          const intent = { intent: "type", query: typed };
-          typed = null;
-          return send("picker/act", intent);
-        });
-      }
-      return typing;
-    },
-    idle: () => waiting === 0,
-    // A granted delivery holds the engine until the pane says whether its write ended.
-    deliver: (request, write) => enqueue(async () => {
-      const grant = await send("picker/deliver", request);
-      let done = false;
-      try {
-        await write(grant);
-        done = true;
-      } finally {
-        await rpc("picker", { session, acknowledge: done }).catch(() => {});
-      }
-    }),
-  };
-}
+/** One picker session over the pane server's /rpc. */
+const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable);
 
 /** The app the pane cites in, as the desktop pickers name it, for its format and history. */
 function officeApp(office, host, platform) {
@@ -215,6 +144,14 @@ function luminance(color) {
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** Whether a key event is this engine chord, with exactly its modifiers. */
+function pressed(event, chord) {
+  if (!chord || event.key !== chord.key) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
 }
 
 export function mountPane(page, office, word, host, platform) {
@@ -451,14 +388,15 @@ export function mountPane(page, office, word, host, platform) {
     get("status-text").textContent = message;
   }
 
+  function errorMessage(error) {
+    if (!(error instanceof WordActionError)) return error?.message || words.wordError;
+    if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
+    if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
+    return fill(error.word, error.values);
+  }
+
   function showError(error) {
-    let message = error?.message || words.wordError;
-    const refusal = /^Ibis refused: ([a-z-]+)(\.|$)/.exec(message);
-    if (refusal) {
-      const said = words.refusals[refusal[1]] ?? words.didNotFinish;
-      message = message.includes("Its empty field") ? words.emptyLeft(said) : said;
-    }
-    tell(message, "error");
+    tell(errorMessage(error), "error");
   }
 
   async function perform(trigger, action, fallback) {
@@ -670,8 +608,9 @@ export function mountPane(page, office, word, host, platform) {
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
-      } else if (event.key === "Tab" && add && !event.shiftKey && input.value?.trim() && state?.highlight) {
-        // Tab adds what is typed and highlighted, as in the desktop pickers.
+      } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
+        // The engine says when Tab adds (typed search, highlight, no palette), as in the desktop
+        // pickers; the field's own text is checked live. Otherwise Tab moves focus.
         event.preventDefault();
         add();
       } else if (step && shownRows.length) {
@@ -871,6 +810,9 @@ export function mountPane(page, office, word, host, platform) {
     const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line),
       state.screen.notice?.text];
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
+    // A reference just added from a lookup can be taken out again, as in the desktop pickers.
+    const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
+    if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     insert.disabled = !state.citation.length;
     addButton.disabled = !highlighted;

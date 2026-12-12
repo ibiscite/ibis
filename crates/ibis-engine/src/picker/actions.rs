@@ -58,7 +58,6 @@ impl ScreenInput<'_> {
             };
             crate::catalogue::say(lang, "picker-open-named-source", &[("name", &name)])
         });
-        let sort = |id| crate::catalogue::say(lang, "picker-sort-command", &[("order", &w(crate::keys::label_id(id)))]);
         let ready = self
             .library
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
@@ -141,8 +140,8 @@ impl ScreenInput<'_> {
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
-        // The Mac shell has no document binding for these commands.
-        let in_word = cfg!(windows)
+        // Word's own scripting reaches the front document on Windows and the Mac.
+        let in_word = cfg!(any(windows, target_os = "macos"))
             && self.target_app.is_some_and(|id| {
                 ibis_core::destination::takes_word_fields(&ibis_core::destination::AppId {
                     system: crate::SYSTEM,
@@ -198,14 +197,14 @@ impl ScreenInput<'_> {
             (CitedSinceOpening, w(crate::keys::label_id(CitedSinceOpening)), "palette-library", !self.practice, LibraryRequired, true),
             (KeepOpen, w(crate::keys::label_id(KeepOpen)), "palette-ibis", !self.practice, LibraryRequired, false),
             (ResetPosition, w(crate::keys::label_id(ResetPosition)), "palette-ibis", true, LibraryRequired, true),
-            (SortRelevance, sort(SortRelevance), "palette-library", ready, LibraryRequired, true),
-            (SortYear, sort(SortYear), "palette-library", ready, LibraryRequired, true),
-            (SortDateAdded, sort(SortDateAdded), "palette-library", ready, LibraryRequired, true),
+            (SortRelevance, w(crate::keys::label_id(SortRelevance)), "palette-library", ready, LibraryRequired, true),
+            (SortYear, w(crate::keys::label_id(SortYear)), "palette-library", ready, LibraryRequired, true),
+            (SortDateAdded, w(crate::keys::label_id(SortDateAdded)), "palette-library", ready, LibraryRequired, true),
             (KeyboardHelp, w(crate::keys::label_id(KeyboardHelp)), "palette-ibis", true, LibraryRequired, false),
             (LargerPicker, w(crate::keys::label_id(LargerPicker)), "palette-ibis", true, LibraryRequired, true),
             (Copy, copy, "", self.can_deliver, NoCitation, false),
-            (DeliverBibliography, w(crate::keys::label_id(DeliverBibliography)), "palette-citation", self.can_copy_entry, NoCitation, !cfg!(any(windows, target_os = "linux"))),
-            (Deliver, if self.palette { w(crate::keys::label_id(Deliver)) } else { bar_title.clone() }, "", self.can_deliver, NoCitation, false),
+            (DeliverBibliography, w(crate::keys::label_id(DeliverBibliography)), "palette-citation", self.can_copy_entry && !self.practice, NoCitation, !cfg!(any(windows, target_os = "linux"))),
+            (Deliver, if bar_title.is_empty() { w(crate::keys::label_id(Deliver)) } else { bar_title.clone() }, "", self.can_deliver, NoCitation, false),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired, true),
             (WordBibliography, w("picker-word-bibliography"), "palette-word", in_word && ready, LibraryRequired, false),
             (WordRefresh, w("picker-word-refresh"), "palette-word", in_word && ready, LibraryRequired, false),
@@ -496,6 +495,7 @@ impl ScreenInput<'_> {
             no_match_actions: Vec::new(),
             notice: None,
             enter_action,
+            typed_add: None,
             show_action_row: ready && !self.palette,
             expanded: false,
             keys,

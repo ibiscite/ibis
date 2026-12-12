@@ -17,15 +17,12 @@ impl PickerSession {
             match state.screen.enter_action {
                 Some(PickerEnterAction::RunPalette) => return self.run_palette(engine, None),
                 Some(PickerEnterAction::Recovery) => {
-                    state.palette_effect = state
+                    state.effect = state
                         .screen
                         .empty
                         .as_ref()
                         .and_then(|empty| empty.primary.as_ref())
-                        .map(|primary| PickerPaletteEffect {
-                            action: primary.id,
-                            uri: None,
-                        });
+                        .map(|primary| PickerEffect::Run { action: primary.id });
                     return Ok(state);
                 }
                 Some(PickerEnterAction::Deliver) => {}

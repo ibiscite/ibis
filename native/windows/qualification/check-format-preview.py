@@ -264,7 +264,7 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
-                environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+                environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
                 environment.pop("IBIS_PSEUDO_LANGUAGE", None)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):

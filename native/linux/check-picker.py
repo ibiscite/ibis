@@ -63,6 +63,12 @@ def named(root, name, role=None):
     return next((node for node in walk(root) if plain(node.name) == name and (role is None or node.getRole() == role)), None)
 
 
+def showing(root, text, unlike=None):
+    """A label whose text holds `text` (and not `unlike`), as a format preview sets it in a sentence."""
+    return next((node for node in walk(root) if node.getRole() == pyatspi.ROLE_LABEL
+                 and text in plain(node.name) and (unlike is None or unlike not in plain(node.name))), None)
+
+
 def selected(root, title):
     return any(row.getState().contains(pyatspi.STATE_SELECTED) for _, row in result_rows(root, (title,)))
 
@@ -158,6 +164,8 @@ def isolated_environment(profile):
         GSK_RENDERER="cairo",
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
+        # Checks never look anything up online unless asked to.
+        IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"),
     )
 
 
@@ -290,12 +298,11 @@ def move_then_copy(frame, citation, _reopen):
     print(f"Down then Return copied the next result: {expected}")
 
 
-def open_format_control(control):
+def open_format_control(control, inside=False):
     # Shift+Tab reaches a bar button (Tab in a typed search adds the highlighted reference, and
     # the focus order wraps). Inside the format menu the arrows move between choices and stop
     # at its ends, where Tab would leave and close the menu. It opens on the current format, so
     # a choice may lie either way.
-    inside = control.getRole() in (pyatspi.ROLE_RADIO_BUTTON, pyatspi.ROLE_CHECK_BOX)
     steps = ["Down"] * 60 + ["Up"] * 120 if inside else ["shift+Tab"] * 180
     for step in steps:
         if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
@@ -358,21 +365,21 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     type_text("pandoc")
     wait(lambda: format_choice(frame, "Pandoc"), "format search did not find Pandoc")
     key("Down")
-    wait(lambda: named(frame, pandoc, pyatspi.ROLE_LABEL), "the focused Pandoc choice had no preview")
+    wait(lambda: showing(frame, pandoc), "the focused Pandoc choice had no preview")
     key("Tab")
-    wait(lambda: named(frame, "@reed2025maps", pyatspi.ROLE_LABEL), "moving focus did not preview unbracketed Pandoc")
+    wait(lambda: showing(frame, "@reed2025maps", unlike=pandoc), "moving focus did not preview unbracketed Pandoc")
     type_text("zzqxvnoformat")
     wait(lambda: named(frame, say("palette-no-formats"))
          and named(frame, say("picker-native-format-preview-unavailable")),
          "a zero-match format filter left the old preview in place")
-    assert not named(frame, "@reed2025maps", pyatspi.ROLE_LABEL)
+    assert not showing(frame, "@reed2025maps")
     key("Escape")
     wait(focused, "Escape did not return focus to Search")
     assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
 
     open_format_control(format_button)
     choice = wait(lambda: format_choice(frame, "Pandoc"), "Pandoc is absent from the engine's format menu")
-    open_format_control(choice)
+    open_format_control(choice, inside=True)
     wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
          "the picker did not confirm the Pandoc preview and return focus to Search")
     assert selected(frame, title), "the format choice changed the reference"
@@ -408,9 +415,9 @@ def bundled_format(frame, _citation, reopen, query, format_query):
     wait(lambda: format_choice(frame, edition) and not format_choice(frame, "Chicago (author-date)"),
          "the engine's multi-term search did not narrow the Chicago choices")
     key("Down")
-    wait(lambda: format_focused(frame, edition) and any(node.getRole() == pyatspi.ROLE_LABEL
-         and plain(node.name).startswith(expected) and title.casefold() in plain(node.name).casefold()
-         for node in walk(frame)),
+    wait(lambda: format_focused(frame, edition) and showing(frame, expected) and any(
+         node.getRole() == pyatspi.ROLE_LABEL and plain(node.name).startswith("Okafor")
+         and title.casefold() in plain(node.name).casefold() for node in walk(frame)),
          "the focused bundled edition did not preview the citation and entry")
     key("space")
     wait(lambda: named(frame, f"Format, {edition}") and named(frame, expected)
@@ -647,6 +654,18 @@ def first_run(binary, zotero=False):
                      "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
+                # The last page offers basic online lookups, on from the first run, with what they send.
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-writing-title")), "Welcome did not reach Where you write")
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-online-line")), "Welcome's last page did not explain online lookups")
+                switch = wait(lambda: next((node for node in walk(welcome)
+                                            if node.getRoleName() in ("switch", "toggle button")
+                                            and plain(node.name) == say("settings-online-actions")), None),
+                              "Welcome's online lookups had no switch")
+                expected = environment.get("IBIS_TEST_PROFILE") != "1"
+                assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
+                print("Welcome's last page shows online lookups, on, with what they send.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
@@ -757,7 +776,7 @@ def x11_paste(binary):
                 wait(lambda: named(frame, group), "the Share references group is missing")
                 labels = [plain(node.name) for node in walk(frame)]
                 assert labels.index(say("picker-formatted-styles")) < labels.index(group) < labels.index("BibTeX")
-                open_format_control(wait(lambda: format_choice(frame, "BibTeX"), "BibTeX is absent"))
+                open_format_control(wait(lambda: format_choice(frame, "BibTeX"), "BibTeX is absent"), inside=True)
                 wait(lambda: named(frame, say("picker-native-copy-references"), pyatspi.ROLE_PUSH_BUTTON),
                      "the engine did not replace Paste with Copy References")
                 key("Return")

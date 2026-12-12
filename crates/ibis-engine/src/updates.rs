@@ -458,6 +458,7 @@ fn get(url: &str, limit_time: Duration) -> Result<ureq::http::Response<ureq::Bod
         if url.scheme() != "https" || !url.host_str().is_some_and(|host| HOSTS.contains(&host)) {
             return Err(Problem::Invalid("the address is not on GitHub"));
         }
+        crate::online::http::offline_in_tests(&url).map_err(|_| Problem::Unreachable)?;
         let response = agent
             .get(url.as_str())
             .config()
@@ -543,8 +544,12 @@ pub fn answer(
         _ => {}
     }
     let device = saved(owner)?;
-    let checks = device.update_checks.unwrap_or(true);
+    // A test profile checks only when a test asks.
+    let checks = device.update_checks.unwrap_or(!crate::settings::test_profile());
     let channel = device.update_channel.unwrap_or_else(built_channel);
+    if let Some(manager) = ibis_core::PACKAGER {
+        return Ok(managed(manager, checks, channel));
+    }
     let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), ibis_core::BUILD_STAMP) else {
         return Ok(result(&Memory::default(), None, false, false, checks, channel, None));
     };
@@ -633,6 +638,10 @@ fn result(
         UpdatesState::Ready => "settings-updates-ready",
     };
     let text = problem.map_or_else(|| say(id, &value), |problem| problem.text());
+    let menu_label = version
+        .as_deref()
+        .filter(|_| matches!(state, UpdatesState::Available | UpdatesState::Ready))
+        .map(|version| say("app-tray-update-ready", version));
     UpdatesResult {
         available,
         state,
@@ -648,6 +657,18 @@ fn result(
         restart,
         checks,
         channel,
+        managed_by: None,
+        menu_label,
+    }
+}
+
+/// A copy a package manager installed: it never checks GitHub or offers a
+/// download, and says what updates it instead.
+fn managed(manager: &str, checks: bool, channel: UpdateChannel) -> UpdatesResult {
+    UpdatesResult {
+        text: say("settings-updates-managed", manager),
+        managed_by: Some(manager.to_owned()),
+        ..result(&Memory::default(), None, false, false, checks, channel, None)
     }
 }
 
@@ -674,6 +695,15 @@ impl WithFile for UpdatesResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packaged_copy_names_its_package_manager_and_offers_nothing() {
+        let result = managed("Nix", true, UpdateChannel::Stable);
+        assert!(!result.available);
+        assert_eq!(result.managed_by.as_deref(), Some("Nix"));
+        assert!(result.text.contains("Nix"), "{}", result.text);
+        assert!(result.version.is_none() && result.file.is_none() && result.notes.is_none());
+    }
 
     fn release(body: &[u8], package: Package) -> Release {
         Release {
@@ -859,6 +889,14 @@ mod tests {
             state(&memory(Some(found.clone()), None), Some(found.build), false).0,
             UpdatesState::Checked
         );
+        // The tray offers the newer version only while one waits.
+        let offered =
+            |memory: &Memory| result(memory, Some(1), true, false, true, UpdateChannel::Stable, None).menu_label;
+        assert_eq!(
+            offered(&memory(Some(found.clone()), None)).as_deref(),
+            Some("Update to Ibis 0.4.1…")
+        );
+        assert_eq!(offered(&memory(None, None)), None);
         let folder = tempfile::tempdir().unwrap();
         remember(folder.path(), &memory(Some(found), None)).unwrap();
         assert_eq!(remembered(folder.path()).release.unwrap().version, "0.4.1");

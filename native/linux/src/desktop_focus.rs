@@ -20,6 +20,8 @@ use x11rb::{
 };
 use zbus::{Address, Connection, MatchRule, MessageStream, message::Type};
 
+const MUTTER_X11_FRAMES: &str = "mutter-x11-frames";
+
 /// What a paste attempt did: keys sent, nothing sent and why, or keys sent in part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paste {
@@ -42,6 +44,8 @@ pub struct App {
 enum Target {
     X11(u32),
     Wayland(String, String),
+    /// Hyprland's address for the window, from its own socket.
+    Hyprland(String),
 }
 
 #[derive(Default)]
@@ -104,12 +108,22 @@ impl Focus {
                         .is_none_or(|surface| *target != surface.xid() as u32)
                 })
                 .map_or((None, None), |(target, pid)| (Some(Target::X11(target)), pid))
+        } else if crate::hyprland::running() {
+            crate::hyprland::active()
+                .filter(|front| front.pid != Some(std::process::id()))
+                .map_or((None, None), |front| (Some(Target::Hyprland(front.address)), front.pid))
         } else {
             let target = self.wayland.borrow().clone();
             let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
             (target, pid)
         };
-        self.app.replace(pid.filter(|pid| *pid != std::process::id()).and_then(app_of));
+        let app = pid.filter(|pid| *pid != std::process::id()).and_then(app_of);
+        let app = match app {
+            // AT-SPI can report Mutter's frame process for an XWayland window.
+            Some(app) if matches!(target, Some(Target::Wayland(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
+            app => app,
+        };
+        self.app.replace(app);
         self.target.replace(target);
     }
 
@@ -163,6 +177,24 @@ impl Focus {
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
+            Some(Target::Hyprland(address)) => {
+                if crate::hyprland::typist().is_none() {
+                    return Paste::Refused(CopyReason::PasteUnavailable);
+                }
+                // Hyprland gives focus back once the picker is gone.
+                while still_hidden() && Instant::now() < until {
+                    if crate::hyprland::active().is_some_and(|front| front.address == address) {
+                        let sent = gtk::gio::spawn_blocking(crate::hyprland::paste).await;
+                        return if sent.unwrap_or(false) {
+                            Paste::Sent
+                        } else {
+                            Paste::Refused(CopyReason::PasteUnavailable)
+                        };
+                    }
+                    glib::timeout_future(std::time::Duration::from_millis(15)).await;
+                }
+                Paste::Refused(CopyReason::TargetChanged)
+            }
             None => Paste::Refused(CopyReason::NoTarget),
         }
     }
@@ -194,6 +226,35 @@ fn current_x11(connection: &RustConnection) -> Option<u32> {
     (focus > 1 && !connection.setup().roots.iter().any(|screen| screen.root == focus)).then_some(focus)
 }
 
+fn app_xwayland() -> Option<App> {
+    // Mutter owns the X11 frames. The root property identifies the active client window.
+    let (connection, screen) = RustConnection::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let atom = connection
+        .intern_atom(true, b"_NET_ACTIVE_WINDOW")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let reply = connection
+        .get_property(false, root, atom, xproto::AtomEnum::WINDOW, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let pid = pid_x11(&connection, active_x11_window(&reply)?)?;
+    if pid == std::process::id() {
+        return None;
+    }
+    app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
+}
+
+fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
+    if reply.type_ != u32::from(xproto::AtomEnum::WINDOW) || reply.value_len != 1 || reply.bytes_after != 0 {
+        return None;
+    }
+    reply.value32()?.next().filter(|window| *window != x11rb::NONE)
+}
+
 /// The process the X server says owns a window, local clients only.
 fn pid_x11(connection: &RustConnection, window: u32) -> Option<u32> {
     x11rb::connection::RequestConnection::extension_information(connection, res::X11_EXTENSION_NAME).ok()??;
@@ -209,44 +270,6 @@ fn pid_x11(connection: &RustConnection, window: u32) -> Option<u32> {
         .and_then(|id| id.value.first().copied())
 }
 
-/// Programs that name no app: an interpreter, a sandbox or bus proxy, a
-/// compatibility layer, or the desktop itself (a shell or window manager
-/// holding focus).
-fn names_no_app(program: &str) -> bool {
-    const HOSTS: &[&str] = &[
-        "bash",
-        "bwrap",
-        "dash",
-        "dotnet",
-        "gjs",
-        "gjs-console",
-        "java",
-        "mono",
-        "node",
-        "perl",
-        "ruby",
-        "sh",
-        "wine",
-        "wine64",
-        "wine-preloader",
-        "wine64-preloader",
-        "xdg-dbus-proxy",
-        "zsh",
-        "gnome-shell",
-        "kwin_wayland",
-        "kwin_x11",
-        "marco",
-        "metacity",
-        "muffin",
-        "mutter",
-        "openbox",
-        "plasmashell",
-        "xfdesktop",
-        "xfwm4",
-    ];
-    HOSTS.contains(&program) || ["python", "electron", "qemu"].iter().any(|host| program.starts_with(host))
-}
-
 fn app_of(pid: u32) -> Option<App> {
     let process = std::path::PathBuf::from(format!("/proc/{pid}"));
     let flatpak = std::fs::read_to_string(process.join("root/.flatpak-info"))
@@ -256,11 +279,15 @@ fn app_of(pid: u32) -> Option<App> {
         Some(id) => id,
         None => {
             let program = std::fs::read_link(process.join("exe")).ok()?;
-            let program = program.file_name()?.to_str()?.trim_end_matches(" (deleted)").to_owned();
-            if names_no_app(&program) {
-                return None;
-            }
-            program
+            let arguments: Vec<String> = std::fs::read(process.join("cmdline"))
+                .ok()
+                .map(|line| {
+                    line.split(|byte| *byte == 0)
+                        .map(|argument| String::from_utf8_lossy(argument).into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            ibis_core::destination::linux_program(program.file_name()?.to_str()?, &arguments)?
         }
     };
     (!id.is_empty() && !id.chars().any(char::is_control)).then(|| App {
@@ -417,4 +444,35 @@ async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Re
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_x11_window_requires_a_single_window_id() {
+        let mut reply = xproto::GetPropertyReply {
+            format: 32,
+            sequence: 0,
+            length: 1,
+            type_: xproto::AtomEnum::WINDOW.into(),
+            bytes_after: 0,
+            value_len: 1,
+            value: 42u32.to_ne_bytes().to_vec(),
+        };
+        assert_eq!(active_x11_window(&reply), Some(42));
+
+        reply.bytes_after = 4;
+        assert_eq!(active_x11_window(&reply), None);
+        reply.bytes_after = 0;
+        reply.type_ = xproto::AtomEnum::CARDINAL.into();
+        assert_eq!(active_x11_window(&reply), None);
+        reply.type_ = xproto::AtomEnum::WINDOW.into();
+        reply.format = 8;
+        assert_eq!(active_x11_window(&reply), None);
+        reply.format = 32;
+        reply.value = x11rb::NONE.to_ne_bytes().to_vec();
+        assert_eq!(active_x11_window(&reply), None);
+    }
 }

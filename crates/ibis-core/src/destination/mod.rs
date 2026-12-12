@@ -243,6 +243,82 @@ pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
 }
 
+/// The app ID of a Linux process that is not a Flatpak, from its program's
+/// file name and its arguments (`/proc/PID/exe` and `cmdline`), or nothing
+/// when the program names no app.
+///
+/// Nix runs most programs through wrappers, so the program is often
+/// `.thunderbird-wrapped`; the name inside is the app's. An Electron app
+/// Nix builds runs as `electron` with the app's own folder as an argument,
+/// such as `/nix/store/…-obsidian-1.9/share/obsidian/app.asar`.
+pub fn linux_program(program: &str, arguments: &[String]) -> Option<String> {
+    let mut name = program.trim_end_matches(" (deleted)");
+    while let Some(inner) = name.strip_prefix('.').and_then(|inner| inner.strip_suffix("-wrapped")) {
+        name = inner;
+    }
+    if name.starts_with("electron") {
+        return arguments.iter().skip(1).find_map(|argument| electron_app(argument));
+    }
+    (!name.is_empty() && !names_no_app(name)).then(|| name.to_owned())
+}
+
+/// The app an Electron argument's folder names: the folder after `share`
+/// in a package (`share/obsidian/app.asar`, `share/logseq/resources/app`),
+/// or the one holding `resources` in a vendor's own folder.
+fn electron_app(argument: &str) -> Option<String> {
+    if !argument.starts_with('/') || !(argument.ends_with(".asar") || argument.ends_with("/resources/app")) {
+        return None;
+    }
+    let parts: Vec<&str> = argument.split('/').filter(|part| !part.is_empty()).collect();
+    let after_share = parts.windows(2).find(|pair| pair[0] == "share").map(|pair| pair[1]);
+    let before_resources = parts.windows(2).find(|pair| pair[1] == "resources").map(|pair| pair[0]);
+    after_share
+        .or(before_resources)
+        .filter(|name| !name.ends_with(".asar") && !names_no_app(name))
+        .map(str::to_ascii_lowercase)
+}
+
+/// Programs that name no app: an interpreter, a sandbox or bus proxy, a
+/// compatibility layer, or the desktop itself (a shell or window manager
+/// holding focus).
+fn names_no_app(program: &str) -> bool {
+    const HOSTS: &[&str] = &[
+        "bash",
+        "bwrap",
+        "dash",
+        "dotnet",
+        "gjs",
+        "gjs-console",
+        "java",
+        "mono",
+        "node",
+        "perl",
+        "ruby",
+        "sh",
+        "wine",
+        "wine64",
+        "wine-preloader",
+        "wine64-preloader",
+        "xdg-dbus-proxy",
+        "zsh",
+        "gnome-shell",
+        "kwin_wayland",
+        "kwin_x11",
+        "marco",
+        "metacity",
+        "muffin",
+        "mutter",
+        "openbox",
+        "plasmashell",
+        "xfdesktop",
+        "xfwm4",
+    ];
+    HOSTS.contains(&program)
+        || ["python", "electron", "qemu"]
+            .iter()
+            .any(|host| program.starts_with(host))
+}
+
 /// Zotero's default action finds a reference. An explicit citation copy must
 /// remain copied, including when an older app rule approved automatic paste.
 pub fn finds_in_app(app: &AppId) -> bool {

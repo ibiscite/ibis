@@ -346,8 +346,9 @@ impl PickerSession {
         };
         let cancel = Cancellation::default();
         let effect = match action {
-            OpenFlagged => PickerRowEffect::Open {
+            OpenFlagged => PickerEffect::Open {
                 uri: flagged.ok_or(ErrorCode::NotFound)?,
+                page: None,
             },
             // Zotero's reader is its own action; this one is the system's PDF app.
             OpenPdf | RevealPdf | CopyPdfPath | SavePdfCopy if zotero || action != OpenPdf => {
@@ -369,25 +370,31 @@ impl PickerSession {
                         .map_err(|()| EngineError::from(ErrorCode::NotFound))
                 };
                 match action {
-                    RevealPdf => PickerRowEffect::Reveal { uri: uri()? },
-                    CopyPdfPath => PickerRowEffect::Copy {
+                    RevealPdf => PickerEffect::Reveal { uri: uri()? },
+                    CopyPdfPath => PickerEffect::Copy {
                         text: path.to_str().ok_or(ErrorCode::NotFound)?.to_owned(),
                     },
-                    SavePdfCopy => PickerRowEffect::SaveCopy {
+                    SavePdfCopy => PickerEffect::SaveCopy {
                         item: item.clone(),
                         name: crate::service::reference_file_name(record, &path),
                     },
-                    _ => PickerRowEffect::Open { uri: uri()? },
+                    _ => PickerEffect::Open {
+                        uri: uri()?,
+                        page: None,
+                    },
                 }
             }
-            OpenPdfInZotero => PickerRowEffect::Open {
-                uri: super::palette::pdf_link(engine, item, true, None, &cancel)?,
+            OpenPdfInZotero => PickerEffect::Open {
+                uri: super::palette::pdf_link(engine, item, true, None, &cancel)?.0,
+                page: None,
             },
-            OpenLink => PickerRowEffect::Open {
+            OpenLink => PickerEffect::Open {
                 uri: link(record).ok_or(ErrorCode::NotFound)?,
+                page: None,
             },
-            ShowInBibdesk => PickerRowEffect::Open {
+            ShowInBibdesk => PickerEffect::Open {
                 uri: bibdesk_link(row.citation_key.as_deref().ok_or(ErrorCode::NotFound)?),
+                page: None,
             },
             QuickLookPdf => {
                 let uris = engine.reference_pdfs(item, Reach::Read, &cancel)?;
@@ -400,10 +407,10 @@ impl PickerSession {
                     self.set_remark(crate::catalogue::say(self.language, "picker-row-no-local-pdf", &[]));
                     return Ok(self.state(engine));
                 }
-                PickerRowEffect::QuickLook { uris }
+                PickerEffect::QuickLook { uris }
             }
-            OpenPdf | OpenAtPage => PickerRowEffect::Open {
-                uri: super::palette::pdf_link(
+            OpenPdf | OpenAtPage => {
+                let (uri, page) = super::palette::pdf_link(
                     engine,
                     item,
                     zotero,
@@ -413,15 +420,17 @@ impl PickerSession {
                         None
                     },
                     &cancel,
-                )?,
-            },
+                )?;
+                PickerEffect::Open { uri, page }
+            }
             RevealInZotero => {
                 let request = ZoteroLinkRequest {
                     item: ItemSelector::Id(item.clone()),
                     target: ZoteroLinkTarget::Reveal {},
                 };
-                PickerRowEffect::Open {
+                PickerEffect::Open {
                     uri: engine.zotero_link(&request, &cancel)?.value.uri,
+                    page: None,
                 }
             }
             _ => {
@@ -469,11 +478,11 @@ impl PickerSession {
                     }
                 }
                 .ok_or(ErrorCode::NotFound)?;
-                PickerRowEffect::Copy { text }
+                PickerEffect::Copy { text }
             }
         };
         let mut state = self.state(engine);
-        state.row_effect = Some(effect);
+        state.effect = Some(effect);
         Ok(state)
     }
 

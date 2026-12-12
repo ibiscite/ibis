@@ -1,0 +1,39 @@
+name: Nix
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Nix packages and NixOS machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        with:
+          enable_kvm: true
+      - name: Build both packages and run the NixOS machine
+        run: nix flake check -L
+      - name: Keep the machine's screenshot
+        if: always()
+        run: |
+          nix build -L .#checks.x86_64-linux.nixos --out-link nixos-check || true
+          mkdir -p shots && cp nixos-check/*.png shots/ 2>/dev/null || true
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nixos-screenshot
+          path: shots
+          if-no-files-found: ignore

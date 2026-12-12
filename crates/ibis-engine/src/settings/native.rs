@@ -159,6 +159,10 @@ pub fn change_settings(
             set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, opened, |portable| {
                 let _ = set_preference(portable, key, &value);
+                // A choice someone made stays theirs if the default ever changes.
+                if key == Preference::OnlineActions {
+                    portable.online_actions = Some(portable.online_actions());
+                }
                 // Turning Online actions on brings the basic lookups with it the
                 // first time; the other services wait for their own switch.
                 if key == Preference::OnlineActions && portable.online_actions() && portable.online_services.is_empty()
@@ -188,7 +192,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAiOutputs { app, enabled } => {
@@ -202,7 +206,7 @@ pub fn change_settings(
                     grants.outputs = enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetProjectAppend { name, enabled } => {
@@ -220,7 +224,7 @@ pub fn change_settings(
                     settings.device.ai_grants.entry(app).or_default().adding_denied = !enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAttachmentText { app, library, grant } => {
@@ -229,10 +233,27 @@ pub fn change_settings(
         }
         SettingsChangeRequest::SetOnlineService { service, on } => {
             return change(owner, opened, |portable| {
+                portable.settle_online();
                 if on {
                     portable.online_services.insert(service);
                 } else {
                     portable.online_services.remove(&service);
+                }
+                Ok(())
+            });
+        }
+        SettingsChangeRequest::UseRecommended { on } => {
+            return change(owner, opened, |portable| {
+                for key in declaration::RECOMMENDED_ON {
+                    let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
+                }
+                // A choice made here stays the person's, as on the switch itself.
+                portable.online_actions = Some(on);
+                if on {
+                    for key in declaration::RECOMMENDED_OFF {
+                        let _ = set_preference(portable, key, &PreferenceValue::Switch(false));
+                    }
+                    portable.online_services = OnlineService::LOOKUP.into_iter().collect();
                 }
                 Ok(())
             });
@@ -253,7 +274,7 @@ pub fn change_settings(
                     settings.device.ai_log_queries = enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ClearAiActivity { app } => {
@@ -266,7 +287,7 @@ pub fn change_settings(
                     settings.device.pause_ai = paused;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ClearHistory {} => return read_settings(SettingsReadRequest::Read {}, owner, opened),
@@ -287,9 +308,9 @@ pub fn change_settings(
             let (saved, ()) = owner
                 .change(|settings| {
                     settings.device.kept_bib = file;
-                    Ok(())
+                    Ok::<_, SettingsError>(())
                 })
-                .map_err(|problem: SettingsError| problem.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::InstallCli { directory } => {
@@ -333,6 +354,8 @@ pub fn change_settings(
             return change(owner, opened, |portable| {
                 if let Some(format) = format {
                     portable.key_output = Some(format.into());
+                    // Someone who cites by key sees each row's key, unless they chose otherwise.
+                    portable.row_citekey.get_or_insert(true);
                 }
                 Ok(())
             });
@@ -369,7 +392,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ForgetApp { app } => {
@@ -388,7 +411,7 @@ pub fn change_settings(
                     settings.forget_app_output(&app);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroProfile { profile } => {
@@ -402,7 +425,7 @@ pub fn change_settings(
                     settings.device.zotero_profile = profile;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroBetterBibtex { enabled } => {
@@ -411,7 +434,7 @@ pub fn change_settings(
                     settings.device.zotero_better_bibtex = (!enabled).then_some(enabled);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetOutsideFiles { enabled } => {
@@ -420,7 +443,7 @@ pub fn change_settings(
                     settings.device.attachment_text_outside_library = enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroLibrary { group, include } => {
@@ -494,7 +517,7 @@ pub fn change_settings(
                     }
                     Ok(None)
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.key_refusal = refusal.map(key_refusal);
             return Ok(reply);
@@ -513,7 +536,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|problem| problem.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAppDelivery { app, choice } => {
@@ -533,7 +556,7 @@ pub fn change_settings(
             return Ok(result(saved, owner.path(), opened));
         }
         SettingsChangeRequest::ResetAll {} => {
-            let (saved, token) = owner.reset_all().map_err(|problem| problem.code())?;
+            let (saved, token) = owner.reset_all().map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.reset_undo = token.map(|token| SettingsUndo {
                 token,
@@ -544,7 +567,7 @@ pub fn change_settings(
             return Ok(reply);
         }
         SettingsChangeRequest::UndoReset { token } => {
-            let saved = owner.undo_reset(token).map_err(|problem| problem.code())?;
+            let saved = owner.undo_reset(token).map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetBackupFolder { folder } => {
@@ -563,7 +586,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.backup_folder = folder_state(&saved);
             return Ok(reply);
@@ -593,7 +616,7 @@ pub fn change_settings(
                     settings.device.backup_seen.clone_from(&origin);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.backup_folder = folder_state(&saved);
             reply.reset_undo = owner
@@ -680,7 +703,7 @@ pub fn change_settings(
             portable.library = Some(library.clone());
             Ok(())
         })
-        .map_err(|problem| problem.code())?;
+        .map_err(EngineError::from)?;
     Ok(with_undo(result(&saved, owner.path(), Some(&opened)), token, message))
 }
 
@@ -701,7 +724,7 @@ fn change(
 ) -> Result<SettingsResult, EngineError> {
     let (saved, ()) = owner
         .change(|settings| change(&mut settings.portable))
-        .map_err(|problem| problem.code())?;
+        .map_err(EngineError::from)?;
     if !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
     }
@@ -949,7 +972,7 @@ fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> R
             }
             Ok::<_, SettingsError>(())
         })
-        .map_err(|error| error.code())?;
+        .map_err(EngineError::from)?;
     Ok(with_undo(result(&saved, owner.path(), opened), token, message))
 }
 
@@ -1003,7 +1026,7 @@ fn reset_one(owner: &Owner, opened: Option<&Opened>, id: SettingsRowId) -> Resul
             reset_row(&mut settings.portable, &mut settings.device, row);
             Ok::<_, SettingsError>(())
         })
-        .map_err(|error| error.code())?;
+        .map_err(EngineError::from)?;
     Ok(result(&saved, owner.path(), opened))
 }
 
@@ -1084,6 +1107,31 @@ pub fn settings_backup(
             &[],
         ),
     })
+}
+
+/// Whether the recommended settings hold as the bundle sets them.
+fn recommended(portable: &Portable, preferences: &Preferences) -> SettingsRecommendedState {
+    let switch = |key| preferences.value(key) == PreferenceValue::Switch(true);
+    let lookups: std::collections::BTreeSet<_> = OnlineService::LOOKUP.into_iter().collect();
+    let state = if declaration::RECOMMENDED_ON.into_iter().all(switch)
+        && !declaration::RECOMMENDED_OFF.into_iter().any(switch)
+        && portable.online_services() == lookups
+    {
+        RecommendedState::On
+    } else if !declaration::RECOMMENDED_ON.into_iter().any(switch) {
+        RecommendedState::Off
+    } else {
+        RecommendedState::Customised
+    };
+    let word = match state {
+        RecommendedState::On => "settings-state-on",
+        RecommendedState::Customised => "settings-state-customised",
+        RecommendedState::Off => "settings-state-off",
+    };
+    SettingsRecommendedState {
+        state,
+        text: crate::catalogue::say(None, word, &[]),
+    }
 }
 
 /// The state words of the rows that open a page of their own.
@@ -1210,8 +1258,9 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         zotero_presence: None,
         previous_nightly_zotero: None,
         found_libraries: None,
-        online_services: portable.online_services.iter().copied().collect(),
+        online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(&preferences, editor_on, settings.device.pause_ai),
+        recommended: recommended(portable, &preferences),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1403,6 +1452,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
                 return change(owner, None, |portable| {
+                    portable.settle_online();
                     portable.online_services = services;
                     Ok(())
                 })
@@ -1524,7 +1574,7 @@ fn change_device(owner: &Owner, edit: impl FnOnce(&mut Settings)) -> Result<(), 
             Ok::<_, SettingsError>(())
         })
         .map(drop)
-        .map_err(|error| error.code().into())
+        .map_err(EngineError::from)
 }
 
 /// An email address as Unpaywall takes it: one `@`, no spaces or controls.
@@ -1570,7 +1620,7 @@ fn attachment_key(key: &str) -> Option<(&str, &str)> {
 /// The settings file for its editor, written first if it is not there yet.
 /// A file Ibis cannot read is named too, with what is wrong, so it can be mended.
 pub fn settings_file(owner: &Owner) -> Result<SettingsFile, EngineError> {
-    owner.ensure_file().map_err(|problem| problem.code())?;
+    owner.ensure_file().map_err(EngineError::from)?;
     let loaded = owner.read();
     let note = match loaded.cites() {
         Ok(settings) => sync_copies_note(owner.path()).or_else(|| unknown_note(settings)),
@@ -1758,7 +1808,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_place_that_takes_keys_sets_the_key_format_and_nothing_else() {
+    fn the_first_place_that_takes_keys_sets_the_key_format_and_shows_keys() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let choose = |places: &[WritingPlace]| {
@@ -1775,10 +1825,12 @@ mod tests {
             (saved.portable.key_output, saved.portable.output)
         };
         assert_eq!(choose(&[WritingPlace::Word, WritingPlace::Anywhere]), (None, None));
+        assert!(!owner.read().settings.portable.row_citekey());
         assert_eq!(
             choose(&[WritingPlace::Word, WritingPlace::Latex, WritingPlace::Markdown]),
             (Some("cite".into()), None)
         );
+        assert!(owner.read().settings.portable.row_citekey());
         assert_eq!(choose(&[WritingPlace::Markdown]), (Some("pandoc".into()), None));
         // Choosing again with no key place keeps the format already set.
         assert_eq!(choose(&[WritingPlace::GoogleDocs]), (Some("pandoc".into()), None));
@@ -2029,13 +2081,13 @@ mod tests {
             on: true,
         })
         .unwrap();
-        assert_eq!(saved.online_services, [OnlineService::Unpaywall]);
+        // The basic lookups a new profile has stay on beside it.
+        let mut expected: Vec<_> = OnlineService::LOOKUP.into();
+        expected.push(OnlineService::Unpaywall);
+        assert_eq!(saved.online_services, expected);
         assert_eq!(saved.unpaywall_email.as_deref(), Some("reader@example.org"));
         let settings = owner.read().cites().unwrap().clone();
-        assert!(
-            !settings.portable.online_service(OnlineService::Unpaywall),
-            "needs Online actions"
-        );
+        assert!(settings.portable.online_service(OnlineService::Unpaywall));
         let backup = super::super::backup::export(&settings, "0.0.0").unwrap();
         assert!(
             !backup.contains("reader@example.org") && !backup.contains("unpaywall"),
@@ -2059,7 +2111,46 @@ mod tests {
     }
 
     #[test]
+    fn the_recommended_settings_apply_clear_and_say_when_customised() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let change = |request| change_settings(request, &owner, None, |_| Ok(0)).unwrap();
+        let state = |result: SettingsResult| result.recommended.state;
+        // A new profile starts with the bundle as it is recommended.
+        assert_eq!(
+            state(change(SettingsChangeRequest::Set {
+                key: Preference::RowYear,
+                value: PreferenceValue::Switch(true),
+            })),
+            RecommendedState::On
+        );
+        let extra = change(SettingsChangeRequest::Set {
+            key: Preference::RowDoi,
+            value: PreferenceValue::Switch(true),
+        });
+        assert_eq!(state(extra), RecommendedState::Customised);
+        let cleared = change(SettingsChangeRequest::UseRecommended { on: false });
+        assert!(!cleared.preferences.online_actions && !cleared.preferences.learn_search);
+        assert_eq!(cleared.recommended.state, RecommendedState::Off);
+        assert_eq!(cleared.recommended.text, "Off");
+        let applied = change(SettingsChangeRequest::UseRecommended { on: true });
+        assert!(applied.preferences.online_actions && !applied.preferences.row_doi);
+        assert_eq!(applied.online_services, Vec::from(OnlineService::LOOKUP));
+        assert_eq!(applied.recommended.state, RecommendedState::On);
+        // The person's own choice stays theirs if the default ever changes.
+        assert_eq!(owner.read().settings.portable.online_actions, Some(true));
+    }
+
+    #[test]
     fn online_actions_bring_the_basic_lookups_the_first_time() {
+        // A new profile looks up references online; the extras wait for their switch.
+        let fresh = crate::settings::Portable::default();
+        assert!(
+            OnlineService::LOOKUP
+                .iter()
+                .all(|service| fresh.online_service(*service))
+        );
+        assert!(!fresh.online_service(OnlineService::Wayback) && !fresh.online_service(OnlineService::Orcid));
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let set = |on| {
@@ -2156,6 +2247,7 @@ mod tests {
                 | SettingsChangeRequest::SetProjectAppend { .. }
                 | SettingsChangeRequest::SetAiQueryLog { .. }
                 | SettingsChangeRequest::SetOnlineService { .. }
+                | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetUnpaywallEmail { .. }
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }

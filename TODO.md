@@ -16,25 +16,42 @@ first three sections on every system. Build new parts the
 | Engine (shared core) | 91% | Relay hardening; one write result for every destination |
 | CLI and MCP | 80% | MCP setup checked in real AI apps |
 | Zotero and Better BibTeX | 78% | Edge cases on a real-shaped test profile (closed, no BBT, groups, large, changed keys) |
-| Mac app | 88% | Login switch and Obsidian Welcome rechecked; Swift tests run on the Mac |
-| Windows app | 63% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
-| Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
-| Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
+| Mac app | 90% | Login switch and Obsidian Welcome rechecked; Swift tests run on the Mac |
+| Windows app | 66% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
+| Linux app (GNOME) | 72% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
+| Word add-in | 75% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 75% | Missing citation with fix buttons (#2924, #2951); a pasted reference becomes its one work; Word handoff Keep/Restore and foreign-field flag (#2940); shared .bib cleanup is `bib check`/`fix`. Device checks left |
-| Settings | 94% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
+| Settings | 96% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
-| **Overall** | **74%** | |
+| **Overall** | **76%** | |
 
-_Updated 2026-12-11, 21:30 UTC, at the wrap-up._
+_Updated 2026-12-12, 01:15 UTC._
+
+## Finish list: what blocks the Nightly on all three systems
+
+The maintainer's direction (2026-12-12): converge and finish what exists, no
+new scope. Work top down; device lanes test one Nightly, not main.
+
+1. [ ] Main green: core hardening PR #2964 (Recommended settings, Open at Page, one Word Undo, offline test engines) and the Linux check fix #2982.
+2. [ ] Ship a Nightly on Mac, Windows and Linux from that main (by hand, `release.yml`); the Windows package check no longer calls the deleted probe.
+3. [ ] Device pass on the Nightly, release test sections 1 to 3 ([docs/release-test.md](docs/release-test.md)):
+   - Mac: Word pane bibliography takes 2 Undos and keeps its hanging indent; Open at Page shows the cited page in Ibis's reader; Welcome's last page fits; Update Citations, Insert Bibliography and Restyle from the picker.
+   - Windows: one Undo per citation and per bibliography in real Word; Welcome's Open at Login switch and page dots; Open at Page in Edge, Acrobat or SumatraPDF; the five tests failing on the Predator (below).
+   - Ubuntu: sections 1 to 3 from scratch on GNOME 50; Open at Page in Papers.
+4. [ ] Fix what the pass finds (device-lane bugs go to Sol on that machine), then update this scoreboard and the per-system table.
+
+After the Nightly, the rest of the layers plan, each a small PR on all three systems. Done in #2993: one test-profile switch (`IBIS_TEST_PROFILE`), one effect type for row menus and the palette, Tab-to-add decided in the core. Left: Welcome as declared pages (with the design thread), the Word placement decision in the core, library opening that never blocks (revision-tagged).
+
+Deferred work (languages, signing, website, Google Docs, PDF reader, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
 
 ## Pending at the wrap-up (2026-12-11)
 
 Unfinished or unchecked when work stopped. First things first.
 
-- [ ] **Word for Mac loses the Ibis buttons (urgent, the maintainer's real Word).** Word keeps add-in commands by id and version, so a changed manifest under 0.4.2.0 lost the Home button and the References tab. Since #2938 the version's last part follows the content, `word status --json` lists every place Word, PowerPoint and Excel keep a copy, and the app replaces an older or unreadable copy itself, logging each step (`log show --predicate 'subsystem == "org.ibiscite.ibis" AND category == "word"'`). On the maintainer's Mac, macOS App Data protection silently refuses the write for both the CLI and the ad-hoc signed app (no prompt), so Settings > Word says "Word needs the add-in refreshed" with Show Files. Two fixes: allow Ibis under System Settings > Privacy & Security > App Management, or copy the new manifest over each `wef/ibis-word.xml` by hand; then restart Word. Developer ID signing (maintainer) may change this. Check: the Settings > Word message shows, either fix brings back both buttons without Developer Add-ins; else read the log.
+- [ ] **Word for Mac loses the Ibis buttons (the maintainer's real Word).** Two causes. (1) macOS App Data protection silently refuses Ibis (CLI and ad-hoc signed app) writing Word's `wef/ibis-word.xml`; App Management does not help, only Full Disk Access or Finder does. Settings > Word now says "Word needs the add-in refreshed", and Show Files reveals a ready-named `ibis-word.xml` and the old copy to drag over; Repair fails with the same Finder step. Developer ID signing (maintainer) may change this. (2) Word keeps a sideloaded add-in for one session only (office-js #6973): after a restart, open Ibis once from Add-ins > Developer Add-ins (Settings > Word and docs/compatibility.md say so). Lasting fix: Office Store or centralized deployment, after 1.0. Check: the Finder drag brings the buttons back.
 - [ ] Recheck on the Mac after #2938: Tab adds and clears the search; Escape clears the search, then the basket, then hides; the pane's "try that again" after Ibis restarts; Repair (Remove last, with the maintainer, then Set Up in Settings > Word to trust the certificate again).
-- [ ] Recheck on the Mac: Repair said done (exit 0) while Word stayed broken, because macOS let the CLI see Word's copy but not read it. An unreadable copy now counts as needing repair, so Repair sets up again and either replaces it or fails (exit 1) naming App Management and the copy by hand.
+- [ ] Recheck on the Mac: Repair said done (exit 0) while Word stayed broken, because macOS let the CLI see Word's copy but not read it. An unreadable copy now counts as needing repair, so Repair sets up again and either replaces it or fails (exit 1) with the Finder step.
 - [ ] The login notice: one Return in 13 missed while "Open Ibis at login?" showed. #2946 shows offers only before typing; recheck that the miss is gone.
 - [ ] Bibliography heading from the picker and `ibis word bibliography` (COM on Windows, AppleScript on Mac), as the pane does since #2944: written on the branch after #2938 as a draft PR; needs real Word on both before it merges.
 - [ ] Word pane in real Word after #2938: the first click after typing in the document, and "Loading." after Insert Bibliography.
@@ -45,6 +62,7 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
+- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste with wtype into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
 
 ## 0. Tooling (make every change faster and safer)
 
@@ -66,6 +84,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
 - [ ] Trim app leftovers: the Mac review-state harness, old experiments mixed with new code.
+  - The Mac `LibraryEngine` passage reader (`attachments`, `find`, `preview`, `quote(match)`, `LibraryAttachmentText` and its `library-window-pdf-*` words) is reached only by `LibraryEvidenceTests`; the Library window that drew it is gone, so no system shows a PDF's text status. Move that test's fingerprint and replaced-PDF checks to an engine test, then delete the Swift reader and the words.
 - [x] One dev command on every machine (`scripts/dev.sh build|run|shots`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
 - [ ] Each app builds from a clean checkout on its OS with one command, and runs one hands-on journey: open the picker, search, cite into a text editor and Word, open Settings.
 

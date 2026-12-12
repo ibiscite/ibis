@@ -65,7 +65,7 @@ def main():
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
         if args.bibliography:
             subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],

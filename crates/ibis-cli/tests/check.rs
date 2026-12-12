@@ -92,7 +92,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert_eq!(
         stdout,
-        "3:46\tatlas2026\tThe quotation is not on the cited page; it is on 2\n\
+        "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
          5:49\tghost\tNo open library has this key\n\
@@ -192,7 +192,7 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
     project.write("draft.typ", "Lee finds \"a brass lantern\" @atlas2026[p. 1].\n");
     let (status, stdout, _) = project.run(&["check", "draft.typ", "--quotes"]);
     assert_eq!(status, 1);
-    assert!(stdout.contains("not on the cited page; it is on 2"), "{stdout}");
+    assert!(stdout.contains("isn’t on the cited page; it is on 2"), "{stdout}");
     project.write("draft.tex", "\\nocite{*} See \\cite{atlas2026}.\n");
     let (status, stdout, _) = project.run(&["check", "draft.tex"]);
     assert_eq!(
@@ -204,4 +204,45 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
              \\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\n"
         )
     );
+}
+
+#[test]
+fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
+    let project = Project::new();
+    project.write(
+        "draft.tex",
+        "See \\cite{atlas2026} and \\cite{ghost}.\n\\bibliography{refs}\n",
+    );
+    let output = project
+        .home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .current_dir(project.home.path())
+        .args(["check", "draft.tex"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.starts_with("1:26\tghost\tNo open library has this key\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("atlas2026"), "{stdout}");
+}
+
+#[test]
+fn verify_reads_a_reference_list_named_by_its_file() {
+    let project = Project::new();
+    project.write(
+        "list.txt",
+        "Lee, A. (2026). An invented atlas.\nGhost, A. (2020). Nobody wrote this.\n",
+    );
+    let (status, stdout, stderr) = project.run(&["verify", "list.txt"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(stdout.contains("Found in the library (@atlas2026)"), "{stdout}");
+    assert!(stdout.contains("2 · Ghost"), "{stdout}");
+    std::fs::write(project.home.path().join("draft.docx"), b"PK\x03\x04\xff\xfe").unwrap();
+    let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
 }

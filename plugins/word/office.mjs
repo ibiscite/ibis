@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs";
+import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
 
 const HANGING = 36;
 
@@ -196,6 +196,13 @@ function style(range, run) {
 
 /** Replace a field's visible text with the edit's styled runs. */
 function write(field, edit) {
+  // The hanging indent goes on the field's paragraph before the text, so each
+  // entry's new paragraph takes it on and Word keeps the whole write as one Undo step.
+  const indent = (paragraph) => {
+    paragraph.leftIndent = HANGING;
+    paragraph.firstLineIndent = -HANGING;
+  };
+  if (edit.hanging_indent) indent(field.result.paragraphs.getFirst());
   let first = true;
   edit.paragraphs.forEach((runs, paragraph) => {
     runs.forEach((run, index) => {
@@ -208,11 +215,9 @@ function write(field, edit) {
   });
   if (first) field.result.insertText(editText(edit), "Replace");
   if (edit.hanging_indent) {
-    const paragraphs = field.result.paragraphs;
-    paragraphs.load("items");
-    return paragraphs;
+    indent(field.result.paragraphs.getFirst());
+    indent(field.result.paragraphs.getLast());
   }
-  return null;
 }
 
 /** Store the answer, writing each edit only into a field that still has the code it was read with. */
@@ -231,7 +236,6 @@ async function writeAll(context, found, snapshot, answer, replacements) {
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
   const changed = [];
-  const indents = [];
   for (const edit of answer.edits) {
     const replacement = newById.get(edit.id);
     if (replacement) {
@@ -251,24 +255,16 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     entry.field.code = edit.code;
     entry.field.showCodes = false;
     if (edit.code_only) continue;
-    const paragraphs = write(entry.field, edit);
-    if (paragraphs) indents.push(paragraphs);
+    write(entry.field, edit);
   }
   await context.sync();
-  for (const paragraphs of indents) {
-    for (const paragraph of paragraphs.items) {
-      paragraph.leftIndent = HANGING;
-      paragraph.firstLineIndent = -HANGING;
-    }
-  }
-  if (indents.length) await context.sync();
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
 
 function plan(found, clues, selected, notes) {
   const replacements = selected.map(({ index }) => {
     const clue = clues[index];
-    if (!clue) throw new Error("The document changed. Find Placeholders again.");
+    if (!clue) throw new WordActionError("actionCluesChanged");
     const newNote = notes && !clue.story.number;
     return {
       ...clue, id: `clue-${index}`, newNote, footnote: newNote || clue.story.kind === "n",
@@ -336,17 +332,28 @@ export async function placeholder(context, code, footnote, heading = null) {
   if (!footnote && code.includes("ZOTERO_BIBL")) {
     // The bibliography's hanging indent formats its whole paragraph, so it
     // gets a paragraph of its own after the one holding the cursor.
+    // Read everything first: Word makes one undo step per sync that changes
+    // the document, so the heading and the field go in together.
     let paragraph = selection.paragraphs.getFirst();
     paragraph.load("text,styleBuiltIn");
+    const before = paragraph.getPreviousOrNullObject();
+    before.load("isNullObject,text,styleBuiltIn");
+    const paragraphs = context.document.body.paragraphs;
+    if (heading) paragraphs.load("items/styleBuiltIn");
     await context.sync();
     const own = !paragraph.text.trim();
-    // A heading the person wrote just above the cursor stays the only one.
-    const headed = /^Heading[1-9]$/.test(paragraph.styleBuiltIn) || (own && await headingBefore(context, paragraph));
+    // A bibliography heading the person wrote at or just above the cursor
+    // stays the only one; any other heading, such as a last section's, does not count.
+    const titles = (one) => /^Heading[1-9]$/.test(one.styleBuiltIn) &&
+      one.text.trim().toLocaleLowerCase() === String(heading ?? "").trim().toLocaleLowerCase();
+    const headed = titles(paragraph) || (own && !before.isNullObject && titles(before));
+    // Text before the list's own paragraph gets a blank line above the heading.
+    const textBefore = !own || (!before.isNullObject && Boolean(before.text.trim()));
     if (!own) {
       paragraph = paragraph.insertParagraph("", "After");
       selection = paragraph.getRange("Start");
     }
-    if (heading && !headed) titled = await titleBibliography(context, paragraph, heading);
+    if (heading && !headed) titled = titleBibliography(paragraphs.items, paragraph, heading, textBefore);
   }
   let space = null;
   if (!footnote && !code.includes("ZOTERO_BIBL")) {
@@ -361,34 +368,22 @@ export async function placeholder(context, code, footnote, heading = null) {
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
-  if (at < 0) throw new Error("Word did not keep the new field.");
+  if (at < 0) throw new WordActionError("actionFieldMissing");
   return { id: found[at].id, made: { field, note, space, code, titled } };
-}
-
-async function headingBefore(context, paragraph) {
-  const before = paragraph.getPreviousOrNullObject();
-  before.load("isNullObject,styleBuiltIn");
-  await context.sync();
-  return !before.isNullObject && /^Heading[1-9]$/.test(before.styleBuiltIn);
 }
 
 /**
  * Put the bibliography's heading above its paragraph, at the level of the
  * document's own top sections, after a blank line when text comes before it.
- * Returns the paragraphs made, for `remove`.
+ * Returns the paragraphs made, for `remove`. Changes only: the caller syncs.
  */
-async function titleBibliography(context, paragraph, heading) {
-  const paragraphs = context.document.body.paragraphs;
-  paragraphs.load("items/styleBuiltIn");
-  const before = paragraph.getPreviousOrNullObject();
-  before.load("isNullObject,text");
-  await context.sync();
-  const levels = paragraphs.items.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
+function titleBibliography(existing, paragraph, heading, textBefore) {
+  const levels = existing.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
   const level = levels.length ? Math.min(...levels) : 1;
   const title = paragraph.insertParagraph(heading, "Before");
   title.styleBuiltIn = `Heading${level}`;
   const made = [title];
-  if (!before.isNullObject && before.text.trim()) {
+  if (textBefore) {
     const blank = title.insertParagraph("", "Before");
     blank.styleBuiltIn = "Normal";
     made.unshift(blank);
@@ -512,7 +507,7 @@ export function document(context) {
     async replaceClues(scan, selected, notes, format) {
       const current = await locateClues(context);
       const check = ({ revision }) => {
-        if (revision !== scan.revision) throw new Error("The document changed. Find Placeholders again.");
+        if (revision !== scan.revision) throw new WordActionError("actionCluesChanged");
       };
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
@@ -521,7 +516,7 @@ export function document(context) {
       check(now);
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
-        throw new Error("Ibis did not format every selected placeholder.");
+        throw new WordActionError("actionCluesNotFormatted");
       }
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },

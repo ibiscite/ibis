@@ -192,7 +192,7 @@ pub fn command() -> Command {
                 .global(true)
                 .value_name("VERSION")
                 .value_parser([ibis_core::contract::CONTRACT_VERSION.to_string()])
-                .help("The JSON contract version your client expects; one this Ibis does not speak is refused"),
+                .help("The JSON contract version your client expects; one this Ibis doesn’t speak is refused"),
         )
         .arg(file.clone());
     root = root.arg(
@@ -557,7 +557,7 @@ pub fn command() -> Command {
                             .arg(file("The .bib file to change"))
                             .arg(Arg::new("key-style").long("key-style").value_name("PATTERN")
                                 .value_parser(["author-year-word", "author-year-title", "author-title-year", "author-year", "author-colon-year"])
-                                .help("Rename keys that do not follow PATTERN, such as author-year-word (vale2024paper)"))
+                                .help("Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper)"))
                             .arg(Arg::new("document").long("document").value_name("MANUSCRIPT").action(ArgAction::Append)
                                 .value_parser(clap::value_parser!(PathBuf))
                                 .help("With --key-style, report which renamed keys this manuscript cites"))
@@ -697,6 +697,8 @@ pub fn command() -> Command {
                     "Each problem is named at its line and column: keys no library holds or holds twice,\n\
                      damaged citations and, with --set, keys the reference set lacks and records that changed\n\
                      since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
+                     With no library named, the .bib the manuscript names (\\bibliography, bibliography:, or\n\
+                     #bibliography) is the library.\n\n\
                      With --online, one named check runs against the manuscript's cited references (retractions,\n\
                      links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
                      and names suggest changes to a library and print a diff; nothing is written.\n\n\
@@ -741,7 +743,7 @@ pub fn command() -> Command {
                     .conflicts_with("document").help("With --online: check this one DOI, or link for links")),
             Method::Verify => subcommand
                 .about(about_line(method))
-                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
+                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list, or a text file that holds one. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
                     .help("Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only"))
                 .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
@@ -869,7 +871,7 @@ pub fn command() -> Command {
                         .long("offset")
                         .value_name("N")
                         .value_parser(clap::value_parser!(usize))
-                        .help("Start N bytes into the first page, or into the text when pages are not known"),
+                        .help("Start N bytes into the first page, or into the text when pages aren’t known"),
                 ),
             Method::FindIn => subcommand
                 .about("Find short passages of an attachment that hold some words")
@@ -890,7 +892,7 @@ pub fn command() -> Command {
                     .value_parser(clap::value_parser!(u32).range(1..))
                     .help("Choose a physical PDF page when the words appear on several pages"))
                 .arg(Arg::new("page").long("page").value_name("LABEL")
-                    .help("The printed page to cite when the PDF does not give one"))
+                    .help("The printed page to cite when the PDF doesn’t give one"))
                 .arg(Arg::new("style").long("style").value_name("STYLE")
                     .help("The CSL citation style (default: APA)")),
             Method::PageImage => subcommand
@@ -1109,7 +1111,7 @@ pub fn command() -> Command {
                     .long("app")
                     .value_name("PATH")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("The Ibis app to start when it is not running"),
+                    .help("The Ibis app to start when it isn’t running"),
             ),
         )
         .subcommand(
@@ -2160,7 +2162,19 @@ fn open_libraries_using(
     let mut personal = matches.get_flag("zotero");
     let sources = source_values::<String>(matches, "source");
     let mut web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
-    let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty() || !web.is_empty();
+    let mut named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty() || !web.is_empty();
+    // A manuscript checked with no library named is checked against the .bib
+    // it names itself, as LaTeX, Pandoc or Typst would build it.
+    if !named
+        && !matches.get_flag("app-libraries")
+        && let Some(own) = matches
+            .subcommand_matches("check")
+            .and_then(|check| check.get_one::<PathBuf>("document"))
+            .and_then(|document| ibis_engine::own_bibliography(document))
+    {
+        files.push(own);
+        named = true;
+    }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
     let asked = matches.get_flag("app-libraries");
@@ -2679,13 +2693,7 @@ fn run_method<R: BufRead>(
                 .map_err(|error| match error.reason {
                     Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
                         error,
-                        cli(
-                            "cli-style-unknown",
-                            &[(
-                                "style",
-                                &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                            )],
-                        ),
+                        unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                     ),
                     Some(ErrorReason::UnknownLocale) if writing.is_none() => Failure::explained(
                         error,
@@ -2865,6 +2873,22 @@ fn run_method<R: BufRead>(
         }
         Method::Verify => {
             let text = match args.get_one::<String>("text") {
+                // A file name reads that file: a reference list kept as text.
+                Some(name) if !name.contains('\n') && Path::new(name).is_file() => {
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(name)
+                        .and_then(|file| {
+                            file.take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
+                                .read_to_end(&mut bytes)
+                        })
+                        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+                    String::from_utf8(bytes).map_err(|_| {
+                        Failure::new(
+                            ErrorCode::BadInput,
+                            cli("cli-verify-not-text", &[("path", &human::field(name))]),
+                        )
+                    })?
+                }
                 Some(text) => text.clone(),
                 None => {
                     let mut text = String::new();
@@ -3007,13 +3031,7 @@ fn run_method<R: BufRead>(
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match error.reason {
                 Some(ErrorReason::UnknownStyle) => Failure::explained(
                     error,
-                    cli(
-                        "cli-style-unknown",
-                        &[(
-                            "style",
-                            &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                        )],
-                    ),
+                    unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                 ),
                 Some(ErrorReason::UnknownLocale) => Failure::explained(
                     error,
@@ -3689,6 +3707,19 @@ fn bib_dialect(args: &clap::ArgMatches) -> Option<&'static str> {
     }
 }
 
+/// An unknown style's message, naming up to three styles whose titles or ids hold
+/// the words typed ("chicago", "harvard"), so the next try can succeed.
+fn unknown_style(style: &str) -> String {
+    let choices = ibis_engine::outputs::close_styles(style, 3);
+    if choices.is_empty() {
+        return cli("cli-style-unknown", &[("style", &human::field(style))]);
+    }
+    cli(
+        "cli-style-unknown-close",
+        &[("style", &human::field(style)), ("choices", &choices.join(", "))],
+    )
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -3786,11 +3817,11 @@ mod tests {
         for (kind, expected) in [
             (
                 std::io::ErrorKind::StorageFull,
-                "ibis: the output could not be written because the disk is full; free some space and try again.\n",
+                "ibis: the output couldn’t be written because the disk is full; free some space and try again.\n",
             ),
             (
                 std::io::ErrorKind::PermissionDenied,
-                "ibis: the output could not be written; check where it is sent and try again.\n",
+                "ibis: the output couldn’t be written; check where it is sent and try again.\n",
             ),
             (std::io::ErrorKind::BrokenPipe, ""),
         ] {

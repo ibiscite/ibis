@@ -4,7 +4,8 @@ use gtk::{gio, glib};
 use crate::engine::action;
 use ibis_core::contract::picker::{
     PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatGroup, PickerFormatMenuRequest,
-    PickerFormatPreviewRequest, PickerFormatScope, PickerState, PickerWhyFormat, PickerWhyFormatRequest,
+    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormatScope, PickerState, PickerWhyFormat,
+    PickerWhyFormatRequest,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -18,25 +19,37 @@ pub enum Choice {
     Remember(PickerChangeFormatRequest),
 }
 
-/// The format popover (docs/design/layout.md): searchable, suggested and
-/// recent formats first, one "Remember for this app" choice, and never
-/// taller than the picker.
+/// The format chooser (docs/patterns.md): searchable, suggested and recent
+/// formats first, one "Remember for this app" choice. It opens inline in the
+/// picker's middle, as on the Mac and Windows: the list on the leading side,
+/// this citation's preview page beside it; the format button folds it away.
+type Toggled = Box<dyn Fn(bool)>;
+
 pub struct Selector {
-    pub button: gtk::MenuButton,
+    pub button: gtk::Button,
+    button_label: gtk::Label,
+    button_arrow: gtk::Image,
     action: gio::SimpleAction,
-    popover: gtk::Popover,
+    /// The inline chooser: the menu, or Why This Format in its place.
+    pub page: gtk::Stack,
     menu: gtk::Box,
+    open: Cell<bool>,
+    toggled: RefCell<Option<Toggled>>,
+    opened: RefCell<Option<Box<dyn Fn()>>>,
     why: gtk::Button,
     find: gtk::SearchEntry,
     remember: gtk::CheckButton,
     /// Set while the engine's state moves the Remember tick, so it sends nothing.
     syncing: Cell<bool>,
-    scrolled: gtk::ScrolledWindow,
     choices: gtk::Box,
     no_matches: gtk::Label,
     /// Share formats from the opening catalogue stay ineligible for Remember.
     once_only: RefCell<HashSet<String>>,
+    /// The preview page: the sentence with this citation, then the entry under its heading.
     preview: gtk::Label,
+    preview_title: gtk::Label,
+    entry_heading: gtk::Label,
+    entry: gtk::Label,
     highlighted: RefCell<Option<String>>,
     restore_focus: RefCell<Option<String>>,
     generation: Cell<u64>,
@@ -44,21 +57,40 @@ pub struct Selector {
     revision: Cell<u64>,
     scope: RefCell<Option<PickerFormatScope>>,
     format: RefCell<Option<String>>,
-    line_height: i32,
+}
+
+/// What the preview page shows for the highlighted format.
+pub struct Sample {
+    pub citation: String,
+    pub citation_label: String,
+    pub entry: Option<(String, String)>,
+    pub sample: Option<ibis_core::contract::picker::PickerFormatSample>,
+}
+
+impl Sample {
+    pub fn from_result(result: PickerFormatPreviewResult) -> Option<Self> {
+        let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let citation = result.citation?;
+        Some(Self {
+            citation: flat(&citation.text),
+            citation_label: citation.label,
+            entry: result.entry.map(|entry| (entry.label, entry.text)),
+            sample: result.sample,
+        })
+    }
 }
 
 impl Selector {
-    pub fn new(search: &gtk::Entry) -> Rc<Self> {
-        let button = gtk::MenuButton::builder()
-            .label(crate::word("picker-native-format"))
-            .direction(gtk::ArrowType::Up)
-            .sensitive(false)
-            .build();
+    pub fn new(_search: &gtk::Entry) -> Rc<Self> {
+        let button_label = gtk::Label::new(Some(&crate::word("picker-native-format")));
+        let button_arrow = gtk::Image::from_icon_name("pan-up-symbolic");
+        let face = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        face.append(&button_label);
+        face.append(&button_arrow);
+        let button = gtk::Button::builder().child(&face).sensitive(false).build();
         let action = gio::SimpleAction::new_stateful("choice", Some(glib::VariantTy::STRING), &"".to_variant());
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
-        button.insert_action_group("format", Some(&actions));
-        let (_, line_height) = search.create_pango_layout(Some("Mg")).pixel_size();
         let find = gtk::SearchEntry::builder()
             .placeholder_text(crate::word("palette-search-formats"))
             .hexpand(true)
@@ -72,22 +104,7 @@ impl Selector {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         top.append(&find);
         top.append(&why);
-        let preview = gtk::Label::builder()
-            .label(crate::word("picker-native-format-preview"))
-            .xalign(0.0)
-            .yalign(0.0)
-            .wrap(true)
-            .lines(2)
-            .height_request(2 * line_height)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .width_chars(32)
-            .max_width_chars(40)
-            .css_classes(["dim-label"])
-            .build();
-        let remember = gtk::CheckButton::builder()
-            .visible(false)
-            .css_classes(["ibis-menu-item"])
-            .build();
+        let remember = gtk::CheckButton::builder().visible(false).build();
         let choices = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.append(&choices);
@@ -101,41 +118,96 @@ impl Selector {
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&list)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_width(true)
-            .propagate_natural_height(true)
-            .max_content_height(7 * line_height)
+            .vexpand(true)
             .build();
-        let content = gtk::Box::builder()
+        let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
-            .width_request(320)
+            .hexpand(true)
+            .build();
+        column.append(&top);
+        column.append(&remember);
+        column.append(&scrolled);
+        // The preview page: the highlighted format's name, then a page with the sentence that cites and
+        // the entry under its heading, as the Mac and Windows draw it.
+        let page_label = |classes: &[&str]| {
+            gtk::Label::builder()
+                .xalign(0.0)
+                .yalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .selectable(false)
+                .css_classes(classes.to_vec())
+                .build()
+        };
+        let preview_title = page_label(&["heading"]);
+        preview_title.set_text(&crate::word("picker-native-format-preview"));
+        let preview = page_label(&["ibis-sample"]);
+        let entry_heading = page_label(&["ibis-sample", "ibis-sample-heading"]);
+        let entry = page_label(&["ibis-sample"]);
+        entry_heading.set_visible(false);
+        entry.set_visible(false);
+        let sheet = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .css_classes(["card", "ibis-sample-page"])
+            .build();
+        sheet.append(&preview);
+        sheet.append(&entry_heading);
+        sheet.append(&entry);
+        let paper = gtk::ScrolledWindow::builder()
+            .child(&sheet)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .vexpand(true)
+            .build();
+        let side = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .width_request(280)
+            .build();
+        side.append(&preview_title);
+        side.append(&paper);
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(16)
             .margin_top(8)
             .margin_bottom(8)
-            .margin_start(8)
-            .margin_end(8)
+            .margin_start(16)
+            .margin_end(16)
             .build();
-        content.append(&top);
-        content.append(&preview);
-        content.append(&remember);
-        content.append(&scrolled);
-        // Typing anywhere in the menu searches it.
+        content.append(&column);
+        content.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        content.append(&side);
+        content.insert_action_group("format", Some(&actions));
+        // Typing anywhere in the chooser searches it.
         find.set_key_capture_widget(Some(&content));
-        let popover = gtk::Popover::builder().child(&content).build();
-        button.set_popover(Some(&popover));
+        let page = gtk::Stack::builder()
+            .transition_type(gtk::StackTransitionType::None)
+            .vhomogeneous(false)
+            .build();
+        page.add_named(&content, Some("menu"));
         let selector = Rc::new(Self {
             button,
+            button_label,
+            button_arrow,
             action,
-            popover,
+            page,
             menu: content,
+            open: Cell::new(false),
+            toggled: RefCell::default(),
+            opened: RefCell::default(),
             why,
             find,
             remember,
             syncing: Cell::default(),
-            scrolled,
             choices,
             no_matches,
             once_only: RefCell::default(),
             preview,
+            preview_title,
+            entry_heading,
+            entry,
             highlighted: RefCell::default(),
             restore_focus: RefCell::default(),
             generation: Cell::default(),
@@ -143,8 +215,16 @@ impl Selector {
             revision: Cell::default(),
             scope: RefCell::default(),
             format: RefCell::default(),
-            line_height,
         });
+        selector.button.connect_clicked(glib::clone!(
+            #[weak]
+            selector,
+            move |_| {
+                if !selector.dismiss() {
+                    selector.popup();
+                }
+            }
+        ));
         // Invalidate on every edit, even while GtkSearchEntry debounces the next request.
         selector.find.connect_changed(glib::clone!(
             #[weak]
@@ -188,72 +268,54 @@ impl Selector {
             }
         ));
         selector.find.add_controller(keys);
-        // Open on the current format, so the arrow keys start from it, and
-        // never taller than the picker.
-        selector.popover.connect_show(glib::clone!(
-            #[weak]
-            selector,
-            move |_| {
-                // Start at the button's leading edge, as the bar's other menus do, so the popover
-                // stays over the picker rather than hanging past its side.
-                let width = selector.popover.measure(gtk::Orientation::Horizontal, -1).1;
-                let shift = (width - selector.button.width()).max(0) / 2;
-                let rtl = WidgetExt::direction(&selector.button) == gtk::TextDirection::Rtl;
-                selector.popover.set_offset(if rtl { -shift } else { shift }, 0);
-                if let Some(root) = selector.button.root() {
-                    let room = root.height() - 10 * selector.line_height;
-                    selector
-                        .scrolled
-                        .set_max_content_height(room.clamp(3 * selector.line_height, 9 * selector.line_height));
-                }
-                selector.restore_focus.replace(selector.format.borrow().clone());
-                selector.find.grab_focus();
-            }
-        ));
-        selector.popover.connect_closed(glib::clone!(
-            #[weak]
-            selector,
-            #[weak]
-            search,
-            move |_| {
-                selector.popover.set_child(Some(&selector.menu));
-                selector.find.set_text("");
-                selector.restore_focus.take();
-                selector.clear_menu();
-                glib::idle_add_local_once(glib::clone!(
-                    #[weak]
-                    search,
-                    move || {
-                        if search.is_mapped() {
-                            search.grab_focus_without_selecting();
-                        }
-                    }
-                ));
-            }
-        ));
         selector
     }
 
+    /// Main swaps the picker's middle when the chooser opens or closes.
+    pub fn connect_toggled(&self, toggled: impl Fn(bool) + 'static) {
+        self.toggled.replace(Some(Box::new(toggled)));
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.get()
+    }
+
+    /// Opens the chooser on the current format, so the arrow keys start from it.
+    pub fn popup(&self) {
+        if self.open.get() || !self.button.is_sensitive() {
+            return;
+        }
+        self.open.set(true);
+        self.page.set_visible_child_name("menu");
+        self.button_arrow.set_icon_name(Some("pan-down-symbolic"));
+        self.button.add_css_class("ibis-open");
+        if let Some(toggled) = self.toggled.borrow().as_ref() {
+            toggled(true);
+        }
+        self.restore_focus.replace(self.format.borrow().clone());
+        self.find.grab_focus();
+        if let Some(opened) = self.opened.borrow().as_ref() {
+            opened();
+        }
+    }
+
     pub fn connect_menu(&self, read: impl Fn() + Clone + 'static) {
-        let opened = read.clone();
-        self.popover.connect_show(move |_| opened());
+        self.opened.replace(Some(Box::new(read.clone())));
         self.find.connect_search_changed(move |_| read());
     }
 
     pub fn connect_select(self: &Rc<Self>, select: impl Fn(Choice) + 'static) {
         let select = Rc::new(select);
-        self.action.connect_activate(glib::clone!(
-            #[weak(rename_to = button)]
-            self.button,
-            #[strong]
-            select,
-            move |_, value| {
-                if let Some(id) = value.and_then(glib::Variant::str) {
-                    button.popdown();
-                    select(Choice::Once(Some(id.to_owned())));
+        let chooser = Rc::downgrade(self);
+        let chosen = Rc::clone(&select);
+        self.action.connect_activate(move |_, value| {
+            if let Some(id) = value.and_then(glib::Variant::str) {
+                if let Some(chooser) = chooser.upgrade() {
+                    chooser.dismiss();
                 }
+                chosen(Choice::Once(Some(id.to_owned())));
             }
-        ));
+        });
         let selector = Rc::downgrade(self);
         self.remember.connect_toggled(move |remember| {
             let Some(selector) = selector.upgrade() else { return };
@@ -264,7 +326,7 @@ impl Selector {
             else {
                 return;
             };
-            selector.button.popdown();
+            selector.dismiss();
             select(Choice::Remember(if remember.is_active() {
                 PickerChangeFormatRequest::Remember { expected, format }
             } else {
@@ -273,11 +335,11 @@ impl Selector {
         });
     }
 
-    fn options(&self) -> Vec<gtk::CheckButton> {
+    fn options(&self) -> Vec<gtk::Button> {
         let mut options = Vec::new();
         let mut child = self.choices.first_child();
         while let Some(widget) = child {
-            if let Some(option) = widget.downcast_ref::<gtk::CheckButton>() {
+            if let Some(option) = widget.downcast_ref::<gtk::Button>() {
                 options.push(option.clone());
             }
             child = widget.next_sibling();
@@ -299,11 +361,22 @@ impl Selector {
         }
     }
 
+    /// Folds the chooser away. False when it was not open.
     pub fn dismiss(&self) -> bool {
-        let Some(popover) = self.button.popover().filter(|popover| popover.is_visible()) else {
+        if !self.open.replace(false) {
             return false;
-        };
-        popover.popdown();
+        }
+        self.button_arrow.set_icon_name(Some("pan-up-symbolic"));
+        self.button.remove_css_class("ibis-open");
+        if let Some(why) = self.page.child_by_name("why") {
+            self.page.remove(&why);
+        }
+        self.find.set_text("");
+        self.restore_focus.take();
+        self.clear_menu();
+        if let Some(toggled) = self.toggled.borrow().as_ref() {
+            toggled(false);
+        }
         true
     }
 
@@ -318,7 +391,7 @@ impl Selector {
     }
 
     fn showing_menu(&self) -> bool {
-        self.popover.is_visible() && self.popover.child().as_ref() == Some(self.menu.upcast_ref::<gtk::Widget>())
+        self.open.get() && self.page.visible_child().as_ref() == Some(self.menu.upcast_ref::<gtk::Widget>())
     }
 
     pub fn show_why(
@@ -371,12 +444,12 @@ impl Selector {
             if let Some(once) = option.use_once {
                 let button = gtk::Button::with_label(&why.use_once_label);
                 button.connect_clicked(glib::clone!(
-                    #[weak(rename_to = popover)]
-                    self.popover,
+                    #[weak(rename_to = format)]
+                    self.button,
                     #[strong]
                     use_once,
                     move |_| {
-                        popover.popdown();
+                        format.emit_clicked();
                         use_once(once.id.clone());
                     }
                 ));
@@ -385,12 +458,12 @@ impl Selector {
             if let Some(request) = option.make_default {
                 let button = gtk::Button::with_label(&why.make_default_label);
                 button.connect_clicked(glib::clone!(
-                    #[weak(rename_to = popover)]
-                    self.popover,
+                    #[weak(rename_to = format)]
+                    self.button,
                     #[strong]
                     make_default,
                     move |_| {
-                        popover.popdown();
+                        format.emit_clicked();
                         make_default(request.clone());
                     }
                 ));
@@ -402,12 +475,14 @@ impl Selector {
         }
         let comparison = gtk::ScrolledWindow::builder()
             .child(&content)
-            .width_request(340)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .max_content_height(420)
-            .propagate_natural_height(true)
+            .vexpand(true)
             .build();
-        self.popover.set_child(Some(&comparison));
+        if let Some(old) = self.page.child_by_name("why") {
+            self.page.remove(&old);
+        }
+        self.page.add_named(&comparison, Some("why"));
+        self.page.set_visible_child(&comparison);
         comparison.grab_focus();
     }
 
@@ -469,7 +544,7 @@ impl Selector {
         }
     }
 
-    fn option(self: &Rc<Self>, id: &str, name: &str, preview: &Rc<impl Fn() + 'static>) -> gtk::CheckButton {
+    fn option(self: &Rc<Self>, id: &str, name: &str, preview: &Rc<impl Fn() + 'static>) -> gtk::Button {
         let label = gtk::Label::builder()
             .label(name)
             .xalign(0.0)
@@ -478,21 +553,33 @@ impl Selector {
             .hexpand(true)
             .single_line_mode(true)
             .ellipsize(gtk::pango::EllipsizeMode::Middle)
-            .max_width_chars(40)
             .build();
-        let option = gtk::CheckButton::builder()
-            .child(&label)
+        // The format in use carries a checkmark at the row's end, as GNOME's own choice lists do.
+        let current = self.format.borrow().as_deref() == Some(id);
+        let check = gtk::Image::builder()
+            .icon_name("object-select-symbolic")
+            .opacity(if current { 1.0 } else { 0.0 })
+            .build();
+        check.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        line.append(&label);
+        line.append(&check);
+        let option = gtk::Button::builder()
+            .child(&line)
             .tooltip_text(name)
-            .css_classes(["ibis-menu-item"])
+            .css_classes(["flat", "ibis-menu-item"])
             .action_name("format.choice")
             .action_target(&id.to_variant())
             .build();
         option.update_property(&[gtk::accessible::Property::Label(name)]);
+        if current {
+            option.update_state(&[gtk::accessible::State::Selected(Some(true))]);
+        }
         self.track_choice(&option, id, preview);
         option
     }
 
-    fn track_choice(self: &Rc<Self>, option: &gtk::CheckButton, id: &str, preview: &Rc<impl Fn() + 'static>) {
+    fn track_choice(self: &Rc<Self>, option: &gtk::Button, id: &str, preview: &Rc<impl Fn() + 'static>) {
         let enter = {
             let (selector, id, preview) = (Rc::downgrade(self), id.to_owned(), Rc::clone(preview));
             move || {
@@ -533,6 +620,9 @@ impl Selector {
             "picker-native-format-preview"
         };
         self.preview.set_text(&crate::word(message));
+        self.preview_title.set_text(&crate::word("picker-native-format-preview"));
+        self.entry_heading.set_visible(false);
+        self.entry.set_visible(false);
     }
 
     pub fn preview_request(&self) -> Option<(u64, PickerFormatPreviewRequest)> {
@@ -551,26 +641,67 @@ impl Selector {
             })
     }
 
-    pub fn show_preview(&self, generation: u64, request: &PickerFormatPreviewRequest, text: Option<&str>) {
-        if self.preview_request().is_some_and(|(current, active)| {
+    pub fn show_preview(&self, generation: u64, request: &PickerFormatPreviewRequest, shown: Option<Sample>) {
+        if !self.preview_request().is_some_and(|(current, active)| {
             current == generation && active.revision == request.revision && active.id == request.id
         }) {
-            self.preview.set_tooltip_text(text);
-            if let Some(text) = text {
-                self.preview.set_text(text);
-            } else {
-                self.preview
-                    .set_text(&crate::word("picker-native-format-preview-unavailable"));
-            }
+            return;
         }
+        let name = self
+            .options()
+            .into_iter()
+            .find(|option| {
+                option
+                    .action_target_value()
+                    .and_then(|value| value.str().map(|id| id == request.id))
+                    == Some(true)
+            })
+            .and_then(|option| option.tooltip_text());
+        self.preview_title
+            .set_text(name.as_deref().unwrap_or(&crate::word("picker-native-format-preview")));
+        let Some(shown) = shown else {
+            self.preview.set_tooltip_text(None);
+            self.preview
+                .set_text(&crate::word("picker-native-format-preview-unavailable"));
+            self.entry_heading.set_visible(false);
+            self.entry.set_visible(false);
+            return;
+        };
+        self.preview.set_tooltip_text(Some(&shown.citation));
+        // The engine's invented sentence around the citation, or its note mark with the note below;
+        // without one, the citation under its own label.
+        match &shown.sample {
+            Some(sample) if sample.note_mark.is_some() => {
+                let mark = sample.note_mark.as_deref().unwrap_or_default();
+                self.preview.set_text(&format!("{}{mark}{}\n\n{mark} {}", sample.before, sample.after, shown.citation));
+            }
+            Some(sample) => {
+                self.preview
+                    .set_text(&format!("{} {}{}", sample.before, shown.citation, sample.after));
+            }
+            None if shown.citation_label.is_empty() => self.preview.set_text(&shown.citation),
+            None => self
+                .preview
+                .set_text(&format!("{}\n{}", shown.citation_label, shown.citation)),
+        }
+        let heading = shown
+            .sample
+            .as_ref()
+            .and_then(|sample| sample.heading.clone())
+            .or_else(|| shown.entry.as_ref().map(|(label, _)| label.clone()));
+        let entry = shown.entry.as_ref().map(|(_, text)| text.clone());
+        self.entry_heading.set_text(heading.as_deref().unwrap_or_default());
+        self.entry_heading.set_visible(entry.is_some() && heading.is_some());
+        self.entry.set_text(entry.as_deref().unwrap_or_default());
+        self.entry.set_visible(entry.is_some());
     }
 
     pub fn confirm(&self, state: &PickerState) -> bool {
         let (screen, revision) = (&state.screen, state.revision);
         let changed = self.revision.replace(revision) != revision;
         if changed {
-            if self.popover.is_visible() && !self.showing_menu() {
-                self.dismiss();
+            if self.open.get() && !self.showing_menu() {
+                self.page.set_visible_child(&self.menu);
             }
             let focused = self.options().into_iter().find(|option| option.has_focus());
             if let Some(option) = focused.and_then(|option| option.action_target_value()) {
@@ -607,7 +738,7 @@ impl Selector {
         self.syncing.set(false);
         self.remember.set_visible(owner.is_some());
         self.remember.set_sensitive(!once_only || self.remember.is_active());
-        self.button.set_label(&screen.format_name);
+        self.button_label.set_text(&screen.format_name);
         self.button
             .set_sensitive(action(screen, PickerActionId::Format).is_some_and(|action| action.enabled));
         self.button.set_tooltip_text(screen.format_context.as_deref());
@@ -632,12 +763,23 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn format_menu_and_preview_ignore_stale_queries_revisions_and_closed_popovers() {
+    fn format_menu_and_preview_ignore_stale_queries_revisions_and_closed_chooser() {
         use ibis_core::contract::picker::PickerFormatOption;
 
         let search = gtk::Entry::new();
         let selector = Selector::new(&search);
-        let window = gtk::Window::builder().child(&selector.button).build();
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        column.append(&selector.button);
+        column.append(&selector.page);
+        let window = gtk::Window::builder().child(&column).build();
+        let sample = |citation: &str| {
+            Some(Sample {
+                citation: citation.to_owned(),
+                citation_label: String::new(),
+                entry: None,
+                sample: None,
+            })
+        };
         let groups = || {
             vec![PickerFormatGroup {
                 label: "Citation keys".to_owned(),
@@ -651,7 +793,7 @@ mod tests {
         };
         selector.button.set_sensitive(true);
         window.present();
-        selector.button.popup();
+        selector.popup();
         let (generation, request) = selector.menu_request().expect("an open menu");
         selector.revision.set(request.revision + 1);
         selector.show_menu(generation, &request, groups(), || {});
@@ -662,18 +804,18 @@ mod tests {
         selector.options()[0].grab_focus();
         let (generation, preview) = selector.preview_request().expect("a focused format");
         assert_eq!(preview.id, "pandoc");
-        selector.show_preview(generation, &preview, Some("[@invented]"));
+        selector.show_preview(generation, &preview, sample("[@invented]"));
         assert_eq!(selector.preview.text(), "[@invented]");
         let older = PickerFormatPreviewRequest {
             id: preview.id.clone(),
             revision: preview.revision - 1,
         };
-        selector.show_preview(generation, &older, Some("old citation"));
+        selector.show_preview(generation, &older, sample("old citation"));
         assert_eq!(selector.preview.text(), "[@invented]");
 
         selector.find.set_text("zzqxv");
         assert!(selector.options().is_empty(), "choices remained active while searching");
-        selector.show_preview(generation, &preview, Some("late citation"));
+        selector.show_preview(generation, &preview, sample("late citation"));
         assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview"));
         let (empty_generation, empty) = selector.menu_request().unwrap();
         selector.show_menu(empty_generation, &empty, Vec::new(), || {});
@@ -691,7 +833,7 @@ mod tests {
         assert!(!selector.no_matches.is_visible());
         assert!(selector.dismiss());
         selector.show_menu(generation, &request, groups(), || {});
-        assert!(selector.options().is_empty(), "the closed popover accepted a reply");
+        assert!(selector.options().is_empty(), "the closed chooser accepted a reply");
         window.close();
     }
 }

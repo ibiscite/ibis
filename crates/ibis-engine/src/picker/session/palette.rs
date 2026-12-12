@@ -10,7 +10,7 @@ impl PickerSession {
         use PickerActionId as Action;
         use PickerIntent as Intent;
 
-        let Some(command) = item
+        let Some((action, command)) = item
             .or(self.palette_highlight.as_ref())
             .and_then(|id| self.palette_commands.get(id))
             .cloned()
@@ -19,7 +19,7 @@ impl PickerSession {
         };
         self.close_palette(engine)?;
 
-        let (intent, feedback) = match command.action {
+        let (intent, feedback) = match action {
             Action::Toggle => {
                 let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
                 let feedback = if self.added_index(&item, None).is_some() {
@@ -42,7 +42,7 @@ impl PickerSession {
             Action::StartOver => (Intent::StartOver, "palette-started-over"),
             Action::ClearSearch => (Intent::ClearSearch, "palette-cleared"),
             Action::SortRelevance | Action::SortYear | Action::SortDateAdded => {
-                let sort = match command.action {
+                let sort = match action {
                     Action::SortYear => PickerSort::Year,
                     Action::SortDateAdded => PickerSort::DateAdded,
                     _ => PickerSort::Relevance,
@@ -71,7 +71,7 @@ impl PickerSession {
                     }
                 };
                 let mut state = self.state(engine);
-                state.palette_effect = Some(command);
+                state.effect = Some(command);
                 return Ok(state);
             }
         };
@@ -85,7 +85,7 @@ impl PickerSession {
 #[derive(Default)]
 pub(crate) struct Links {
     pub open: Option<String>,
-    pub page: Option<String>,
+    pub page: Option<(String, Option<NonZeroU32>)>,
     pub zotero: Option<String>,
 }
 
@@ -129,7 +129,7 @@ impl Links {
                 .map(str::to_owned)
                 .or_else(|| fields.doi().map(|doi| doi.as_str().to_owned()))
         };
-        let open = pdf(None).or_else(web).or_else(|| zotero.clone());
+        let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),
@@ -137,25 +137,29 @@ impl Links {
         }
     }
 
-    pub fn for_action(&self, action: PickerActionId) -> Option<String> {
+    /// The link an action opens, and for a local PDF the page to open it at.
+    pub fn for_action(&self, action: PickerActionId) -> (Option<String>, Option<NonZeroU32>) {
         match action {
-            PickerActionId::OpenReference => self.open.clone(),
-            PickerActionId::OpenAtPage => self.page.clone(),
-            PickerActionId::RevealInZotero => self.zotero.clone(),
-            _ => None,
+            PickerActionId::OpenReference => (self.open.clone(), None),
+            PickerActionId::OpenAtPage => self.page.clone().map_or((None, None), |(uri, page)| (Some(uri), page)),
+            PickerActionId::RevealInZotero => (self.zotero.clone(), None),
+            _ => (None, None),
         }
     }
 }
 
+/// Where a reference's PDF opens: a Zotero link carries its page itself; a
+/// local file's page goes beside it, for the shell to open the way the
+/// system's PDF app takes one (a `#page=` fragment reaches no desktop app).
 pub(super) fn pdf_link(
     engine: &Engine,
     item: &ItemRef,
     zotero: bool,
     page: Option<NonZeroU32>,
     cancel: &Cancellation,
-) -> Result<String, EngineError> {
+) -> Result<(String, Option<NonZeroU32>), EngineError> {
     if zotero {
-        return Ok(engine
+        let uri = engine
             .zotero_link_choosing(
                 &ZoteroLinkRequest {
                     item: ItemSelector::Id(item.clone()),
@@ -165,13 +169,11 @@ pub(super) fn pdf_link(
                 cancel,
             )?
             .value
-            .uri);
+            .uri;
+        return Ok((uri, None));
     }
-    let mut uri = engine.reference_pdf(item, cancel)?.ok_or(ErrorCode::NotFound)?;
-    if let Some(page) = page {
-        uri.push_str(&format!("#page={page}"));
-    }
-    Ok(uri)
+    let uri = engine.reference_pdf(item, cancel)?.ok_or(ErrorCode::NotFound)?;
+    Ok((uri, page))
 }
 
 pub(super) fn page_input(input: &str) -> (&str, Option<NonZeroU32>) {
@@ -218,18 +220,40 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
     actions.sort_by_key(|(rank, _)| *rank);
     let mut actions: Vec<_> = actions.into_iter().map(|(_, action)| action).collect();
     if input.trim().is_empty() {
-        // Browsing, commands stand together by job, in the order the groups first appear.
-        // Ungrouped ones (cite, copy, open the reference) lead without a heading.
-        let groups: Vec<_> = actions.iter().map(|action| action.group.clone()).collect();
-        let rank = |group: &Option<String>| group.as_ref().map(|_| groups.iter().position(|first| first == group));
-        actions.sort_by_key(|action| rank(&action.group));
+        // Browsing, every command stands under its job's heading, the groups in the
+        // order they first appear. Cite and copy lead the citation's group.
+        let groups: Vec<_> = actions.iter().map(|action| heading(action, language)).collect();
+        let rank = |group: &str| groups.iter().position(|first| first == group);
+        actions.sort_by_cached_key(|action| {
+            (
+                rank(&heading(action, language)),
+                !matches!(action.id, PickerActionId::Deliver | PickerActionId::Copy),
+            )
+        });
     }
     actions
 }
 
 /// The palette's sections: one per command group while browsing, so each job
 /// has its heading; one ranked list while the person types.
-pub(super) fn sections(actions: &[&PickerAction], rows: Vec<PickerRow>, input: &str) -> Vec<PickerSection> {
+/// The heading a command stands under while browsing. Commands the shells keep
+/// ungrouped (they route their keys apart) still get one: cite and copy finish
+/// this citation; the rest act on the highlighted reference.
+fn heading(action: &PickerAction, language: Language) -> String {
+    use PickerActionId::*;
+    match (&action.group, action.id) {
+        (_, Deliver | Copy) => crate::catalogue::say(language, "palette-citation", &[]),
+        (Some(group), _) => group.clone(),
+        (None, _) => crate::catalogue::say(language, "palette-reference", &[]),
+    }
+}
+
+pub(super) fn sections(
+    actions: &[&PickerAction],
+    rows: Vec<PickerRow>,
+    input: &str,
+    language: Language,
+) -> Vec<PickerSection> {
     if !input.trim().is_empty() {
         return vec![PickerSection {
             kind: PickerSectionKind::Best,
@@ -239,11 +263,12 @@ pub(super) fn sections(actions: &[&PickerAction], rows: Vec<PickerRow>, input: &
     }
     let mut sections: Vec<PickerSection> = Vec::new();
     for (action, row) in actions.iter().zip(rows) {
+        let title = Some(heading(action, language));
         match sections.last_mut() {
-            Some(section) if section.title == action.group => section.rows.push(row),
+            Some(section) if section.title == title => section.rows.push(row),
             _ => sections.push(PickerSection {
                 kind: PickerSectionKind::Best,
-                title: action.group.clone(),
+                title,
                 rows: vec![row],
             }),
         }

@@ -48,22 +48,42 @@ impl Delivery {
     }
 
     pub fn available(&self, display: &gtk::gdk::Display) -> bool {
-        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some()
+        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some() || crate::hyprland::can_paste()
     }
 
-    pub fn ask(&self, window: &gtk::Window, finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static) {
-        let display = gtk::prelude::WidgetExt::display(window);
-        if !desktop_focus::is_wayland(&display)
+    /// A grant an earlier run saved, which the portal honours without asking.
+    pub fn saved_grant(&self) -> bool {
+        self.profile.borrow().as_ref().is_some_and(|path| path.is_file())
+    }
+
+    /// Ask the portal for keyboard access, over `window` when there is one:
+    /// a saved grant comes back without a dialog.
+    pub fn ask(
+        &self,
+        display: &gtk::gdk::Display,
+        window: Option<&gtk::Window>,
+        finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static,
+    ) {
+        if !desktop_focus::is_wayland(display)
             || !self.enabled.get()
-            || self.ready(&display)
+            || self.ready(display)
             || self.request.borrow().is_some()
         {
             return;
         }
-        let Some(surface) = window.surface() else { return };
+        let surface = match window {
+            Some(window) => {
+                let Some(surface) = window.surface() else { return };
+                Some(surface)
+            }
+            None => None,
+        };
         let file = self.profile.borrow().clone().map(gio::File::for_path);
         self.request.replace(Some(glib::spawn_future_local(async move {
-            let parent = Parent::export(surface).await;
+            let parent = match surface {
+                Some(surface) => Parent::export(surface).await,
+                None => None,
+            };
             let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
             let old = file.as_ref().and_then(|file| {
                 let (bytes, _) = file.load_contents(gio::Cancellable::NONE).ok()?;

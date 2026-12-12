@@ -3,16 +3,16 @@
 //! snip does, and Tesseract reads its words on this computer. The engine
 //! turns the lines into a search, as it does for the Mac's and Windows'
 //! readers. The screenshot file the portal leaves is removed at once.
-use crate::portal;
+use crate::{desktop_focus, portal, shortcut::Parent};
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 pub enum Failure {
-    /// The person closed the screenshot tool: nothing to say.
+    /// The person cancelled capture or area selection.
     Cancelled,
     /// The desktop offers no screenshot tool to Ibis.
     NoCapture,
@@ -27,13 +27,21 @@ type Drag = (f64, f64, f64, f64);
 const MIN_AREA: f64 = 8.0;
 
 /// Let the person choose an area of the screen and read its lines.
-pub async fn read(app: &gtk::Application, language: &str) -> Result<Vec<String>, Failure> {
-    let asked = SystemTime::now();
-    let uri = portal::screenshot().await.map_err(|failure| match failure {
-        portal::Failure::Refused => Failure::Cancelled,
-        portal::Failure::Unavailable => Failure::NoCapture,
-    })?;
-    let path = gio::File::for_uri(&uri).path().ok_or(Failure::NoCapture)?;
+pub async fn read(window: &gtk::Window, app: &gtk::Application, language: &str) -> Result<Vec<String>, Failure> {
+    if desktop_focus::is_wayland(&WidgetExt::display(window)) && !portal::screenshot_granted().await {
+        // GNOME needs a visible parent for its access question. Its first
+        // capture can include the picker, so discard it before hiding.
+        window.present();
+        let surface = window.surface().ok_or(Failure::NoCapture)?;
+        let parent = Parent::export(surface).await.ok_or(Failure::NoCapture)?;
+        let (path, asked) = capture(&parent.identifier()).await?;
+        remove_capture(&path, asked);
+    }
+
+    window.set_visible(false);
+    // Let the compositor take the picker off the screen before the capture.
+    glib::timeout_future(Duration::from_millis(200)).await;
+    let (path, asked) = capture("").await?;
     let screen = gdk_pixbuf::Pixbuf::from_file(&path).map_err(|_| Failure::NoCapture);
     remove_capture(&path, asked);
     let screen = screen?;
@@ -44,6 +52,16 @@ pub async fn read(app: &gtk::Application, language: &str) -> Result<Vec<String>,
     let read = recognize(&file, language).await;
     let _ = std::fs::remove_file(&file);
     read
+}
+
+async fn capture(parent: &str) -> Result<(PathBuf, SystemTime), Failure> {
+    let asked = SystemTime::now();
+    let uri = portal::screenshot(parent).await.map_err(|failure| match failure {
+        portal::Failure::Refused => Failure::Cancelled,
+        portal::Failure::Unavailable => Failure::NoCapture,
+    })?;
+    let path = gio::File::for_uri(&uri).path().ok_or(Failure::NoCapture)?;
+    Ok((path, asked))
 }
 
 /// The portal saves every capture as a file (GNOME: ~/Pictures/Screenshots).
@@ -204,11 +222,14 @@ fn area_in_pixels(
 
 /// Read the lines of an image with Tesseract, in English and, when its data
 /// is installed, the interface language.
+/// Tesseract is found where the PDF page helper finds it, not on `PATH`.
 pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Failure> {
-    let installed = run(&["tesseract", "--list-langs"]).await.ok_or(Failure::NoReader)?;
+    let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
+    let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
+    let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
     let languages = languages(&installed, language);
     let image = image.to_str().ok_or(Failure::NoReader)?;
-    let text = run(&["tesseract", image, "stdout", "-l", &languages])
+    let text = run(&[tesseract, image, "stdout", "-l", &languages])
         .await
         .ok_or(Failure::NoReader)?;
     Ok(lines(&text))

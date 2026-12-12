@@ -654,6 +654,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -2511,6 +2516,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -4418,6 +4428,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -5813,6 +5828,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -7730,6 +7750,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -8914,6 +8939,31 @@
                 "properties": {
                   "kind": {
                     "const": "zotero",
+                    "type": "string"
+                  },
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A library Ibis has open, by its ID: a `.bib` file or Zotero. Omitted,\nthe one open library that takes additions, as the picker adds, such as\nthe file Welcome made; refused when there are several.",
+                "properties": {
+                  "kind": {
+                    "const": "library",
                     "type": "string"
                   },
                   "library": {
@@ -11959,6 +12009,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -13430,6 +13485,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -16353,6 +16413,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -17874,6 +17939,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -20349,6 +20419,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -21471,6 +21546,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -22553,6 +22633,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -23596,6 +23681,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -24908,6 +24998,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -25982,6 +26077,11 @@
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
               }
             ]
           },
@@ -27055,6 +27155,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -28195,6 +28300,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -29413,6 +29523,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]
@@ -34659,6 +34774,11 @@
               {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
+              },
+              {
+                "const": "settings-invalid",
+                "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
               }
             ]

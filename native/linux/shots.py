@@ -152,10 +152,10 @@ def open_format_popover(frame, query, citation):
     check.key("Down")
     choice = check.say("output-name-chicago-author-date")
     check.wait(lambda: check.format_focused(frame, choice), f"Down did not focus {choice}")
-    # The preview label can include the bibliography entry after the citation.
+    # The preview sets the citation inside an invented sentence.
     citation = " ".join(check.plain(citation).split())
     check.wait(lambda: any(node.getRole() == pyatspi.ROLE_LABEL
-                           and check.plain(node.name).startswith(citation)
+                           and citation in check.plain(node.name)
                            and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame)),
                f"{choice} did not show the citation preview {citation!r}")
 

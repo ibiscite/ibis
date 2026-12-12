@@ -241,6 +241,7 @@ impl Home {
     /// The app settings and Ibis command visible to this engine process.
     pub fn here() -> Option<Self> {
         let root = std::env::home_dir()?;
+        let nix = nix_profiles(&root).collect::<Vec<_>>();
         let config = if cfg!(target_os = "macos") {
             Some(root.join("Library/Application Support"))
         } else if cfg!(windows) {
@@ -258,7 +259,10 @@ impl Home {
                 ["/opt/homebrew/bin", "/usr/local/bin"]
                     .into_iter()
                     .map(PathBuf::from)
+                    .chain(nix)
                     .collect()
+            } else if cfg!(unix) {
+                nix
             } else {
                 Vec::new()
             },
@@ -345,11 +349,16 @@ impl Home {
         {
             return IbisCommand::Packaged(local.join("Microsoft/WindowsApps/ibis.exe"));
         }
-        // Use a stable alias if PATH leads to this same installation.
-        let alias = self.find(COMMAND).filter(|candidate| {
-            durable(candidate)
-                && fs::canonicalize(&path).is_ok_and(|exe| fs::canonicalize(candidate).is_ok_and(|other| other == exe))
-        });
+        // Use a stable alias if PATH, or a Nix profile, leads to this same installation.
+        let alias = self
+            .find(COMMAND)
+            .into_iter()
+            .chain(self.program_dirs.iter().map(|dir| dir.join(COMMAND)))
+            .find(|candidate| {
+                durable(candidate)
+                    && fs::canonicalize(&path)
+                        .is_ok_and(|exe| fs::canonicalize(candidate).is_ok_and(|other| other == exe))
+            });
         IbisCommand::Installed(alias.unwrap_or(path))
     }
 }
@@ -360,9 +369,28 @@ fn absolute_env_path(key: &str) -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
+/// The profile folders Nix links installed programs into, system-wide
+/// (NixOS, nix-darwin), per user, and for `nix profile`. Each keeps its
+/// path when Nix updates the program.
+fn nix_profiles(home: &Path) -> impl Iterator<Item = PathBuf> {
+    let user = std::env::var("USER")
+        .ok()
+        .filter(|user| !user.is_empty() && !user.contains('/'));
+    [Some(PathBuf::from("/run/current-system/sw/bin"))]
+        .into_iter()
+        .chain([user.map(|user| PathBuf::from(format!("/etc/profiles/per-user/{user}/bin")))])
+        .chain([
+            Some(home.join(".nix-profile/bin")),
+            Some(home.join(".local/state/nix/profile/bin")),
+        ])
+        .flatten()
+}
+
 fn durable(path: &Path) -> bool {
     path.is_absolute()
         && path.to_str().is_some()
+        // Nix removes an older store path once nothing refers to it.
+        && !path.starts_with("/nix/store")
         && !(cfg!(target_os = "macos")
             && (path.starts_with("/Volumes") || path.components().any(|part| part.as_os_str() == "AppTranslocation")))
 }

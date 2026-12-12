@@ -30,7 +30,7 @@ fn main() -> std::process::ExitCode {
 #[cfg(target_os = "linux")]
 mod linux_helper {
     use std::io::{Read, Write};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -45,9 +45,6 @@ mod linux_helper {
     /// Within the engine's own deadlines for a drawing and for reading.
     const DRAW_TIME: Duration = Duration::from_secs(9);
     const READ_TIME: Duration = Duration::from_secs(170);
-    /// The engine starts this helper with no environment, so tools are
-    /// found only in the system's own folders.
-    const FOLDERS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
 
     pub fn run() -> Option<()> {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -106,11 +103,10 @@ mod linux_helper {
         stdout.flush().ok()
     }
 
+    /// The engine starts this helper with no environment, so tools are
+    /// found only in fixed folders.
     fn tool(name: &str) -> Option<PathBuf> {
-        FOLDERS
-            .iter()
-            .map(|folder| Path::new(folder).join(name))
-            .find(|path| path.is_file())
+        ibis_os::tools::find(name)
     }
 
     /// The tool's standard output once it succeeds before `deadline`.

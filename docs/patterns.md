@@ -52,6 +52,11 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   references or the page editor take the results' place; a second click,
   Escape or the same key folds it back. The card is a disclosure (chevron
   down at rest, up while open; screen readers hear expanded or collapsed).
+- The format button in the footer opens the format chooser in the panel
+  itself, over the results: a search, the formats grouped by kind with a check
+  on the current one, and beside them a live sample (an invented sentence with
+  the citation, and its reference-list entry) for the highlighted format.
+  Escape, the button again or a choice closes it and returns to Search.
 
 ### Messages
 
@@ -411,6 +416,10 @@ a declaration before copying it.
 - If one system truly cannot do it yet, the change adds a line to
   `fixtures/parity-gaps.txt` saying so. That list only shrinks; closing a gap
   deletes its line.
+- An app never offers a command it does nothing with. The commands it cannot
+  run yet sit in one arm under the line `// Not built on this system yet`, and
+  `tests/parity.rs` checks that `keys::available` keeps each of them off that
+  system, so they show as gaps rather than as dead buttons.
 - One feature is one piece of work across all three systems. Work for a
   single system is for what only that system has: its integration (Spotlight,
   Windows Search, the portal) and its polish.

@@ -540,25 +540,8 @@ public sealed partial class PickerWindow : Window
             ApplyReply(state, source, input, intent);
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
-                switch (state.RowEffect)
-                {
-                    case PickerRowEffectCopy copy:
-                        CopyText(copy.Text);
-                        break;
-                    case PickerRowEffectOpen open:
-                        if (!await LaunchAsync(open.Uri))
-                            SetStatus(SettingsDeclaration.Text("requestFailed"));
-                        break;
-                    case PickerRowEffectReveal reveal:
-                        if (!Reveal(reveal.Uri))
-                            SetStatus(SettingsDeclaration.Text("requestFailed"));
-                        break;
-                    case PickerRowEffectSaveCopy save:
-                        // The dialog asks before replacing a file; the engine then copies.
-                        if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                            SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
-                        break;
-                }
+                if (state.Effect is { } effect and not PickerEffectRun)
+                    await PerformEffect(effect);
             }
         }
         catch (PickerRequestException refusal)
@@ -567,6 +550,31 @@ public sealed partial class PickerWindow : Window
                 or PickerIntentMove or PickerIntentHighlight)
                 searchRefusal = refusal;
             await RecoverPicker(engine, source, input, refusal);
+        }
+    }
+
+    /// <summary>The one executor for what a reply asks, apart from running a command, which
+    /// needs the palette's context: copy, open a link or file at its page, reveal, save a copy.</summary>
+    private async Task PerformEffect(PickerEffect effect)
+    {
+        switch (effect)
+        {
+            case PickerEffectCopy copy:
+                CopyText(copy.Text);
+                break;
+            case PickerEffectOpen open:
+                if (!await LaunchAsync(open.Uri, open.Page))
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
+            case PickerEffectReveal reveal:
+                if (!Reveal(reveal.Uri))
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
+            case PickerEffectSaveCopy save:
+                // The dialog asks before replacing a file; the engine then copies.
+                if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
+                    SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                break;
         }
     }
 
@@ -916,8 +924,11 @@ public sealed partial class PickerWindow : Window
     private void ShowPreviewStrip()
     {
         if (LibraryScreen || palette is not null)
+        {
             CloseDetails();
-        PreviewStrip.Visibility = !LibraryScreen && palette is null &&
+            CloseFormats();
+        }
+        PreviewStrip.Visibility = !LibraryScreen && palette is null && !formatOpen &&
             (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -926,8 +937,9 @@ public sealed partial class PickerWindow : Window
     private void ShowResultsArea()
     {
         bool empty = libraryEmpty is not null;
-        EmptyLibrary.Visibility = empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
-        Results.Visibility = !empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+        bool covered = detailsOpen || formatOpen;
+        EmptyLibrary.Visibility = empty && !covered ? Visibility.Visible : Visibility.Collapsed;
+        Results.Visibility = !empty && !covered ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void InvalidatePreview()
@@ -1037,8 +1049,8 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
-        if (openFlyout == formatFlyout)
-            formatFlyout.Hide();
+        CloseFormats();
+        CloseDetails();
         ClosePeek();
         catalog = null;
         searchRefusal = null;
