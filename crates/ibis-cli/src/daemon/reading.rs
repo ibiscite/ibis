@@ -62,5 +62,13 @@ fn open(engine: Engine, file: Option<PathBuf>) -> Result<Engine, EngineError> {
         .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         engine.dispatch(Method::Libraries, &params, &cancel)?;
     }
+    if !selected.zotero_web.is_empty() {
+        let params = serde_json::to_value(LibrariesRequest::OpenZoteroWeb {
+            libraries: Some(selected.zotero_web),
+            reload: false,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        engine.dispatch(Method::Libraries, &params, &cancel)?;
+    }
     Ok(engine)
 }

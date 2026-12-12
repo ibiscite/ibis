@@ -26,11 +26,13 @@ enum ZoteroRead {
 pub(crate) mod zotero_fixture;
 #[derive(Default)]
 pub(super) struct Owners {
-    operation: Mutex<()>,
+    pub(super) operation: Mutex<()>,
     watches: Mutex<BTreeMap<u64, SourceWatch>>,
     /// Each open adapter library with the adapter and library name that read it.
     adapters: Mutex<Adapters>,
     zotero: Mutex<ZoteroSource>,
+    /// The open zotero.org libraries; a sync holds it throughout.
+    pub(super) web: super::zotero_web::WebLock,
     zotero_port: Option<u16>,
     #[cfg(test)]
     zotero_discovery: Option<(Arc<ibis_sources::zotero_source::discovery::Discovery>, PathBuf)>,
@@ -223,6 +225,7 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         updated_at_ms: now_ms(),
         watch_warning: None,
         zotero: None,
+        zotero_web: None,
         duplicate_keys: loaded.duplicate_keys.clone(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,

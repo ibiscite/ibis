@@ -981,4 +981,7 @@ pub enum LibraryKind {
     /// A folder of PDFs, whose records Ibis keeps in the folder's
     /// `ibis-references.bib` (decision 0061).
     Folder,
+    /// A zotero.org library read online with the person's API key and kept
+    /// on this computer, for people who use Zotero without its app.
+    ZoteroWeb,
 }
