@@ -665,7 +665,7 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
     assert_eq!(
         state.citation.len(),
         1,
-        "the recent list beside an added citation is not cited"
+        "the recent list beside an added citation isn’t cited"
     );
     assert!(state.citation[0].added);
     assert_eq!(state.citation[0].note.as_deref(), Some("p. 12"));
@@ -1014,7 +1014,7 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
             if !reply.pending {
                 return Ok::<_, EngineError>(reply);
             }
-            assert!(std::time::Instant::now() < deadline, "Peek did not finish");
+            assert!(std::time::Instant::now() < deadline, "Peek didn’t finish");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     };
@@ -1187,7 +1187,7 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     act(&mut picker, &engine, json!({"intent":"highlight","item":bridges}));
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
     assert_ne!(state.highlight.as_ref(), Some(&bridges), "the chosen row dropped out");
-    assert!(!decided(&state), "and the row in its place was not chosen");
+    assert!(!decided(&state), "and the row in its place wasn’t chosen");
 
     let mut picker = with_recent(&engine, vec![bridges.clone()]);
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
@@ -1344,7 +1344,7 @@ fn an_unmatched_reference_blocks_the_citation() {
         &engine,
         json!({"intent":"type","query":"nobody-invented;"}),
     );
-    assert!(state.citation.is_empty(), "the recent row is not cited in its place");
+    assert!(state.citation.is_empty(), "the recent row isn’t cited in its place");
     assert!(state.screen.preview.is_none(), "nothing can be delivered");
     assert!(!state.status.is_empty(), "the person is told what to fix");
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
@@ -1376,7 +1376,7 @@ fn a_pasted_list_cites_every_key_in_order() {
         &engine,
         json!({"intent":"type","query":"vale2024 harbour"}),
     );
-    assert!(state.citation.len() < 2, "a word that is not a key keeps the search");
+    assert!(state.citation.len() < 2, "a word that isn’t a key keeps the search");
     let state = act(
         &mut picker,
         &engine,
@@ -1619,7 +1619,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("The library file does not contain valid reference data.")
+        Some("The library file doesn’t contain valid reference data.")
     );
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
     assert!(empty.secondary.is_none());
@@ -1663,7 +1663,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     assert!(closed.status[0].fix == Some(PickerFix::OpenZotero));
     let empty = closed.state.screen.empty.unwrap();
     assert_eq!(empty.primary.unwrap().label, "Open Zotero");
-    assert!(empty.detail.unwrap().contains("cannot be read while it is closed"));
+    assert!(empty.detail.unwrap().contains("can’t be read while it is closed"));
 }
 
 #[test]
@@ -1681,7 +1681,7 @@ fn a_failed_refresh_names_what_went_away() {
     let other = refresh_failed(Language::English, None);
     assert_eq!(
         other.text,
-        "The library could not be refreshed; keeping the last loaded references."
+        "The library couldn’t be refreshed; keeping the last loaded references."
     );
 }
 

@@ -786,6 +786,26 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// English speaks plainly, in contractions (couldn’t, can’t, isn’t), as
+    /// Apple, Microsoft and GNOME write for their systems.
+    #[test]
+    fn english_is_written_with_contractions() {
+        let full = regex::Regex::new(
+            r"(?i)(?:^|[^\w-])(could not|cannot|is not|does not|did not|was not|are not|has not|have not|do not|were not|would not|should not|will not)(?:[^\w-]|$)",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let found: Vec<&str> = SOURCE
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .filter(|line| full.is_match(line.split_once(" = ").map_or(*line, |(_, value)| value)))
+            .map(str::trim)
+            .collect();
+        assert!(
+            found.is_empty(),
+            "Write these with contractions, such as couldn’t or isn’t: {found:#?}"
+        );
+    }
+
     /// Every message a translation has records the English it was made
     /// from, so a later change of English can be found (decision 0080).
     #[test]

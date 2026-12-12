@@ -1655,7 +1655,7 @@ mod better_bibtex_tests {
     #[test]
     fn the_row_follows_better_bibtex_from_missing_to_keeping_files() {
         let missing = auto_export(&BetterBibtex::default());
-        assert_eq!(missing.value.as_deref(), Some("Better BibTeX is not installed"));
+        assert_eq!(missing.value.as_deref(), Some("Better BibTeX isn’t installed"));
         assert_eq!(
             link(&missing),
             Some("https://retorque.re/zotero-better-bibtex/installation/")

@@ -73,7 +73,7 @@ fn every_preference_row_round_trips_through_restart_the_command_line_a_hand_edit
                         .map(|option| PreferenceValue::Choice(option.id.to_owned()))
                         .collect(),
                 ),
-                _ => panic!("{key:?} is a preference its row cannot set"),
+                _ => panic!("{key:?} is a preference its row can’t set"),
             };
             let (_dir, path) = fixture::file();
             // Some defaults depend on the system, so the running one decides.

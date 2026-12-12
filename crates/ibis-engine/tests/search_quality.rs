@@ -216,7 +216,7 @@ fn search_quality() {
         }
         assert!(
             Instant::now() < deadline,
-            "published attachment did not become searchable"
+            "published attachment didn’t become searchable"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
