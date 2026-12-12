@@ -27,6 +27,6 @@ while IFS= read -r path; do
   path=${path#*\"}
   keychains+=("${path%\"*}")
 done < <(security list-keychains -d user)
-security list-keychains -d user -s "${keychains[@]}" "$keychain"
+security list-keychains -d user -s ${keychains[@]+"${keychains[@]}"} "$keychain"
 cp "$dir/identity/leaf.txt" "$dir/sign-identity"
 printf '%s\n' 'Local builds now sign with this Mac'\''s own identity.'
