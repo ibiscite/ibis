@@ -310,7 +310,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
     year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
 
-    def choose_format(name):
+    def highlight_format(name):
         send(lambda: press(CTRL, SHIFT, 0x46))
 
         def selected():
@@ -318,7 +318,29 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
             return state.get("searchFocused") and state.get("highlight") == name
 
         wait(selected, f"{name} selected through the main search")
+
+    def choose_format(name):
+        highlight_format(name)
         wait(lambda: snapshot(action="FormatOnce").get("chosen"), f"Use Once for {name}")
+
+    def invoke(action):
+        wait(lambda: snapshot(action=action).get("chosen"), action)
+
+    def expect_page(value):
+        wait(lambda: snapshot(action="ReadPage", review_query=value).get("chosen"),
+             f"the focused page field with {value!r} and Format closed")
+
+    def edit_first(value):
+        invoke("CitationPreviewButton")
+        invoke("EditFirst")
+        expect_page(value)
+
+    def clear_page(expected):
+        send(lambda: press(CTRL, 0x41))
+        send(lambda: press(BACKSPACE))
+        wait(lambda: snapshot().get("preview") == expected, "the citation after clearing the page")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "one Escape to return from the editor to search")
 
     def expect_first_in_apa(heading=None):
         wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
@@ -409,6 +431,24 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
 
+        # Undo restores the snapshot from before adding the second reference, including the first page.
+        edit_first("")
+        send(lambda: driver.text("17"))
+        edited = both.replace("2019", "2019, p. 17")
+        wait(lambda: snapshot().get("preview") == edited, "the first page edit")
+        invoke("CitationOptions")
+        invoke("Undo")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == first,
+             "Undo to close the editor and restore the first reference")
+        send_checked(lambda: press(CTRL, 0x4C), "")
+        expect_page("")
+        invoke("CitationOptions")
+        invoke("Redo")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == edited,
+             "Redo to close the editor and restore both pages")
+        edit_first("17")
+        clear_page(both)
+
         send_checked(lambda: press(CTRL, 0x4C), "")
         wait(lambda: snapshot(action="ChooseYearOnly").get("chosen"), "Year only in Citation Details")
         wait(lambda: snapshot().get("preview") == year_only, "the updated citation form")
@@ -447,19 +487,44 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
         print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
 
-        send_checked(lambda: press(ESCAPE), "")
-        wait(lambda: window not in driver.windows(), "Escape to hide the picker")
-        reopen()
-        wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
-        if not foreground():
-            bring_forward(window)
-        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
+        # Give focus to the same disposable document used by the other desktop journeys.
+        from shots import DOCUMENT_TITLE, review_document, show_window
+        with review_document() as document:
+            show_window(driver, document, DOCUMENT_TITLE)
+            wait(lambda: window not in driver.windows(), "foreground loss to hide the picker")
+            reopen()
+            wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
+            if not foreground():
+                bring_forward(window)
+            wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
         wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
         wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
              "Start Over clearing the restored citation")
         print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)
+
+        send_checked(lambda: driver.text("harbour"), "")
+        wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]], "the harbour match")
+        choose_format("Pandoc")
+        wait(lambda: focused(snapshot(), "harbour") and last.get("preview") == "[@muller2019]", "Pandoc before adding")
+        send_checked(lambda: press(SHIFT, ENTER), "harbour")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "[@muller2019]", "the added Pandoc reference")
+        send_checked(lambda: press(CTRL, 0x4C), "")
+        expect_page("")
+        invalid = "17 [appendix]"
+        send(lambda: driver.text(invalid))
+        expect_page(invalid)
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
+        highlight_format("APA")
+        invoke("RecoverPage")
+        expect_page(invalid)
+        clear_page("[@muller2019]")
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Escape to clear the draft")
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: window not in driver.windows(), "Escape to hide the empty picker")
         return 0
     finally:
         if process.poll() is None and window and driver.owner(window) == process.pid:

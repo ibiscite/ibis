@@ -128,6 +128,43 @@ def exercise(app, environment, module, driver, pictures):
                 press(0x28)  # Down in the search field moves the list highlight.
             raise AssertionError(f"Down did not reach {name} from the chicago search")
 
+        def format_action(action, **options):
+            require_foreground()
+            return read(window, action=action, reviewQuery=options).get("chosen")
+
+        def choose_option(menu, choice, query=""):
+            open_popover()
+            if query:
+                wait(process, lambda: popover(query).get("query") == query, f"format filter {query}")
+            wait(process, lambda: format_action("FormatOption", menu=menu, choice=choice), choice)
+            wait(process, lambda: read(window).get("focus") == "Search" and popover().get("ready"),
+                 f"back to references after {choice}")
+
+        settings, = Path(environment["IBIS_CONFIG_DIR"]).glob("*/settings.json")
+        choose_option("Project Name", "Field Guide")
+        wait(process, lambda: read(window).get("preview") == PANDOC, "the project's Pandoc format")
+        choose_option("Project Name", "No Project")
+        wait(process, lambda: main_citation() == APA, "APA after clearing the project")
+        for choice, expected in (("Français (France)", "fr-FR"), ("Use the style’s language", None)):
+            choose_option("Citation language", choice, "fr-FR")
+            wait(process, lambda: json.loads(settings.read_text(encoding="utf-8")).get("citation_locale") == expected,
+                 f"{choice} saved in the test profile")
+
+        # A directory in place of the settings side file blocks writes but leaves the saved menu readable.
+        open_popover()
+        wait(process, lambda: popover("APA", "apa").get("highlight") == "APA", "APA ready to pin")
+        if popover().get("saveError"):
+            raise AssertionError("Unexpected save error before pinning")
+        blocked = settings.with_suffix(".json.tmp")
+        blocked.mkdir()
+        try:
+            wait(process, lambda: format_action("PinAPA"), "pin APA")
+            wait(process, lambda: popover().get("saveError") and popover(choice="apa").get("highlight") == "APA",
+                 "a visible pin refusal inside the refreshed chooser")
+        finally:
+            blocked.rmdir()
+        escape_keeps_format()
+
         open_popover()
         preview_choice("APA", "apa", f"{SENTENCE} {APA}.", "References")
         wait(process, lambda: popover().get("searchFocused"), "format search focus")
@@ -277,6 +314,9 @@ def main():
                 fixture = Path(profile) / "format-preview.csljson"
                 fixture.write_text(json.dumps(records), encoding="utf-8")
                 check.save_fixture(cli, fixture, environment)
+                subprocess.run([str(cli), "projects", "create", "Field Guide", "--format", "pandoc"],
+                               cwd=cli.parent, env=environment, check=True, capture_output=True, timeout=20,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
                 show_window(driver, document, DOCUMENT_TITLE)
                 exercise(app, environment, module, driver, args.shots.resolve() / theme if args.shots else None)
 

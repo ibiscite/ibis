@@ -522,6 +522,9 @@ public sealed partial class PickerWindow : Window
 
     private void SubmitAct(PickerIntent intent, bool clearSearch = false)
     {
+        // History can replace all details of an entry that keeps the same occurrence.
+        if (mode == PickerMode.Editor && intent is PickerIntentUndo or PickerIntentRedo)
+            CloseDetails();
         long input = BeginInput();
         long source = libraryRevision;
         if (clearSearch)
@@ -599,7 +602,13 @@ public sealed partial class PickerWindow : Window
             if (IsCurrent(source, input))
             {
                 searchRefusal = null;
-                SetStatus(refusal.Error.Text);
+                if (formatOpen)
+                {
+                    FormatError.Message = refusal.Error.Text;
+                    FormatError.IsOpen = true;
+                }
+                else
+                    SetStatus(refusal.Error.Text);
             }
         }
     }
@@ -928,16 +937,63 @@ public sealed partial class PickerWindow : Window
     /// <summary>A library screen stands alone; palette mode keeps search and the list, and Enter runs the command.</summary>
     private void ShowBands()
     {
+        if (LibraryScreen || palette is not null)
+            SetMode(PickerMode.Results);
         SearchArea.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
         ShowFooter();
         ShowPreviewStrip();
     }
 
+    private enum PickerMode { Results, References, Editor, Formats }
+    private PickerMode mode;
+    private bool detailsOpen => mode is PickerMode.References or PickerMode.Editor;
+    private bool formatOpen => mode == PickerMode.Formats;
+
+    private bool SetMode(PickerMode next)
+    {
+        if (mode == next)
+            return false;
+        var previous = mode;
+        mode = next;
+        if (previous == PickerMode.Formats)
+        {
+            formatMenuRequest = null;
+            formatHighlight = null;
+            FormatError.IsOpen = false;
+            ClearFormatPreview();
+            SetSearchText(inputQuery);
+        }
+        if (mode != PickerMode.Editor)
+        {
+            editor = null;
+            requestedForms = null;
+        }
+        if (!detailsOpen)
+        {
+            CitationDetailsContent.Children.Clear();
+            CitationOptions.Visibility = Visibility.Collapsed;
+        }
+        if (formatOpen)
+            Search.Text = "";
+        ShowSearchPrompt();
+        FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
+        CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+        SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(PreviewStrip, detailsOpen ? 1 : 3);
+        ShelfChevron.Glyph = detailsOpen ? "\uE70E" : "\uE70D";
+        ShowResultsArea();
+        ShowFooter();
+        ShowPreviewStrip();
+        if (!detailsOpen && active && Search.IsEnabled)
+            Search.Focus(FocusState.Programmatic);
+        return true;
+    }
+
     private void ShowFooter()
     {
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
-        bool references = !detailsOpen && !formatOpen;
-        CitationFooter.Visibility = Show(formatOpen || detailsOpen || Practicing || screen?.ShowActionRow == true);
+        bool references = mode == PickerMode.Results;
+        CitationFooter.Visibility = Show(!references || Practicing || screen?.ShowActionRow == true);
         FormatChooser.Visibility = Show(references && !Practicing);
         ActionsButton.Visibility = Show(references);
         DetailsAdd.Visibility = Show(detailsOpen);
@@ -957,11 +1013,6 @@ public sealed partial class PickerWindow : Window
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
     private void ShowPreviewStrip()
     {
-        if (LibraryScreen || palette is not null)
-        {
-            CloseDetails();
-            CloseFormats();
-        }
         PreviewStrip.Visibility = !LibraryScreen && palette is null && !formatOpen &&
             (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
@@ -971,7 +1022,7 @@ public sealed partial class PickerWindow : Window
     private void ShowResultsArea()
     {
         bool empty = libraryEmpty is not null;
-        bool covered = detailsOpen || formatOpen;
+        bool covered = mode != PickerMode.Results;
         EmptyLibrary.Visibility = empty && !covered ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = !empty && !covered ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1083,8 +1134,7 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
-        CloseFormats();
-        CloseDetails();
+        SetMode(PickerMode.Results);
         ClosePeek();
         catalog = null;
         searchRefusal = null;

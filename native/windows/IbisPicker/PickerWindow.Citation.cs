@@ -11,9 +11,6 @@ public sealed partial class PickerWindow
 {
     private CitationDetailsEditor? editor;
     private PickerFormsRequest? requestedForms;
-    /// <summary>The citation is open: its shelf under the search, its references or editor below.</summary>
-    private bool detailsOpen;
-    private bool referencesShown;
     private readonly MenuFlyout citationMenu = new();
 
     private void ConfigureCitation()
@@ -50,9 +47,10 @@ public sealed partial class PickerWindow
         // The open list follows the citation as it changes, such as after a move or removal.
         if (detailsOpen && !menuOpen && state is not null)
         {
-            ShowCitationMenu();
-            if (referencesShown)
+            if (mode == PickerMode.References)
                 ShowReferences(state);
+            else
+                ShowCitationMenu();
         }
     }
 
@@ -248,59 +246,28 @@ public sealed partial class PickerWindow
             }
             list.Children.Add(host);
         }
-        if (!referencesShown)
+        if (mode != PickerMode.References)
             focused = 0;
-        OpenDetails(list);
-        referencesShown = true;
+        OpenDetails(PickerMode.References, list);
         if (focused is { } selected && list.Children[Math.Min(selected, entries.Length - 1)] is Grid { Children: [Button target, ..] })
             target.Focus(FocusState.Programmatic);
     }
 
-    private void OpenDetails(UIElement content)
+    private void OpenDetails(PickerMode next, UIElement content)
     {
         ClosePeek();
         CitationDetailsContent.Children.Clear();
         CitationDetailsContent.Children.Add(content);
-        referencesShown = false;
-        if (detailsOpen)
-            return;
-        detailsOpen = true;
-        ShowFooter();
+        SetMode(next);
         ShowCitationMenu();
-        Grid.SetRow(PreviewStrip, 1);
-        SuggestionArea.Visibility = Visibility.Collapsed;
-        CitationDetailsArea.Visibility = Visibility.Visible;
-        ShowResultsArea();
-        ShelfChevron.Glyph = "\uE70E";
     }
 
-    /// <summary>Folds the open citation back under the results. False when it was not open.</summary>
-    private bool CloseDetails()
-    {
-        if (!detailsOpen)
-            return false;
-        detailsOpen = false;
-        CitationOptions.Visibility = Visibility.Collapsed;
-        ShowFooter();
-        referencesShown = false;
-        editor = null;
-        requestedForms = null;
-        CitationDetailsContent.Children.Clear();
-        CitationDetailsArea.Visibility = Visibility.Collapsed;
-        Grid.SetRow(PreviewStrip, 3);
-        SuggestionArea.Visibility = Visibility.Visible;
-        ShowResultsArea();
-        ShelfChevron.Glyph = "\uE70D";
-        if (active && Search.IsEnabled)
-            Search.Focus(FocusState.Programmatic);
-        return true;
-    }
+    private bool CloseDetails() => detailsOpen && SetMode(PickerMode.Results);
 
     private void EditDetails(ItemRef? item = null, ulong? occurrence = null)
     {
         if (InputPending || shownState is not { } state || catalog is null)
             return;
-        ClosePeek();
         var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(
             entry => entry.Row.Id == item && (occurrence is null || entry.Occurrence == occurrence));
         if (entry is null)
@@ -308,6 +275,7 @@ public sealed partial class PickerWindow
 
         var id = entry.Row.Id;
         occurrence = entry.Occurrence;
+        requestedForms = null;
         editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
         {
             bool provisional = occurrence is null && shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
@@ -335,9 +303,13 @@ public sealed partial class PickerWindow
         // Inline, the editor takes the picker's width.
         editor.Content.Width = double.NaN;
         editor.Content.Margin = new Thickness(12, 8, 12, 0);
-        OpenDetails(editor.Content);
+        OpenDetails(PickerMode.Editor, editor.Content);
         var opened = editor;
-        dispatcher.TryEnqueue(() => opened.FocusLocator());
+        dispatcher.TryEnqueue(() =>
+        {
+            if (editor == opened)
+                opened.FocusLocator();
+        });
         ShowDetailForms(state);
     }
 

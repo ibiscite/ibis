@@ -438,12 +438,12 @@ public sealed partial class PickerWindow
         if (pressed == "Escape" && CancelScreenReading())
             return true;
         // Escape folds the citation or chooser. Only the citation keeps the draft's shortcuts.
-        if (detailsOpen || formatOpen)
+        if (mode != PickerMode.Results)
         {
             if (pressed == "Escape")
             {
-                if (!args.KeyStatus.WasKeyDown && !CloseFormats())
-                    CloseDetails();
+                if (!args.KeyStatus.WasKeyDown)
+                    SetMode(PickerMode.Results);
                 return true;
             }
             if (formatOpen)

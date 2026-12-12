@@ -14,8 +14,6 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private bool changingFormat;
-    /// <summary>The format chooser holds the picker's middle, in place of the results and the citation.</summary>
-    private bool formatOpen;
     private readonly MenuFlyout formatMore = new();
     private readonly ListView formatList = new() { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0) };
     private IEnumerable<ListViewItem> FormatRows => formatList.Items.OfType<ListViewItem>().Where(row => row.Tag is PickerFormatOption);
@@ -85,41 +83,13 @@ public sealed partial class PickerWindow
     {
         if (formatOpen || !FormatChooser.IsEnabled || palette is not null)
             return;
-        CloseDetails();
         ClosePeek();
         CancelResultAnnouncement();
-        formatOpen = true;
-        FormatArea.Visibility = Visibility.Visible;
-        SuggestionArea.Visibility = Visibility.Collapsed;
-        ShowResultsArea();
-        ShowPreviewStrip();
-        ShowFooter();
-        ShowSearchPrompt();
-        Search.Text = "";
-        Search.Focus(FocusState.Programmatic);
+        SetMode(PickerMode.Formats);
         LoadFormats();
     }
 
-    /// <summary>Closes the chooser. False when it was not open.</summary>
-    private bool CloseFormats()
-    {
-        if (!formatOpen)
-            return false;
-        formatOpen = false;
-        formatMenuRequest = null;
-        formatHighlight = null;
-        ClearFormatPreview();
-        FormatArea.Visibility = Visibility.Collapsed;
-        SetSearchText(inputQuery);
-        ShowSearchPrompt();
-        ShowFooter();
-        SuggestionArea.Visibility = Visibility.Visible;
-        ShowResultsArea();
-        ShowPreviewStrip();
-        if (active && Search.IsEnabled)
-            Search.Focus(FocusState.Programmatic);
-        return true;
-    }
+    private bool CloseFormats() => formatOpen && SetMode(PickerMode.Results);
 
     private void BuildFormatMenu(PickerFormatMenu menu, PickerState state)
     {
@@ -129,22 +99,41 @@ public sealed partial class PickerWindow
         if (state.FormatScope is not { } scope)
             return;
 
+        if (menu.Projects.Length > 0)
+        {
+            var projects = new MenuFlyoutSubItem { Text = menu.ProjectLabel };
+            projects.Items.Add(Choice(menu.NoProjectLabel, new PickerChangeFormatRequestSelectProject(scope)));
+            foreach (var project in menu.Projects)
+                projects.Items.Add(Choice(project, new PickerChangeFormatRequestSelectProject(scope, project)));
+            formatMore.Items.Add(projects);
+        }
+        if (menu.Locales.Length > 0)
+        {
+            var locales = new MenuFlyoutSubItem { Text = menu.LocaleLabel };
+            locales.Items.Add(Choice(menu.DefaultLocaleLabel, new PickerChangeFormatRequestCitationLocale()));
+            foreach (var locale in menu.Locales)
+                locales.Items.Add(Choice(locale.Label, new PickerChangeFormatRequestCitationLocale(locale.Id)));
+            formatMore.Items.Add(locales);
+        }
         if (CanRun(PickerActionId.WhyFormat))
-            AddOption(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat);
+            formatMore.Items.Add(Option(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat));
         if (state.FormatHeld)
         {
             string usual = catalog?.Formats.FirstOrDefault(format => format.Id == scope.Format)?.Name ?? SettingsDeclaration.Text("formatDefault");
-            AddOption(SettingsDeclaration.Text("formatLibraryUsual", usual), () => SubmitAct(new PickerIntentUseFormat()));
+            formatMore.Items.Add(Option(SettingsDeclaration.Text("formatLibraryUsual", usual), () => SubmitAct(new PickerIntentUseFormat())));
         }
         if (state.Screen.RememberedFormatOwner is { } remembered)
-            AddOption(SettingsDeclaration.Text("formatForget", remembered), () => ChangeSavedFormat(new PickerChangeFormatRequestForget(scope)));
+            formatMore.Items.Add(Choice(SettingsDeclaration.Text("formatForget", remembered), new PickerChangeFormatRequestForget(scope)));
         FormatOptions.IsEnabled = formatMore.Items.Count > 0;
 
-        void AddOption(string label, System.Action run) => formatMore.Items.Add(MenuItem(label, () =>
+        MenuFlyoutItem Choice(string label, PickerChangeFormatRequest request) =>
+            Option(label, () => ChangeSavedFormat(request));
+
+        MenuFlyoutItem Option(string label, System.Action run) => MenuItem(label, () =>
         {
             if (CloseFormats())
                 run();
-        }));
+        });
     }
 
     private bool IsCurrentFormatMenu(PickerFormatMenuRequest request) =>
@@ -539,6 +528,7 @@ public sealed partial class PickerWindow
             return;
 
         changingFormat = true;
+        FormatError.IsOpen = false;
         formatMenuRequest = null;
         FormatOptions.IsEnabled = FormatOnce.IsEnabled = FormatRemember.IsEnabled = false;
         FormatChooser.IsEnabled = false;
