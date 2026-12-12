@@ -303,8 +303,20 @@ public sealed partial class SettingsWindow : Window
         if (hit is null || Rows.IsClosed || revision != searchRevision)
             return;
         SelectPage(hit.Page);
-        // A row under More options shows once its expander opens.
-        if (hit.Fold is { } fold)
+        // A row under More options shows once its expander opens. A page just shown loads its
+        // expander first, and an expander opened before it loads stays shut, so open it then;
+        // the row inside only loads once it is open.
+        if (hit.Fold is { IsLoaded: false } pending)
+        {
+            void FoldLoaded(object sender, RoutedEventArgs loaded)
+            {
+                pending.Loaded -= FoldLoaded;
+                if (revision == searchRevision)
+                    pending.IsExpanded = true;
+            }
+            pending.Loaded += FoldLoaded;
+        }
+        else if (hit.Fold is { } fold)
             fold.IsExpanded = true;
         if (hit.Card.IsLoaded)
             DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
