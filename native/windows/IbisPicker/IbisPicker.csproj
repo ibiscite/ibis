@@ -30,6 +30,7 @@
     <Content Include="../../../brand/exports/png/ibis-mark-on-dark-512.png" Link="Assets/WelcomeMarkDark.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../brand/exports/png/ibis-app-icon-512.png" Link="Assets/AboutIcon.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../package/msix/Assets/Ibis.ico" Link="Assets/Window.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/ibis-quote-beak.svg" Link="Assets/QuoteBeak.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../brand/exports/ibis-tray-light.ico" Link="Assets/TrayLight.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../brand/exports/ibis-tray-dark.ico" Link="Assets/TrayDark.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/website/sample.bib" Link="sample.bib" CopyToOutputDirectory="PreserveNewest" />

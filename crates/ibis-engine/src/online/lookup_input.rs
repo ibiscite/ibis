@@ -20,12 +20,14 @@ pub(crate) fn accepts_text(text: &str) -> bool {
             || software::parse(text).is_some()
             || parse_lookup(text).is_some()
             || http::link(text).is_ok() && PublicUrl::new(text).is_some()
-            || search_text(text))
+            || search_text(text)
+            || crate::service::verification::is_reference(text))
 }
 
 fn pasted_format(text: &str) -> Option<&'static str> {
     match text.as_bytes().first() {
-        Some(b'{' | b'[') => Some("reference.csljson"),
+        // JSON only: `[3] Fen, R. (2025)...` is a numbered reference.
+        Some(b'{' | b'[') if serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() => Some("reference.csljson"),
         Some(b'@' | b'%') => Some("reference.bib"),
         _ if text
             .lines()
@@ -94,6 +96,15 @@ pub(super) fn record(
     }
     if http::link(text).is_ok() {
         return web::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
+    }
+    // Several references: one lookup saves one record, so none is guessed.
+    if crate::service::verification::is_list_of_references(text) {
+        return Err(input());
+    }
+    // A whole reference, as pasted from a reference list: its DOI, or the one
+    // work with its title, author and year. Never the first search hit.
+    if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
+        return found.map(|record| (record, None));
     }
     if !search_text(text) {
         return Err(input());

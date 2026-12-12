@@ -219,6 +219,12 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::SearchFromScreen => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                        }
+                    }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
@@ -1051,6 +1057,10 @@ struct Picker {
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
     presentation: Cell<u64>,
+    /// Settings > Picker > Show item type: a reference row leads with what it is, as on the Mac and Windows.
+    show_item_type: Cell<bool>,
+    /// The value the shown rows were built with, so a change rebuilds them.
+    shown_item_type: Cell<bool>,
 }
 
 impl Picker {
@@ -1066,6 +1076,8 @@ impl Picker {
         // The flat bird at the start of Search, as on the Mac and Windows.
         search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some(icons::SYMBOLIC_NAME));
         search.add_css_class("ibis-search");
+        // The query is the picker's headline, as on the Mac and Windows: large text with no field box.
+        search.add_css_class("flat");
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
             .focusable(false)
@@ -1093,10 +1105,11 @@ impl Picker {
             .xalign(0.0)
             .hexpand(true)
             .build();
+        // How many references the citation holds, a round badge beside the chevron, as on the Mac.
         let reference_count = gtk::Label::builder()
-            .xalign(0.0)
+            .valign(gtk::Align::Center)
             .visible(false)
-            .css_classes(["caption", "dim-label"])
+            .css_classes(["caption", "ibis-count"])
             .build();
         // The references in the citation, as tokens above it once there is more than the highlight.
         let tokens = gtk::Box::new(gtk::Orientation::Horizontal, 5);
@@ -1107,15 +1120,35 @@ impl Picker {
             .visible(false)
             .build();
         let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        citation.set_hexpand(true);
+        citation.set_valign(gtk::Align::Center);
         citation.append(&token_line);
         citation.append(&preview);
-        citation.append(&reference_count);
-        // The citation Return delivers, in a full-width strip above the action row.
+        // The shelf: the Ibis quote marks, the citation, the count and a chevron, on a libadwaita card that
+        // takes clicks, so it reads as something that opens, as the Mac's glass shelf does.
+        let quote = gtk::Image::builder()
+            .icon_name("ibis-quote-symbolic")
+            .pixel_size(20)
+            .valign(gtk::Align::Center)
+            .css_classes(["ibis-quote"])
+            .build();
+        quote.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let chevron = gtk::Image::builder()
+            .icon_name("pan-down-symbolic")
+            .valign(gtk::Align::Center)
+            .css_classes(["dim-label"])
+            .build();
+        chevron.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let shelf = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        shelf.append(&quote);
+        shelf.append(&citation);
+        shelf.append(&reference_count);
+        shelf.append(&chevron);
         let details_button = gtk::Button::builder()
-            .child(&citation)
+            .child(&shelf)
             .hexpand(true)
             .visible(false)
-            .css_classes(["flat", "ibis-preview-strip"])
+            .css_classes(["card", "ibis-shelf"])
             .build();
         details_button.set_tooltip_text(Some(&word("picker-citation-details")));
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
@@ -1248,7 +1281,6 @@ impl Picker {
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
         content.append(&notice_line);
-        content.append(&divider(details_button.upcast_ref()));
         content.append(&details_button);
         content.append(&divider(delivery.upcast_ref()));
         content.append(&delivery);
@@ -1407,6 +1439,8 @@ impl Picker {
             double_click_sends: Cell::new(true),
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
+            show_item_type: Cell::new(true),
+            shown_item_type: Cell::new(true),
         });
         picker.bind();
         PickerWindow { window, picker }
@@ -2004,6 +2038,7 @@ impl Picker {
         let saved = &state.preferences;
         self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
         self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
+        self.show_item_type.set(saved.show_item_type);
         if let Some(view) = self.settings.get() {
             view.saved(state);
         }
@@ -2437,6 +2472,7 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
                     PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
                         sort: ibis_core::contract::picker::PickerSort::Relevance,
                     }),
@@ -2830,6 +2866,7 @@ impl Picker {
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
                     picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
+                    picker.show_item_type.set(opened.show_item_type);
                     let loading = opened
                         .libraries
                         .first()
@@ -3364,11 +3401,11 @@ impl Picker {
             line.set_visible(!tokens.is_empty());
         }
         self.preview.set_lines(if tokens.is_empty() { 2 } else { 1 });
-        self.reference_count.set_visible(added > 1 && tokens.is_empty());
+        self.reference_count.set_visible(added > 1);
         if added > 1 {
-            self.reference_count.set_text(
-                &catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())])
-                    .unwrap_or_default(),
+            self.reference_count.set_text(&added.to_string());
+            self.reference_count.set_tooltip_text(
+                catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())]).as_deref(),
             );
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
@@ -3407,9 +3444,13 @@ impl Picker {
             .filter(|entry| entry.added)
             .map(|entry| (entry.row.id.clone(), entry.note.clone()))
             .collect();
-        let results_changed =
-            *self.rows.borrow() != rows || *self.section_heads.borrow() != heads || *self.marked.borrow() != marked;
+        let show_type = self.show_item_type.get();
+        let results_changed = *self.rows.borrow() != rows
+            || *self.section_heads.borrow() != heads
+            || *self.marked.borrow() != marked
+            || self.shown_item_type.get() != show_type;
         if results_changed {
+            self.shown_item_type.set(show_type);
             while let Some(row) = self.results.row_at_index(0) {
                 self.results.remove(&row);
             }
@@ -3421,6 +3462,7 @@ impl Picker {
                     palette,
                     mark.is_some(),
                     mark.and_then(|(_, note)| note.as_deref()),
+                    show_type,
                 ));
             }
             self.rows.replace(rows);
@@ -4018,7 +4060,8 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
+            | ReferenceList => {
                 self.enqueue(Input::Command(command))
             }
             DeliverBibliography => {
@@ -4054,6 +4097,9 @@ impl Picker {
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            KeyboardHelp => {
+                let _ = self.search.activate_action("app.shortcuts", None);
+            }
             ShareReferences => {
                 self.share.replace(
                     self.entries
@@ -4070,7 +4116,7 @@ impl Picker {
             // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
             // app). Every command is named, so a new one fails to build until GNOME decides.
             RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
-            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | RevealInZotero | Settings | Actions | LargerPicker | Copy | Deliver
             | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
             | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
@@ -4671,7 +4717,7 @@ fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -
         .build()
 }
 
-fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>, show_type: bool) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     // A palette row's byline is its command's key in the engine's words.
     let byline = match Binding::parse(byline).filter(|_| palette) {
@@ -4771,10 +4817,16 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .margin_start(12)
         .margin_end(12)
         .build();
-    // A command shows what it does at a glance, as GNOME menus and Builder's palette do.
-    if let Some(command) = row.command.filter(|_| palette) {
+    // A command shows what it does at a glance, as GNOME menus and Builder's palette do; a reference shows
+    // what it is (article, book, web page), as on the Mac and Windows, unless Settings turns that off.
+    let icon = match row.command.filter(|_| palette) {
+        Some(command) => Some(icons::command_icon(command)),
+        None if !palette && show_type => Some(icons::type_icon(row.kind, row.item_type.as_deref())),
+        None => None,
+    };
+    if let Some(name) = icon {
         let icon = gtk::Image::builder()
-            .icon_name(icons::command_icon(command))
+            .icon_name(name)
             .accessible_role(gtk::AccessibleRole::Presentation)
             .css_classes(["dim-label"])
             .build();
@@ -5297,7 +5349,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false, false, None);
+        let row = make_row(&reference, false, false, None, true);
         let date = row
             .child()
             .unwrap()
@@ -5333,7 +5385,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true, false, None);
+            let row = make_row(&command, true, false, None, false);
             let byline = row
                 .child()
                 .unwrap()

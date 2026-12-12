@@ -232,6 +232,7 @@ public sealed partial class PickerWindow : Window
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density, opened.PickerSize);
+            showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
                 peekOverride = null;
@@ -704,6 +705,9 @@ public sealed partial class PickerWindow : Window
         // owed even after a new summon or search, and stays in reach for a little while.
         if (hidden && delivered is not null && !closing.IsCancellationRequested)
             KeepReceipt(delivered);
+        // The tray's recent citations follow the delivery, as on the Mac and GNOME.
+        if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+            ReadSettings(discover: false);
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)

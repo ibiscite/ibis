@@ -3,17 +3,20 @@
    icons.rs adds the sizes that scale with the text size, the dark mark, dimming and the accent. */
 
 /* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
-.ibis-mark, .ibis-search > image.left { color: #C23A1C; }
-.ibis-search > image.left { -gtk-icon-size: 18px; }
+.ibis-mark, .ibis-search > image.left, .ibis-quote { color: #C23A1C; }
+/* The query is the headline: larger text and mark (sizes in icons.rs), no field box (the entry is .flat). */
+.ibis-search > image.left { -gtk-icon-size: 24px; margin-right: 6px; }
 
 .ibis-header > windowhandle > box { padding-left: 16px; padding-right: 8px; }
 /* The search owns the keyboard from the moment the picker opens; its caret is the focus mark, so no ring. */
 .ibis-search:focus-within { outline-color: transparent; }
 /* The strip text lines up with the row text above it. */
 .ibis-token { border-radius: 999px; padding: 1px 8px; background: alpha(currentColor, 0.08); }
-/* The citation band breathes like a list row, and its text reads as text, not as a button label. */
-.ibis-preview-strip { padding: 8px 18px; margin-top: 2px; margin-bottom: 2px; }
-.ibis-preview-strip label { font-weight: normal; }
+/* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
+.ibis-shelf { margin: 4px 12px 8px 12px; padding: 8px 10px 8px 12px; }
+.ibis-shelf label { font-weight: normal; }
+.ibis-count { border-radius: 999px; min-width: 22px; min-height: 22px; padding: 0 7px; font-weight: 600;
+  background: alpha(currentColor, 0.1); }
 .ibis-token { padding: 2px 10px; }
 
 /* Results: flat, rows rounded like the sidebar, the highlight an accent tint (blue on stock GNOME). */

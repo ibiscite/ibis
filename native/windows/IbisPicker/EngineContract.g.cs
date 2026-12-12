@@ -821,7 +821,7 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
 }
 
 [JsonConverter(typeof(CopyReasonConverter))]
-public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
+public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste, SentToApp }
 
 internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
 {
@@ -847,6 +847,7 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         "selection-not-shown" => CopyReason.SelectionNotShown,
         "citation-not-selected" => CopyReason.CitationNotSelected,
         "prior-paste" => CopyReason.PriorPaste,
+        "sent-to-app" => CopyReason.SentToApp,
         _ => null,
     };
 
@@ -872,6 +873,7 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         CopyReason.SelectionNotShown => "selection-not-shown",
         CopyReason.CitationNotSelected => "citation-not-selected",
         CopyReason.PriorPaste => "prior-paste",
+        CopyReason.SentToApp => "sent-to-app",
         _ => throw new JsonException($"Unknown CopyReason {value}"),
     };
 
