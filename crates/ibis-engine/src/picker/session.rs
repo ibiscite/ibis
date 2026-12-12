@@ -315,10 +315,6 @@ impl PickerSession {
         self.presentation.paste_ready
     }
 
-    pub(super) fn bound_word_document(&self) -> bool {
-        self.presentation.bound_word_document
-    }
-
     pub(super) fn word_pane(&self) -> bool {
         self.presentation.word_pane
     }
@@ -1692,22 +1688,19 @@ impl PickerSession {
                 shares,
             )
         };
-        if delivery_plan.action == DeliveryAction::Paste
-            && self.choices.word_fields
-            && self
-                .opening
-                .target_app
-                .as_ref()
-                .is_some_and(|app| super::delivery::can_write_word(app, self.bound_word_document()))
-            && preview
-                .as_ref()
-                .and_then(|preview| {
-                    engine
-                        .citations()
-                        .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
-                        .ok()
-                })
-                .is_some_and(|citation| citation.word_citation().is_some())
+        if super::delivery::word_paste(
+            &delivery_plan,
+            self.opening.target_app.as_ref(),
+            self.choices.word_fields,
+        ) && preview
+            .as_ref()
+            .and_then(|preview| {
+                engine
+                    .citations()
+                    .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+                    .ok()
+            })
+            .is_some_and(|citation| citation.word_citation().is_some())
         {
             super::delivery::label_word_field(&mut delivery_plan, language);
         }

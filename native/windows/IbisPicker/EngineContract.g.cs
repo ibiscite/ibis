@@ -915,12 +915,14 @@ internal sealed class DeliveryActionConverter : JsonConverter<DeliveryAction>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(DeliveryEffectCopied), "copied")]
 [JsonDerivedType(typeof(DeliveryEffectPasteSent), "paste-sent")]
+[JsonDerivedType(typeof(DeliveryEffectWordInserted), "word-inserted")]
 [JsonDerivedType(typeof(DeliveryEffectUnknown), "unknown")]
 [JsonDerivedType(typeof(DeliveryEffectWriteFailed), "write-failed")]
 public abstract partial record DeliveryEffect;
 public sealed partial record DeliveryEffectCopied(
     [property: JsonPropertyName("reason")] CopyReason? Reason = null) : DeliveryEffect;
 public sealed partial record DeliveryEffectPasteSent : DeliveryEffect;
+public sealed partial record DeliveryEffectWordInserted : DeliveryEffect;
 public sealed partial record DeliveryEffectUnknown(
     [property: JsonPropertyName("uncertainty"), JsonRequired] PasteUncertainty Uncertainty) : DeliveryEffect;
 public sealed partial record DeliveryEffectWriteFailed : DeliveryEffect;
@@ -3498,7 +3500,6 @@ public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
 public sealed partial record PickerPresentation(
-    [property: JsonPropertyName("bound_word_document")] bool? BoundWordDocument = null,
     [property: JsonPropertyName("copy")] CopyReason? Copy = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,

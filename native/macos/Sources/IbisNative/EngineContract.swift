@@ -838,6 +838,7 @@ enum DeliveryAction: String, Codable, Hashable, Sendable {
 enum DeliveryEffect: Codable, Hashable, Sendable {
     case copied(reason: CopyReason?)
     case pasteSent
+    case wordInserted
     case unknown(uncertainty: PasteUncertainty)
     case writeFailed
 
@@ -852,6 +853,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "copied": self = .copied(reason: try container.decodeIfPresent(CopyReason.self, forKey: .reason))
         case "paste-sent": self = .pasteSent
+        case "word-inserted": self = .wordInserted
         case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
         case "write-failed": self = .writeFailed
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
@@ -866,6 +868,8 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
             try container.encodeIfPresent(reason, forKey: .reason)
         case .pasteSent:
             try container.encode("paste-sent", forKey: .outcome)
+        case .wordInserted:
+            try container.encode("word-inserted", forKey: .outcome)
         case let .unknown(uncertainty):
             try container.encode("unknown", forKey: .outcome)
             try container.encode(uncertainty, forKey: .uncertainty)
@@ -3261,7 +3265,6 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
 }
 
 struct PickerPresentation: Codable, Hashable, Sendable {
-    let boundWordDocument: Bool?
     let copy: CopyReason?
     let hasPreviousZotero: Bool?
     let pasteReady: Bool?
@@ -3270,7 +3273,6 @@ struct PickerPresentation: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
-        case boundWordDocument = "bound_word_document"
         case copy = "copy"
         case hasPreviousZotero = "has_previous_zotero"
         case pasteReady = "paste_ready"

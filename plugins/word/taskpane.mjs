@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
-import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { pickerSession as engineSession } from "./session.mjs";
+import { editableWindow, spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
+import { citationValues, desktopCitation, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -962,11 +962,7 @@ export function mountPane(page, office, word, host, platform) {
     }, async ({ word, text }) => {
       // With editable Word citations turned off in Ibis, the citation goes in as text.
       result = word
-        ? await writeDocument("insert", {
-          style: word.style,
-          references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author: suppressAuthor }) =>
-            ({ id: item, record, locator, prefix, suffix, suppressAuthor })),
-        }, before)
+        ? await writeDocument("insert", citationValues(word), before)
         : await withWord(async (doc) => {
           await doc.type(`${before ?? ""}${text}`);
           return { written: 1, kept: [], changed: [] };
@@ -1652,6 +1648,32 @@ export function mountPane(page, office, word, host, platform) {
       if (!tablist.hidden) tablist.activeid = "tab-cite";
       query.focus();
     });
+  }
+  // Only ask Word about its window when the desktop picker has a citation.
+  // A background document, or a pane busy with its own write, must leave it alone.
+  if (!textOnly && platform === office.PlatformType.Mac && office.context.requirements.isSetSupported("WordApiDesktop", "1.4")) {
+    async function poll() {
+      try {
+        if (busy || page.hidden) return;
+        const id = await rpc("desktop-citation", { action: "poll" });
+        if (!id || !await word.run(editableWindow) || busy || page.hidden) return;
+        busy = true;
+        try {
+          const result = await desktopCitation(rpc, id, (values) => writeDocument("insert", values));
+          if (result) {
+            report(result);
+            void listCitations().catch(() => {});
+          }
+        } finally {
+          busy = false;
+        }
+      } catch {
+        // The desktop picker reports a refusal or an uncertain write.
+      } finally {
+        setTimeout(poll, 500);
+      }
+    }
+    void poll();
   }
   void cite.open().then(library.render).catch(showError);
   // Back from Zotero with nothing typed, the pane looks again for a fresh highlight.

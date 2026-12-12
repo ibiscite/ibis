@@ -80,8 +80,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
         store.didReceiveDelivery = { [weak store] text, effect, copied in
             let kind: NoticeHUD.Kind = switch effect {
-            case .copied: .copy
-            case .pasteSent: .confirmation
+            case .copied: copied == nil ? .info : .copy
+            case .pasteSent: copied == nil ? .info : .confirmation
+            case .wordInserted: .confirmation
             case .unknown, .writeFailed: .info
             }
             if kind == .copy {

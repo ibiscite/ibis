@@ -247,7 +247,8 @@ internal sealed class PickerEngine : IDisposable
         }
 
         return await CallAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
-            AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel), cancellation);
+            AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel,
+            WordFallback: receipt == WordHeld && effect is not DeliveryEffectWordInserted), cancellation);
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,

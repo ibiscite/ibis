@@ -41,19 +41,22 @@ final class EngineClient: @unchecked Sendable {
     private var deliveries = Diagnostics.DeliveryLog()
     /// What sends the paste a granted delivery wrote: the system's, or the Demo's own document.
     private let nativePaste: NativePaste
+    private let frontApp: @MainActor @Sendable () -> String?
     private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)?
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
+         frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
          insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil) {
         self.binary = binary
         self.configuration = configuration
         self.nativePaste = nativePaste
+        self.frontApp = frontApp
         self.insertWord = insertWord
     }
 
     /// An independent ordered stream to the same daemon, separate from the picker session.
     func separateConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, insertWord: insertWord)
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, frontApp: frontApp, insertWord: insertWord)
     }
 
     func libraryReader(file: URL?) -> LibraryEngine {
@@ -460,7 +463,7 @@ final class EngineClient: @unchecked Sendable {
     /// grant first and only closes the picker (`WordPane.held`), the daemon is
     /// told it can release the turn, and then the citation goes into the document.
     /// Word insertion can ask the daemon for the field. A refused insertion
-    /// sends plain text and reports that outcome separately.
+    /// pastes the formatted text and reports that outcome separately.
     func deliver(
         _ request: PickerDeliverRequest,
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32,
@@ -493,13 +496,17 @@ final class EngineClient: @unchecked Sendable {
                         self.lastOpening = nil
                         return nil
                     }
-                    // A held Word citation goes in after the acknowledgement, when the
-                    // engine is free for `ibis word insert` to ask it.
-                    if held, let citation = grant.word, let insertWord = self.insertWord, socket.peerIsOpen {
-                        let wordInFront = DispatchQueue.main.sync {
-                            NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased() == app?.lowercased()
+                    // Release the turn before the pane asks the engine to format the field.
+                    if held, let citation = grant.word {
+                        func inFront() -> Bool {
+                            socket.peerIsOpen && DispatchQueue.main.sync {
+                                guard let app else { return false }
+                                return self.frontApp()?.lowercased() == app.lowercased()
+                            }
                         }
-                        let insertion = wordInFront ? insertWord(citation, self.lastOpening?.file) : .refused
+                        let insertion: WordPane.Insertion = inFront()
+                            ? (self.insertWord?(citation, self.lastOpening?.file) ?? WordPane.insert(citation, inFront: inFront))
+                            : .refused
                         switch insertion {
                         case .written:
                             result = IbisPasted
@@ -508,9 +515,7 @@ final class EngineClient: @unchecked Sendable {
                         case .refused, .denied:
                             wordFallback = true
                             automationDenied = insertion == .denied
-                            let plain = PickerDeliverResult(editor: nil, giveBack: grant.giveBack, html: nil,
-                                plan: grant.plan, projectAppend: nil, projectNotice: nil, rtf: nil, text: grant.text, word: nil)
-                            let late = DispatchQueue.main.sync { paste(plain) }
+                            let late = DispatchQueue.main.sync { paste(grant) }
                             result = late == 0 ? nil : Self.paste(late, on: socket, native: self.nativePaste)
                         }
                     }
@@ -519,7 +524,7 @@ final class EngineClient: @unchecked Sendable {
                     switch result {
                     case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
                     case nil: effect = .writeFailed
-                    case IbisPasted: effect = .pasteSent
+                    case IbisPasted: effect = held && !wordFallback ? .wordInserted : .pasteSent
                     case let result?:
                         effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
                     }
@@ -539,6 +544,7 @@ final class EngineClient: @unchecked Sendable {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
                     case (_, .copied(.priorPaste)): word = .deliveryPriorPaste
                     case (_, .unknown(.wordField)): word = .wordFieldUnconfirmed
+                    case (_, .wordInserted): word = .wordInserted
                     case (true, .pasteSent): word = .wordPastedText
                     case (true, .copied): word = .wordCopiedText
                     case (true, .writeFailed): word = .wordInsertFailed

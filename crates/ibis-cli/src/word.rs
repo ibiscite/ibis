@@ -24,6 +24,7 @@ mod certificate;
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;
+mod handoff;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -499,6 +500,7 @@ pub(crate) struct Libraries<'a> {
     defaults: Defaults,
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
+    handoff: handoff::Handoff,
 }
 
 struct Opened<'a> {
@@ -524,6 +526,7 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
+            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(PathBuf::new()),
         }
     }
@@ -534,6 +537,7 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
+            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
         }
     }
@@ -741,7 +745,7 @@ fn serve(
             // The app holds this pipe open while it runs; the server stops with
             // it. The caller already holds standard input's lock, so this reads
             // the reader it was given rather than locking it again.
-            let _ = io::copy(input, &mut io::sink());
+            let _ = libraries.handoff.serve(input, output);
             std::process::exit(0);
         }
     });
@@ -953,6 +957,9 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
             libraries.call(&call)?
+        }
+        Some("desktop-citation") if only("x-ibis-server") == Some(server_id().as_bytes()) => {
+            libraries.handoff.call(&call["params"])
         }
         // The pane's picker session: the same turns as the desktop pickers.
         Some("picker") => libraries

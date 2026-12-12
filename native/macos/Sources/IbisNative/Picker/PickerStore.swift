@@ -171,7 +171,6 @@ final class PickerStore: ObservableObject {
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
     var pinnedDestination: (name: String, decision: IbisDelivery)?
-    var boundWordDocument = false
 
     private enum HiddenDraft {
         case empty
@@ -826,7 +825,7 @@ final class PickerStore: ObservableObject {
 
     private func presentation() -> PickerPresentation {
         let proof = pinnedDestination?.decision ?? pasteDecision
-        return PickerPresentation(boundWordDocument: boundWordDocument, copy: proof?.copyReason, hasPreviousZotero: hasPreviousZotero,
+        return PickerPresentation(copy: proof?.copyReason, hasPreviousZotero: hasPreviousZotero,
                                   pasteReady: proof == IbisPasted,
                                   targetName: pinnedDestination?.name ?? targetName, wordPane: nil,
                                   zoteroPresence: discoveredZotero)
@@ -1603,7 +1602,7 @@ final class PickerStore: ObservableObject {
         }
         let writeCitation = toEditor ? nil : beginCitationWrite()
         guard toEditor || writeCitation != nil else { return }
-        let copied = bibliography ? preview.entry?.text : preview.text
+        var copied = bibliography ? preview.entry?.text : preview.text
         let attempt = UUID()
         delivery = attempt
         projectDeliveryNotice = nil
@@ -1624,8 +1623,14 @@ final class PickerStore: ObservableObject {
                         receipt = grant.plan.action == .sendToEditor ? 1 : copied
                     } else {
                         // Word may take it as a live citation: the clipboard waits.
-                        receipt = self.boundWordDocument && grant.plan.action == .paste && grant.word != nil
-                            ? WordPane.held : writeCitation?(grant) ?? 0
+                        if grant.word != nil {
+                            // A fallback needs the full explanation, even when the
+                            // system only copies and the usual copy pill is off.
+                            copied = nil
+                            receipt = WordPane.held
+                        } else {
+                            receipt = writeCitation?(grant) ?? 0
+                        }
                         if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     }
                     if receipt != 0 {
@@ -1665,7 +1670,7 @@ final class PickerStore: ObservableObject {
                         Self.openPrivacy("Privacy_Automation")
                     }
                     switch result.effect {
-                    case .pasteSent, .copied: reopen = !toEditor && result.fix == nil
+                    case .pasteSent, .wordInserted, .copied: reopen = !toEditor && result.fix == nil
                     default: break
                     }
                     query = ""

@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
-import { document, otherManagers, textDocument } from "./office.mjs";
+import { desktopCitation } from "./session.mjs";
+import { document, editableWindow, otherManagers, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
@@ -81,8 +82,8 @@ class Result {
 }
 
 function relation(story, from, to) {
-  const here = story.indexOf(from);
-  const there = story.indexOf(to);
+  const here = from.caret ?? story.indexOf(from);
+  const there = to.caret ?? story.indexOf(to);
   return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
 }
 
@@ -219,6 +220,9 @@ class Word {
       document: {
         // Word without WordApi 1.4 has no changeTrackingMode; this one is Off until a test turns it on.
         changeTrackingMode: "Off",
+        activeWindow: { load() {}, isActive: true },
+        isReadOnly: false,
+        protectionType: "NoProtection",
         load() {},
         properties: {
           customProperties: {
@@ -255,7 +259,11 @@ class Word {
           // Text comes before the caret's empty paragraph, so a new bibliography gets a blank line and a heading.
           getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal", ...word.before }),
           insertParagraph: (text, where) => this.title(text, where) }) },
-          getRange: (where) => ({ where }),
+          getRange: (where) => ({
+            ...selection, where, owner: { caret: this.caret - 0.5 },
+            parentBody: { load() {}, type: "MainDoc" },
+            compareLocationWith(other) { return relation(word.main, this.owner, other.owner); },
+          }),
           // A space typed at the caret, which the new field then follows.
           insertText: (text, where) => {
             assert.equal(where, "End");
@@ -628,17 +636,84 @@ test("the works a document cites export once each, with a key for every one", as
   assert.match(text, /\{vale-harbours,/);
 });
 
+async function itemId(query) {
+  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+    "call", "search", "--file", library, "--params", JSON.stringify({ query, limit: 1 }), "--json",
+  ]);
+  return JSON.parse(stdout).data.hits[0].item.object.data.id;
+}
+
+test("the Mac picker writes a refreshable field and preferences in one changing sync", async () => {
+  const item = await itemId("Vale lanterns");
+  for (const style of ["apa", "chicago-notes-bibliography"]) {
+    const word = new Word();
+    word.type("Evidence");
+    const doc = document(word.context);
+    const state = () => JSON.stringify([word.texts(), word.properties]);
+    let last = state();
+    let changes = 0;
+    word.context.sync = async () => {
+      if (last !== state()) changes++;
+      last = state();
+    };
+    const actions = [];
+    const rpc = async (method, { action, id, outcome }) => {
+      assert.equal(method, "desktop-citation");
+      assert.equal(id, 7);
+      actions.push(action);
+      if (action === "take") return { style, references: [{ item, locator: { term: "page", value: "7" } }] };
+      if (action === "ready") return true;
+      assert.equal(outcome, "written");
+    };
+    await desktopCitation(rpc, 7, (values) => run("insert", { ...values, defaultStyle: true }, doc, ibis));
+    assert.deepEqual(actions, ["take", "ready", "finish"]);
+    assert.equal(changes, 1);
+    assert.equal(word.caret, word.main.length);
+    const { prefs, fields } = await doc.read();
+    assert.match(prefs, /<style/);
+    assert.match(fields[0].code, /ADDIN ZOTERO_ITEM CSL_CITATION /);
+    assert.match(fields[0].text, /7/);
+    assert.equal(fields[0].note, style === "apa" ? 0 : 1);
+    assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+  }
+});
+
+test("a desktop insertion renumbers existing fields and keeps the document style", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
+  await run("bibliography", {}, doc, ibis);
+  word.caret = 0;
+  await run("insert", {
+    style: "apa", defaultStyle: true, key: "vale2024", authorize: async () => true,
+  }, doc, ibis);
+  const { fields } = await doc.read();
+  assert.deepEqual(fields.slice(0, 2).map(({ text }) => text), ["[1]", "[2]"]);
+  assert.match(fields[2].text, /Vale.*Fen/s);
+  assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+});
+
+test("an inactive, protected or unfocused Word window leaves the desktop citation untouched", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  const target = word.context.document;
+  target.activeWindow.isActive = false;
+  assert.equal(await editableWindow(word.context), false);
+  target.activeWindow.isActive = true;
+  target.protectionType = "AllowOnlyReading";
+  assert.equal(await editableWindow(word.context), false);
+  target.protectionType = "NoProtection";
+  const values = { style: "apa", key: "vale2024", authorize: async () => false };
+  await assert.rejects(run("insert", values, doc, ibis));
+  assert.deepEqual(word.main, []);
+  assert.deepEqual(word.properties, []);
+});
+
 test("the pane's citation of several references keeps each locator, text around it and omitted author", async () => {
-  const id = async (query) => {
-    const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
-      "call", "search", "--file", library, "--params", JSON.stringify({ query, limit: 1 }), "--json",
-    ]);
-    return JSON.parse(stdout).data.hits[0].item.object.data.id;
-  };
   const word = new Word();
   await apa(word, "insert", { references: [
-    { id: await id("Fen clouds"), prefix: "see", locator: { term: "chapter", value: "3" } },
-    { id: await id("Vale lanterns"), locator: { term: "page", value: "8" }, suppressAuthor: true },
+    { id: await itemId("Fen clouds"), prefix: "see", locator: { term: "chapter", value: "3" } },
+    { id: await itemId("Vale lanterns"), locator: { term: "page", value: "8" }, suppressAuthor: true },
   ] });
   assert.equal(word.texts()[0], "(see Fen, 2023, Chapter 3; 2024, p. 8)");
 });

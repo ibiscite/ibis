@@ -1344,7 +1344,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         ],
         PageId::Word => {
             let mut rows = vec![word_pane_row()];
-            if matches!(platform, Platform::Windows) {
+            if matches!(platform, Platform::MacOS | Platform::Windows) {
                 rows.push(row(Preference::WordFields));
             }
             vec![group("word", None, rows)]
@@ -3512,7 +3512,7 @@ mod tests {
         for platform in Platform::ALL {
             let expected: Vec<_> = expected
                 .iter()
-                .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .filter(|key| !matches!(platform, Platform::Linux) || *key != &word_fields)
                 .filter(|key| !matches!(platform, Platform::MacOS) || *key != &language)
                 .cloned()
                 .collect();

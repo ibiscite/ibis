@@ -384,7 +384,6 @@ impl Stream {
             target_name: self.app.as_ref().and_then(|app| app.name.clone()),
             zotero_presence: self.zotero,
             has_previous_zotero: self.previous_zotero,
-            bound_word_document: false,
             word_pane: false,
         });
         self.presentation = presentation.clone();

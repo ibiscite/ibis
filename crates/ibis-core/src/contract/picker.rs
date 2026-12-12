@@ -719,6 +719,7 @@ pub enum PasteUncertainty {
 pub enum DeliveryEffect {
     Copied { reason: Option<CopyReason> },
     PasteSent {},
+    WordInserted {},
     Unknown { uncertainty: PasteUncertainty },
     WriteFailed {},
 }
@@ -756,9 +757,6 @@ pub struct PickerPresentation {
     /// The shell has the native ability to attempt paste for this opening.
     #[serde(default)]
     pub paste_ready: bool,
-    /// The Mac shell can insert a field into a specific Word document it owns.
-    #[serde(default)]
-    pub bound_word_document: bool,
     /// The Office pane: it writes the granted `word` citation into its own
     /// document, so a delivery neither pastes nor copies.
     #[serde(default)]

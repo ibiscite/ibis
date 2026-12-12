@@ -13,14 +13,12 @@ style's footnotes become Word footnotes.
 
 ## Desktop Word
 
-Ibis writes into the front Word document itself, through Apple Events on a
-Mac (as Zotero's Mac integration does) and COM on Windows (through the
-Windows PowerShell that comes with Windows):
-
-- **The picker.** On Mac, Enter pastes fixed text. The Mac Demo can insert an
-  editable citation into its own sample document. On Windows the picker can
-  insert a live field and offers Insert Bibliography, Update Citations and
-  Restyle Document.
+- **The picker.** In Word on Mac, open the Ibis pane in the document first.
+  On Windows the picker uses COM. With paste enabled and **Editable citations
+  in Word** on, choose a formatted citation and press Enter. The picker
+  offers **Insert Bibliography**, **Update Citations** and **Restyle Document**
+  on both systems. These commands and the command line use Apple Events on
+  Mac and COM through Windows PowerShell on Windows.
 - **The command line**, optional: `ibis word insert KEY...`,
   `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
   front document with the app's libraries, or those named with `--file`.
@@ -34,6 +32,27 @@ main text, `n<note>.<n>` in a footnote or `e<note>.<n>` in an endnote,
 counting each story's fields from 1. On Windows, open Word and a document
 first, then switch focus to the terminal so Word registers for COM
 automation.
+
+### Mac picker check in Word
+
+1. In a test profile, choose `fixtures/matrix/bibtex.bib`, allow paste and
+   enable **Settings › Word › Editable citations in Word**. Set up Word,
+   restart Word and open Ibis from Home or **Add-ins › Developer Add-ins**
+   in a blank document. The picker needs WordApiDesktop 1.4 to check which
+   document is active and editable.
+2. Type `Evidence` in the document. With the caret after it, summon the
+   desktop picker, choose APA, search for `Vale 2024 p7` and press Return on
+   **Insert Editable Citation**. Check for one space and one citation.
+   Option+F9 (Fn if needed) should show one `ADDIN ZOTERO_ITEM CSL_CITATION`
+   containing the locator. Toggle codes back.
+3. Press Command+Z once. Only `Evidence` should remain. Redo, add a second
+   citation, insert a bibliography and restyle to IEEE. Check both citations
+   and the bibliography update. Save, reopen and run **Update Citations**.
+4. Open a second blank document without the pane. Cite there and check
+   for a fixed-text notice and no new field in either document. Repeat in
+   a protected document, where Word may also refuse the paste. Switch apps
+   before delivery and check no field or paste lands in the wrong window.
+   Option+Return should only copy.
 
 ### Real Word check
 

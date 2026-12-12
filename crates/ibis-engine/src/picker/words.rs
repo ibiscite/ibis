@@ -30,6 +30,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("deliveryPasteSent", "picker-delivery-paste-sent-generic"),
         ("deliveryClipboardChanged", "picker-delivery-clipboard-changed"),
         ("deliveryPriorPaste", "picker-delivery-prior-paste"),
+        ("wordInserted", "picker-word-inserted"),
         ("wordPastedText", "picker-word-pasted-text"),
         ("wordCopiedText", "picker-word-copied-text"),
         ("wordPasteUncertain", "picker-word-paste-uncertain"),

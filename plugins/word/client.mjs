@@ -360,6 +360,12 @@ export async function run(command, values, doc, ibis) {
     const cites = command === "insert" ? cite(values) : null;
     const first = await ask(ibis, request(app, snapshot, style));
     const notes = command === "insert" && first.notes;
+    // The desktop picker can prepare a field at the caret in memory, so
+    // Word sees just one change including the result and any renumbering.
+    if (cites && values.authorize) {
+      return doc.insertCitation(snapshot, notes, (ordered, id) =>
+        ask(ibis, request(app, ordered, style, { [id]: { citation: cites } })), values.authorize);
+    }
     // A new bibliography goes under a heading of its own, as the style names its list.
     const heading = command === "bibliography" ? first.bibliography_heading : null;
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes, heading);

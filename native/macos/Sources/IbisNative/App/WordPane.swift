@@ -13,8 +13,7 @@ final class WordPane: ObservableObject {
     /// The Settings row's state id: working, removing, or the one `ibis word status` names.
     @Published private(set) var state = "needed"
     private var binary: URL?
-    private var server: Process?
-    private var serverInput: Pipe?
+    private var server: EngineProcess?
 
     /// The receipt the picker gives for a paste held for Word: nothing was
     /// written yet, and the citation goes in as a live field after delivery.
@@ -27,10 +26,7 @@ final class WordPane: ObservableObject {
     }
 
     func stop() {
-        try? serverInput?.fileHandleForWriting.close()
-        server?.terminate()
         server = nil
-        serverInput = nil
     }
 
     func refresh() {
@@ -55,7 +51,7 @@ final class WordPane: ObservableObject {
             if !self.blockedAddIn.isEmpty, state == "ready" || state == "outdated" { state = "refresh-blocked" }
             // A server of the app's own that is still starting is not stopped.
             if state == "stopped" {
-                if self.server?.isRunning == true { state = "ready" } else { self.startServer() }
+                if self.server?.peerIsOpen == true { state = "ready" } else { self.startServer() }
             }
             self.state = state
         }
@@ -225,22 +221,44 @@ final class WordPane: ObservableObject {
     }
 
     private func startServer() {
-        guard let binary, server?.isRunning != true else { return }
-        let process = Process()
-        let input = Pipe()
-        process.executableURL = binary
-        // The pane speaks the app's interface language.
-        process.arguments = ["word", "serve", "--with-app", "--language", PickerWords.language.rawValue]
-        process.standardInput = input
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        guard let binary, server?.peerIsOpen != true else { return }
+        server = try? EngineProcess(binary: binary, configuration: nil, arguments:
+            ["word", "serve", "--with-app", "--language", PickerWords.language.rawValue])
+    }
+
+    /// Called on the picker's ordered engine queue. The pane asks again just
+    /// before its single Word write, after it has finished formatting.
+    nonisolated static func insert(_ citation: PickerWordCitation, inFront: () -> Bool) -> Insertion {
+        guard let server = DispatchQueue.main.sync(execute: { shared.server }), server.peerIsOpen else {
+            return .refused
+        }
+        return insert(citation, over: server, inFront: inFront) {
+            // A broken stream cannot carry a later citation's reply.
+            DispatchQueue.main.sync {
+                if shared.server === server { shared.stop() }
+            }
+        }
+    }
+
+    nonisolated static func insert(_ citation: PickerWordCitation, over server: any EngineLink,
+                                   inFront: () -> Bool, disconnect: () -> Void) -> Insertion {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var permitted = false
         do {
-            try process.run()
-            server = process
-            serverInput = input
+            try server.send(encoder.encode(citation))
+            let reply = try decoder.decode(String.self, from: server.receive())
+            guard reply == "ready" else { return .refused }
+            permitted = inFront()
+            try server.send(encoder.encode(permitted))
+            switch try decoder.decode(String.self, from: server.receive()) {
+            case "written": return .written
+            case "refused": return .refused
+            default: return .unconfirmed
+            }
         } catch {
-            server = nil
-            serverInput = nil
+            disconnect()
+            return permitted ? .unconfirmed : .refused
         }
     }
 

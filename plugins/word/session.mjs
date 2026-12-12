@@ -85,3 +85,33 @@ export function pickerSession(opening, call, unavailable, { waitFor = 120_000, n
     }),
   };
 }
+
+/** The grant's references as the Word client takes them, including unsaved lookups. */
+export function citationValues(word) {
+  return {
+    style: word.style,
+    references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author: suppressAuthor }) =>
+      ({ id: item, record, locator, prefix, suffix, suppressAuthor })),
+  };
+}
+
+/** Take a desktop offer once. After permission to write, a lost Word response
+ * cannot safely be followed by a paste. Never retry a write or its claim. */
+export async function desktopCitation(call, id, insert) {
+  const send = (action, outcome) => call("desktop-citation", { action, id, outcome });
+  const word = await send("take");
+  if (!word) return;
+  let outcome = "refused";
+  try {
+    const authorize = async () => {
+      if (!await send("ready")) return false;
+      outcome = "unconfirmed";
+      return true;
+    };
+    const result = await insert({ ...citationValues(word), authorize });
+    outcome = "written";
+    return result;
+  } finally {
+    await send("finish", outcome);
+  }
+}

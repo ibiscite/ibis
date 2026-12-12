@@ -683,7 +683,7 @@ public sealed partial class PickerWindow : Window
             async grant =>
             {
                 if (grant.Word is { } citation && await WordPane.InsertAsync(citation))
-                    return new DeliveryEffectPasteSent();
+                    return new DeliveryEffectWordInserted();
                 // A fresh write, since the held one's time to paste has run.
                 uint late = NativePaste.Write(NativePaste.Begin(openedFor), grant, true);
                 return late == 0 ? new DeliveryEffectWriteFailed() : await Task.Run(() => NativePaste.Paste(late, () => engine.Running));
@@ -769,7 +769,7 @@ public sealed partial class PickerWindow : Window
         {
             _ when kept.Receipt.Fix is not null => InfoBarSeverity.Warning,
             // Not a copy confirmation, which the next reply clears: it waits for the next search.
-            DeliveryEffectPasteSent or DeliveryEffectCopied => InfoBarSeverity.Informational,
+            DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Warning,
         });
     }
