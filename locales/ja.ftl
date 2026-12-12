@@ -787,7 +787,6 @@ settings-about-build = ビルド{ $build }
 settings-about-commit = コミット{ $commit }
 settings-welcome-file = ライブラリファイルを開く…
 settings-welcome-change = 変更…
-settings-welcome-optional = オプションの設定
 settings-welcome-done = 完了
 settings-welcome-setup = ライブラリを選択
 settings-welcome-start = 起動用のショートカット
@@ -1210,6 +1209,7 @@ reader-ask = PDFの{ $index }ページ目に印刷されているページ番号
 reader-use-nearby = 前後のページにも適用
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
+reader-page-unavailable = PDFの{ $index }ページ目を開けません。
 reader-find = PDF内を検索
 reader-find-tip = PDF内を検索（⌘F）
 reader-quick-look = クイックルック
@@ -1406,12 +1406,6 @@ onboarding-try-line =
     }
 onboarding-try-label = ライブラリを検索
 onboarding-try-help = ピッカーを開いて、検索を試せます。
-onboarding-practice-label = サンプルの参考文献で練習
-onboarding-practice-help = Ibis内で検索と引用を試せます。
-onboarding-practice-button = 試す
-onboarding-show-keys = キーを表示
-onboarding-show-keys-label = ショートカットを試す
-onboarding-show-keys-line = 別のアプリに切り替えると、画面にカードが表示されます。
 onboarding-card-title = { $value } で Ibis を開く
 onboarding-card-line = このカードはIbisが開くと閉じます。
 onboarding-card-taken = 別のアプリが{ $value }を使用しています。
@@ -2203,10 +2197,6 @@ settings-welcome-obsidian-more = ほかの保管庫は「設定」＞「引用�
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = 引用…
 picker-native-review-additions = 確認…
-settings-welcome-login = ログイン時に開く
-settings-welcome-login-line = メニューバーでIbisが待機し、ショートカットですぐに開けます。
-settings-welcome-office = Officeアドイン
-settings-welcome-office-line = Word、PowerPoint、Excelで引用できます。Ibisを起動しておいてください。
 settings-welcome-office-button = Officeに追加
 settings-welcome-recommended = 推奨
 settings-welcome-get-started = はじめる
@@ -2657,23 +2647,8 @@ app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
 # Native macOS Library window.
-library-window-pdf-not-indexed = PDFテキストの索引が未作成
-library-window-no-local-pdf = ローカルのPDFファイルなし
-library-window-pdf-text-unavailable = PDFテキストを利用できません
-library-window-pdf-too-large = PDFが大きすぎて検索できません
-library-window-pdf-missing = PDFファイルが見つかりません
-library-window-pdf-not-local = PDFをローカルファイルとして読み込めません
-library-window-file-not-pdf = PDFファイルではありません
-library-window-pdf-damaged = PDFが破損しています
-library-window-pdf-locked = PDFにはパスワードが必要です
-library-window-pdf-cloud-only = PDFはオンラインにのみあります。このコンピュータにダウンロードしてください
-library-window-pdf-not-downloaded = ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください
-library-window-pdf-no-text = このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。
-library-window-pdf-timed-out = PDFのテキストの読み込みがタイムアウトしました。
-library-window-pdf-outside-library = PDFはライブラリのフォルダの外にあります
 library-window-passage-changed = PDFまたは該当箇所が変更されました。検索し直してください。
 library-window-reference-changed = この参考文献が変更されました。ピッカーで探して、もう一度開いてください。
-library-window-no-physical-page = PDF内でこの一節の位置を特定できませんでした。
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
@@ -2995,7 +2970,6 @@ settings-reset-page-confirm = このページの設定をデフォルトに戻�
 settings-licence-no-text = このパッケージにはライセンスの本文が付属していません。
 settings-licence-see-notices = パッケージに付属のライセンス通知を確認してください。
 settings-welcome-create = 新規作成…
-settings-welcome-practice = 引用を試す
 settings-welcome-practice-prompt = 「shannon」を検索
 settings-welcome-filename = references.bib
 settings-tool-installed = コマンドラインツールをインストールしました。

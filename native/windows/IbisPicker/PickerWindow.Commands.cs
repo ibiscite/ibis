@@ -81,11 +81,9 @@ public sealed partial class PickerWindow
     {
         screen = state?.Screen;
         palette = state?.Palette;
-        Search.PlaceholderText = screen?.SearchPrompt ?? SettingsDeclaration.Text("search");
-        AutomationProperties.SetName(Search, Search.PlaceholderText);
+        ShowSearchPrompt();
         ShowBands();
         Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
-        ShowSearchTools();
         if (Action(PickerActionId.Actions) is { } actions)
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
@@ -102,10 +100,19 @@ public sealed partial class PickerWindow
         }
     }
 
+    private void ShowSearchPrompt()
+    {
+        Search.PlaceholderText = formatOpen ? SettingsDeclaration.Text("searchFormats") : screen?.SearchPrompt ?? SettingsDeclaration.Text("search");
+        AutomationProperties.SetName(Search, Search.PlaceholderText);
+        IbisSearchMark.Visibility = formatOpen ? Visibility.Collapsed : Visibility.Visible;
+        FormatMark.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
+        ShowSearchTools();
+    }
+
     /// <summary>Search from Screen and Choose Library, named and enabled by the engine, while the search is empty.</summary>
     private void ShowSearchTools()
     {
-        bool shown = Search.Text.Length == 0;
+        bool shown = !formatOpen && palette is null && Search.Text.Length == 0;
         SearchTools.Opacity = shown ? 1 : 0;
         SearchTools.IsHitTestVisible = shown;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
@@ -147,6 +154,12 @@ public sealed partial class PickerWindow
             return false;
         if (notice is { } shown && shown.Command == id)
             return CanActOnNotice(shown);
+        return CanRunHere(id);
+    }
+
+    /// <summary>Whether this window can run the command now, apart from a notice that offers it.</summary>
+    private bool CanRunHere(PickerActionId id)
+    {
         return id switch
         {
             PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen or PickerActionId.KeyboardHelp
@@ -196,6 +209,12 @@ public sealed partial class PickerWindow
             ActOnNotice(shown);
             return;
         }
+        Execute(id, origin);
+    }
+
+    /// <summary>The command itself, as its key runs it.</summary>
+    private void Execute(PickerActionId id, Control? origin = null)
+    {
         switch (id)
         {
             case PickerActionId.Settings:
@@ -415,7 +434,7 @@ public sealed partial class PickerWindow
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
 
     /// <summary>
-    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the year, as the Mac shows
+    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the row buttons, as the Mac shows
     /// Command+number; letting go hides them. A quick Alt+number never flashes them.
     /// </summary>
     private void HoldNumbers(bool held)
@@ -455,14 +474,25 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
-        // The open citation and the format chooser take plain keys; Control and Alt commands still run, as on the Mac.
-        if (detailsOpen || formatOpen)
+        // Escape folds the citation or chooser. Only the citation keeps the draft's shortcuts.
+        if (mode != PickerMode.Results)
         {
             if (pressed == "Escape")
             {
-                if (!args.KeyStatus.WasKeyDown && !CloseFormats())
-                    CloseDetails();
+                if (!args.KeyStatus.WasKeyDown)
+                    SetMode(PickerMode.Results);
                 return true;
+            }
+            if (formatOpen)
+            {
+                if (PickerKeys.Has(Action(PickerActionId.Format)?.Keys, pressed))
+                {
+                    if (!args.KeyStatus.WasKeyDown)
+                        CloseFormats();
+                    return true;
+                }
+                // Editing shortcuts belong to the format query, never to the reference draft.
+                return inSearch && FormatSearchKey(pressed);
             }
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
@@ -676,19 +706,20 @@ public sealed partial class PickerWindow
             Run(action, origin);
     }
 
-    /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>
+    /// <summary>The pointer menu uses the engine's job names and key text, as in the searchable palette.</summary>
     private void OpenActions()
     {
         actionsMenu.Items.Clear();
-        string? group = null;
-        foreach (var action in screen?.Actions ?? [])
+        foreach (var group in (screen?.Actions ?? []).Where(action => action.Group is not null && CanRun(action.Id))
+                     .GroupBy(action => action.Group!))
         {
-            if (action.Group is not { } heading || !CanRun(action.Id))
-                continue;
-            if (group is not null && heading != group)
-                actionsMenu.Items.Add(new MenuFlyoutSeparator());
-            group = heading;
-            actionsMenu.Items.Add(CommandItem(action));
+            actionsMenu.Items.Add(MenuHeading(group.Key));
+            foreach (var action in group)
+            {
+                var item = CommandItem(action);
+                item.Icon = new FontIcon { Glyph = CommandGlyphs.For(action.Id) };
+                actionsMenu.Items.Add(item);
+            }
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);
@@ -741,7 +772,7 @@ public sealed partial class PickerWindow
 
     private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
     {
-        if (IsMousePress(sender, args))
+        if (!formatOpen && IsMousePress(sender, args))
             ReportInputUsed(mouse: true, null);
     }
 
@@ -781,26 +812,16 @@ public sealed partial class PickerWindow
         PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
         PickerNoticeAction.Undo => Search.IsEnabled,
         PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
-        null when shown.Kind == PickerNoticeKind.Tip && shown.Command == PickerActionId.VerifyCitations =>
-            !opening && Action(PickerActionId.VerifyCitations) is { Enabled: true },
-        null when shown.Kind == PickerNoticeKind.OnlineResult && shown.Command is { } command =>
-            !opening && Action(command) is { Enabled: true },
-        _ => false,
+        // Any other notice offers its command, as the engine names it, such as Look Up Online,
+        // Turn On Online Lookups, Start Over or Settings: it runs as that command's key would.
+        _ => shown.Command is { } command && command is not (PickerActionId.RespondToNotice or PickerActionId.DismissNotice)
+            && !closing.IsCancellationRequested && CanRunHere(command),
     };
 
     private void ActOnNotice(PickerNotice shown)
     {
         switch (shown.Action)
         {
-            case null when shown.Kind == PickerNoticeKind.Tip && shown.Command == PickerActionId.VerifyCitations:
-                CheckClipboardCitations();
-                return;
-            case null when shown.Kind == PickerNoticeKind.OnlineResult && shown.Command is { } command:
-                if (command == PickerActionId.Settings)
-                    OpenSettings(noticeAction);
-                else
-                    SubmitAct(new PickerIntentOnline(command));
-                return;
             case PickerNoticeAction.Fix:
                 switch (shown.Status?.Fix)
                 {
@@ -837,6 +858,9 @@ public sealed partial class PickerWindow
             case PickerNoticeAction.Respond when shown.Prompt is { } prompt:
                 SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Answered, shown.Opening, prompt));
                 break;
+            case null when shown.Command is { } command:
+                Execute(command, noticeAction);
+                return;
         }
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);

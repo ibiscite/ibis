@@ -398,6 +398,83 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
 }
 
 #[cfg(unix)]
+#[test]
+fn a_passage_checks_the_citation_fingerprint_and_rejects_a_replaced_pdf() {
+    let pages = [
+        "Invented preface.",
+        "A brass lantern.",
+        "The atlas holds a brass lantern.",
+    ];
+    let (engine, directory, attachment) = quoting(r#"["i","1","2"]"#, &pages);
+    let cancel = Cancellation::default();
+    let search = FindInRequest {
+        attachment: attachment.clone(),
+        query: "holds a brass LANTERN".into(),
+    };
+    let found = engine.find_in(&search, &cancel).unwrap().value;
+    let [passage] = found.passages.as_slice() else {
+        panic!("expected a single match");
+    };
+    assert_eq!((passage.pdf_page, passage.cite_page.as_deref()), (Some(3), Some("2")));
+    let read = ReadRequest {
+        attachment: attachment.clone(),
+        first_page: passage.pdf_page,
+        last_page: passage.pdf_page,
+        offset: None,
+    };
+    let preview = engine.read_attachment(&read, &cancel).unwrap().value;
+    assert_eq!(preview.pages[0].text, passage.text);
+    assert_eq!(preview.pages[0].cite_page, passage.cite_page);
+
+    let mut quote = QuoteRequest {
+        attachment,
+        quote: passage.quote.clone(),
+        pdf_page: passage.pdf_page,
+        page: None,
+        last_pdf_page: None,
+        last_page: None,
+        style: None,
+        expected_cite: Some(Fingerprint::of_bytes(b"obsolete reference")),
+    };
+    assert_eq!(
+        engine.quote(&quote, &cancel).unwrap_err().strict_cause,
+        Some(StrictCause::Refused {
+            error: CitationError::ChangedItem,
+        })
+    );
+    let (reference, _) = parse_id(&engine.state().unwrap(), &quote.attachment).unwrap();
+    quote.expected_cite = Some(reference.fingerprints.cite);
+    let cited = engine.quote(&quote, &cancel).unwrap().value;
+    assert_eq!(cited.text.as_deref(), Some("“holds a brass lantern” (Lee, 2026, p. 2)"));
+    assert_eq!(cited.notice, "Found on PDF page 3, printed page 2.");
+
+    // Even identical extracted words cannot validate a preview or quote from the old file.
+    let pdf = directory.path().join("atlas.pdf");
+    std::fs::write(&pdf, "%PDF-1.7\nreplacement\n").unwrap();
+    assert_eq!(
+        engine.read_attachment(&read, &cancel).unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(engine.quote(&quote, &cancel).unwrap_err().code, ErrorCode::NotFound);
+
+    let replacement = ReadRequest {
+        attachment: outline(&engine, "atlas").unwrap().attachments[0].id.clone(),
+        ..read
+    };
+    assert_eq!(
+        engine.read_attachment(&replacement, &cancel).unwrap().value.pages[0].text,
+        passage.text
+    );
+    std::fs::remove_file(pdf).unwrap();
+    let gone = engine.read_attachment(&replacement, &cancel).unwrap_err();
+    assert!(gone.code == ErrorCode::NotFound || gone.reason == Some(ErrorReason::NoAttachmentText));
+    assert_eq!(
+        outline(&engine, "atlas").unwrap().attachments[0].text,
+        TextAvailability::Missing
+    );
+}
+
+#[cfg(unix)]
 fn quote_across(
     engine: &Engine,
     attachment: &str,

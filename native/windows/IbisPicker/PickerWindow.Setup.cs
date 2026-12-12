@@ -32,9 +32,12 @@ public sealed partial class PickerWindow
         forceForeground |= fromShortcut;
         if (welcomeWindow is { } welcome)
         {
-            // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
+            // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
             if (fromShortcut && welcome.WaitingForShortcut)
+            {
+                welcome.PracticeOpened();
                 WelcomePractice();
+            }
             else
                 BringForward(welcome, forceForeground);
             return;

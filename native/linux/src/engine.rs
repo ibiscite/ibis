@@ -131,6 +131,7 @@ pub enum Turn {
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -141,6 +142,7 @@ pub enum Turn {
     InputUsed(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
+    CreateLibrary(String),
     ChooseZotero,
     Discover,
     Edit(PickerIntent),
@@ -190,7 +192,7 @@ pub fn action(screen: &PickerScreen, id: PickerActionId) -> Option<&PickerAction
 }
 pub type Preview = ibis_core::contract::picker::PickerPreviewResult;
 
-/// The date column; the engine leaves `date_text` out when the row hides its year.
+/// The byline date; the engine leaves `date_text` out when the row hides its year.
 pub fn row_date(row: &PickerRow) -> Option<&str> {
     date(row.date_text.as_deref())
 }
@@ -269,6 +271,10 @@ impl Stream {
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
+            Turn::UseRecommended(on) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UseRecommended { on })
+                .map(Box::new)
+                .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
                 .change_settings(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
@@ -308,9 +314,10 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero => {
+            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
+                    Turn::CreateLibrary(file) => SettingsChangeRequest::CreateFile { file },
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;

@@ -91,11 +91,15 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         json!({"intent":"type", "query":"Imaginary lanterns"}),
     );
     act(&mut picker, &engine, json!({"intent":"clear-search"}));
+    // The menu bar can start a screen search with Commands still open.
+    let commands = picker.act(&engine, PickerIntent::OpenPalette).unwrap();
+    assert!(commands.palette.is_some());
     let snipped = act(
         &mut picker,
         &engine,
         json!({"intent":"screen-text", "lines":["Imaginary", "lanterns"]}),
     );
+    assert!(snipped.palette.is_none());
     assert_eq!(snipped.query, typed.query);
     assert_eq!(
         snipped.screen.sections[0].rows[0].id,
@@ -2219,7 +2223,7 @@ fn word_document_commands_show_only_over_word_on_windows_and_mac() {
 }
 
 #[test]
-fn keep_open_is_available_in_the_mac_and_windows_picker_commands() {
+fn keep_open_is_available_in_every_picker_command_list() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let search = picker.state(&engine);
@@ -2232,7 +2236,7 @@ fn keep_open_is_available_in_the_mac_and_windows_picker_commands() {
                 .actions
                 .iter()
                 .any(|action| action.id == PickerActionId::KeepOpen && action.enabled),
-            cfg!(any(target_os = "macos", target_os = "windows"))
+            true
         );
     }
 }

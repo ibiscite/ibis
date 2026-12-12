@@ -4,8 +4,7 @@ import XCTest
 
 final class ScreenTextTests: XCTestCase {
     @MainActor
-    func testRecognizesAnInventedTitle() throws {
-        let title = "Lantern Gardens of the Northern Marsh"
+    private func recognizedScreenshot(_ title: String) throws -> CGImage {
         let image = NSImage(size: NSSize(width: 1200, height: 160), flipped: false) { bounds in
             NSColor.white.setFill()
             NSBezierPath(rect: bounds).fill()
@@ -25,5 +24,44 @@ final class ScreenTextTests: XCTestCase {
             throw XCTSkip("Vision text recognition is unavailable on this machine")
         }
         XCTAssertEqual(lines, [title])
+        return pixels
+    }
+
+    @MainActor
+    func testRecognizesAnInventedTitle() throws {
+        _ = try recognizedScreenshot("Lantern Gardens of the Northern Marsh")
+    }
+
+    @MainActor
+    func testMenuScreenSearchReplacesCommandsWithReferences() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let title = "Invented lanterns of North Quay"
+        let image = try recognizedScreenshot(title)
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.example.writer", "Writer", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.keepOpen = true
+        XCTAssertTrue(store.run(.actions))
+        try await eventually { store.settled && store.inPalette }
+
+        store.canCaptureScreen = { true }
+        store.captureScreen = { _ in image }
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                  pasteEnabled: true, pasteGranted: true)
+        }, perform: { action in
+            if action == .searchFromScreen { panel.searchFromScreen() }
+        })
+        presenter.menuWillOpen(presenter.menu)
+        let item = try XCTUnwrap(presenter.menu.item(withTitle: PickerWords.text(.searchFromScreen)))
+        presenter.menu.performActionForItem(at: presenter.menu.index(of: item))
+        try await eventually(observed: store.clientProblem) { store.settled && !store.isSearchingScreen && !store.inPalette }
+        XCTAssertEqual(store.rows.first?.title, title)
     }
 }

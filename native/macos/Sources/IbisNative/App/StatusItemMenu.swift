@@ -18,6 +18,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
     enum Action: Equatable {
         case open
+        case searchFromScreen
         case addReference
         case openHome
         case verifyCitations
@@ -302,8 +303,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             else if let issue { summary(PickerWords.text(issue)) }
             if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
         case .searchFromScreen:
-            // Not on the Mac's menu yet (fixtures/parity-gaps.txt): the picker's own key runs it.
-            break
+            add(PickerWords.text(.searchFromScreen), action: .searchFromScreen)
         case .ibisWindow:
             add(PickerWords.text(.openIbisWindow), action: .openHome)
         case .addReference:

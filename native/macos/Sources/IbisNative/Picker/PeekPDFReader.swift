@@ -49,7 +49,7 @@ final class PeekPDFReader: ObservableObject {
     private var placeUnsaved = false
     private var choosingPages = false
     /// The search's words, looked for once the first page shows.
-    private let openingQuery: String
+    private(set) var openingQuery: String
     private let openedAt: Int
     /// Looking for the search's words after opening; the reader stays where it opened meanwhile.
     private(set) var openingFind = false
@@ -176,6 +176,24 @@ final class PeekPDFReader: ObservableObject {
         }
         // A number typed on the page just left numbers this one.
         if remembering { savePlace(now: typedPrinted != nil) }
+    }
+
+    /// Open at Page can arrive before PDFKit attaches or after the person has
+    /// scrolled. Navigating to the citation must not edit it.
+    func openPage(_ number: UInt64) -> Bool {
+        openingQuery = ""
+        closeFind()
+        citationTask?.cancel()
+        choosingPages = false
+        guard number > 0, number <= document.pageCount, let page = document.page(at: Int(number) - 1) else { return false }
+        if pageViewReady, let pageView {
+            pageView.go(to: page)
+            syncPage(in: pageView, choosing: false)
+        } else {
+            pageIndex = Int(number) - 1
+            locator = label(for: pageIndex)
+        }
+        return true
     }
 
     func step(_ delta: Int) {

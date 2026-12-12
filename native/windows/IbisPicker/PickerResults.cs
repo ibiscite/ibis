@@ -14,25 +14,28 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 {
     public PickerRow Row { get; } = row;
 
-    /// <summary>A palette row's byline is its command's key, which sits at the row's end as Ctrl+Shift+F, as in a menu.</summary>
-    private readonly string? key = row.Byline is { Length: > 0 } byline &&
-        commands?.FirstOrDefault(action => action.Id.ToString() == row.Id.Key) is { } command &&
-        command.Keys.FirstOrDefault() is { } primary && PickerKeys.Written(primary) == byline ? PickerKeys.Shown(primary) : null;
-    public string Byline => key is null ? Row.Byline ?? "" : "";
-    /// <summary>A command's glyph, so what it does reads at a glance, as in Windows 11's own command lists.</summary>
-    // A reference row leads with what it is (article, book, web page), as the Mac does, unless Settings turns it off.
-    public string Glyph { get; } = row.Command is { } command && commands is not null ? CommandGlyphs.For(command)
-        : commands is null && showType ? CommandGlyphs.ForType(row.Kind, row.ItemType) : "";
+    private readonly PickerAction? command = row.Command is { } id ? commands?.FirstOrDefault(action => action.Id == id) : null;
+    public string Shortcut => PickerKeys.Shown(command) ?? "";
+    public string? Refusal => command?.Refusal?.Text;
+    public Visibility ReferenceVisibility => Toggles ? Visibility.Visible : Visibility.Collapsed;
+    public string Glyph { get; } = row.Command is { } action ? CommandGlyphs.For(action)
+        : showType ? CommandGlyphs.ForType(row.Kind, row.ItemType) : "";
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string Trailing => key ?? Row.DateText ?? "";
 
-    /// <summary>The engine's bylines, longest first, with the reference's page note after each, as the Mac adds it.</summary>
-    public string[] Bylines => key is not null ? [] : (Row.Bylines.Length == 0 && Note is not null ? [""] : Row.Bylines)
-        .Select(byline => Note is null ? byline : byline.Length == 0 ? Note : $"{byline} · {Note}").ToArray();
-    public string[] Reasons => key is null ? Row.MatchReasons : [];
-    public Visibility BylineVisibility => Bylines.Any(byline => !string.IsNullOrWhiteSpace(byline)) || Reasons.Length > 0
-        ? Visibility.Visible : Visibility.Collapsed;
+    // The engine supplies people and venue in decreasing widths, and only the match reasons worth explaining.
+    public string[] Bylines { get; } = commands is null ? ReferenceBylines(row, note) : [];
+    public string[] Reasons => Row.MatchReasons;
+    public Visibility BylineVisibility => Bylines.Length > 0 || Reasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
+
+    internal static string[] ReferenceBylines(PickerRow row, string? note)
+    {
+        string? kind = row.ItemType is "dataset" or "software" ? row.KindLabel : null;
+        return row.Bylines.DefaultIfEmpty("").Select(line => string.Join(" · ",
+            new[] { line, kind, row.DateText, note }.Where(part => !string.IsNullOrWhiteSpace(part))))
+            .Where(line => line.Length > 0).ToArray();
+    }
+
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     /// <summary>The active row's accent pill, drawn over the Fluent selection fill.</summary>
@@ -67,7 +70,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Changed(nameof(ActiveVisibility), nameof(ToggleOpacity));
     }
 
-    /// <summary>The Alt+number keycap laid over the year while Alt is held, or none.</summary>
+    /// <summary>The Alt+number keycap laid over the row buttons while Alt is held, or none.</summary>
     public string NumberKey { get; private set; } = "";
     public Visibility NumberVisibility => NumberKey.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -95,21 +98,21 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 
     /// <summary>
     /// What UI Automation reads for the row: the Mac's spoken label in the same order (title, flag, authors, venue,
-    /// note, match reasons, date, Cited, kind, key), or a command's name, details and key.
+    /// date, note, match reasons, Cited, kind, key), or a command's name, details and key.
     /// </summary>
     public override string ToString()
     {
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = !Toggles
-            ? [Row.Title, Byline, Trailing]
-            : [Row.Title, Row.Flag?.Title, .. Row.Authors, Row.Journal, bylineKind, Note, .. Row.MatchReasons, Row.DateText,
+            ? [Row.Title, Refusal, Shortcut]
+            : [Row.Title, Row.Flag?.Title, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
     }
 
     internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
-        Row.DateText == next.DateText && Note == nextNote;
+        Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }
 
 /// <summary>
@@ -168,8 +171,8 @@ public sealed partial class RowByline : Panel
         string[] reasons = panel.Reasons ?? [];
         // Each reason is isolated, so the separators stay between them in either direction.
         panel.reasons.Text = reasons.Length == 0 ? "" :
-            (panel.Options is { Length: > 0 } ? "  " : "") + string.Join(" · ", reasons.Select(reason => $"⁨{reason}⁩"));
-        string full = string.Join("\n", (panel.Options ?? []).Append(panel.reasons.Text));
+            (panel.Options is { Length: > 0 } ? " · " : "") + string.Join(" · ", reasons.Select(reason => $"⁨{reason}⁩"));
+        string full = panel.Options?.FirstOrDefault() + panel.reasons.Text;
         ToolTipService.SetToolTip(panel, full.Trim().Length == 0 ? null : full.Trim());
         panel.InvalidateMeasure();
     }
@@ -379,7 +382,7 @@ public sealed partial class PickerWindow
             .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
     }
 
-    /// <summary>Alt+1 to 9 over the first nine visible rows' years, or none.</summary>
+    /// <summary>Alt+1 to 9 over the first nine visible rows, or none.</summary>
     private void ShowRowNumbers(bool show)
     {
         var numbered = show && Search.IsEnabled && palette is null && !Practicing ? VisibleRows().Take(9).ToList() : new List<PickerResult>();

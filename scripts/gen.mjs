@@ -57,7 +57,8 @@ function nativeLayout(tokens) {
     "PICKER_MAC_WIDTH", "PICKER_COMPACT_MAC_WIDTH", "PICKER_LARGE_WIDTH", "PICKER_LARGE_HEIGHT",
     "PICKER_RESULTS_HEIGHT", "PICKER_INSET", "PICKER_FORMAT_POPOVER",
     "SETTINGS_WIDTH", "SETTINGS_MIN_WIDTH", "SETTINGS_HEIGHT", "SETTINGS_MIN_HEIGHT",
-    "SETTINGS_MAC_SIDEBAR", "SETTINGS_SIDEBAR_BREAKPOINT", "WELCOME_WIDTH", "WELCOME_HEIGHT",
+    "SETTINGS_MAC_SIDEBAR", "SETTINGS_SIDEBAR_BREAKPOINT", "WELCOME_WIDTH", "WELCOME_HEIGHT", "WELCOME_COLUMN",
+    "SHEET_HEIGHT",
   ]);
   const swift = tokens.filter(([key]) => macGeometry.has(key)).map(([key, value]) => {
     const name = pascal(key);
@@ -87,7 +88,8 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "abou
   "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
   "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
-  "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual", "formatRememberFor",
+  "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual",
+  "detailsAdd", "references", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",
   "app", "aboutMission", "aboutLinks", "aboutWebsite", "aboutSource", "aboutProblem", "aboutFree", "aboutVersion", "whatsNew",
   "add", "copyInstead", "largerPicker", "search", "searchFormats", "noFormats", "copyCitation",

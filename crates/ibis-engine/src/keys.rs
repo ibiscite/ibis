@@ -353,8 +353,9 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let windows = matches!(system, System::Windows);
     match command {
         // Not built on GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | AddReference | QuickLookPdf | ResetPosition | CitedSinceOpening | LargerPicker | KeepOpen
-        | RespondToNotice | DismissNotice => mac || windows,
+        VerifyCitations | QuickLookPdf => mac || windows,
+        // GTK 4 can't place a window, so GNOME keeps no position to reset.
+        ResetPosition => mac || windows,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
@@ -857,11 +858,14 @@ mod tests {
             }
         }
         // A key is offered only where the picker can run the command.
-        assert!(rebindable(CitedSinceOpening, System::Macos) && !rebindable(CitedSinceOpening, System::Linux));
+        assert!(rebindable(ResetPosition, System::Macos) && !rebindable(ResetPosition, System::Linux));
         assert!(rebindable(WordRefresh, System::Windows) && rebindable(WordRefresh, System::Macos));
         assert!(!rebindable(WordRefresh, System::Linux));
+        let reset = BTreeMap::from([(ResetPosition, "Control+Shift+w".to_owned())]);
+        assert!(picker_keys(System::Linux, None, &reset)[&ResetPosition].is_empty());
+        // GNOME runs Cited Since Opening, so it takes a custom key there too.
         let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
-        assert!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].is_empty());
+        assert_eq!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].len(), 1);
     }
 
     #[test]
