@@ -296,7 +296,7 @@ impl Engine {
             None => {
                 // The offset belongs to the PDF a preview showed, so only that file uses it.
                 let shown = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
-                if std::fs::canonicalize(&shown.path).ok()? != std::fs::canonicalize(&path).ok()? {
+                if ibis_sources::openable_file(&shown.path).as_deref() != Some(path.as_path()) {
                     return None;
                 }
                 let offset = places?
@@ -812,6 +812,9 @@ fn unreadable(text: TextState) -> EngineError {
         TextState::Refused(Refusal::Indexing) => {
             EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PdfIndexing)
         }
+        TextState::Refused(Refusal::CloudOnly) => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile)
+        }
         _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
     }
 }
@@ -960,9 +963,9 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let bytes = match document::read(&path, MAX_OFFICE_BYTES, cancelled.clone()) {
+        let bytes = match document::read_attachment(&path, MAX_OFFICE_BYTES, cancelled.clone()) {
             Ok(bytes) => bytes,
-            Err(why) => return Ok(refused(why)),
+            Err(why) => return Ok(TextState::Refused(why)),
         };
         cancel.check()?;
         let words = match (kind, reader) {

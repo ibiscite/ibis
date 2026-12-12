@@ -195,15 +195,42 @@ fn probe_at(base: &Path, location: &str) -> Availability {
 }
 
 fn availability(path: &Path) -> Availability {
-    let metadata = match std::fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) => {
-            return match error.kind() {
-                std::io::ErrorKind::NotFound => Availability::BrokenLink,
-                std::io::ErrorKind::PermissionDenied => Availability::Unreadable,
-                _ => Availability::Unknown,
-            };
+    fn failed(error: std::io::Error) -> Availability {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => Availability::BrokenLink,
+            std::io::ErrorKind::PermissionDenied => Availability::Unreadable,
+            _ => Availability::Unknown,
         }
+    }
+    #[cfg(windows)]
+    {
+        use crate::zotero_local::closed::{canonicalize_without_recall, path_attributes};
+        use ibis_os::checked_file::windows_needs_download;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+        match path_attributes(path).and_then(|attributes| {
+            if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !windows_needs_download(attributes) {
+                path_attributes(&canonicalize_without_recall(path)?)
+            } else {
+                Ok(attributes)
+            }
+        }) {
+            Ok(attributes) if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 => Availability::Unknown,
+            Ok(attributes) if windows_needs_download(attributes) => Availability::CloudPlaceholder,
+            Ok(_) => Availability::OnDisk,
+            Err(error) => failed(error),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        availability_from_metadata(std::fs::metadata(path).map_err(failed))
+    }
+}
+
+#[cfg(not(windows))]
+fn availability_from_metadata(metadata: Result<std::fs::Metadata, Availability>) -> Availability {
+    let metadata = match metadata {
+        Ok(metadata) => metadata,
+        Err(availability) => return availability,
     };
     if !metadata.is_file() {
         return Availability::Unknown;
@@ -244,24 +271,22 @@ pub(crate) fn read_library_file_sync(path: &Path, advance: &dyn Fn()) -> Result<
     })
 }
 
-// Keep the flag interpretation testable without a real cloud account. Windows
-// OFFLINE and RECALL_ON_DATA_ACCESS; Darwin SF_DATALESS. RECALL_ON_OPEN is left
-// out because its bit also means FILE_ATTRIBUTE_EA on ordinary local files.
-#[cfg(any(windows, target_os = "macos", test))]
-fn placeholder(windows_attributes: u32, darwin_flags: u32) -> bool {
-    windows_attributes & (0x1000 | 0x400000) != 0 || darwin_flags & 0x40000000 != 0
+// Keep Darwin's SF_DATALESS flag testable without a real cloud account.
+#[cfg(any(target_os = "macos", test))]
+fn darwin_needs_download(flags: u32) -> bool {
+    flags & 0x40000000 != 0
 }
 
 pub(super) fn needs_download(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        placeholder(metadata.file_attributes(), 0)
+        ibis_os::checked_file::windows_needs_download(metadata.file_attributes())
     }
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
-        placeholder(0, metadata.st_flags())
+        darwin_needs_download(metadata.st_flags())
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -273,18 +298,9 @@ pub(super) fn needs_download(metadata: &std::fs::Metadata) -> bool {
 pub(super) fn path_needs_download(path: &Path) -> Result<bool, SourceError> {
     #[cfg(windows)]
     {
-        use winsafe::co::FILE_ATTRIBUTE;
-        let attributes =
-            winsafe::GetFileAttributes(path.to_str().ok_or(SourceError::Unavailable)?).map_err(|error| {
-                if error == winsafe::co::ERROR::FILE_NOT_FOUND || error == winsafe::co::ERROR::PATH_NOT_FOUND {
-                    SourceError::Missing
-                } else if error == winsafe::co::ERROR::ACCESS_DENIED {
-                    SourceError::PermissionDenied
-                } else {
-                    SourceError::Unavailable
-                }
-            })?;
-        Ok(attributes.has(FILE_ATTRIBUTE::OFFLINE | FILE_ATTRIBUTE::RECALL_ON_DATA_ACCESS))
+        crate::zotero_local::closed::path_attributes(path)
+            .map(ibis_os::checked_file::windows_needs_download)
+            .map_err(file_io_error)
     }
     #[cfg(target_os = "macos")]
     {
@@ -391,18 +407,12 @@ mod tests {
 
     #[test]
     fn placeholders_are_deferred_before_reading_any_data() {
-        // FILE_ATTRIBUTE_EA shares 0x40000 with RECALL_ON_OPEN, so an ordinary
-        // local file with extended attributes must stay readable.
-        assert!(!placeholder(0x40000, 0));
-        for (attributes, flags) in [(0x1000, 0), (0x400000, 0), (0, 0x40000000)] {
-            let result = read_if_downloaded(placeholder(attributes, flags), || -> Result<(), SourceError> {
-                panic!("cloud data was opened before asking the person to download it")
-            });
-            assert_eq!(result, Err(SourceError::OnlineOnly));
-        }
-        // A locally hydrated reparse point or sparse file remains readable.
+        let result = read_if_downloaded(darwin_needs_download(0x40000000), || -> Result<(), SourceError> {
+            panic!("cloud data was opened before asking the person to download it")
+        });
+        assert_eq!(result, Err(SourceError::OnlineOnly));
         assert_eq!(
-            read_if_downloaded(placeholder(0x400 | 0x200, 0), || Ok("local references")),
+            read_if_downloaded(darwin_needs_download(0), || Ok("local references")),
             Ok("local references")
         );
         assert_eq!(

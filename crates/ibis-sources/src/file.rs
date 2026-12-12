@@ -242,6 +242,25 @@ fn canonical_path_sync(path: &Path) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path)
 }
 
+fn canonical_attachment_path(path: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        use crate::zotero_local::closed::{canonicalize_without_recall, path_attributes};
+        use ibis_os::checked_file::windows_needs_download;
+        if windows_needs_download(path_attributes(path)?) {
+            // Check containment without opening the placeholder, even for metadata.
+            // The shared file opener will return CloudOnly when asked to read it.
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            };
+            return Ok(canonicalize_without_recall(parent)?.join(name));
+        }
+        canonicalize_without_recall(path)
+    }
+    #[cfg(not(windows))]
+    canonical_path_sync(path)
+}
+
 // Canonicalize only the directory: editor replacement must keep selecting the
 // filename. Preserve explicit verbatim semantics until the whole leaf is known;
 // simplifying just its parent can make `library.bib.` select `library.bib`.
@@ -833,12 +852,13 @@ pub(crate) fn attachment_path(
         // Keep the containment check under the same policy as the file read.
         #[cfg(target_os = "macos")]
         crate::dataless::disable().map_err(|_| SourceError::Unavailable)?;
-        let (path, resolved) = match canonical_path_sync(&path) {
+        let (path, resolved) = match canonical_attachment_path(&path) {
             Ok(resolved) => (path, resolved),
             // A name typed on one system can reach another composed
             // differently: `é` as one character or as `e` and an accent.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                match other_composition(&path).and_then(|other| Some((canonical_path_sync(&other).ok()?, other))) {
+                match other_composition(&path).and_then(|other| Some((canonical_attachment_path(&other).ok()?, other)))
+                {
                     Some((resolved, other)) => (other, resolved),
                     None => return Ok(None),
                 }
@@ -846,7 +866,7 @@ pub(crate) fn attachment_path(
             // The attachment's own failure: never worded as the library file's.
             Err(_) => return Err(SourceError::Unavailable),
         };
-        if !resolved.starts_with(canonical_path_sync(&base).map_err(file_io_error)?) {
+        if !resolved.starts_with(canonical_attachment_path(&base).map_err(file_io_error)?) {
             return Err(SourceError::AttachmentOutsideLibrary);
         }
         // Keep the original path: the PDF opener still refuses links and
@@ -890,8 +910,14 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
 pub fn openable_file(path: &Path) -> Option<PathBuf> {
     let path = path.to_path_buf();
     io::bounded(move || {
-        let resolved = std::fs::canonicalize(&path).map_err(|_| SourceError::Missing)?;
-        let document = std::fs::metadata(&resolved).is_ok_and(|found| found.is_file())
+        let resolved = canonical_attachment_path(&path).map_err(|_| SourceError::Missing)?;
+        #[cfg(windows)]
+        let file = crate::zotero_local::closed::path_attributes(&resolved).is_ok_and(|attributes| {
+            attributes & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY == 0
+        });
+        #[cfg(not(windows))]
+        let file = std::fs::metadata(&resolved).is_ok_and(|found| found.is_file());
+        let document = file
             && resolved
                 .extension()
                 .and_then(|extension| extension.to_str())

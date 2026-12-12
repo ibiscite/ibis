@@ -22,6 +22,8 @@ mod keys;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mounts;
 mod platform;
+#[cfg(windows)]
+pub(crate) use platform::windows::{canonicalize_without_recall, path_attributes};
 mod private_copy;
 
 /// Fixed reasons suitable for diagnostics. Native errors are deliberately lost.
@@ -386,6 +388,20 @@ pub fn with_local_file<T: Send + 'static>(
         let file = platform::local_file(&path, control)?;
         control.check()?;
         Ok(file.map(operation))
+    })
+}
+
+/// Open a resolved file the person explicitly asked to copy. Its location
+/// may be remote, but its data must already be present in that filesystem.
+pub fn open_resident_file(
+    path: &Path,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Option<std::fs::File>, ClosedError> {
+    let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
+    let path = path.to_owned();
+    control.local_io(move |control| {
+        control.check()?;
+        platform::open_regular(&path)
     })
 }
 
