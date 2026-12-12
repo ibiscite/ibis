@@ -179,15 +179,15 @@ public sealed partial class PickerWindow
             PickerActionId.KeyboardHelp => true,
             PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
-            // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
-            // fails to build until Windows decides.
-            PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
-                or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
-                or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
-                or PickerActionId.LargerPicker
-                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
-                or PickerActionId.AddReference
-                or PickerActionId.ResetPosition => false,
+            PickerActionId.LargerPicker => true,
+            // Only through the notice that offers it, above.
+            PickerActionId.RespondToNotice => false,
+            // A row's own menu and buttons and a notice's fixes run where they show, not from here.
+            PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
+                or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
+            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
+            PickerActionId.QuickLookPdf or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
+                or PickerActionId.CitationDetails or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
         };
     }
 
@@ -328,6 +328,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.ReferenceList:
                 SubmitAct(new PickerIntentReferenceList());
+                break;
+            case PickerActionId.LargerPicker:
+                ToggleLargerPicker();
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -646,11 +649,6 @@ public sealed partial class PickerWindow
                 actionsMenu.Items.Add(new MenuFlyoutSeparator());
             group = heading;
             actionsMenu.Items.Add(CommandItem(action));
-            // The window's own size sits with the text sizes and Settings; Open Ibis Window comes from the engine's list.
-            if (action.Id == PickerActionId.Settings)
-            {
-                actionsMenu.Items.Add(LargerPickerItem());
-            }
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);
@@ -662,6 +660,7 @@ public sealed partial class PickerWindow
         {
             PickerActionId.KeepOrder => new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true },
             PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = keepOpen },
+            PickerActionId.LargerPicker => new ToggleMenuFlyoutItem { IsChecked = largerPicker },
             _ => new MenuFlyoutItem(),
         };
         item.Text = action.Label;
@@ -671,13 +670,6 @@ public sealed partial class PickerWindow
             if (CanRun(action.Id))
                 Run(action.Id);
         });
-        return item;
-    }
-
-    private ToggleMenuFlyoutItem LargerPickerItem()
-    {
-        var item = new ToggleMenuFlyoutItem { Text = SettingsDeclaration.Text("largerPicker"), IsChecked = largerPicker };
-        RunAfterMenu(item, ToggleLargerPicker);
         return item;
     }
 
@@ -742,7 +734,7 @@ public sealed partial class PickerWindow
 
     /// <summary>The notice's own button runs what the engine offers with it.</summary>
     private static bool CanFix(PickerFix? fix) => fix is PickerFix.ChooseLibrary or PickerFix.LocateLibrary
-        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation;
+        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation or PickerFix.OpenZotero;
 
     private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
     {
@@ -778,6 +770,9 @@ public sealed partial class PickerWindow
                     case PickerFix.EditLocator:
                     case PickerFix.EditCitation:
                         EditDetails(shown.Status?.Item, shown.Status?.Occurrence);
+                        return;
+                    case PickerFix.OpenZotero:
+                        OpenSource();
                         return;
                 }
                 break;
