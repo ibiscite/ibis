@@ -163,7 +163,7 @@ fn a_bibliography_never_depends_on_what_the_engine_cited_before() {
             added_at: None,
             id: id.clone(),
             csl: serde_json::from_value(json!({
-                "type":"webpage","title":"A page that does not exist",
+                "type":"webpage","title":"A page that doesn’t exist",
                 "author":[{"literal":"Institute of Examples"}],
                 "URL":"https://example.org/invented",
                 "accessed":{"date-parts":[[2026,1,2]]},"issued":{"date-parts":[[2025]]}

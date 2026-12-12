@@ -1078,6 +1078,10 @@ pub struct UpdatesResult {
     /// the line without a button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_by: Option<String>,
+    /// The tray or menu bar item while a newer version waits, such as
+    /// "Update to Ibis 0.5.0…"; it opens Settings, where Install is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu_label: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

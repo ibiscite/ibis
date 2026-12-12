@@ -191,7 +191,7 @@ pub fn command() -> Command {
                 .global(true)
                 .value_name("VERSION")
                 .value_parser([ibis_core::contract::CONTRACT_VERSION.to_string()])
-                .help("The JSON contract version your client expects; one this Ibis does not speak is refused"),
+                .help("The JSON contract version your client expects; one this Ibis doesn’t speak is refused"),
         )
         .arg(file.clone());
     root = root.arg(
@@ -556,7 +556,7 @@ pub fn command() -> Command {
                             .arg(file("The .bib file to change"))
                             .arg(Arg::new("key-style").long("key-style").value_name("PATTERN")
                                 .value_parser(["author-year-word", "author-year-title", "author-title-year", "author-year", "author-colon-year"])
-                                .help("Rename keys that do not follow PATTERN, such as author-year-word (vale2024paper)"))
+                                .help("Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper)"))
                             .arg(Arg::new("document").long("document").value_name("MANUSCRIPT").action(ArgAction::Append)
                                 .value_parser(clap::value_parser!(PathBuf))
                                 .help("With --key-style, report which renamed keys this manuscript cites"))
@@ -870,7 +870,7 @@ pub fn command() -> Command {
                         .long("offset")
                         .value_name("N")
                         .value_parser(clap::value_parser!(usize))
-                        .help("Start N bytes into the first page, or into the text when pages are not known"),
+                        .help("Start N bytes into the first page, or into the text when pages aren’t known"),
                 ),
             Method::FindIn => subcommand
                 .about("Find short passages of an attachment that hold some words")
@@ -891,7 +891,7 @@ pub fn command() -> Command {
                     .value_parser(clap::value_parser!(u32).range(1..))
                     .help("Choose a physical PDF page when the words appear on several pages"))
                 .arg(Arg::new("page").long("page").value_name("LABEL")
-                    .help("The printed page to cite when the PDF does not give one"))
+                    .help("The printed page to cite when the PDF doesn’t give one"))
                 .arg(Arg::new("style").long("style").value_name("STYLE")
                     .help("The CSL citation style (default: APA)")),
             Method::PageImage => subcommand
@@ -1110,7 +1110,7 @@ pub fn command() -> Command {
                     .long("app")
                     .value_name("PATH")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("The Ibis app to start when it is not running"),
+                    .help("The Ibis app to start when it isn’t running"),
             ),
         )
         .subcommand(
@@ -3812,11 +3812,11 @@ mod tests {
         for (kind, expected) in [
             (
                 std::io::ErrorKind::StorageFull,
-                "ibis: the output could not be written because the disk is full; free some space and try again.\n",
+                "ibis: the output couldn’t be written because the disk is full; free some space and try again.\n",
             ),
             (
                 std::io::ErrorKind::PermissionDenied,
-                "ibis: the output could not be written; check where it is sent and try again.\n",
+                "ibis: the output couldn’t be written; check where it is sent and try again.\n",
             ),
             (std::io::ErrorKind::BrokenPipe, ""),
         ] {

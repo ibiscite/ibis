@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Checks never look anything up on a real server.
-export IBIS_ONLINE_DEFAULT="${IBIS_ONLINE_DEFAULT:-off}"
+export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"
 
 case "${1:-all}" in
   tests) exec cargo nextest run --locked --no-fail-fast ;;

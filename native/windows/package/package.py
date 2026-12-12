@@ -60,7 +60,7 @@ def verify(archive, folder, version):
     check(folder)
     engine = folder / "ibis.exe"
     with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"))
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
 
         def run(*args):
             return subprocess.check_output([engine, *args], cwd=folder, env=environment,

@@ -271,7 +271,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--json` | Print the versioned JSON envelope, including errors and findings |
 | `--color WHEN` | Colour human output: auto, always or never; auto respects each terminal, NO_COLOR and TERM |
 | `--width N` | Use N columns for human terminal output instead of the detected width |
-| `--contract VERSION` | The JSON contract version your client expects; one this Ibis does not speak is refused |
+| `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
 | `--zotero` | Read the local Zotero personal library, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
@@ -381,7 +381,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `BIB_FILE` | The .bib file to change |
-| `--key-style PATTERN` | Rename keys that do not follow PATTERN, such as author-year-word (vale2024paper) |
+| `--key-style PATTERN` | Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper) |
 | `--document MANUSCRIPT` | With --key-style, report which renamed keys this manuscript cites |
 | `--journals` | Give each journal the spelling the file uses most |
 | `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
@@ -516,7 +516,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `--pages RANGE` | The pages to read, like 3 or 3-5; at most five are read at once |
-| `--offset N` | Start N bytes into the first page, or into the text when pages are not known |
+| `--offset N` | Start N bytes into the first page, or into the text when pages aren’t known |
 
 **`ibis find`**: Find short passages of an attachment that hold some words
 
@@ -541,7 +541,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `WORDS` | The exact words to quote |
 | `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
-| `--page LABEL` | The printed page to cite when the PDF does not give one |
+| `--page LABEL` | The printed page to cite when the PDF doesn’t give one |
 | `--style STYLE` | The CSL citation style (default: APA) |
 
 **`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
@@ -615,7 +615,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `--app PATH` | The Ibis app to start when it is not running |
+| `--app PATH` | The Ibis app to start when it isn’t running |
 
 **`ibis doctor`**: Check your libraries and settings offline, without writing or sending anything
 

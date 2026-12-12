@@ -175,6 +175,7 @@ public sealed partial class WelcomeWindow : Window
             about.Children.Add(new TextBlock
             {
                 Text = SettingsDeclaration.Text(tip.Title),
+                TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
             });
             about.Children.Add(new TextBlock
