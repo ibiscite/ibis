@@ -65,9 +65,11 @@ enum ReviewState: String, CaseIterable {
     case scopeSuggestions = "scope-suggestions"
     case homeAdd = "home-add"
     case homeShare = "home-share"
+    case homeShareDraft = "home-share-draft"
     case homeBibliography = "home-bibliography"
     case referenceAddition = "reference-addition"
     case citationVerification = "citation-verification"
+    case citationVerificationFixed = "citation-verification-fixed"
     case homeReviewChanges = "home-review-changes"
     case homeCheckLibrary = "home-check-library"
     case menuBar = "menu-bar"
@@ -165,7 +167,7 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
+        case .home, .homeAdd, .homeShare, .homeShareDraft, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
         case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
@@ -436,9 +438,16 @@ enum ReviewState: String, CaseIterable {
                 }
                 return
             }
-            if self == .homeShare {
+            if self == .homeShare || self == .homeShareDraft {
+                if self == .homeShareDraft {
+                    guard let draft = try? await store.searchReferences("shore"), !draft.isEmpty else { exit(1) }
+                    store.setDraft(draft.map(\.item))
+                }
                 store.sharing = true
-                await waitFor("the Share sheet") { window.attachedSheet?.isVisible == true }
+                await waitFor("the Share sheet and draft summary") {
+                    window.attachedSheet?.isVisible == true && !store.busy
+                        && (self == .homeShareDraft ? store.packSummary != nil : store.messages[.share] != nil)
+                }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
                     report("\(sheet.windowNumber)")
@@ -710,13 +719,17 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             guard store.inPalette, !store.showsFooter else { exit(1) }
             panel.focusSearch()
-        case .citationVerification:
+        case .citationVerification, .citationVerificationFixed:
             guard let actions = try? MacSystemActions.running() else { exit(1) }
             let text = "See (Iwata, 2016) and (Miro, 2024).\nVale, M. (2020). Reading the tide line."
             let verification = CitationVerification(text: text, file: store.file?.path, actions: actions)
             panel.showCitationVerification(verification)
             await waitFor("citation verification rows") {
                 verification.review?.rows.count == 3
+            }
+            if self == .citationVerificationFixed {
+                guard let index = verification.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
+                verification.fix(index)
             }
         case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
@@ -845,7 +858,7 @@ enum ReviewState: String, CaseIterable {
             let height = panel.frame.height
             store.reload()
             await waitFor("the reloading footer") {
-                store.isOpening && store.anchors[.delivery] != nil
+                store.isReloading && store.anchors[.measure("reloadProgress")] != nil && store.anchors[.delivery] != nil
                     && panel.keyboardFocus?.wrappedValue == .format && panel.frame.height == height
             }
         }

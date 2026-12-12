@@ -6,6 +6,18 @@ import XCTest
 @testable import IbisNative
 
 final class PickerTests: XCTestCase {
+    func testRevealIncludesTheFirstResultsHeadingWhenItFits() {
+        let item = ItemRef(key: "atlas", library: "fixture")
+        func reveal(height: CGFloat, offset: CGFloat) -> CGFloat? {
+            PickerResultsLayout(order: [item], rows: [item: CGRect(x: 0, y: 24, width: 600, height: 54)],
+                                contentHeight: 160, viewport: CGRect(x: 0, y: 0, width: 600, height: height),
+                                offset: offset).revealOffset(for: item)
+        }
+        XCTAssertEqual(reveal(height: 80, offset: 12), 0)
+        XCTAssertEqual(reveal(height: 62, offset: 0), 16)
+        XCTAssertNil(reveal(height: 80, offset: 0))
+    }
+
     @MainActor
     func testResultRowSpeaksAvailableDatesAfterTheByline() {
         for date in [nil, "read 2025-03-04"] as [String?] {
@@ -1067,6 +1079,7 @@ final class PickerTests: XCTestCase {
             let query = try XCTUnwrap(store.anchors[.query])
             try start()
             XCTAssertTrue(store.isOpening)
+            XCTAssertTrue(store.isReloading)
             XCTAssertTrue(store.showsFooter)
             XCTAssertEqual(store.deliveryTitle, delivery)
             XCTAssertFalse(store.canRun(.reload))

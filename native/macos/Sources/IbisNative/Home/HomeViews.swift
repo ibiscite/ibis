@@ -669,7 +669,7 @@ private struct HomeShareSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 HomeShareView(store: store, words: words)
-                if let report = store.reports[.share] {
+                if let report = store.reports[.share], report.saved != nil || report.link != nil {
                     Section {
                         HStack {
                             Text(report.message).textSelection(.enabled)
@@ -688,7 +688,6 @@ private struct HomeShareSheet: View {
                         ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
                     }
                 }
-                if let message = store.messages[.share] { Text(message).foregroundStyle(.primary) }
             }
             .formStyle(.grouped)
             Divider()
@@ -697,16 +696,19 @@ private struct HomeShareSheet: View {
                 Spacer()
                 Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
                 Button(words.savePack) { store.pack(save: true) }
-                    .disabled(store.packSource == nil || store.busy)
+                    .disabled(store.packSummary == nil || store.busy)
                 // Return copies: the quickest way into a chat, an email or a folder.
                 Button(words.copyPack) { store.copyPack() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(store.packSource == nil || store.busy)
+                    .disabled(store.packSummary == nil || store.busy)
             }
             .padding(MacLayout.inset)
         }
         .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
+        .onChange(of: store.needsPackPreview, initial: true) { _, needed in
+            if needed { store.pack(save: false) }
+        }
     }
 }
 
@@ -725,15 +727,21 @@ private struct HomeShareView: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel(words.chosenReferences)
             if store.shareSource == .references {
+                LabeledContent(store.chosen.isEmpty ? words.currentDraft : words.chosenReferences) {
+                    if let summary = store.packSummary { Text(summary) }
+                }
                 ForEach(store.chosen, id: \.item) { Text($0.title) }
                 Button(words.chooseReferences) { store.openPicker() }
             } else if store.shareSource == .document {
                 if let document = store.document {
-                    Label(document.name, systemImage: "doc")
+                    LabeledContent {
+                        if let summary = store.packSummary { Text(summary) }
+                    } label: { Label(document.name, systemImage: "doc") }
                 } else {
                     Button(words.chooseDocument) { store.chooseDocument() }
                 }
             }
+            if let message = store.messages[.share] { Text(message).foregroundStyle(.primary) }
             CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
                                  defaultLabel: words.defaultStyle, selection: $store.packStyle,
                                  search: store.citationStyles)
@@ -763,7 +771,7 @@ private struct HomeShareView: View {
                         Button(folder.name) { store.shareLink(in: folder) }
                     }
                 }
-                .disabled(store.packSource == nil || store.busy)
+                .disabled(store.packSummary == nil || store.busy)
             } footer: {
                 Text(words.shareLinkHelp).foregroundStyle(.secondary)
             }
@@ -773,7 +781,7 @@ private struct HomeShareView: View {
                 .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
             HStack {
                 Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
-                    .disabled(store.packSource == nil)
+                    .disabled(store.packSummary == nil)
                 Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
             }
         } footer: {

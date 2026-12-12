@@ -50,6 +50,7 @@ struct PickerSearchOptions: View {
 /// The citation is its own surface. The delivery controls sit on the panel below it.
 struct PickerShelf: View {
     @Environment(\.pickerLayout) private var scale
+    @State private var showProgress = false
     @ObservedObject var store: PickerStore
     let focus: FocusState<PickerControl?>.Binding
 
@@ -90,6 +91,20 @@ struct PickerShelf: View {
                 .help([store.title(.keepOpen), store.key(for: .keepOpen)?.glyph].compactMap { $0 }.joined(separator: "  "))
             }
             Spacer(minLength: 0)
+                .overlay(alignment: .trailing) {
+                    if store.isReloading && showProgress {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel(PickerWords.text(.reloading))
+                            .anchor(.measure("reloadProgress"), if: ReviewState.requested != nil)
+                    }
+                }
+                .task(id: store.isReloading) {
+                    showProgress = false
+                    guard store.isReloading else { return }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !Task.isCancelled { showProgress = true }
+                }
             Button(PickerWords.text(.commands), action: openCommands)
             .buttonStyle(.bordered)
             .pickerKeyboardFocus(activate: openCommands)

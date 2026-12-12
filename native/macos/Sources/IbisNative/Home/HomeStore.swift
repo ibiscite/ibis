@@ -28,7 +28,12 @@ final class HomeStore: ObservableObject {
         didSet { if style?.id != oldValue?.id { renderShownBibliography() } }
     }
     @Published var sharing = false {
-        didSet { if !sharing { includeZenodoAttachments = false } }
+        didSet {
+            if !sharing {
+                includeZenodoAttachments = false
+                clearShareReport()
+            }
+        }
     }
     @Published var reviewing: ChangeReview?
     @Published private(set) var receipt: ChangeReceipt?
@@ -560,6 +565,12 @@ final class HomeStore: ObservableObject {
         if let text = submittedReference.take() { lookup(text) }
     }
 
+    @Published private(set) var packSummary: String?
+
+    var needsPackPreview: Bool {
+        sharing && !busy && packSource != nil && packSummary == nil && messages[.share] == nil
+    }
+
     var packSource: HomePackSource? {
         switch shareSource {
         case .references:
@@ -630,7 +641,8 @@ final class HomeStore: ObservableObject {
                 openZenodoSettings()
                 return
             }
-            clearShareReport()
+            // Upload has its own attachment switch. Keep the local pack preview intact.
+            reports[.share] = nil
             run(.upload(numbered: numbered, pdfs: includeZenodoAttachments, referenceFiles: includeReferenceFiles,
                         source: source, style: packStyle?.id, title: nil, to: .zenodo(sandbox: nil, token: token)),
                 in: .share)
@@ -762,11 +774,12 @@ final class HomeStore: ObservableObject {
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, path: undo.path, undo: undo.token, manuscript: true)
             }
-            if case let .share(nil, folder, numbered, pdfs, files, source, style) = work,
-                      source != packSource || pdfs != includeAttachments || files != includeReferenceFiles
-                        || folder != packFolder || numbered != self.numbered || style != packStyle?.id {
-                break
-            } else if let copy = pendingCopy, report.saved == copy.url.path {
+            if case let .share(nil, folder, numbered, pdfs, files, source, style) = work {
+                guard sharing, source == packSource, pdfs == includeAttachments, files == includeReferenceFiles,
+                      folder == packFolder, numbered == self.numbered, style == packStyle?.id else { break }
+                packSummary = report.note
+            }
+            if let copy = pendingCopy, report.saved == copy.url.path {
                 pendingCopy = nil
                 reports[destination] = report
                 finishCopy(copy)
@@ -863,6 +876,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func clearShareReport() {
+        packSummary = nil
         reports[.share] = nil
         messages[.share] = nil
     }

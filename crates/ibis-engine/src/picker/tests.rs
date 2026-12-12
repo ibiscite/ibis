@@ -2290,6 +2290,18 @@ fn tab_adds_only_in_a_typed_search_with_a_highlight() {
     assert!(empty.screen.typed_add.is_none(), "with nothing typed, Tab moves focus");
     let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(typed.highlight.is_some());
+    let tab = typed
+        .screen
+        .keys
+        .iter()
+        .find(|key| {
+            key.keys
+                .iter()
+                .any(|chord| chord.key == "Tab" && chord.modifiers.is_empty())
+        })
+        .expect("Tab is in keyboard help");
+    assert!(tab.label.contains("search result") && tab.label.contains("next control"));
+    assert_eq!(tab.keys.len(), 1, "Shift-Tab never adds a reference");
     assert_eq!(
         typed.screen.typed_add.map(|chord| chord.key).as_deref(),
         Some(crate::keys::TYPED_ADD)

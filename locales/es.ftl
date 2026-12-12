@@ -1323,6 +1323,7 @@ key-move-left = Mover a la izquierda
 key-move-right = Mover a la derecha
 key-edit-citation = Mostrar detalles de la cita
 key-go-to-citation = Ir a la cita
+picker-order-style = Orden según el estilo
 picker-order-kept = Se conserva tu orden
 picker-your-order = tu orden
 citation-details-prefix = Texto anterior a la cita
@@ -2094,7 +2095,8 @@ verify-fix = Corregir
 verify-fixed = Corregido
 verify-add = Añadir
 verify-added = Añadido
-verify-copy-corrected = Copiar texto corregido
+verify-copy-original = Copiar texto original
+verify-copy-corrected = Copiar texto corregido ({ $count })
 verify-copied = Copiado
 verify-ambiguous = Varias referencias coinciden.
 verify-year = El año no coincide
@@ -2163,6 +2165,13 @@ home-copy-hint-files = Retorno copia el paquete como un solo archivo. Pégalo en
 home-recopy = Copiar cita
 home-open-reference = Abrir referencia
 home-refresh = Actualizar
+home-pack-summary = { $references ->
+    [one] 1 referencia
+   *[other] { $references } referencias
+    } · { $attachments ->
+    [one] 1 archivo adjunto
+   *[other] { $attachments } archivos adjuntos
+    }
 home-current-draft = Borrador actual
 home-chosen-references = Referencias elegidas
 home-choose-references = Elegir en el selector
@@ -2752,7 +2761,8 @@ picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
 picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
-picker-key-next-control = Siguiente control
+picker-key-next-control = Añadir el resultado resaltado de la búsqueda o, si no lo hay, pasar al siguiente control
+picker-key-previous-control = Control anterior
 picker-key-close = Cerrar o borrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número

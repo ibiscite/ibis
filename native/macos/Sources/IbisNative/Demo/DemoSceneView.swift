@@ -34,6 +34,10 @@ struct DemoSceneView: View {
             let room = max(0, geometry.size.width - margin * 2)
             let beside = room >= column * 2 + gap * 2 + arrow
             ScrollView {
+                if session.document.presenting {
+                    DemoStageHeading(tab: tab, scale: scale)
+                        .padding(.top, stageTop)
+                }
                 Group {
                     if beside {
                         HStack(alignment: .top, spacing: gap) {
@@ -53,9 +57,10 @@ struct DemoSceneView: View {
                 }
                 .padding(.horizontal, margin)
                 .padding(.top, max(stageTop, margin))
-                .padding(.bottom, margin)
+                .padding(.bottom, max(stageTop, margin))
                 .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(session.document.presenting ? .center : .top, for: .alignment)
         }
         .task { await session.readCitations(tab) }
         .onChange(of: session.sceneResults[tab.id]) { _, job in

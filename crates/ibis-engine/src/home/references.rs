@@ -253,9 +253,9 @@ impl Work {
         } = choice;
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
-        let pack = self
+        let (pack, counts) = self
             .engine
-            .share(
+            .share_with_counts(
                 &ShareRequest {
                     items,
                     document,
@@ -271,8 +271,8 @@ impl Work {
                 },
                 &self.cancel,
             )
-            .map_err(|error| self.words.error(error))?
-            .value;
+            .map_err(|error| self.words.error(error))?;
+        let pack = pack.value;
         let mut message = self.words.with(
             if pack.written {
                 "home-pack-saved"
@@ -293,7 +293,7 @@ impl Work {
                 saved: destination.filter(|_| pack.written),
                 project_append: None,
                 citations: Vec::new(),
-                note: None,
+                note: Some(self.pack_summary(counts.references, counts.attachments)),
                 fixes: Vec::new(),
                 fixes_file: None,
                 additions: None,
@@ -301,6 +301,13 @@ impl Work {
                 undo: None,
             },
         })
+    }
+
+    fn pack_summary(&self, references: usize, attachments: usize) -> String {
+        self.words.counted(
+            "home-pack-summary",
+            &[("references", references), ("attachments", attachments)],
+        )
     }
 
     /// The references a pack holds: the draft's, a manuscript's or a selection.
@@ -316,7 +323,7 @@ impl Work {
                     .recent_citations()
                     .then(|| crate::picker::Drafts::beside(&self.settings).load())
                     .flatten()
-                    .ok_or_else(|| self.words.get("home-no-draft"))?;
+                    .ok_or_else(|| format!("{}\n{}", self.pack_summary(0, 0), self.words.get("home-no-draft")))?;
                 (
                     draft
                         .items

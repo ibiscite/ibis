@@ -589,7 +589,8 @@ pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static s
     } else {
         &[
             ("picker-key-move", UP_DOWN),
-            ("picker-key-next-control", &[(&[], "Tab"), (&[Modifier::Shift], "Tab")]),
+            ("picker-key-next-control", &[(&[], "Tab")]),
+            ("picker-key-previous-control", &[(&[Modifier::Shift], "Tab")]),
             ("picker-key-close", ESCAPE),
             ("picker-key-deliver-by-number", &[(&[Modifier::Alt], "1–9")]),
         ]

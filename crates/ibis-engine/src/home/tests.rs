@@ -114,6 +114,21 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
 }
 
 #[test]
+fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
+    let job = Fixture::new().run(HomeWork::Share {
+        source: HomePackSource::Draft {},
+        pdfs: true,
+        reference_files: false,
+        destination: None,
+        style: None,
+        folder: false,
+        numbered: false,
+    });
+    assert!(job.result.is_none());
+    assert!(job.status.contains("0 references · 0 attachments"), "{}", job.status);
+}
+
+#[test]
 fn check_exports_and_packs_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");
@@ -187,6 +202,11 @@ fn check_exports_and_packs_the_references_a_document_cites() {
         numbered: false,
     });
     assert_eq!(pack.saved.as_deref(), Some(destination.as_str()));
+    assert!(
+        pack.note
+            .as_deref()
+            .is_some_and(|note| note.contains("1 reference · 0 attachments"))
+    );
     assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
     assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
     assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
