@@ -207,6 +207,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     focus = updates.Status(card, label, helpLine);
                 else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.ObsidianVaults })
                     focus = ObsidianVaults.Card(card, window, label, helpLine, status.States);
+                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LibreOffice })
+                    focus = LibreOfficeAddOn.Card(card, window, label, helpLine, status.States);
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },
@@ -244,9 +246,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
                     // Only with a target, above.
                     SettingsAction.OpenPage => null,
-                    // Drawn by their own controls: the Word pane, the editor switch and the email field.
-                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.SetEditorEndpoint
-                        or SettingsAction.SetUnpaywallEmail => null,
+                    // Drawn by their own controls: the Word pane, LibreOffice, the editor switch and the email field.
+                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.AddToLibreOffice
+                        or SettingsAction.SetEditorEndpoint or SettingsAction.SetUnpaywallEmail => null,
                     // Only the Mac app is kept out of Word's folder.
                     SettingsAction.RevealWordAddIn => null,
                     // The engine declares no such action row for Windows.

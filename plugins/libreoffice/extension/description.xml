@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<description xmlns="http://openoffice.org/extensions/description/2006"
+             xmlns:d="http://openoffice.org/extensions/description/2006"
+             xmlns:xlink="http://www.w3.org/1999/xlink">
+  <identifier value="org.ibiscite.ibis"/>
+  <version value="@VERSION@"/>
+  <display-name>
+    <name lang="en">Ibis</name>
+  </display-name>
+  <publisher>
+    <name xlink:href="https://ibiscite.org" lang="en">Ibis</name>
+  </publisher>
+  <extension-description>
+    <src xlink:href="description-en.txt" lang="en"/>
+  </extension-description>
+  <dependencies>
+    <d:OpenOffice.org-minimal-version value="4.0" d:name="OpenOffice.org 4.0"/>
+  </dependencies>
+</description>

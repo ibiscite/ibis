@@ -465,6 +465,7 @@ struct SettingsRowView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     @ObservedObject var word = WordPane.shared
+    @ObservedObject var libreOffice = LibreOfficeAddOn.shared
     let fixLibrary: (PickerFix) -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
@@ -575,7 +576,15 @@ struct SettingsRowView: View {
             }
         case let .status(states):
             if let state = statusState(states) {
-                status(state).onAppear { if row.binding == .native(key: .wordPane) { word.refresh() } }
+                status(state)
+                    .onAppear {
+                        if row.binding == .native(key: .wordPane) { word.refresh() }
+                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
+                    }
+                    // LibreOffice installs the add-on once the person confirms there, so coming back reads it again.
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
+                    }
             }
         case let .action(button):
             if case let .action(key) = row.binding {
@@ -715,6 +724,7 @@ struct SettingsRowView: View {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
         case .native(.wordPane): word.state
+        case .native(.libreOffice): libreOffice.state
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }
@@ -754,6 +764,7 @@ struct SettingsRowView: View {
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
+        case .addToLibreOffice: libreOffice.setUp()
         case .revealWordAddIn: word.revealBlockedAddIn()
         case .reloadLibrary: fixLibrary(.reloadLibrary)
         case .openPage: if let target = row.target { model.choose(target) }

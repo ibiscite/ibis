@@ -19,7 +19,6 @@ pub enum SettingsPageId {
     Advanced,
     About,
     Word,
-    LibreOffice,
     Editors,
     Ai,
     Online,
@@ -29,7 +28,7 @@ pub enum SettingsPageId {
 }
 
 impl SettingsPageId {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 16] = [
         Self::General,
         Self::Picker,
         Self::Citing,
@@ -40,7 +39,6 @@ impl SettingsPageId {
         Self::Advanced,
         Self::About,
         Self::Word,
-        Self::LibreOffice,
         Self::Editors,
         Self::Ai,
         Self::Online,

@@ -175,7 +175,9 @@ pub enum CopyReason {
     /// A durable claim could already have sent paste for this Return.
     PriorPaste,
     /// The citation went into the app another way, such as LyX's server
-    /// pipe, which makes a real citation; it is on the clipboard too.
+    /// pipe or the LibreOffice add-on, which make a real citation; it is on
+    /// the clipboard too. The picker closes and gives that app the keyboard
+    /// back, as after a paste.
     SentToApp,
 }
 
@@ -201,6 +203,19 @@ pub fn takes_word_fields(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),
         (System::Macos, "com.microsoft.word") | (System::Windows, "winword.exe")
+    )
+}
+
+/// LibreOffice, whose Writer documents take live citations through the Ibis add-on.
+pub fn is_libreoffice(app: &AppId) -> bool {
+    matches!(
+        (app.system, app.normalized().as_str()),
+        (System::Macos, "org.libreoffice.script")
+            | (System::Windows, "soffice.bin" | "soffice.exe")
+            | (
+                System::Linux,
+                "org.libreoffice.libreoffice" | "libreoffice-writer" | "soffice.bin" | "soffice" | "libreoffice"
+            )
     )
 }
 
