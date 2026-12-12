@@ -20,6 +20,8 @@ use x11rb::{
 };
 use zbus::{Address, Connection, MatchRule, MessageStream, message::Type};
 
+const MUTTER_X11_FRAMES: &str = "mutter-x11-frames";
+
 /// What a paste attempt did: keys sent, nothing sent and why, or keys sent in part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paste {
@@ -115,7 +117,13 @@ impl Focus {
             let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
             (target, pid)
         };
-        self.app.replace(pid.filter(|pid| *pid != std::process::id()).and_then(app_of));
+        let app = pid.filter(|pid| *pid != std::process::id()).and_then(app_of);
+        let app = match app {
+            // AT-SPI can report Mutter's frame process for an XWayland window.
+            Some(app) if matches!(target, Some(Target::Wayland(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
+            app => app,
+        };
+        self.app.replace(app);
         self.target.replace(target);
     }
 
@@ -216,6 +224,35 @@ fn connect_x11(display: &gdk::Display) -> Option<RustConnection> {
 fn current_x11(connection: &RustConnection) -> Option<u32> {
     let focus = connection.get_input_focus().ok()?.reply().ok()?.focus;
     (focus > 1 && !connection.setup().roots.iter().any(|screen| screen.root == focus)).then_some(focus)
+}
+
+fn app_xwayland() -> Option<App> {
+    // Mutter owns the X11 frames. The root property identifies the active client window.
+    let (connection, screen) = RustConnection::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let atom = connection
+        .intern_atom(true, b"_NET_ACTIVE_WINDOW")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let reply = connection
+        .get_property(false, root, atom, xproto::AtomEnum::WINDOW, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let pid = pid_x11(&connection, active_x11_window(&reply)?)?;
+    if pid == std::process::id() {
+        return None;
+    }
+    app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
+}
+
+fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
+    if reply.type_ != u32::from(xproto::AtomEnum::WINDOW) || reply.value_len != 1 || reply.bytes_after != 0 {
+        return None;
+    }
+    reply.value32()?.next().filter(|window| *window != x11rb::NONE)
 }
 
 /// The process the X server says owns a window, local clients only.
@@ -407,4 +444,35 @@ async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Re
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_x11_window_requires_a_single_window_id() {
+        let mut reply = xproto::GetPropertyReply {
+            format: 32,
+            sequence: 0,
+            length: 1,
+            type_: xproto::AtomEnum::WINDOW.into(),
+            bytes_after: 0,
+            value_len: 1,
+            value: 42u32.to_ne_bytes().to_vec(),
+        };
+        assert_eq!(active_x11_window(&reply), Some(42));
+
+        reply.bytes_after = 4;
+        assert_eq!(active_x11_window(&reply), None);
+        reply.bytes_after = 0;
+        reply.type_ = xproto::AtomEnum::CARDINAL.into();
+        assert_eq!(active_x11_window(&reply), None);
+        reply.type_ = xproto::AtomEnum::WINDOW.into();
+        reply.format = 8;
+        assert_eq!(active_x11_window(&reply), None);
+        reply.format = 32;
+        reply.value = x11rb::NONE.to_ne_bytes().to_vec();
+        assert_eq!(active_x11_window(&reply), None);
+    }
 }

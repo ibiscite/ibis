@@ -815,6 +815,10 @@
                 {
                   "const": "zotero-web-unfinished",
                   "type": "string"
+                },
+                {
+                  "const": "settings-invalid",
+                  "type": "string"
                 }
               ]
             },
@@ -2625,6 +2629,10 @@
                 },
                 {
                   "const": "zotero-web-unfinished",
+                  "type": "string"
+                },
+                {
+                  "const": "settings-invalid",
                   "type": "string"
                 }
               ]

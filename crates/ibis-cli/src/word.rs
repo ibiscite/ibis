@@ -1022,6 +1022,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/client.mjs"),
         ),
+        "/action-errors.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/action-errors.generated.mjs"),
+        ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/session.mjs"),

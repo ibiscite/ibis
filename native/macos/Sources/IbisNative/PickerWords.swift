@@ -551,9 +551,9 @@ enum PickerWord {
     case pickerReopenLast
     case pickerRowQuickLookPdf
     case pickerSearchPlaceholder
-    case pickerSortDateAdded
-    case pickerSortRelevance
-    case pickerSortYear
+    case pickerSortByDateAdded
+    case pickerSortByRelevance
+    case pickerSortByYear
     case pickerUndo
     case pickerUseZotero
     case pickerWhyFormat
@@ -1547,9 +1547,9 @@ enum PickerWords {
             .pickerReopenLast: "غيّر آخر استشهاد",
             .pickerRowQuickLookPdf: "نظرة سريعة على PDF",
             .pickerSearchPlaceholder: "ابحث في المراجع…",
-            .pickerSortDateAdded: "تاريخ الإضافة",
-            .pickerSortRelevance: "الصلة",
-            .pickerSortYear: "السنة",
+            .pickerSortByDateAdded: "Sort by Date Added",
+            .pickerSortByRelevance: "Sort by Relevance",
+            .pickerSortByYear: "Sort by Year",
             .pickerUndo: "تراجع",
             .pickerUseZotero: "استخدم Zotero",
             .pickerWhyFormat: "لماذا هذا التنسيق؟",
@@ -2479,9 +2479,9 @@ enum PickerWords {
             .pickerReopenLast: "Change Last Citation",
             .pickerRowQuickLookPdf: "Quick Look PDF",
             .pickerSearchPlaceholder: "Search references…",
-            .pickerSortDateAdded: "Date Added",
-            .pickerSortRelevance: "Relevance",
-            .pickerSortYear: "Year",
+            .pickerSortByDateAdded: "Sort by Date Added",
+            .pickerSortByRelevance: "Sort by Relevance",
+            .pickerSortByYear: "Sort by Year",
             .pickerUndo: "Undo",
             .pickerUseZotero: "Use Zotero",
             .pickerWhyFormat: "Why This Format?",
@@ -3411,9 +3411,9 @@ enum PickerWords {
             .pickerReopenLast: "Cambiar la última cita",
             .pickerRowQuickLookPdf: "Ver PDF en Vista rápida",
             .pickerSearchPlaceholder: "Buscar referencias…",
-            .pickerSortDateAdded: "Fecha de incorporación",
-            .pickerSortRelevance: "Relevancia",
-            .pickerSortYear: "Año",
+            .pickerSortByDateAdded: "Sort by Date Added",
+            .pickerSortByRelevance: "Sort by Relevance",
+            .pickerSortByYear: "Sort by Year",
             .pickerUndo: "Deshacer",
             .pickerUseZotero: "Usar Zotero",
             .pickerWhyFormat: "¿Por qué este formato?",
@@ -4343,9 +4343,9 @@ enum PickerWords {
             .pickerReopenLast: "最後の引用を変更",
             .pickerRowQuickLookPdf: "PDFをクイックルック",
             .pickerSearchPlaceholder: "参考文献を検索…",
-            .pickerSortDateAdded: "追加日",
-            .pickerSortRelevance: "関連度",
-            .pickerSortYear: "年",
+            .pickerSortByDateAdded: "Sort by Date Added",
+            .pickerSortByRelevance: "Sort by Relevance",
+            .pickerSortByYear: "Sort by Year",
             .pickerUndo: "取り消す",
             .pickerUseZotero: "Zoteroを使用",
             .pickerWhyFormat: "この形式が選ばれた理由",
@@ -5275,9 +5275,9 @@ enum PickerWords {
             .pickerReopenLast: "更改上一条引用",
             .pickerRowQuickLookPdf: "快速查看 PDF",
             .pickerSearchPlaceholder: "搜索参考文献…",
-            .pickerSortDateAdded: "添加日期",
-            .pickerSortRelevance: "相关性",
-            .pickerSortYear: "年份",
+            .pickerSortByDateAdded: "Sort by Date Added",
+            .pickerSortByRelevance: "Sort by Relevance",
+            .pickerSortByYear: "Sort by Year",
             .pickerUndo: "撤销",
             .pickerUseZotero: "使用 Zotero",
             .pickerWhyFormat: "为什么是这种格式？",
