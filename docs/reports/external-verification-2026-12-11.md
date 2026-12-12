@@ -77,3 +77,7 @@ The three unknown or empty labels above passed CLI attachment reading and text s
 ### #2997 — String guard
 
 Run `cargo nextest run --locked -p ibis-engine --test engine -E 'test(parity::)'` at `8e06623c` or a later main that contains it. Expect the expanded scanner to equal its fixture. The three parity tests passed on `b5998088`.. An independent scan reproduced 170 entries, including 98 plugin hits. Of those, 75 came from the generated Obsidian table. The regex also misses unquoted templates, single-quoted strings and many one-word labels, so a green check is narrower than zero hard-coded copy. See `crates/ibis-engine/tests/parity.rs:90`, `fixtures/shell-literals.txt` and `plugins/obsidian/main.js:17`.
+## Cross-platform follow-up
+
+- **Ubuntu CLI, `f2287d47`.** Repeat the Mac settings BOM test with `com.ibiscite.ibis.nightly/settings.json` under the temporary config root. Both plain UTF-8 and BOM-prefixed settings returned the invented Atlas with exit 0. This independently confirms #2999’s settings parser fix. Obsidian discovery and the early native language reader have separate parsers.
+- **Predator, `f2287d47`.** Run `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64` under SSH in the fresh clone. The portable .NET 8 SDK compiled WinUI and XAML with zero errors and two pre-existing CS8601 warnings at `WelcomeWindow.xaml.cs:122`. The compiled UI Automation names and visual layout still need an interactive device check.
