@@ -8,7 +8,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertEqual(SettingsDeclaration.onboarding.steps.map(\.id),
                        [.hello, .library, .practice, .moves, .writing, .settings, .ready])
         XCTAssertEqual(SettingsDeclaration.onboarding.parts.map(\.id), [.setUp, .practice, .yours])
-        XCTAssertTrue(SettingsDeclaration.onboarding.settings.contains { $0.id == .loginItem })
+        XCTAssertTrue(SettingsDeclaration.onboarding.recommended.rows.contains { $0.id == .loginItem })
     }
 
     @MainActor
