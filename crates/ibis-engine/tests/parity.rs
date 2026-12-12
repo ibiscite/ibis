@@ -186,7 +186,7 @@ fn not_built(file: &str, arm_end: &str) -> Vec<String> {
     let source = std::fs::read_to_string(root.join(file)).unwrap();
     let start = source
         .find(NOT_BUILT)
-        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it cannot run"));
+        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it can’t run"));
     let arm = &source[start + NOT_BUILT.len()..];
     let arm = &arm[..arm
         .find(arm_end)
@@ -218,7 +218,7 @@ fn no_app_offers_a_command_it_does_not_run() {
             let command = keys::COMMANDS
                 .into_iter()
                 .find(|command| format!("{command:?}") == word)
-                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` is not a picker command with a key"));
+                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` isn’t a picker command with a key"));
             assert!(
                 !keys::available(command, system),
                 "{file} cannot run {word}, but the engine offers it there. Build it, or keep it off \

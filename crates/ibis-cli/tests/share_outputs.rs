@@ -276,7 +276,7 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
             eprintln!("pandoc not found; skipped rendering the shared bibliography");
             return;
         }
-        Err(error) => panic!("could not run pandoc: {error}"),
+        Err(error) => panic!("couldn’t run pandoc: {error}"),
     };
     assert!(
         rendered.status.success(),

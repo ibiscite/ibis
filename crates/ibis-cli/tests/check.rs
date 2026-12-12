@@ -92,7 +92,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert_eq!(
         stdout,
-        "3:46\tatlas2026\tThe quotation is not on the cited page; it is on 2\n\
+        "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
          5:49\tghost\tNo open library has this key\n\
@@ -192,7 +192,7 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
     project.write("draft.typ", "Lee finds \"a brass lantern\" @atlas2026[p. 1].\n");
     let (status, stdout, _) = project.run(&["check", "draft.typ", "--quotes"]);
     assert_eq!(status, 1);
-    assert!(stdout.contains("not on the cited page; it is on 2"), "{stdout}");
+    assert!(stdout.contains("isn’t on the cited page; it is on 2"), "{stdout}");
     project.write("draft.tex", "\\nocite{*} See \\cite{atlas2026}.\n");
     let (status, stdout, _) = project.run(&["check", "draft.tex"]);
     assert_eq!(

@@ -22,7 +22,7 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         .arg("--test-reporter=tap")
         .arg(&tests)
         .output()
-        .unwrap_or_else(|e| panic!("cannot run node: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run node: {e}"));
     let report = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
@@ -45,7 +45,7 @@ fn obsidian(home: &TestHome, profile: &Path, args: &[&str]) -> (bool, serde_json
         .arg(profile)
         .args(args)
         .output()
-        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
     let answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
     (out.status.success(), answer)
 }
@@ -96,10 +96,7 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
         ]
     );
     assert_eq!(status["vaults"][2]["open"], true);
-    assert_eq!(
-        status["vaults"][1]["installed"], false,
-        "a vault not chosen is not read"
-    );
+    assert_eq!(status["vaults"][1]["installed"], false, "a vault not chosen isn’t read");
 
     let (ok, set) = obsidian(
         &home,
@@ -202,7 +199,7 @@ fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
         .arg("--json")
         .args(args)
         .output()
-        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
     let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
     (out.status.success(), answer["data"].clone())
 }
@@ -300,7 +297,7 @@ fn obsidian_from_flathub_lists_its_vaults() {
         .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["--json", "obsidian", "status"])
         .output()
-        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
     assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");

@@ -115,7 +115,7 @@ fn private_zotero_failure_retires_copy_without_publishing_health_and_a_retry_rec
     let reload = engine.prepare_zotero_reload(false, None, None, &cancel).unwrap();
     assert!(
         engine.recite(&citation, &cancel).is_err(),
-        "a failed read cannot keep a copy ready"
+        "a failed read can’t keep a copy ready"
     );
     assert_eq!(serde_json::to_value(engine.libraries().unwrap()).unwrap(), health);
     assert_eq!(
