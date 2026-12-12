@@ -5,6 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use ibis_core::contract::Language;
 use ibis_core::destination::System;
 use ibis_engine::keys;
 use ibis_engine::settings::declaration::{self, Platform};
@@ -89,7 +90,9 @@ fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
 /// The native apps' own source, without generated files.
 fn shell_sources() -> Vec<std::path::PathBuf> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -134,12 +137,62 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     files
 }
 
+/// Stable names, review harness inputs and invented records have no interface translation.
+fn named_non_copy(path: &str, text: &str) -> bool {
+    let names: &[&str] = match path {
+        "native/linux/src/main.rs" => &["Ibis Nightly"],
+        "native/linux/src/settings/login.rs" => &["Desktop Entry"],
+        "plugins/word/mac.mjs" => &["Microsoft Word"],
+        "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
+        _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
+            Some("App/ReviewState.swift") => &[
+                "Check Library in Cited",
+                "Differentiate Without Colour is off",
+                "Each tide rewrote the edge of the harbour.",
+                "Field Notes",
+                "Field Notes.bib",
+                "Field Notes.md",
+                "First run",
+                "Ibis window",
+                "Increase Contrast is off",
+                "Invented References.bib",
+                "Larger Text capture requires an isolated settings directory",
+                "Larger Text to apply",
+                "Lecture Notes",
+                "Reading Log",
+                "Reduce Transparency is off",
+                "Settings to load",
+                "Thesis Drafts",
+            ],
+            Some("App/WordPane.swift") => &["For Word"],
+            Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
+            Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
+            Some("Engine/EngineClient.swift") => &["Ibis engine"],
+            Some("Home/HomeStore.swift") => &["Ibis Packs", "Ibis Share", "Reading list.html", "Reading list.txt"],
+            Some("Library/LibraryEngine.swift") => &["Ibis Library engine"],
+            Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
+            Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
+            Some("Picker/PickerPractice.swift") => &["Sample References"],
+            Some("Settings/AppearancePreview.swift") => &["Reading the Tide Line", "Shorelines in Motion"],
+            _ => &[],
+        },
+    };
+    names.contains(&text)
+}
+
 /// English an app writes itself instead of reading it from `locales/`: a
 /// capitalised phrase of two or more words in a string literal, outside
 /// comments and tests.
 fn shell_literals() -> BTreeSet<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    // Swift's static metadata needs its English fallback at the call site. The
+    // bundle check in scripts/macos-system-words.mjs checks the compiled metadata.
+    let intent_default =
+        regex::Regex::new(r#"LocalizedStringResource\("(intent-[a-z0-9-]+)", defaultValue: "((?:[^"\\]|\\.)*)"\)"#)
+            .unwrap();
+    let system_words = ibis_engine::picker::system_words(Language::English);
+    let system_english = &system_words["Localizable"];
     let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
     let mut found = BTreeSet::new();
     for path in shell_sources() {
@@ -167,8 +220,22 @@ fn shell_literals() -> BTreeSet<String> {
                 continue;
             }
             for capture in literal.captures_iter(line) {
-                let text = &capture[1];
-                if phrase.is_match(text) {
+                let value = capture.get(1).unwrap();
+                let text = value.as_str();
+                let checked = relative.ends_with(".swift")
+                    && intent_default.captures_iter(line).any(|intent| {
+                        if intent.get(2).unwrap().range() != value.range() {
+                            return false;
+                        }
+                        let id = &intent[1];
+                        assert_eq!(
+                            system_english.get(id).map(String::as_str),
+                            Some(text),
+                            "{relative}: {id} must use the catalogue's English as its default"
+                        );
+                        true
+                    });
+                if !checked && phrase.is_match(text) && !named_non_copy(&relative, text) {
                     found.insert(format!("{relative}: {text}"));
                 }
             }
@@ -192,7 +259,7 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     assert!(
         new.is_empty(),
         "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
-         or, for a name that is never translated (a file name, a font), add its line to {path}: {new:#?}"
+         or mark a fixed name or review fixture in named_non_copy: {new:#?}"
     );
     assert!(
         gone.is_empty(),
