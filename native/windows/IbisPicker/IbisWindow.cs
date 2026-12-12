@@ -18,6 +18,7 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
+    private bool showSinceOpening;
     private HomeDocument? document;
     private string? citedBibFile;
     // The change Review Changes shows, made with its confirm; then the one Undo restores.
@@ -51,7 +52,16 @@ public sealed partial class IbisWindow : Window
     {
         Navigation.Loaded -= WindowLoaded;
         SizeOnOpen();
+        await LoadAsync();
+    }
+
+    /// <summary>Read the window's model, then show what the picker asked for once nothing else runs.</summary>
+    private async Task LoadAsync()
+    {
         await LoadModelAsync();
+        // Selecting Cited reads it; inside the load that read would find the window busy and skip.
+        if (showSinceOpening && model is not null)
+            Navigation.SelectedItem = CitedItem;
     }
 
     private Task LoadModelAsync() => RunAsync(async client =>
@@ -74,7 +84,7 @@ public sealed partial class IbisWindow : Window
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
         CitedSinceOpening.Content = words.HistorySinceOpening;
-        CitedHistory.SelectedItem = CitedAll;
+        CitedHistory.SelectedItem = showSinceOpening ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
         CheckLibrary.Content = words.CheckLibrary;
         TidyFile.Content = words.TidyFile;
@@ -85,7 +95,21 @@ public sealed partial class IbisWindow : Window
         CitedBibliographyHeading.Text = words.Bibliography;
     });
 
-    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
+    /// <summary>The picker's Cited Since Opening: Cited, narrowed to this run of Ibis.</summary>
+    internal void ShowCitedSinceOpening()
+    {
+        showSinceOpening = true;
+        if (model is null)
+            return;
+        // Changing either selection reads Cited again; asked again while it shows, read it here.
+        bool shown = ReferenceEquals(Navigation.SelectedItem, CitedItem) && ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening);
+        CitedHistory.SelectedItem = CitedSinceOpening;
+        Navigation.SelectedItem = CitedItem;
+        if (shown)
+            _ = ReadCitedAsync();
+    }
+
+    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadAsync();
 
     private async void ChooseDocumentClicked(object sender, RoutedEventArgs args) => await ChooseDocumentAsync();
 

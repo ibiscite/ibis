@@ -219,6 +219,12 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::SearchFromScreen => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                        }
+                    }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
@@ -636,7 +642,9 @@ impl PickerApplication {
                     .map(|entry| entry.row.id.clone())
                     .collect();
                 let shared = picker.share.take();
-                (draft, picker.file.borrow().clone(), if references.is_empty() { shared } else { references })
+                // The library open now, chosen in Settings or Welcome; else the file Ibis was opened with.
+                let file = (picker.library_file.borrow().clone()).or_else(|| picker.file.borrow().clone());
+                (draft, file, if references.is_empty() { shared } else { references })
             }
             None => (Vec::new(), None, references),
         };
@@ -2522,6 +2530,7 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
                     PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
                         sort: ibis_core::contract::picker::PickerSort::Relevance,
                     }),
@@ -3822,9 +3831,7 @@ impl Picker {
                 self.search.clipboard().set_text(&text);
                 true
             }
-            PickerRowEffect::Open { uri } => {
-                gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_ok()
-            }
+            PickerRowEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
             PickerRowEffect::Reveal { uri } => {
                 let status = self.status.clone();
@@ -3866,7 +3873,7 @@ impl Picker {
     fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
         use PickerActionId::*;
         if let Some(uri) = effect.uri {
-            if gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_err() {
+            if !open_link(&uri, effect.page) {
                 self.set_status(&word("picker-native-request-failed"));
             }
             return;
@@ -4105,7 +4112,8 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
+            | ReferenceList => {
                 self.enqueue(Input::Command(command))
             }
             DeliverBibliography => {
@@ -4126,7 +4134,7 @@ impl Picker {
                     self.format.popup();
                 }
             }
-            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None }),
+            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
@@ -4152,6 +4160,9 @@ impl Picker {
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            KeyboardHelp => {
+                let _ = self.search.activate_action("app.shortcuts", None);
+            }
             ShareReferences => {
                 self.share.replace(
                     self.entries
@@ -4165,11 +4176,14 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
-            // app). Every command is named, so a new one fails to build until GNOME decides.
-            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
-            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
-            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            // Run before this by Return, the palette, a row and notices. Every command is named, so a
+            // new one fails to build until GNOME decides.
+            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
+            | AllowPaste | AllowFileAccess => {}
+            // Word has no Linux version.
+            WordBibliography | WordRefresh | WordRestyle => {}
+            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
+            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker
             | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
@@ -5496,4 +5510,30 @@ mod language_tests {
         assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
         assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
     }
+}
+
+/// Opens a link, or a local PDF at `page` when the desktop's PDF app takes a
+/// page on its command line (Papers, Evince and their forks, Okular); any
+/// other app opens the file at its start.
+fn open_link(uri: &str, page: Option<std::num::NonZeroU32>) -> bool {
+    use gio::prelude::*;
+    let launch = || gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_ok();
+    let Some(page) = page.filter(|_| uri.starts_with("file:")) else {
+        return launch();
+    };
+    let Some(app) = gio::AppInfo::default_for_type("application/pdf", false) else {
+        return launch();
+    };
+    let Some(program) = app.executable() else {
+        return launch();
+    };
+    let flag = match program.file_name().and_then(|name| name.to_str()) {
+        Some("papers" | "evince" | "atril" | "xreader") => format!("--page-index={page}"),
+        Some("okular") => format!("--page={page}"),
+        _ => return launch(),
+    };
+    let command = format!("{} {flag}", glib::shell_quote(&program).to_string_lossy());
+    gio::AppInfo::create_from_commandline(command, None, gio::AppInfoCreateFlags::NONE)
+        .and_then(|opener| opener.launch_uris(&[uri], None::<&gio::AppLaunchContext>))
+        .map_or_else(|_| launch(), |()| true)
 }

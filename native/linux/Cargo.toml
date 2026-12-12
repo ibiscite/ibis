@@ -19,6 +19,7 @@ futures-util = "0.3.34"
 ibis-core = { path = "../../crates/ibis-core" }
 ibis-engine = { path = "../../crates/ibis-engine" }
 ibis-native = { path = "../../crates/ibis-native" }
+ibis-os = { path = "../../crates/ibis-os" }
 rustix = { version = "1.1.6", features = ["process"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

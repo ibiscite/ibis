@@ -140,10 +140,12 @@ struct Onboarding: Hashable, Sendable {
     let office: String
     let officeButton: String
     let officeLine: String
+    let online: SettingsRow
     let open: String
     let optional: [OnboardingAction]
     let optionalTitle: String
     let practice: String
+    let recommended: SettingsRecommended
     let sample: String
     let shortcut: SettingsRow
     let skip: String
@@ -261,6 +263,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
     case pickerPlacement = "picker-placement"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
@@ -304,10 +307,18 @@ enum SettingsNative: String, Hashable, Sendable {
     case automaticUpdates = "automatic-updates"
     case updateChannel = "update-channel"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
     let label: String
+}
+struct SettingsRecommended: Hashable, Sendable {
+    let extras: [SettingsRow]
+    let extrasTitle: String
+    let line: String
+    let rows: [SettingsRow]
+    let title: String
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
@@ -330,6 +341,26 @@ struct SettingsStatusState: Hashable, Sendable {
     let action: SettingsStatusAction?
     let id: String
     let text: String
+}
+enum StatusCommand: String, Hashable, Sendable {
+    case quit = "quit"
+    case open = "open"
+    case searchFromScreen = "search-from-screen"
+    case ibisWindow = "ibis-window"
+    case addReference = "add-reference"
+    case recentCitations = "recent-citations"
+    case library = "library"
+    case reviewAiAdditions = "review-ai-additions"
+    case undoProjectAppend = "undo-project-append"
+    case pasteAccess = "paste-access"
+    case aiAccess = "ai-access"
+    case settings = "settings"
+    case update = "update"
+    case help = "help"
+}
+struct StatusItem: Hashable, Sendable {
+    let command: StatusCommand
+    let groupStart: Bool
 }
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
@@ -907,7 +938,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .onlineActions),
                             capability: .always,
-                            control: .toggle(default: false),
+                            control: .toggle(default: true),
                             enabledWhen: nil,
                             help: "settings-online-actions-help",
                             helpLine: "settings-online-actions-help",
@@ -2050,6 +2081,45 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .wordBibliography),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordBibliography,
+                            label: "picker-word-bibliography",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-bibliography.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .wordRefresh),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordRefresh,
+                            label: "picker-word-refresh",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-refresh.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .wordRestyle),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordRestyle,
+                            label: "picker-word-restyle",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-restyle.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .largerPicker),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2514,14 +2584,17 @@ enum SettingsDeclaration {
     static let keyArchiveLink = pages[3].groups[5].rows[12]
     static let keySaveArchiveLink = pages[3].groups[5].rows[13]
     static let keyCopyOnlineResult = pages[3].groups[5].rows[14]
-    static let keyLargerPicker = pages[3].groups[5].rows[15]
-    static let keyKeepOpen = pages[3].groups[5].rows[16]
-    static let keyResetPosition = pages[3].groups[5].rows[17]
-    static let keyOpenIbisWindow = pages[3].groups[5].rows[18]
-    static let keyShareReferences = pages[3].groups[5].rows[19]
-    static let keyVerifyCitations = pages[3].groups[5].rows[20]
-    static let keyPractice = pages[3].groups[5].rows[21]
-    static let resetPickerKeys = pages[3].groups[5].rows[22]
+    static let keyWordBibliography = pages[3].groups[5].rows[15]
+    static let keyWordRefresh = pages[3].groups[5].rows[16]
+    static let keyWordRestyle = pages[3].groups[5].rows[17]
+    static let keyLargerPicker = pages[3].groups[5].rows[18]
+    static let keyKeepOpen = pages[3].groups[5].rows[19]
+    static let keyResetPosition = pages[3].groups[5].rows[20]
+    static let keyOpenIbisWindow = pages[3].groups[5].rows[21]
+    static let keyShareReferences = pages[3].groups[5].rows[22]
+    static let keyVerifyCitations = pages[3].groups[5].rows[23]
+    static let keyPractice = pages[3].groups[5].rows[24]
+    static let resetPickerKeys = pages[3].groups[5].rows[25]
     static let aiPage = pages[4]
     static let aiApps = pages[4].groups[0].rows[0]
     static let pauseAi = pages[4].groups[1].rows[0]
@@ -2820,6 +2893,19 @@ enum SettingsDeclaration {
         office: "settings-welcome-office",
         officeButton: "settings-welcome-office-button",
         officeLine: "settings-welcome-office-line",
+        online: SettingsRow(
+            binding: .preference(key: .onlineActions),
+            capability: .always,
+            control: .toggle(default: true),
+            enabledWhen: nil,
+            help: "settings-online-actions-help",
+            helpLine: "settings-welcome-online-line",
+            id: .onlineActions,
+            label: "settings-online-actions",
+            searchWords: ["settings-online-actions-words"],
+            settingsKey: "online_actions",
+            target: nil
+        ),
         open: "picker-native-open",
         optional: [
             OnboardingAction(
@@ -2968,6 +3054,132 @@ enum SettingsDeclaration {
         ],
         optionalTitle: "settings-welcome-optional",
         practice: "settings-welcome-practice",
+        recommended: SettingsRecommended(
+            extras: [
+                SettingsRow(
+                    binding: .action(key: .openOnline),
+                    capability: .always,
+                    control: .detail(button: nil, target: .onlineServices),
+                    enabledWhen: .on(key: .onlineActions),
+                    help: "settings-online-services-help",
+                    helpLine: "recommended-why-services",
+                    id: .onlineServices,
+                    label: "settings-online-services",
+                    searchWords: ["settings-online-services-words"],
+                    settingsKey: nil,
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rowDoi),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-row-doi-line",
+                    helpLine: "recommended-why-rows",
+                    id: .rowDoi,
+                    label: "settings-row-doi",
+                    searchWords: [],
+                    settingsKey: "row_doi",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rowTags),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-row-tags-line",
+                    helpLine: "recommended-why-rows",
+                    id: .rowTags,
+                    label: "settings-row-tags",
+                    searchWords: [],
+                    settingsKey: "row_tags",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rememberSearch),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-remember-search-line",
+                    helpLine: "recommended-why-remember",
+                    id: .rememberSearch,
+                    label: "settings-remember-search",
+                    searchWords: ["settings-remember-search-words"],
+                    settingsKey: "remember_search",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .previewPanel),
+                    capability: .previewPanel,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-preview-panel-line",
+                    helpLine: "recommended-why-preview",
+                    id: .previewPanel,
+                    label: "settings-preview-panel",
+                    searchWords: ["settings-preview-panel-words"],
+                    settingsKey: "preview_panel",
+                    target: nil
+                )
+            ],
+            extrasTitle: "recommended-extras",
+            line: "recommended-line",
+            rows: [
+                SettingsRow(
+                    binding: .preference(key: .onlineActions),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-online-actions-help",
+                    helpLine: "recommended-why-online",
+                    id: .onlineActions,
+                    label: "settings-online-actions",
+                    searchWords: ["settings-online-actions-words"],
+                    settingsKey: "online_actions",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .recentCitations),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-recent-citations-line",
+                    helpLine: "recommended-why-recent",
+                    id: .recentCitations,
+                    label: "settings-recent-citations",
+                    searchWords: [],
+                    settingsKey: "recent_citations",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .learnSearch),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-learn-search-line",
+                    helpLine: "recommended-why-learn",
+                    id: .learnSearch,
+                    label: "settings-learn-search",
+                    searchWords: [],
+                    settingsKey: "learn_search",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .native(key: .loginItem),
+                    capability: .loginItem,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "general-login-description",
+                    helpLine: "recommended-why-login",
+                    id: .loginItem,
+                    label: "general-login-label",
+                    searchWords: ["settings-startup-words"],
+                    settingsKey: nil,
+                    target: nil
+                )
+            ],
+            title: "recommended-title"
+        ),
         sample: "setup-samples",
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
@@ -3010,7 +3222,7 @@ enum SettingsDeclaration {
         tour: [
             OnboardingTip(
                 command: .toggle,
-                keys: "⇧↩",
+                keys: "⇥",
                 line: "settings-welcome-tip-several-line",
                 title: "settings-welcome-tip-several"
             ),
@@ -3125,6 +3337,22 @@ enum SettingsDeclaration {
             label: "picker-native-copy-diagnostics",
             link: nil
         )
+    ]
+
+    static let statusMenu: [StatusItem] = [
+        StatusItem(command: .open, groupStart: false),
+        StatusItem(command: .ibisWindow, groupStart: false),
+        StatusItem(command: .addReference, groupStart: false),
+        StatusItem(command: .recentCitations, groupStart: true),
+        StatusItem(command: .library, groupStart: true),
+        StatusItem(command: .reviewAiAdditions, groupStart: true),
+        StatusItem(command: .undoProjectAppend, groupStart: false),
+        StatusItem(command: .pasteAccess, groupStart: true),
+        StatusItem(command: .aiAccess, groupStart: false),
+        StatusItem(command: .settings, groupStart: true),
+        StatusItem(command: .update, groupStart: false),
+        StatusItem(command: .help, groupStart: true),
+        StatusItem(command: .quit, groupStart: true)
     ]
 
     static func text(_ id: String) -> String {
@@ -3381,6 +3609,22 @@ enum SettingsDeclaration {
         "picker-undo": .pickerUndo,
         "picker-use-zotero": .pickerUseZotero,
         "picker-why-format": .pickerWhyFormat,
+        "picker-word-bibliography": .pickerWordBibliography,
+        "picker-word-done": .pickerWordDone,
+        "picker-word-not-done": .pickerWordNotDone,
+        "picker-word-refresh": .pickerWordRefresh,
+        "picker-word-restyle": .pickerWordRestyle,
+        "recommended-extras": .recommendedExtras,
+        "recommended-line": .recommendedLine,
+        "recommended-title": .recommendedTitle,
+        "recommended-why-learn": .recommendedWhyLearn,
+        "recommended-why-login": .recommendedWhyLogin,
+        "recommended-why-online": .recommendedWhyOnline,
+        "recommended-why-preview": .recommendedWhyPreview,
+        "recommended-why-recent": .recommendedWhyRecent,
+        "recommended-why-remember": .recommendedWhyRemember,
+        "recommended-why-rows": .recommendedWhyRows,
+        "recommended-why-services": .recommendedWhyServices,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-creator": .settingsAboutCreator,
         "settings-about-licence": .settingsAboutLicence,
@@ -3668,6 +3912,7 @@ enum SettingsDeclaration {
         "settings-welcome-office-button": .settingsWelcomeOfficeButton,
         "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
         "settings-welcome-office-line": .settingsWelcomeOfficeLine,
+        "settings-welcome-online-line": .settingsWelcomeOnlineLine,
         "settings-welcome-optional": .settingsWelcomeOptional,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-practice": .settingsWelcomePractice,

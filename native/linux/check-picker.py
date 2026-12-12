@@ -164,6 +164,8 @@ def isolated_environment(profile):
         GSK_RENDERER="cairo",
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
+        # Checks never look anything up online unless asked to.
+        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
     )
 
 
@@ -652,6 +654,18 @@ def first_run(binary, zotero=False):
                      "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
+                # The last page offers basic online lookups, on from the first run, with what they send.
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-writing-title")), "Welcome did not reach Where you write")
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-online-line")), "Welcome's last page did not explain online lookups")
+                switch = wait(lambda: next((node for node in walk(welcome)
+                                            if node.getRoleName() in ("switch", "toggle button")
+                                            and plain(node.name) == say("settings-online-actions")), None),
+                              "Welcome's online lookups had no switch")
+                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
+                print("Welcome's last page shows online lookups, on, with what they send.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

@@ -209,44 +209,6 @@ fn pid_x11(connection: &RustConnection, window: u32) -> Option<u32> {
         .and_then(|id| id.value.first().copied())
 }
 
-/// Programs that name no app: an interpreter, a sandbox or bus proxy, a
-/// compatibility layer, or the desktop itself (a shell or window manager
-/// holding focus).
-fn names_no_app(program: &str) -> bool {
-    const HOSTS: &[&str] = &[
-        "bash",
-        "bwrap",
-        "dash",
-        "dotnet",
-        "gjs",
-        "gjs-console",
-        "java",
-        "mono",
-        "node",
-        "perl",
-        "ruby",
-        "sh",
-        "wine",
-        "wine64",
-        "wine-preloader",
-        "wine64-preloader",
-        "xdg-dbus-proxy",
-        "zsh",
-        "gnome-shell",
-        "kwin_wayland",
-        "kwin_x11",
-        "marco",
-        "metacity",
-        "muffin",
-        "mutter",
-        "openbox",
-        "plasmashell",
-        "xfdesktop",
-        "xfwm4",
-    ];
-    HOSTS.contains(&program) || ["python", "electron", "qemu"].iter().any(|host| program.starts_with(host))
-}
-
 fn app_of(pid: u32) -> Option<App> {
     let process = std::path::PathBuf::from(format!("/proc/{pid}"));
     let flatpak = std::fs::read_to_string(process.join("root/.flatpak-info"))
@@ -256,11 +218,15 @@ fn app_of(pid: u32) -> Option<App> {
         Some(id) => id,
         None => {
             let program = std::fs::read_link(process.join("exe")).ok()?;
-            let program = program.file_name()?.to_str()?.trim_end_matches(" (deleted)").to_owned();
-            if names_no_app(&program) {
-                return None;
-            }
-            program
+            let arguments: Vec<String> = std::fs::read(process.join("cmdline"))
+                .ok()
+                .map(|line| {
+                    line.split(|byte| *byte == 0)
+                        .map(|argument| String::from_utf8_lossy(argument).into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            ibis_core::destination::linux_program(program.file_name()?.to_str()?, &arguments)?
         }
     };
     (!id.is_empty() && !id.chars().any(char::is_control)).then(|| App {

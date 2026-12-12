@@ -1504,6 +1504,26 @@
           "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
           "type": "string",
           "const": "source-failed"
+        },
+        {
+          "description": "A zotero.org library needs the person's API key, and none is saved.",
+          "type": "string",
+          "const": "zotero-web-key-needed"
+        },
+        {
+          "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+          "type": "string",
+          "const": "zotero-web-key-refused"
+        },
+        {
+          "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+          "type": "string",
+          "const": "zotero-web-key-store"
+        },
+        {
+          "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+          "type": "string",
+          "const": "zotero-web-unfinished"
         }
       ]
     },

@@ -38,6 +38,43 @@
                 "type": "object"
               }
             ]
+          },
+          "ZoteroWebLibrary": {
+            "description": "A zotero.org library read online with the person's API key: a person's\nown, by their zotero.org user ID, or a group's.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "The personal library of the zotero.org user with this ID.",
+                "properties": {
+                  "user": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The group library with this ID.",
+                "properties": {
+                  "group": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "group"
+                ],
+                "type": "object"
+              }
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -186,6 +223,95 @@
                   }
                 ],
                 "default": null
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Read zotero.org libraries with the saved API key. `libraries` replaces\nthe open ones; omitted, the open ones are synced again. Kept copies open\nat once; a sync runs when one is due or `reload` asks for one.",
+            "properties": {
+              "action": {
+                "const": "open-zotero-web",
+                "type": "string"
+              },
+              "libraries": {
+                "default": null,
+                "items": {
+                  "$ref": "#/$defs/ZoteroWebLibrary"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "reload": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Check a zotero.org API key with zotero.org, then save it in this\ncomputer's password store. Answers the libraries it reads.",
+            "properties": {
+              "action": {
+                "const": "zotero-web-key",
+                "type": "string"
+              },
+              "key": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The libraries the saved zotero.org key reads, asked of zotero.org.",
+            "properties": {
+              "action": {
+                "const": "zotero-web-account",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the saved zotero.org key, and the kept copies of `libraries`.\nZotero and zotero.org are not changed.",
+            "properties": {
+              "action": {
+                "const": "forget-zotero-web",
+                "type": "string"
+              },
+              "key": {
+                "default": false,
+                "type": "boolean"
+              },
+              "libraries": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/ZoteroWebLibrary"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -508,6 +634,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -634,6 +780,17 @@
                   }
                 ],
                 "description": "Which Zotero library this is, for a Zotero library."
+              },
+              "zotero_web": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ZoteroWebLibrary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Which zotero.org library this is, for one read online."
               }
             },
             "required": [
@@ -680,6 +837,11 @@
               {
                 "const": "folder",
                 "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib` (decision 0061).",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web",
+                "description": "A zotero.org library read online with the person's API key and kept\non this computer, for people who use Zotero without its app.",
                 "type": "string"
               }
             ]
@@ -1530,6 +1692,75 @@
                 "type": "object"
               }
             ]
+          },
+          "ZoteroWebAccount": {
+            "description": "What the saved key reads, for choosing libraries.",
+            "properties": {
+              "libraries": {
+                "description": "The libraries the key may read: the person's own first, then groups by name.",
+                "items": {
+                  "$ref": "#/$defs/ZoteroWebChoice"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "libraries"
+            ],
+            "type": "object"
+          },
+          "ZoteroWebChoice": {
+            "description": "One zotero.org library the key reads, with a name safe to show.",
+            "properties": {
+              "library": {
+                "$ref": "#/$defs/ZoteroWebLibrary"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "library",
+              "name"
+            ],
+            "type": "object"
+          },
+          "ZoteroWebLibrary": {
+            "description": "A zotero.org library read online with the person's API key: a person's\nown, by their zotero.org user ID, or a group's.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "The personal library of the zotero.org user with this ID.",
+                "properties": {
+                  "user": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The group library with this ID.",
+                "properties": {
+                  "group": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "group"
+                ],
+                "type": "object"
+              }
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1568,6 +1799,24 @@
             },
             "type": [
               "array",
+              "null"
+            ]
+          },
+          "zotero_web": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ZoteroWebAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Answers `zotero-web-key` and `zotero-web-account`: what the saved key reads."
+          },
+          "zotero_web_key_saved": {
+            "description": "Answers `zotero-web-account` and `forget-zotero-web`: whether a zotero.org key is saved.",
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -2242,6 +2491,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -4129,6 +4398,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -5504,6 +5793,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -7400,6 +7709,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -11610,6 +11939,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -13061,6 +13410,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -15964,6 +16333,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -17465,6 +17854,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -19920,6 +20329,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -21022,6 +21451,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -22084,6 +22533,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -23107,6 +23576,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -24399,6 +24888,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -25453,6 +25962,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -26506,6 +27035,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -27626,6 +28175,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -28824,6 +29393,26 @@
               {
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
               }
             ]
@@ -31955,6 +32544,24 @@
                   "array",
                   "null"
                 ]
+              },
+              "zotero_web": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ZoteroWebAccount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Answers `zotero-web-key` and `zotero-web-account`: what the saved key reads."
+              },
+              "zotero_web_key_saved": {
+                "description": "Answers `zotero-web-account` and `forget-zotero-web`: whether a zotero.org key is saved.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -34033,6 +34640,26 @@
                 "const": "source-failed",
                 "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
                 "type": "string"
+              },
+              {
+                "const": "zotero-web-key-needed",
+                "description": "A zotero.org library needs the person's API key, and none is saved.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-refused",
+                "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-key-store",
+                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web-unfinished",
+                "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
+                "type": "string"
               }
             ]
           },
@@ -35517,6 +36144,17 @@
                   }
                 ],
                 "description": "Which Zotero library this is, for a Zotero library."
+              },
+              "zotero_web": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ZoteroWebLibrary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Which zotero.org library this is, for one read online."
               }
             },
             "required": [
@@ -35563,6 +36201,11 @@
               {
                 "const": "folder",
                 "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib` (decision 0061).",
+                "type": "string"
+              },
+              {
+                "const": "zotero-web",
+                "description": "A zotero.org library read online with the person's API key and kept\non this computer, for people who use Zotero without its app.",
                 "type": "string"
               }
             ]
@@ -39406,6 +40049,75 @@
               {
                 "additionalProperties": false,
                 "description": "A group library, by its numeric group ID.",
+                "properties": {
+                  "group": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "group"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "ZoteroWebAccount": {
+            "description": "What the saved key reads, for choosing libraries.",
+            "properties": {
+              "libraries": {
+                "description": "The libraries the key may read: the person's own first, then groups by name.",
+                "items": {
+                  "$ref": "#/$defs/ZoteroWebChoice"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "libraries"
+            ],
+            "type": "object"
+          },
+          "ZoteroWebChoice": {
+            "description": "One zotero.org library the key reads, with a name safe to show.",
+            "properties": {
+              "library": {
+                "$ref": "#/$defs/ZoteroWebLibrary"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "library",
+              "name"
+            ],
+            "type": "object"
+          },
+          "ZoteroWebLibrary": {
+            "description": "A zotero.org library read online with the person's API key: a person's\nown, by their zotero.org user ID, or a group's.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "The personal library of the zotero.org user with this ID.",
+                "properties": {
+                  "user": {
+                    "format": "uint64",
+                    "maximum": 9223372036854775807,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "user"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The group library with this ID.",
                 "properties": {
                   "group": {
                     "format": "uint64",

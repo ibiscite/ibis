@@ -237,8 +237,21 @@ fn rows() -> Result<Vec<StyleRow>, FormatError> {
         .collect())
 }
 
-fn renamed(id: &str) -> Result<&str, FormatError> {
-    Ok(header()?.renames.get(id).map_or(id, String::as_str))
+/// The style's current id. A name typed by a person ("APA", "Chicago author date") is
+/// read as the id it spells: lower case, with hyphens for spaces.
+fn renamed(id: &str) -> Result<String, FormatError> {
+    let renames = &header()?.renames;
+    let spelled = id
+        .trim()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    Ok(renames
+        .get(id)
+        .or_else(|| renames.get(&spelled))
+        .cloned()
+        .unwrap_or(spelled))
 }
 
 /// Zotero's list of styles that capitalize the first word of subtitles, read
@@ -273,7 +286,7 @@ pub(crate) fn resolve(id: &str) -> Result<Arc<Resolved>, FormatError> {
             return Ok(style.clone());
         }
     }
-    let resolved = Arc::new(with_rows(|rows| build(id, rows, &mut None))??);
+    let resolved = Arc::new(with_rows(|rows| build(&id, rows, &mut None))??);
     *LAST.lock().map_err(|_| FormatError::Runtime)? = Some(resolved.clone());
     Ok(resolved)
 }
@@ -288,7 +301,12 @@ pub(crate) fn resolve_all(ids: &[&str]) -> Result<Vec<Result<Resolved, FormatErr
         let mut unpacked = None;
         let mut resolved: Vec<_> = order
             .into_iter()
-            .map(|index| (index, renamed(ids[index]).and_then(|id| build(id, rows, &mut unpacked))))
+            .map(|index| {
+                (
+                    index,
+                    renamed(ids[index]).and_then(|id| build(&id, rows, &mut unpacked)),
+                )
+            })
             .collect();
         resolved.sort_by_key(|(index, _)| *index);
         resolved.into_iter().map(|(_, style)| style).collect()
@@ -301,7 +319,7 @@ fn block_of(id: &str, rows: &[Lookup<'_>]) -> Option<usize> {
             .ok()
             .map(|index| &rows[index])
     };
-    let own = row(renamed(id).ok()?)?;
+    let own = row(&renamed(id).ok()?)?;
     Some(own.3.map_or(Some(own), row)?.7)
 }
 
@@ -546,6 +564,12 @@ mod tests {
         let (old, new) = header().unwrap().renames.iter().next().unwrap();
         assert_eq!(&resolve(old).unwrap().id, new);
         assert_eq!(resolve("invented-style").err(), Some(FormatError::UnsupportedStyle));
+    }
+
+    #[test]
+    fn a_style_name_as_a_person_types_it_finds_its_id() {
+        assert_eq!(resolve("APA").unwrap().id, "apa");
+        assert_eq!(resolve(" Chicago author date ").unwrap().id, "chicago-author-date");
     }
 
     #[test]

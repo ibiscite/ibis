@@ -63,6 +63,8 @@ impl Server {
                 r#"{"online_actions":true,"unpaywall_email":"reader@example.org","online_services":["crossref","pubmed","arxiv","open-library","openalex","wayback","websites","unpaywall","orcid"]}"#,
             )
             .unwrap();
+        } else {
+            std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         }
         let mut engine = Engine::new()
             .unwrap()
@@ -244,7 +246,16 @@ fn serve(mut socket: TcpStream) -> Request {
         "/v2/10.5555/lanterns" if target.contains("email=reader%40example.org") => (
             "200 OK",
             "",
-            r#"{"is_oa":true,"oa_status":"green","best_oa_location":{"url":"https://example.invalid/lanterns","url_for_pdf":"https://example.invalid/lanterns.pdf","license":"cc-by","version":"acceptedVersion"}}"#,
+            r#"{
+                "is_oa":true,
+                "oa_status":"green",
+                "best_oa_location":{"url":"https://example.invalid/lanterns","url_for_pdf":null,"license":"cc-by-nc","version":"publishedVersion"},
+                "oa_locations":[
+                    {"url":"https://example.invalid/lanterns","url_for_pdf":null},
+                    {"url":"https://example.invalid/repository/lanterns","url_for_pdf":"https://example.invalid/lanterns.pdf","license":"cc-by","version":"acceptedVersion"},
+                    {"url_for_pdf":"https://example.invalid/other.pdf"}
+                ]
+            }"#,
         ),
         "/v2/10.5555/gated" => (
             "200 OK",
@@ -440,7 +451,7 @@ fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
 }
 
 #[test]
-fn every_online_action_refuses_before_contacting_a_server_by_default() {
+fn every_online_action_refuses_before_contacting_a_server_when_online_actions_are_off() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -1197,10 +1208,11 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
         Method::OpenAccess,
         json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
     );
-    assert_eq!(
-        free["checks"][0]["open_access"]["pdf_url"],
-        "https://example.invalid/lanterns.pdf"
-    );
+    let location = &free["checks"][0]["open_access"];
+    assert_eq!(location["pdf_url"], "https://example.invalid/lanterns.pdf");
+    assert_eq!(location["url"], "https://example.invalid/repository/lanterns");
+    assert_eq!(location["license"], "cc-by");
+    assert_eq!(location["version"], "acceptedVersion");
     // A second check is answered from the kept status.
     let before = server.requests.lock().unwrap().len();
     dispatch(

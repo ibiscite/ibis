@@ -203,8 +203,10 @@ impl Problem {
 pub(crate) trait Document {
     fn read(&mut self) -> Result<Snapshot, Problem>;
     /// Adds an empty field with `code` at the end of the selection, in a new
-    /// footnote when `footnote`, and returns its id.
-    fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem>;
+    /// footnote when `footnote`, and returns its id. A bibliography with a
+    /// `heading` gets its own paragraph under that heading, unless one the
+    /// person wrote is just above.
+    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes the preference pieces, when given, then each edit into a field
@@ -215,6 +217,9 @@ pub(crate) trait Document {
     /// of its note to the note's reference otherwise, as Zotero does when a
     /// document changes between note and in-text styles. A note left empty goes.
     fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+    /// Starts (`true`) or ends one Undo step around a command's writes, where
+    /// the app can group them.
+    fn undo_step(&mut self, _open: bool) {}
 }
 
 /// Whether a citation sits on the other side of the text/notes line from where
@@ -249,6 +254,19 @@ pub(crate) enum Outcome {
 /// Runs `command` on `document`, asking `fields` what to write. `style` is
 /// used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(
+    document: &mut dyn Document,
+    command: Command,
+    style: Option<&str>,
+    restyle: bool,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<Outcome, Problem> {
+    document.undo_step(true);
+    let outcome = run_steps(document, command, style, restyle, fields);
+    document.undo_step(false);
+    outcome
+}
+
+fn run_steps(
     document: &mut dyn Document,
     command: Command,
     style: Option<&str>,
@@ -333,7 +351,12 @@ pub(crate) fn run(
     } else {
         false
     };
-    let id = document.placeholder(code, notes)?;
+    // A new bibliography goes under a heading of its own, as the style names its list.
+    let heading = match set {
+        FieldSet::Bibliography => Some(ask(&snapshot, None)?.bibliography_heading),
+        _ => None,
+    };
+    let id = document.placeholder(code, notes, heading.as_deref())?;
     let written = (|| {
         let next = document.read()?;
         let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();

@@ -21,6 +21,7 @@ pub(crate) struct AppLibraries {
     pub files: Vec<PathBuf>,
     pub zotero: Vec<ZoteroLibrary>,
     pub zotero_profile: Option<String>,
+    pub zotero_web: Vec<ibis_engine::settings::WebLibrary>,
 }
 
 /// Nothing to read: an agent learns this, not that its call was wrong.
@@ -168,6 +169,7 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
             ),
         )
     })?;
+    let mut zotero_web = Vec::new();
     let (files, zotero) = match settings.portable.library.clone() {
         None => {
             return Err(Failure::explained(
@@ -184,12 +186,17 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
         }
         Some(LibrarySetting::Bibtex(file)) => (vec![file], Vec::new()),
         Some(LibrarySetting::Zotero(libraries)) => (Vec::new(), libraries.libraries().to_vec()),
+        Some(LibrarySetting::ZoteroWeb(libraries)) => {
+            zotero_web = libraries.libraries().to_vec();
+            (Vec::new(), Vec::new())
+        }
     };
     Ok(Some(AppLibraries {
         app,
         files,
         zotero,
         zotero_profile: settings.device.zotero_profile.clone(),
+        zotero_web,
     }))
 }
 

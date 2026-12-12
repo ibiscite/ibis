@@ -205,3 +205,44 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
         )
     );
 }
+
+#[test]
+fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
+    let project = Project::new();
+    project.write(
+        "draft.tex",
+        "See \\cite{atlas2026} and \\cite{ghost}.\n\\bibliography{refs}\n",
+    );
+    let output = project
+        .home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .current_dir(project.home.path())
+        .args(["check", "draft.tex"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.starts_with("1:26\tghost\tNo open library has this key\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("atlas2026"), "{stdout}");
+}
+
+#[test]
+fn verify_reads_a_reference_list_named_by_its_file() {
+    let project = Project::new();
+    project.write(
+        "list.txt",
+        "Lee, A. (2026). An invented atlas.\nGhost, A. (2020). Nobody wrote this.\n",
+    );
+    let (status, stdout, stderr) = project.run(&["verify", "list.txt"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(stdout.contains("Found in the library (@atlas2026)"), "{stdout}");
+    assert!(stdout.contains("2 · Ghost"), "{stdout}");
+    std::fs::write(project.home.path().join("draft.docx"), b"PK\x03\x04\xff\xfe").unwrap();
+    let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
+}

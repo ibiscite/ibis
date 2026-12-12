@@ -208,6 +208,8 @@ pub enum Capability {
     SettingsFile,
     // The Ibis pane in desktop Word, which the app sets up and serves.
     WordPane,
+    // Obsidian's vaults, each with the Ibis plugin in or out. The Mac draws its own under Citing.
+    ObsidianVaults,
     // The picker opens in the centre or a chosen corner of the display.
     PickerPlacement,
 }
@@ -232,6 +234,8 @@ pub enum Native {
     UpdateChannel,
     // The Ibis pane in Word, as `ibis word status --json` reports it.
     WordPane,
+    // The Ibis plugin in each Obsidian vault, as `ibis obsidian status --json` lists them.
+    ObsidianVaults,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -320,6 +324,30 @@ const PASTE_ACCESS: &[StatusState] = &[
             id: Action::OpenCiting,
             label: "settings-permission-citing",
         }),
+    },
+];
+
+/// One vault's plugin, as `ibis obsidian status` reports it.
+const OBSIDIAN_VAULT: &[StatusState] = &[
+    StatusState {
+        id: "off",
+        text: "settings-obsidian-vault-off",
+        action: None,
+    },
+    StatusState {
+        id: "on",
+        text: "settings-obsidian-vault-on",
+        action: None,
+    },
+    StatusState {
+        id: "outdated",
+        text: "settings-obsidian-vault-outdated",
+        action: None,
+    },
+    StatusState {
+        id: "disabled",
+        text: "settings-obsidian-vault-disabled",
+        action: None,
     },
 ];
 
@@ -1264,6 +1292,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         capability: Capability::WordPane,
                         ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
                     },
+                    obsidian_row(),
                     link(
                         R::ConnectionLibreOffice,
                         PageId::LibreOffice,
@@ -2075,6 +2104,23 @@ fn word_pane_row() -> Row {
     .into()
 }
 
+/// The Ibis plugin in Obsidian's vaults: one line per vault, its state in
+/// these words, a switch that puts the plugin in or takes it out, and Update
+/// for an old copy. The shell runs `ibis obsidian`, so nobody needs a terminal.
+fn obsidian_row() -> Row {
+    Fact {
+        id: RowId::ObsidianVaults,
+        label: "settings-obsidian",
+        help_line: "settings-obsidian-footer",
+        help: "settings-obsidian-help",
+        search_words: &["settings-obsidian-words"],
+        control: Control::Status { states: OBSIDIAN_VAULT },
+        key: Native::ObsidianVaults,
+        capability: Capability::ObsidianVaults,
+    }
+    .into()
+}
+
 fn paste_row(platform: Platform) -> Row {
     let mut paste = row(Preference::Paste);
     paste.control = Control::Toggle {
@@ -2154,6 +2200,155 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
+/// The settings most people want, offered as one choice: `rows` are on in
+/// the bundle and `extras` are off, each with its reason as the help line.
+/// `settings/change` `use-recommended` applies the bundle or clears it, and
+/// the settings result's `recommended` names its state. A row bound to a
+/// native setting (Open at Login) is the shell's to change with it.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsRecommended")]
+pub struct Recommended {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub rows: Vec<Row>,
+    /// Under "Not needed for most people".
+    pub extras_title: &'static str,
+    pub extras: Vec<Row>,
+}
+
+/// The bundle's engine-held switches: on in the bundle, off when it is cleared.
+pub const RECOMMENDED_ON: [Preference; 3] = [
+    Preference::OnlineActions,
+    Preference::RecentCitations,
+    Preference::LearnSearch,
+];
+
+/// The extras' switches, off in the bundle.
+pub const RECOMMENDED_OFF: [Preference; 4] = [
+    Preference::RowDoi,
+    Preference::RowTags,
+    Preference::RememberSearch,
+    Preference::PreviewPanel,
+];
+
+fn recommended(platform: Platform) -> Recommended {
+    let why = |preference, help_line| Row {
+        help_line,
+        ..row(preference)
+    };
+    let mut rows = vec![
+        why(Preference::OnlineActions, "recommended-why-online"),
+        why(Preference::RecentCitations, "recommended-why-recent"),
+        why(Preference::LearnSearch, "recommended-why-learn"),
+    ];
+    if platform.supports(Capability::LoginItem) {
+        rows.push(Row {
+            help_line: "recommended-why-login",
+            ..login_row()
+        });
+    }
+    Recommended {
+        title: "recommended-title",
+        line: "recommended-line",
+        rows,
+        extras_title: "recommended-extras",
+        extras: vec![
+            Row {
+                help_line: "recommended-why-services",
+                ..online_services_row()
+            },
+            why(Preference::RowDoi, "recommended-why-rows"),
+            why(Preference::RowTags, "recommended-why-rows"),
+            why(Preference::RememberSearch, "recommended-why-remember"),
+            why(Preference::PreviewPanel, "recommended-why-preview"),
+        ],
+    }
+}
+
+/// One place in the menu bar or tray menu. Every system lists them in this
+/// order, with a separator before each group; a place with nothing to show at
+/// the moment (no recent citations, no AI additions) is left out, and so is a
+/// separator with nothing after it.
+#[derive(Serialize, JsonSchema)]
+pub struct StatusItem {
+    pub command: StatusCommand,
+    /// A separator goes before this item.
+    pub group_start: bool,
+}
+
+/// What a place in the menu bar or tray menu holds. Each shell handles every
+/// case, so a new one fails to build until all three draw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum StatusCommand {
+    /// Open the picker, with its key beside it.
+    Open,
+    /// Read words from the screen and search for them.
+    SearchFromScreen,
+    /// The Ibis window: the library or the open document.
+    IbisWindow,
+    /// Look up and add a reference (Mac).
+    AddReference,
+    /// The last few citations, each copied again with one click.
+    RecentCitations,
+    /// The library's state and what fixes it: open, reload, choose, find.
+    Library,
+    /// AI additions waiting for review, when there are any.
+    ReviewAiAdditions,
+    /// Undo the last reference appended to a project's .bib (Mac).
+    UndoProjectAppend,
+    /// Pause or resume pasting, or allow it (Mac).
+    PasteAccess,
+    /// Pause or resume AI access, with its last request.
+    AiAccess,
+    /// Settings, with a note when newer settings wait in the backup folder.
+    Settings,
+    /// Restart to finish an update (Mac).
+    Update,
+    /// The Help submenu, as `help` declares it.
+    Help,
+    Quit,
+}
+
+/// The menu bar or tray menu on this system: cite, then what was cited, the
+/// library, what waits for review, access, Settings, Help and Quit. Places a
+/// system cannot offer yet are left out here, so the gap is written down in
+/// one list rather than hidden in a shell.
+pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
+    use StatusCommand::*;
+    let mac = matches!(platform, Platform::MacOS);
+    let linux = matches!(platform, Platform::Linux);
+    let groups: [&[(StatusCommand, bool)]; 8] = [
+        &[
+            (Open, true),
+            (SearchFromScreen, !mac),
+            (IbisWindow, true),
+            (AddReference, mac),
+        ],
+        &[(RecentCitations, true)],
+        &[(Library, true)],
+        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
+        &[(PasteAccess, mac), (AiAccess, mac || linux)],
+        &[(Settings, true), (Update, mac)],
+        &[(Help, true)],
+        &[(Quit, true)],
+    ];
+    let mut items = Vec::new();
+    for group in groups {
+        let mut first = !items.is_empty();
+        for &(command, shown) in group {
+            if shown {
+                items.push(StatusItem {
+                    command,
+                    group_start: first,
+                });
+                first = false;
+            }
+        }
+    }
+    items
+}
+
 /// The first-run window and the optional actions it offers on this system.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
@@ -2178,6 +2373,11 @@ pub struct Onboarding {
     pub office_line: &'static str,
     pub office_button: &'static str,
     pub optional: Vec<OnboardingAction>,
+    /// On the last page: basic online lookups, on from the first run, with
+    /// what they send.
+    pub online: Row,
+    /// The recommended settings, offered in Welcome as one choice.
+    pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system: hello, library,
     /// try it, where you write, then the tour.
     pub steps: Vec<OnboardingStep>,
@@ -2308,6 +2508,11 @@ fn onboarding(platform: Platform) -> Onboarding {
         .into_iter()
         .filter(|item| platform.supports(item.row.capability))
         .collect(),
+        online: Row {
+            help_line: "settings-welcome-online-line",
+            ..row(Preference::OnlineActions)
+        },
+        recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
@@ -2397,10 +2602,14 @@ fn tour(platform: Platform) -> Vec<OnboardingTip> {
         command,
         title,
         line,
-        keys: crate::keys::defaults(command, system)
-            .first()
-            .and_then(|key| crate::keys::Binding::parse(key))
-            .map(|binding| binding.label(system)),
+        // Adding while typing is taught by the key people reach for first.
+        keys: (if command == PickerActionId::Toggle {
+            Some(crate::keys::TYPED_ADD)
+        } else {
+            crate::keys::defaults(command, system).first().copied()
+        })
+        .and_then(crate::keys::Binding::parse)
+        .map(|binding| binding.label(system)),
     };
     vec![
         tip(
@@ -2436,6 +2645,7 @@ pub fn schema() -> schemars::Schema {
     let mut generator = schemars::SchemaGenerator::default();
     generator.subschema_for::<Onboarding>();
     generator.subschema_for::<HelpItem>();
+    generator.subschema_for::<StatusItem>();
     generator.into_root_schema_for::<Page>()
 }
 
@@ -2486,6 +2696,7 @@ impl Platform {
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
+            Capability::ObsidianVaults => matches!(self, Self::Windows | Self::Linux),
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ShortcutCard | Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
@@ -2540,6 +2751,7 @@ pub struct Declaration {
     pub pages: Vec<Page>,
     pub onboarding: Onboarding,
     pub help: Vec<HelpItem>,
+    pub status_menu: Vec<StatusItem>,
     pub words: BTreeMap<&'static str, String>,
 }
 
@@ -3019,6 +3231,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        "picker-word-done",
+        "picker-word-not-done",
         "settings-permission-screen-open",
         "settings-library-path",
         "settings-library-details",
@@ -3092,7 +3306,14 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for row in [&onboarding.library, &onboarding.shortcut] {
+    for row in [&onboarding.library, &onboarding.shortcut, &onboarding.online] {
+        row_words(row).into_iter().try_for_each(&mut add)?;
+    }
+    let recommended = &onboarding.recommended;
+    for id in [recommended.title, recommended.line, recommended.extras_title] {
+        add(id)?;
+    }
+    for row in recommended.rows.iter().chain(&recommended.extras) {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for item in &onboarding.optional {
@@ -3135,6 +3356,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         pages,
         onboarding,
         help,
+        status_menu: status_menu(platform),
         words,
     })
 }
@@ -3482,5 +3704,49 @@ mod tests {
         assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
         assert!(order(Platform::Windows).contains(&HelpCommand::About));
+    }
+    #[test]
+    fn the_status_menu_is_one_order_on_every_system() {
+        use StatusCommand::*;
+        // Every place, in the one order. A system may leave a place out
+        // (fixtures/parity-gaps.txt lists each) but never moves one.
+        let full = [
+            Open,
+            SearchFromScreen,
+            IbisWindow,
+            AddReference,
+            RecentCitations,
+            Library,
+            ReviewAiAdditions,
+            UndoProjectAppend,
+            PasteAccess,
+            AiAccess,
+            Settings,
+            Update,
+            Help,
+            Quit,
+        ];
+        let everywhere = [Open, IbisWindow, RecentCitations, Library, Settings, Help, Quit];
+        for platform in Platform::ALL {
+            let items = status_menu(platform);
+            let commands: Vec<_> = items.iter().map(|item| item.command).collect();
+            let declared: Vec<_> = full
+                .iter()
+                .copied()
+                .filter(|command| commands.contains(command))
+                .collect();
+            assert_eq!(declared, commands, "{platform:?}");
+            assert!(
+                everywhere.iter().all(|command| commands.contains(command)),
+                "{platform:?}"
+            );
+            assert!(!items[0].group_start);
+            assert!(
+                items
+                    .iter()
+                    .filter(|item| item.command == Help || item.command == Quit)
+                    .all(|item| item.group_start)
+            );
+        }
     }
 }

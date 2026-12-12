@@ -48,6 +48,7 @@ mod project;
 mod query;
 pub(crate) mod reading;
 pub(crate) mod verification;
+pub(crate) mod zotero_web;
 pub use ibis_sources::pdf::IndexProgress;
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 mod share;
@@ -70,6 +71,7 @@ pub use project::{
 };
 pub use reading::*;
 pub use share::*;
+pub use zotero_web::{ZoteroWebAccount, ZoteroWebChoice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -100,6 +102,9 @@ pub struct LibraryInfo {
     /// Which Zotero library this is, for a Zotero library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zotero: Option<ZoteroLibrary>,
+    /// Which zotero.org library this is, for one read online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zotero_web: Option<ibis_core::zotero::WebLibrary>,
     /// Every repeated citation key, beyond the warnings shown, so a lookup can
     /// say why the key selects nothing.
     #[serde(skip)]
@@ -133,6 +138,7 @@ impl LibraryInfo {
             updated_at_ms: now_ms(),
             watch_warning: None,
             zotero: None,
+            zotero_web: None,
             duplicate_keys: Default::default(),
             damaged_keys: Default::default(),
             cut_short: false,
@@ -152,6 +158,12 @@ pub struct LibrariesResult {
     /// Answers `zotero-groups`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_groups: Option<Vec<ZoteroGroup>>,
+    /// Answers `zotero-web-key` and `zotero-web-account`: what the saved key reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zotero_web: Option<zotero_web::ZoteroWebAccount>,
+    /// Answers `zotero-web-account` and `forget-zotero-web`: whether a zotero.org key is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zotero_web_key_saved: Option<bool>,
 }
 /// A Zotero group library by its public ID and a name safe to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -758,6 +770,8 @@ impl Engine {
                 zotero_profiles: None,
                 zotero_installed: None,
                 zotero_groups: None,
+                zotero_web: None,
+                zotero_web_key_saved: None,
             },
         })
     }
@@ -1684,6 +1698,9 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
     if let Some(ZoteroLibrary::Group(id)) = info.zotero {
         return format!("Zotero group {id}");
     }
+    if let Some(ibis_core::zotero::WebLibrary::Group(id)) = info.zotero_web {
+        return format!("zotero.org group {id}");
+    }
     let name: String = path
         .and_then(std::path::Path::file_name)
         .map(|name| name.to_string_lossy())
@@ -1702,6 +1719,7 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
         LibraryKind::Snapshot => "Library",
         LibraryKind::Adapter => "Reference manager",
         LibraryKind::Folder => "PDF folder",
+        LibraryKind::ZoteroWeb => "zotero.org",
     }
     .to_owned()
 }

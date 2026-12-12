@@ -79,7 +79,7 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>Opens the Ibis window, or brings it forward, at This Document.</summary>
-    private void OpenIbisWindow()
+    private void OpenIbisWindow(bool citedSinceOpening = false)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -87,10 +87,14 @@ public sealed partial class PickerWindow
             HidePopup();
         if (ibisWindow is { } open)
         {
+            if (citedSinceOpening)
+                open.ShowCitedSinceOpening();
             open.Activate();
             return;
         }
         var window = new IbisWindow();
+        if (citedSinceOpening)
+            window.ShowCitedSinceOpening();
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;

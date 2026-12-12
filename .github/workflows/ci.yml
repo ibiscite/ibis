@@ -11,6 +11,10 @@ concurrency:
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+# Ibis looks references up online by default; checks never reach a real server.
+env:
+  IBIS_ONLINE_DEFAULT: "off"
+
 jobs:
   changes:
     name: Select desktop checks

@@ -62,6 +62,24 @@ impl Work {
                 }
             }
         }
+        // Trial registration numbers of the wrong length, as `ibis trials` finds them:
+        // journals look each one up, so a missing digit is caught before submission.
+        if let Ok((lines, _)) =
+            self.engine
+                .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
+        {
+            for trial in crate::trials::read(lines.iter().map(String::as_str)) {
+                let Some(digits) = trial.expected_digits else {
+                    continue;
+                };
+                let text = self.words.with(
+                    "home-check-trial",
+                    &[("number", trial.text.as_str()), ("digits", &digits.to_string())],
+                );
+                let place = trial.places.first().map(|&line| Place { line, column: 1 });
+                findings.push(self.finding(&document, text, place, HomeFindingKind::Identifier));
+            }
+        }
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
