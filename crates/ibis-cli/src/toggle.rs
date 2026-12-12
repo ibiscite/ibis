@@ -1,10 +1,29 @@
-//! Send a file-open request to the native Mac picker.
+//! Show the desktop picker: a file-open request to the Mac app, or the
+//! Windows and Linux app started again.
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::Path;
 
+/// Opens the picker on Windows and Linux: the app installed beside this
+/// command, started again, shows the picker of the copy already running.
 #[cfg(not(target_os = "macos"))]
-pub fn run(_app: Option<&Path>) -> Result<(), EngineError> {
-    Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
+pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
+    let name = if cfg!(windows) { "IbisPicker.exe" } else { "ibis-gtk" };
+    let beside = || {
+        let command = std::env::current_exe().ok()?.canonicalize().ok()?;
+        Some(command.with_file_name(name))
+    };
+    let app = app
+        .map(Path::to_path_buf)
+        .or_else(beside)
+        .filter(|path| path.is_file())
+        .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
+    std::process::Command::new(app)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
 }
 
 #[cfg(target_os = "macos")]

@@ -4805,7 +4805,7 @@ public sealed partial record SettingsLicencesResult(
     [property: JsonPropertyName("text")] string? Text = null);
 
 [JsonConverter(typeof(SettingsPageIdConverter))]
-public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, LibreOffice, Editors, Ai, Online, Doi, Retractions, Links }
+public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, Editors, Ai, Online, Doi, Retractions, Links }
 
 internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 {
@@ -4821,7 +4821,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         "advanced" => SettingsPageId.Advanced,
         "about" => SettingsPageId.About,
         "word" => SettingsPageId.Word,
-        "libre-office" => SettingsPageId.LibreOffice,
         "editors" => SettingsPageId.Editors,
         "ai" => SettingsPageId.Ai,
         "online" => SettingsPageId.Online,
@@ -4843,7 +4842,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         SettingsPageId.Advanced => "advanced",
         SettingsPageId.About => "about",
         SettingsPageId.Word => "word",
-        SettingsPageId.LibreOffice => "libre-office",
         SettingsPageId.Editors => "editors",
         SettingsPageId.Ai => "ai",
         SettingsPageId.Online => "online",

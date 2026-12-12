@@ -204,6 +204,19 @@ pub fn takes_word_fields(app: &AppId) -> bool {
     )
 }
 
+/// LibreOffice, whose Writer documents take live citations through the Ibis add-on.
+pub fn is_libreoffice(app: &AppId) -> bool {
+    matches!(
+        (app.system, app.normalized().as_str()),
+        (System::Macos, "org.libreoffice.script")
+            | (System::Windows, "soffice.bin" | "soffice.exe")
+            | (
+                System::Linux,
+                "org.libreoffice.libreoffice" | "libreoffice-writer" | "soffice.bin" | "soffice" | "libreoffice"
+            )
+    )
+}
+
 /// LyX, which takes citations through its server pipe.
 pub fn is_lyx(app: &AppId) -> bool {
     matches!(

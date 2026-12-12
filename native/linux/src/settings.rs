@@ -1,5 +1,6 @@
 mod detail;
 mod login;
+mod libreoffice;
 mod obsidian;
 mod search;
 pub mod updates;
@@ -327,6 +328,7 @@ impl Settings {
                                 Native::AutomaticUpdates => Some(updates.checks_row(row, &declaration.words)),
                                 Native::UpdateChannel => Some(updates.channel_row(row, &declaration.words)),
                                 Native::ObsidianVaults => Some(obsidian::row(row, &declaration.words, &window)),
+                                Native::LibreOffice => Some(libreoffice::row(row, &declaration.words, &window)),
                                 _ => None,
                             } =>
                         {
@@ -458,6 +460,7 @@ impl Settings {
                                 | Action::SetUpWord
                                 | Action::RemoveWord
                                 | Action::RevealWordAddIn
+                                | Action::AddToLibreOffice
                                 | Action::TryPractice => continue,
                             };
                             let shown = action_row(row, &declaration.words);

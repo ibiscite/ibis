@@ -344,6 +344,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             updates.start()
             WordPane.shared.start(binary: engineBinary)
             ObsidianPane.shared.start(binary: engineBinary)
+            LibreOfficeAddOn.shared.start(binary: engineBinary)
             editorRequests.start()
             store.offerCrashReport(CrashReports.latest())
         }

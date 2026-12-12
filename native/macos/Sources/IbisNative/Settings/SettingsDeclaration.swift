@@ -234,6 +234,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case addToLibreOffice = "add-to-libre-office"
     case revealWordAddIn = "reveal-word-add-in"
     case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
@@ -306,6 +307,7 @@ enum SettingsNative: String, Hashable, Sendable {
     case updateChannel = "update-channel"
     case wordPane = "word-pane"
     case obsidianVaults = "obsidian-vaults"
+    case libreOffice = "libre-office"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -1313,6 +1315,34 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: .word
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .libreOffice),
+                            capability: .always,
+                            control: .status(
+                                states: [
+                                    SettingsStatusState(action: nil, id: "ready", text: "settings-libreoffice-ready"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-add"),
+                                        id: "needed",
+                                        text: "settings-libreoffice-needed"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-update"),
+                                        id: "outdated",
+                                        text: "settings-libreoffice-outdated"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "no-libreoffice", text: "settings-libreoffice-missing")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-libreoffice-help",
+                            helpLine: "settings-libreoffice-line",
+                            id: .connectionLibreOffice,
+                            label: "settings-libreoffice",
+                            searchWords: ["settings-libreoffice-words"],
+                            settingsKey: nil,
+                            target: nil
                         ),
                         SettingsRow(
                             binding: .action(key: .openPage),
@@ -2483,7 +2513,8 @@ enum SettingsDeclaration {
     static let commandsInSearch = pages[2].groups[3].rows[1]
     static let previewPanel = pages[2].groups[3].rows[2]
     static let connectionWord = pages[2].groups[4].rows[0]
-    static let connectionEditors = pages[2].groups[4].rows[1]
+    static let connectionLibreOffice = pages[2].groups[4].rows[1]
+    static let connectionEditors = pages[2].groups[4].rows[2]
     static let giveBackClipboard = pages[2].groups[5].rows[0]
     static let bibliographyFormat = pages[2].groups[5].rows[1]
     static let pinnedStyles = pages[2].groups[5].rows[2]
@@ -3530,6 +3561,16 @@ enum SettingsDeclaration {
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
+        "settings-libreoffice": .settingsLibreoffice,
+        "settings-libreoffice-add": .settingsLibreofficeAdd,
+        "settings-libreoffice-help": .settingsLibreofficeHelp,
+        "settings-libreoffice-line": .settingsLibreofficeLine,
+        "settings-libreoffice-missing": .settingsLibreofficeMissing,
+        "settings-libreoffice-needed": .settingsLibreofficeNeeded,
+        "settings-libreoffice-outdated": .settingsLibreofficeOutdated,
+        "settings-libreoffice-ready": .settingsLibreofficeReady,
+        "settings-libreoffice-update": .settingsLibreofficeUpdate,
+        "settings-libreoffice-words": .settingsLibreofficeWords,
         "settings-licence-no-text": .settingsLicenceNoText,
         "settings-licences-empty": .settingsLicencesEmpty,
         "settings-licences-search": .settingsLicencesSearch,

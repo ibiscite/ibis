@@ -78,6 +78,8 @@ pub(crate) struct Edit {
     pub spans: Vec<(usize, usize, String)>,
     pub hanging: bool,
     pub code_only: bool,
+    /// The engine's edit as it came, for a client that writes runs itself.
+    pub source: FieldEdit,
 }
 
 impl Edit {
@@ -114,6 +116,7 @@ impl Edit {
             spans,
             hanging: edit.hanging_indent,
             code_only: edit.code_only,
+            source: edit.clone(),
         }
     }
 }
@@ -246,10 +249,23 @@ pub(crate) enum Outcome {
     },
 }
 
-/// Runs `command` on `document`, asking `fields` what to write. `style` is
-/// used only for a document that has no style yet, unless `restyle`.
+/// Runs `command` on a Word `document`, asking `fields` what to write.
+/// `style` is used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(
     document: &mut dyn Document,
+    command: Command,
+    style: Option<&str>,
+    restyle: bool,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<Outcome, Problem> {
+    run_in(document, FieldsApp::Word, command, style, restyle, fields)
+}
+
+/// [`run`] for a document in `app`, whose fields name their codes its way:
+/// Writer's reference marks hold the code without Word's `ADDIN` and spaces.
+pub(crate) fn run_in(
+    document: &mut dyn Document,
+    app: FieldsApp,
     command: Command,
     style: Option<&str>,
     restyle: bool,
@@ -259,7 +275,7 @@ pub(crate) fn run(
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
-            app: FieldsApp::Word,
+            app,
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
             fields: snapshot
@@ -304,6 +320,10 @@ pub(crate) fn run(
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
+    };
+    let code = match app {
+        FieldsApp::Word => code,
+        FieldsApp::Libreoffice => code.trim().trim_start_matches("ADDIN "),
     };
     let notes = if matches!(set, FieldSet::Citation(_)) {
         // Resolve the new references before Word can change the selection or

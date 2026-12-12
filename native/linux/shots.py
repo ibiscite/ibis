@@ -37,6 +37,7 @@ SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
 SETTINGS_PICKER = {"id": "settings-picker", "library": "ready"}
 SETTINGS_OBSIDIAN = {"id": "settings-obsidian", "library": "ready"}
+SETTINGS_LIBREOFFICE = {"id": "settings-libreoffice", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -436,6 +437,30 @@ def check_obsidian(settings, window, out, appearance, vault):
     print("Obsidian listed both vaults, set up Thesis, then took the plugin out again.")
 
 
+def seed_libreoffice(profile, environment):
+    """A stand-in LibreOffice that records what Ibis hands it."""
+    program = Path(profile) / "soffice"
+    program.write_text(f"#!/bin/sh\necho \"$@\" > '{Path(profile) / 'handed'}'\n")
+    program.chmod(0o755)
+    environment["IBIS_LIBREOFFICE_PROGRAM"] = str(program)
+    environment["IBIS_LIBREOFFICE_PROFILE"] = str(Path(profile) / "libreoffice-user")
+    return Path(profile) / "handed"
+
+
+def check_libreoffice(settings, window, out, appearance, handed):
+    """Add to LibreOffice hands LibreOffice the add-on, which then asks the person."""
+    open_settings_page(settings, check.say("settings-connections"))
+    add = check.say("settings-libreoffice-add")
+    check.wait(lambda: check.named(settings, add), "Add to LibreOffice was absent")
+    settle()
+    picture(window, out, appearance, SETTINGS_LIBREOFFICE["id"])
+    press_button(settings, add)
+    check.wait(lambda: handed.exists(), "Ibis did not hand LibreOffice the add-on")
+    oxt = Path(handed.read_text().strip())
+    assert oxt.name == "ibis.oxt" and oxt.is_file(), f"LibreOffice was handed {oxt}"
+    print("Add to LibreOffice handed LibreOffice the Ibis add-on.")
+
+
 def check_citation_history(settings, cited, window, out, appearance):
     open_settings_page(settings, check.say("settings-permissions"))
 
@@ -553,6 +578,8 @@ def capture(binary, scenario, appearance, out):
             seed_backup_folder(binary.with_name("ibis"), environment, profile)
         if scenario == SETTINGS_OBSIDIAN:
             vault = seed_obsidian(profile)
+        if scenario == SETTINGS_LIBREOFFICE:
+            handed = seed_libreoffice(profile, environment)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -629,7 +656,7 @@ def capture(binary, scenario, appearance, out):
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
                     if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
-                                    SETTINGS_PICKER, SETTINGS_OBSIDIAN):
+                                    SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
@@ -642,6 +669,8 @@ def capture(binary, scenario, appearance, out):
                             check_picker_page(settings, window, out, appearance)
                         elif scenario == SETTINGS_OBSIDIAN:
                             check_obsidian(settings, window, out, appearance, vault)
+                        elif scenario == SETTINGS_LIBREOFFICE:
+                            check_libreoffice(settings, window, out, appearance, handed)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
@@ -667,7 +696,7 @@ if __name__ == "__main__":
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
         scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN])
+                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

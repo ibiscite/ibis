@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// The Ibis add-on in a real, visible Writer: Settings' setup hands LibreOffice
+// the add-on, the picker's citation goes into the open document as a live
+// citation, the Ibis menu adds a bibliography and refreshes, and Edit › Undo
+// takes a whole command back. Needs LibreOffice with Python scripting, a
+// display (run under xvfb-run on Linux) and a user other than root, since
+// LibreOffice's extension tool refuses root.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const soffice = ["/usr/bin/soffice", "/usr/lib/libreoffice/program/soffice",
+  "/Applications/LibreOffice.app/Contents/MacOS/soffice"].find(existsSync);
+const unopkg = soffice && ["/usr/bin/unopkg", soffice.replace(/soffice$/, "unopkg")].find(existsSync);
+const ibis = process.env.IBIS || fileURLToPath(new URL("../../target/debug/ibis", import.meta.url));
+const scripting = ["/usr/lib/libreoffice/program/pythonscript.py",
+  "/Applications/LibreOffice.app/Contents/Resources/pythonscript.py"].some(existsSync);
+const skip = !soffice || !unopkg ? "LibreOffice is absent"
+  : !scripting ? "LibreOffice has no Python scripting"
+    : process.platform === "win32" ? "the Windows check runs on a Windows machine"
+      : process.platform === "linux" && !process.env.DISPLAY ? "no display: run under xvfb-run"
+        : userInfo().uid === 0 ? "LibreOffice's extension tool refuses root"
+          : !existsSync(ibis) ? "build ibis first" : false;
+
+const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
+@book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
+`;
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function until(check, what, seconds = 60) {
+  if (process.env.IBIS_TEST_TRACE) console.error(`waiting for ${what}`);
+  for (let left = seconds * 4; left > 0; left -= 1) {
+    const value = await check();
+    if (value) return value;
+    await wait(250);
+  }
+  throw new Error(`${what} did not happen in ${seconds} s`);
+}
+
+test("the Ibis add-on puts live citations into the open Writer document", { skip, timeout: 300_000 }, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-addon-test-"));
+  const office = { child: null };
+  t.after(async () => {
+    office.child?.kill("SIGKILL");
+    await rm(folder, { recursive: true, force: true });
+  });
+  const profile = join(folder, "office");
+  const config = join(folder, "ibis");
+  const runtime = join(folder, "run");
+  await mkdir(runtime, { mode: 0o700 });
+  const bib = join(folder, "invented.bib");
+  await writeFile(bib, library);
+  const settings = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  await mkdir(settings, { recursive: true });
+  await writeFile(join(settings, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib } }));
+  // LibreOffice for this test only: its own profile, through a wrapper Ibis runs.
+  const installation = `-env:UserInstallation=${pathToFileURL(profile).href}`;
+  const program = join(folder, "soffice");
+  await writeFile(program, `#!/bin/sh\nexec "${soffice}" "${installation}" "$@"\n`);
+  await chmod(program, 0o755);
+  const env = {
+    ...process.env, HOME: folder, IBIS_TEST_PROBE: join(folder, "probe.json"), IBIS_CONFIG_DIR: config, XDG_RUNTIME_DIR: runtime,
+    IBIS_LIBREOFFICE_PROGRAM: program, IBIS_LIBREOFFICE_PROFILE: join(profile, "user"), USER: userInfo().username,
+  };
+  // The picker names references by their ids in the app's libraries.
+  const found = (query) => JSON.parse(execFileSync(ibis, ["--json", "search", query], { env, encoding: "utf8" }))
+    .data.hits[0].item.object.data.id;
+  const status = () => JSON.parse(execFileSync(ibis, ["--json", "libreoffice", "status"], { env, encoding: "utf8" }));
+  assert.equal(status().state, "needed");
+
+  // Settings' setup writes the add-on and hands it to LibreOffice, which asks
+  // the person; here its extension tool stands in for that yes.
+  const recorder = join(folder, "record");
+  await writeFile(recorder, `#!/bin/sh\necho "$@" > "${join(folder, "handed")}"\n`);
+  await chmod(recorder, 0o755);
+  execFileSync(ibis, ["libreoffice", "setup"], { env: { ...env, IBIS_LIBREOFFICE_PROGRAM: recorder } });
+  const oxt = join(settings, "ibis.oxt");
+  assert.equal((await until(() => readFile(join(folder, "handed"), "utf8").catch(() => ""), "setup")).trim(), oxt);
+  execFileSync(unopkg, ["add", installation, oxt], { env, stdio: "ignore" });
+  assert.equal(status().state, "ready");
+
+  const draft = join(folder, "invented draft.txt");
+  await writeFile(draft, "Lanterns on blue shelves.\n");
+  execFileSync(soffice, [installation, "--headless", "--convert-to", "odt:writer8", "--outdir", folder, draft], { env });
+  const document = join(folder, "invented draft.odt");
+  // A probe of the test's own, installed beside the add-on, reports what the
+  // open window holds and presses Undo.
+  const probe = join(folder, "probe.json");
+  await installProbe(folder, installation, env);
+  office.child = spawn(soffice, [installation, "--norestore", "--nologo", document], { env, stdio: "ignore" });
+
+  const script = (oxt, fn) => execFileSync(program,
+    [`vnd.sun.star.script:${oxt}|python|${oxt.replace(".oxt", ".py")}$${fn}?language=Python&location=user:uno_packages`],
+    { env, timeout: 30_000 });
+  const look = async () => {
+    await rm(probe, { force: true });
+    script("probe.oxt", "probe");
+    return JSON.parse(await until(() => readFile(probe, "utf8").catch(() => ""), "the probe"));
+  };
+  // A script URL handed over before LibreOffice is up would start a second one.
+  await until(() => existsSync(join(profile, ".lock")), "LibreOffice starting", 90);
+  await wait(5000);
+  await look();
+
+  // The person types on at the end of the text, where the citation goes.
+  script("probe.oxt", "end");
+  // The picker leaves the citation it chose, then LibreOffice runs `insert`.
+  await writeFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), JSON.stringify({
+    ibis, sent: Math.floor(Date.now() / 1000),
+    citation: { style: "apa", references: [{ item: found("Lanterns"), locator: { term: "page", value: "7" } }] },
+  }));
+  script("ibis.oxt", "insert");
+  const cited = await until(async () => {
+    const now = await look();
+    return now.marks.length === 1 && now;
+  }, "the citation");
+  assert.match(cited.marks[0].name, /^ZOTERO_ITEM CSL_CITATION \{.*\} RND\w+$/);
+  assert.equal(cited.marks[0].text, "(Vale, 2024, p. 7)");
+  assert.ok(cited.prefs > 0, "the document's style was saved");
+  assert.equal(cited.text.trim(), "Lanterns on blue shelves. (Vale, 2024, p. 7)");
+  // The citation is taken once; the add-on's menu still finds this ibis.
+  const left = JSON.parse(await readFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), "utf8"));
+  assert.deepEqual(left, { ibis, sent: left.sent });
+
+  // The Ibis menu's Add Bibliography, then Refresh after the library changed.
+  script("ibis.oxt", "add_bibliography");
+  const listed = await until(async () => {
+    const now = await look();
+    return now.sections.length === 1 && now;
+  }, "the bibliography");
+  assert.match(listed.sections[0].text, /Vale, A\. \(2024\)\. Lanterns of the North/);
+  // A second citation updates the bibliography in the same step.
+  const send = (query) => writeFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), JSON.stringify({
+    ibis, sent: Math.floor(Date.now() / 1000), citation: { style: "apa", references: [{ item: found(query) }] },
+  }));
+  script("probe.oxt", "end");
+  await send("Clouds");
+  script("ibis.oxt", "insert");
+  const both = await until(async () => {
+    const now = await look();
+    return now.marks.length === 2 && /Clouds/.test(now.sections[0]?.text ?? "") && now;
+  }, "the second citation");
+  assert.match(both.sections[0].text, /^Fen, R\. \(2023\)\. Clouds over Invented Hills/);
+
+  // Refresh finds everything current and changes nothing.
+  script("ibis.oxt", "refresh");
+  assert.deepEqual(await look(), both);
+
+  // Edit › Undo takes back the whole second citation, bibliography included,
+  // then the whole bibliography.
+  script("probe.oxt", "undo");
+  await until(async () => (await look()).marks.length === 1, "undoing the second citation");
+  assert.doesNotMatch((await look()).sections[0].text, /Clouds/);
+  script("probe.oxt", "undo");
+  await until(async () => (await look()).sections.length === 0, "undoing the bibliography");
+  assert.equal((await look()).marks[0].text, "(Vale, 2024, p. 7)");
+});
+
+/** A test-only extension with `probe` and `undo` scripts. */
+async function installProbe(folder, installation, env) {
+  const root = join(folder, "probe");
+  await mkdir(join(root, "META-INF"), { recursive: true });
+  await mkdir(join(root, "python"));
+  await writeFile(join(root, "META-INF", "manifest.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="http://openoffice.org/2001/manifest">
+  <manifest:file-entry manifest:full-path="python" manifest:media-type="application/vnd.sun.star.framework-script"/>
+</manifest:manifest>
+`);
+  await writeFile(join(root, "description.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<description xmlns="http://openoffice.org/extensions/description/2006"><identifier value="org.ibiscite.probe"/><version value="1"/></description>
+`);
+  await writeFile(join(root, "python", "probe.py"), `import json, os
+
+def document():
+    """The one document open: no window manager gives a window the focus."""
+    return XSCRIPTCONTEXT.getDesktop().getComponents().createEnumeration().nextElement()
+
+def probe(*_):
+    doc = document()
+    marks = doc.getReferenceMarks()
+    sections = doc.getTextSections()
+    props = doc.getDocumentProperties().getUserDefinedProperties().getPropertySetInfo().getProperties()
+    out = {
+        "text": doc.getText().getString(),
+        "marks": [{"name": n, "text": marks.getByName(n).getAnchor().getString()} for n in marks.getElementNames()],
+        "sections": [{"name": n, "text": sections.getByName(n).getAnchor().getString()}
+                     for n in sections.getElementNames() if n.startswith("ZOTERO_BIBL")],
+        "prefs": len([p for p in props if p.Name.startswith("ZOTERO_PREF_")]),
+    }
+    path = os.environ["IBIS_TEST_PROBE"]
+    with open(path + ".part", "w") as file:
+        json.dump(out, file)
+    os.replace(path + ".part", path)
+
+def undo(*_):
+    document().getUndoManager().undo()
+
+def end(*_):
+    document().getCurrentController().getViewCursor().gotoEnd(False)
+
+g_exportedScripts = (probe, undo, end)
+`);
+  const oxt = join(folder, "probe.oxt");
+  execFileSync("python3", ["-m", "zipfile", "-c", oxt, join(root, "META-INF"), join(root, "description.xml"), join(root, "python")]);
+  execFileSync(unopkg, ["add", installation, oxt], { env, stdio: "ignore" });
+}

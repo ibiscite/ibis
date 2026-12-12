@@ -1,0 +1,1 @@
+Live citations from Ibis in Writer. The Ibis picker puts editable citations into the open document, and the Ibis menu adds a bibliography and brings every citation up to date. Citations are stored as Zotero stores them, so documents move between Ibis and Zotero.

@@ -668,6 +668,16 @@ enum PickerWord {
     case settingsLibraryReload
     case settingsLibraryReloadLine
     case settingsLibrarySource
+    case settingsLibreoffice
+    case settingsLibreofficeAdd
+    case settingsLibreofficeHelp
+    case settingsLibreofficeLine
+    case settingsLibreofficeMissing
+    case settingsLibreofficeNeeded
+    case settingsLibreofficeOutdated
+    case settingsLibreofficeReady
+    case settingsLibreofficeUpdate
+    case settingsLibreofficeWords
     case settingsLicenceNoText
     case settingsLicencesEmpty
     case settingsLicencesSearch
@@ -1648,6 +1658,16 @@ enum PickerWords {
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
             .settingsLibrarySource: "المصدر",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "استخدم المنتقي لنسخ الاستشهادات أو لصقها في LibreOffice.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
             .settingsLicencesEmpty: "لا تراخيص مطابقة.",
             .settingsLicencesSearch: "ابحث في التراخيص",
@@ -2564,6 +2584,16 @@ enum PickerWords {
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
             .settingsLibrarySource: "Source",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No licence text was supplied with this package.",
             .settingsLicencesEmpty: "No matching licences.",
             .settingsLicencesSearch: "Search Licences",
@@ -3480,6 +3510,16 @@ enum PickerWords {
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
             .settingsLibrarySource: "Fuente",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "Usa el selector para copiar o pegar citas en LibreOffice.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
             .settingsLicencesEmpty: "No hay licencias coincidentes.",
             .settingsLicencesSearch: "Buscar licencias",
@@ -4396,6 +4436,16 @@ enum PickerWords {
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
             .settingsLibrarySource: "ソース",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "ピッカーからLibreOfficeに引用をコピーまたはペーストできます。",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
             .settingsLicencesEmpty: "一致するライセンスはありません。",
             .settingsLicencesSearch: "ライセンスを検索",
@@ -5312,6 +5362,16 @@ enum PickerWords {
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
             .settingsLibrarySource: "来源",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "使用选取器将引用拷贝或粘贴到 LibreOffice。",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "此软件包未附带许可证文本。",
             .settingsLicencesEmpty: "没有匹配的许可证。",
             .settingsLicencesSearch: "搜索许可证",

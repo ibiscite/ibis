@@ -42,6 +42,7 @@ pub fn run_daemon() -> u8 {
         Err(_) => ExitCode::SourceUnavailable.value(),
     }
 }
+mod libreoffice;
 mod obsidian;
 mod proposals;
 /// JSON-RPC messages, for `ibis serve` and the daemon.
@@ -1146,6 +1147,7 @@ pub fn command() -> Command {
         .subcommand(zotero_web::command())
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
+        .subcommand(libreoffice::command())
         .subcommands(uninstall::commands())
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
@@ -1885,6 +1887,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     }
     if name == "obsidian" {
         return obsidian::run(matches, args, output).map(Execution::Stdio);
+    }
+    if name == "libreoffice" {
+        return libreoffice::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     let shared = Method::parse(name).is_ok()
