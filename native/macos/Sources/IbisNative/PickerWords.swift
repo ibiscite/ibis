@@ -80,6 +80,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case done
     case dragFile
     case editCopy
     case editCut
@@ -1059,6 +1060,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .done: "تم.",
             .dragFile: "Drag File",
             .editCopy: "نسخ",
             .editCut: "قص",
@@ -1974,6 +1976,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .done: "Done.",
             .dragFile: "Drag File",
             .editCopy: "Copy",
             .editCut: "Cut",
@@ -2889,6 +2892,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .done: "Listo.",
             .dragFile: "Drag File",
             .editCopy: "Copiar",
             .editCut: "Cortar",
@@ -3804,6 +3808,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .done: "完了しました。",
             .dragFile: "Drag File",
             .editCopy: "コピー",
             .editCut: "カット",
@@ -4719,6 +4724,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .done: "完成。",
             .dragFile: "Drag File",
             .editCopy: "拷贝",
             .editCut: "剪切",

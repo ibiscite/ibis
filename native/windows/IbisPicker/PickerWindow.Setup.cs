@@ -335,7 +335,10 @@ public sealed partial class PickerWindow
             area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
         if (notificationArea is { } tray)
+        {
             tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
+            tray.RecentLabels = savedSettings?.RecentPickerCitations?.Select(citation => citation.Label).ToArray() ?? [];
+        }
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)

@@ -26,6 +26,23 @@ final class StatusItemMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testTheMenuFollowsTheEngineOrder() {
+        _ = NSApplication.shared
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                  pasteEnabled: true, pasteGranted: true)
+        }, perform: { _ in })
+        presenter.menuWillOpen(presenter.menu)
+        let items = presenter.menu.items
+        let actions = items.compactMap { $0.representedObject as? StatusItemMenu.Action }
+        // The places Windows and GNOME show too, in the order the engine declares for all three.
+        let order: [StatusItemMenu.Action] = [.open, .openHome, .addReference, .pausePaste(true), .settings, .quit]
+        XCTAssertEqual(actions.filter(order.contains), order)
+        XCTAssertFalse(items.first?.isSeparatorItem ?? true)
+        XCTAssertFalse(zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
+    }
+
+    @MainActor
     func testEveryTitleEndsWithAtMostOneEllipsis() {
         _ = NSApplication.shared
         let presenter = StatusItemMenu(snapshot: {

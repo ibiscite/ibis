@@ -461,6 +461,13 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Quit:
                 Close();
                 break;
+            case >= NotificationArea.Command.Recent
+                when savedSettings?.RecentPickerCitations is { } recent && command - NotificationArea.Command.Recent < (uint)recent.Length:
+                // Copied again, as the Mac's and GNOME's menus do; the person pastes it.
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(recent[command - NotificationArea.Command.Recent].Text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                break;
             case >= NotificationArea.Command.Help when command - NotificationArea.Command.Help < (uint)SettingsDeclaration.Help.Length:
                 RunHelp(SettingsDeclaration.Help[command - NotificationArea.Command.Help]);
                 break;

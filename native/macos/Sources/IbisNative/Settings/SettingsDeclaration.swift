@@ -331,6 +331,26 @@ struct SettingsStatusState: Hashable, Sendable {
     let id: String
     let text: String
 }
+enum StatusCommand: String, Hashable, Sendable {
+    case quit = "quit"
+    case open = "open"
+    case searchFromScreen = "search-from-screen"
+    case ibisWindow = "ibis-window"
+    case addReference = "add-reference"
+    case recentCitations = "recent-citations"
+    case library = "library"
+    case reviewAiAdditions = "review-ai-additions"
+    case undoProjectAppend = "undo-project-append"
+    case pasteAccess = "paste-access"
+    case aiAccess = "ai-access"
+    case settings = "settings"
+    case update = "update"
+    case help = "help"
+}
+struct StatusItem: Hashable, Sendable {
+    let command: StatusCommand
+    let groupStart: Bool
+}
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
     let groups: [SettingsGroup]
@@ -3125,6 +3145,22 @@ enum SettingsDeclaration {
             label: "picker-native-copy-diagnostics",
             link: nil
         )
+    ]
+
+    static let statusMenu: [StatusItem] = [
+        StatusItem(command: .open, groupStart: false),
+        StatusItem(command: .ibisWindow, groupStart: false),
+        StatusItem(command: .addReference, groupStart: false),
+        StatusItem(command: .recentCitations, groupStart: true),
+        StatusItem(command: .library, groupStart: true),
+        StatusItem(command: .reviewAiAdditions, groupStart: true),
+        StatusItem(command: .undoProjectAppend, groupStart: false),
+        StatusItem(command: .pasteAccess, groupStart: true),
+        StatusItem(command: .aiAccess, groupStart: false),
+        StatusItem(command: .settings, groupStart: true),
+        StatusItem(command: .update, groupStart: false),
+        StatusItem(command: .help, groupStart: true),
+        StatusItem(command: .quit, groupStart: true)
     ]
 
     static func text(_ id: String) -> String {

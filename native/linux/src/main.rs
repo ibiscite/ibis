@@ -219,6 +219,12 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::SearchFromScreen => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                        }
+                    }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
@@ -2464,6 +2470,7 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
                     PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
                         sort: ibis_core::contract::picker::PickerSort::Relevance,
                     }),
@@ -4051,7 +4058,8 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
+            | ReferenceList => {
                 self.enqueue(Input::Command(command))
             }
             DeliverBibliography => {
@@ -4087,6 +4095,9 @@ impl Picker {
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            KeyboardHelp => {
+                let _ = self.search.activate_action("app.shortcuts", None);
+            }
             ShareReferences => {
                 self.share.replace(
                     self.entries
@@ -4103,7 +4114,7 @@ impl Picker {
             // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
             // app). Every command is named, so a new one fails to build until GNOME decides.
             RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
-            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | RevealInZotero | Settings | Actions | LargerPicker | Copy | Deliver
             | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
             | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }

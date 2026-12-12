@@ -145,9 +145,9 @@ internal static class WordPane
             arguments.AddRange(["--style", format]);
         var (status, output, errors) = await RunAsync([.. arguments]);
         if (status != 0)
-            return Explain(errors) ?? "Word did not do it.";
+            return Explain(errors) ?? SettingsDeclaration.Text("requestFailed");
         string report = string.Join(' ', output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return report.Length == 0 ? "Done." : report;
+        return report.Length == 0 ? SettingsDeclaration.Text("done") : report;
     }
 
     /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>
