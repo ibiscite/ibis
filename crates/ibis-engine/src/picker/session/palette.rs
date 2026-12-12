@@ -189,7 +189,10 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
     let terms = normalize(input);
     let page_terms = normalize(page_input(input).0);
     // When Return copies too, Copy would stand twice under one name: keep Return's.
-    let deliver = screen.actions.iter().find(|action| action.id == PickerActionId::Deliver);
+    let deliver = screen
+        .actions
+        .iter()
+        .find(|action| action.id == PickerActionId::Deliver);
     let mut actions: Vec<_> = screen
         .actions
         .iter()
