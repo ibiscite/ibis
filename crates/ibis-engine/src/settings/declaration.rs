@@ -2370,7 +2370,7 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
             (Open, true),
             (SearchFromScreen, !mac),
             (IbisWindow, true),
-            (AddReference, mac),
+            (AddReference, mac || linux),
         ],
         &[(RecentCitations, true)],
         &[(Library, true)],

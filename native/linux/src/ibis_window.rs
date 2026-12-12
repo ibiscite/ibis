@@ -87,6 +87,8 @@ struct Home {
     groups: RefCell<Vec<HomeCitedGroup>>,
     cited_bibliography: RefCell<Option<String>>,
     cited_refresh_pending: Cell<bool>,
+    /// Cited lists only what was cited since Ibis opened, as Cited Since Opening asks.
+    since_opening: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
@@ -250,6 +252,7 @@ impl IbisWindow {
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
             paste_open: Cell::new(false),
+            since_opening: Cell::new(false),
             input_blank: Cell::new(true),
             process: RefCell::default(),
             stream: Cell::new(None),
@@ -286,6 +289,28 @@ impl IbisWindow {
             home.select(HomeSection::Share);
         }
         home.render();
+    }
+
+    /// Cited, filtered to what was cited since Ibis opened, as the picker's Cited Since Opening asks.
+    pub fn show_cited_since_opening(&self) {
+        let home = &self.0;
+        home.since_opening.set(true);
+        if home.section.get() == HomeSection::Cited && home.model.borrow().is_some() {
+            // A read already running (all of Cited) is followed by this one.
+            if home.busy.get() {
+                home.cited_refresh_pending.set(true);
+            } else {
+                home.refresh();
+            }
+        }
+    }
+
+    /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
+    pub fn open_add_reference(&self) {
+        let home = &self.0;
+        home.paste_open.set(true);
+        home.render();
+        home.input.grab_focus();
     }
 
     pub fn set_library_file(&self, file: Option<String>) {
@@ -532,6 +557,7 @@ impl Home {
 
     fn refresh(self: &Rc<Self>) {
         match self.section.get() {
+            HomeSection::Cited if self.since_opening.get() => self.run(HomeWork::CitedSinceOpening {}),
             HomeSection::Cited => self.run(HomeWork::Cited {}),
             HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
             HomeSection::ThisDocument if self.document.borrow().is_none() => self.read_overview(),
@@ -781,7 +807,7 @@ impl Home {
         self.cancel_requested.set(false);
         self.job.replace(None);
         self.messages.borrow_mut()[slot(destination)] = None;
-        if matches!(work, HomeWork::Cited {}) {
+        if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
             self.cited_bibliography.take();
             self.cited_refresh_pending.set(false);
         }
@@ -1472,6 +1498,30 @@ impl Home {
             group.add(&tools);
             self.page.append(&group);
         }
+        // The history's filter, as on Windows: everything, or what was cited since Ibis opened.
+        let filter = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+        filter.add(adw::Toggle::builder().name("all").label(&words.history_all).build());
+        filter.add(adw::Toggle::builder().name("since-opening").label(&words.history_since_opening).build());
+        filter.set_active_name(Some(if self.since_opening.get() { "since-opening" } else { "all" }));
+        filter.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(&words.history)]);
+        filter.set_sensitive(!self.busy.get());
+        let home = Rc::downgrade(self);
+        filter.connect_active_name_notify(move |filter| {
+            let since = filter.active_name().as_deref() == Some("since-opening");
+            if let Some(home) = home.upgrade()
+                && home.since_opening.get() != since
+            {
+                home.since_opening.set(since);
+                if !home.busy.get() {
+                    home.refresh();
+                }
+            }
+        });
+        let history = adw::ActionRow::builder().title(&words.history).build();
+        history.add_suffix(&filter);
+        let holder = adw::PreferencesGroup::new();
+        holder.add(&history);
+        self.page.append(&holder);
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
             // The engine knows the writing apps it names; any other app's desktop name replaces its ID here.
             let title = group

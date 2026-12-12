@@ -38,6 +38,8 @@ pub enum Action {
     /// Copy one of the recent citations again.
     CopyRecent(usize),
     ReviewAiAdditions,
+    /// The Ibis window's Paste to Add.
+    AddReference,
     Quit,
 }
 
@@ -122,6 +124,7 @@ impl State {
                 vec![Entry::Run(Action::SearchFromScreen, word("picker-native-search-from-screen"))]
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
+            StatusCommand::AddReference => vec![Entry::Run(Action::AddReference, word("picker-add-reference"))],
             StatusCommand::RecentCitations if !self.recent.is_empty() => {
                 let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
                 for (index, (label, _)) in self.recent.iter().enumerate() {
@@ -177,7 +180,6 @@ impl State {
             StatusCommand::Quit => vec![Entry::Run(Action::Quit, word("picker-native-quit"))],
             // Nothing to show now, or not on GNOME yet (fixtures/parity-gaps.txt).
             StatusCommand::RecentCitations
-            | StatusCommand::AddReference
             | StatusCommand::UndoProjectAppend
             | StatusCommand::PasteAccess => Vec::new(),
         }

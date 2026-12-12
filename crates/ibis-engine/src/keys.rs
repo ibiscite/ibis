@@ -354,10 +354,10 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let linux = matches!(system, System::Linux);
     match command {
         // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | AddReference | QuickLookPdf | ResetPosition => mac,
-        CitedSinceOpening | LargerPicker => mac || windows,
-        ShareReferences => mac || linux,
-        KeepOpen | RespondToNotice | DismissNotice => mac || windows,
+        VerifyCitations | QuickLookPdf => mac,
+        AddReference | ShareReferences => mac || linux,
+        // GTK 4 can't place a window, so GNOME keeps no position to reset.
+        ResetPosition => mac,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.

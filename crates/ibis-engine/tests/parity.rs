@@ -23,8 +23,8 @@ fn name<T: serde::Serialize>(value: T) -> String {
 
 /// Gaps that are not gaps: the system has nothing to offer there.
 fn not_applicable(system: &str, surface: &str, item: &str) -> bool {
-    // Word has no Linux version.
-    system == "gnome" && surface == "picker" && item.starts_with("word-")
+    // Word has no Linux version. GTK 4 can't place a window, so GNOME keeps no position to reset.
+    system == "gnome" && surface == "picker" && (item.starts_with("word-") || item == "reset-position")
 }
 
 fn gaps() -> BTreeSet<String> {
