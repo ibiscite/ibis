@@ -1,4 +1,9 @@
 //! Private engine ↔ renderer protocol. No paths, library identifiers or settings.
+mod model;
+mod process;
+pub use model::*;
+pub use process::{OPEN_TIME, Output, Renderer};
+
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
@@ -25,12 +30,43 @@ pub enum RenderError {
 #[serde(deny_unknown_fields)]
 pub enum Request {
     Open,
+    Page(u32),
+    Outline,
+    Text(u32),
+    Objects(u32),
+    Tile(Tile),
+    Export(Vec<u32>),
+}
+
+impl Request {
+    pub fn valid(&self, count: u32) -> bool {
+        let valid = |n: &u32| (1..=count).contains(n);
+        match self {
+            Self::Open => count == 0,
+            Self::Outline => count != 0,
+            Self::Page(n) | Self::Objects(n) | Self::Text(n) => valid(n),
+            Self::Tile(tile) => {
+                valid(&tile.page)
+                    && (1..=16000).contains(&tile.scale)
+                    && tile.clip.is_none_or(|clip| clip.byte_len().is_some())
+            }
+            Self::Export(pages) => {
+                !pages.is_empty() && pages.len() <= super::MAX_PAGES as usize && pages.iter().all(valid)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reply {
     Opened { pages: u32 },
+    Page(PageInfo),
+    Outline(Vec<Bookmark>),
+    Text(PageText),
+    Objects(Vec<ObjectBounds>),
+    Pixels(PixelRect),
+    Exported,
     Failed(RenderError),
 }
 
