@@ -3215,6 +3215,9 @@ obsidian-open-a-note = Abre una nota para ver qué referencias cita.
 obsidian-note-unreadable = Ibis no pudo leer las citas de esta nota: { $reason }
 obsidian-cites-nothing-yet = Esta nota todavía no tiene citas.
 obsidian-cites-nothing = Ibis: esta nota aún no cita ninguna referencia de tus bibliotecas.
+obsidian-note-cites-nothing = Esta nota aún no cita ninguna referencia de tus bibliotecas.
+obsidian-notes-cite-nothing = Estas notas aún no citan ninguna referencia de tus bibliotecas.
+obsidian-notes-heading = Notas
 obsidian-copy-list = Copiar lista de referencias
 obsidian-list-copied = Ibis: lista de referencias copiada.
 obsidian-insert-list-text = Insertar lista de referencias como texto
@@ -3289,6 +3292,26 @@ obsidian-stopped-unexpectedly = Ibis se detuvo inesperadamente. Inténtalo de nu
 obsidian-add-where = Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.
 obsidian-add-to = Añadir a { $library }
 obsidian-cancel = Cancelar
+
+obsidian-choose-style = Elegir el estilo de cita de esta nota
+obsidian-browse-styles = Ver todos
+obsidian-style-placeholder = Busca estilos de cita por nombre, disciplina o revista
+obsidian-style-default = Usar el estilo predeterminado ({ $style })
+obsidian-in-use = en uso
+obsidian-style-set = Ibis: esta nota ahora usa el estilo { $style }.
+obsidian-copy-note = Copiar nota con las citas formateadas
+obsidian-note-copied = Ibis: se ha copiado la nota con las citas y las referencias en el estilo { $style }.
+obsidian-references-heading = Referencias
+obsidian-read-on-computer = Abre esta nota una vez en un ordenador con Ibis para ver aquí sus referencias.
+obsidian-no-library-chosen = Ibis: aún no has elegido una biblioteca. Elige una en la aplicación Ibis, o indica un archivo de biblioteca o activa Zotero en los ajustes de este complemento.
+obsidian-ready = Ibis está listo. Escribe @ en una nota para citar.
+obsidian-did-you-mean = ¿Querías decir { $keys }?
+obsidian-use-key = Usar { $key }
+obsidian-key-changed = Se cambió { $old } por { $new } en esta nota.
+obsidian-undo = Deshacer
+obsidian-added = Se añadió { $key } a { $library }.
+obsidian-add-undone = Se quitó { $key } de nuevo.
+obsidian-flatpak-no-host = Ibis: Obsidian de Flathub no puede acceder al comando ibis. En Flatseal, permite que Obsidian se comunique con org.freedesktop.Flatpak, o ejecuta `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Luego reinicia Obsidian.
 # Quoting a reference's PDF, with the page the quotation is printed on.
 obsidian-quote-from-pdf = Citar un fragmento del PDF de una referencia
 obsidian-quote-reference-placeholder = Busca la referencia que quieres citar

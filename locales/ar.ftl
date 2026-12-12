@@ -2141,6 +2141,9 @@ obsidian-open-a-note = افتح ملاحظة لترى ما تستشهد به.
 obsidian-note-unreadable = تعذّر على Ibis قراءة استشهادات هذه الملاحظة: { $reason }
 obsidian-cites-nothing-yet = لا تستشهد هذه الملاحظة بشيء بعد.
 obsidian-cites-nothing = Ibis: لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.
+obsidian-note-cites-nothing = لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.
+obsidian-notes-cite-nothing = لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.
+obsidian-notes-heading = ملاحظات
 obsidian-copy-list = انسخ قائمة المراجع
 obsidian-list-copied = Ibis: نُسخت قائمة المراجع.
 obsidian-insert-list-text = أدرج قائمة المراجع كنص
@@ -2200,6 +2203,26 @@ obsidian-service-off = Ibis: الخدمة عبر الإنترنت التي يح�
 obsidian-add-where = Ibis: لإضافة مرجع، سمِّ ملف ‎.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.
 obsidian-add-to = أضف إلى { $library }
 obsidian-cancel = إلغاء
+
+obsidian-choose-style = اختر نمط الاستشهاد لهذه الملاحظة
+obsidian-browse-styles = تصفّح كل الأنماط
+obsidian-style-placeholder = ابحث عن أنماط الاستشهاد بالاسم أو المجال أو اسم المجلة
+obsidian-style-default = استخدم النمط الافتراضي ({ $style })
+obsidian-in-use = قيد الاستخدام
+obsidian-style-set = Ibis: تستخدم هذه الملاحظة الآن نمط { $style } للاستشهاد.
+obsidian-copy-note = انسخ الملاحظة باستشهاداتها المنسّقة
+obsidian-note-copied = Ibis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط { $style }.
+obsidian-references-heading = المراجع
+obsidian-read-on-computer = افتح هذه الملاحظة مرةً على حاسوب عليه Ibis لتظهر مراجعها هنا أيضًا.
+obsidian-no-library-chosen = Ibis: لم تُختر مكتبة بعد. اختر مكتبة في تطبيق Ibis، أو حدّد ملف مكتبة أو فعّل Zotero في إعدادات هذا المكوّن الإضافي.
+obsidian-ready = Ibis جاهز. اكتب @ في ملاحظة لإدراج استشهاد.
+obsidian-did-you-mean = هل تقصد { $keys }؟
+obsidian-use-key = استخدم { $key }
+obsidian-key-changed = استُبدل { $old } بـ { $new } في هذه الملاحظة.
+obsidian-undo = تراجع
+obsidian-added = أُضيف { $key } إلى { $library }.
+obsidian-add-undone = أُزيل { $key } مجددًا.
+obsidian-flatpak-no-host = Ibis: لا يمكن لنسخة Obsidian من Flathub الوصول إلى الأمر ibis. اسمح لـ Obsidian في Flatseal بالتواصل مع org.freedesktop.Flatpak، أو شغّل الأمر `⁦flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian⁩`. ثم أعد تشغيل Obsidian.
 # Quoting a reference's PDF, with the page the quotation is printed on.
 obsidian-quote-from-pdf = اقتبس من ملف PDF لمرجع
 obsidian-quote-reference-placeholder = ابحث عن المرجع الذي تقتبس منه
