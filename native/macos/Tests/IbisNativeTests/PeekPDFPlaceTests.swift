@@ -10,6 +10,52 @@ import XCTest
 /// across a page break and opens Zotero's own PDFs there. Invented data only.
 final class PeekPDFPlaceTests: XCTestCase {
     @MainActor
+    func testOpenAtPageOverridesSavedAndLivePositionsOnlyOnce() async throws {
+        for labeled in [false, true] {
+            let fixture = try Fixture()
+            let picker = try await peekedPicker(fixture, query: "Lanterns", labeled: labeled)
+            let item = try XCTUnwrap(picker.peekRow?.id)
+            let place = try XCTUnwrap(picker.renderedPeek?.pdf?.place)
+            let saved = await picker.rememberPdfPlace(.init(key: place.key, page: 4, printed: nil))
+            XCTAssertEqual(saved?.page, 4)
+            picker.usePeekPage(item, printedPage: "2")
+            try await eventually { picker.settled && picker.details(for: item).locator?.value == "2" }
+            picker.togglePeek()
+            XCTAssertNil(picker.peek)
+
+            let panel = PeekPanel()
+            defer { panel.hide() }
+            func draw() {
+                panel.show(picker.peekRow, rendered: picker.renderedPeek, beside: .zero, textSize: .default,
+                           visibleFrame: { _ in CGRect(x: -10000, y: -10000, width: 1200, height: 800) }, store: picker)
+            }
+            picker.send(.rowAction(action: .openAtPage, item: item))
+            try await eventually { picker.settled && picker.renderedPeek?.pdf != nil }
+            XCTAssertEqual(picker.renderedPeek?.pdf?.place?.page, 4)
+            draw()
+            let reader = try XCTUnwrap(panel.reader)
+            try await eventually { reader.pageViewReady }
+            let index = labeled ? 2 : 1 // The cover is numbered i when labels are present.
+            XCTAssertEqual(reader.pageIndex, index)
+            XCTAssertFalse(reader.openingFind)
+            if labeled { XCTAssertEqual(reader.printedPage, "2") }
+
+            picker.usePeekPage(item, printedPage: "1")
+            try await eventually { picker.settled && picker.details(for: item).locator?.value == "1" }
+            picker.send(.rowAction(action: .openAtPage, item: item))
+            try await eventually { picker.settled }
+            draw()
+            XCTAssertTrue(panel.reader === reader)
+            XCTAssertEqual(reader.pageIndex, index - 1)
+            XCTAssertEqual(reader.pageView?.currentPage, reader.document.page(at: index - 1))
+            if labeled { XCTAssertEqual(reader.printedPage, "1") }
+            reader.step(1)
+            draw()
+            XCTAssertEqual(reader.pageIndex, index, "redrawing Peek must not replay the jump")
+        }
+    }
+
+    @MainActor
     func testReopensOnTheLastPageAndNumbersPagesFromATypedOne() async throws {
         let fixture = try Fixture()
         let picker = try await peekedPicker(fixture, query: "Invented Atlas")
@@ -280,8 +326,8 @@ final class PeekPDFPlaceTests: XCTestCase {
     }
 
     @MainActor
-    private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false) async throws -> PickerStore {
-        try invented(wide: wide, pages: [
+    private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false, labeled: Bool = false) async throws -> PickerStore {
+        try invented(wide: wide, labeled: labeled, pages: [
             "Invented preface on lanterns.",
             "Invented chapter opening.",
             "Invented page about lanterns at dusk.",
@@ -316,12 +362,13 @@ final class PeekPDFPlaceTests: XCTestCase {
     }
 }
 
-/// One line of text on each page, with no page labels.
+/// One line of text on each page, optionally with a cover numbered i.
 /// `wide` makes 16:9 slides.
-private func invented(wide: Bool = false, pages: [String]) -> Data {
+private func invented(wide: Bool = false, labeled: Bool = false, pages: [String]) -> Data {
+    let numbering = labeled ? " /PageLabels << /Nums [0 << /S /r >> 1 << /S /D >>] >>" : ""
     let kids = pages.indices.map { "\(4 + 2 * $0) 0 R" }.joined(separator: " ")
     var objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Catalog /Pages 2 0 R\(numbering) >>",
         "<< /Type /Pages /Count \(pages.count) /Kids [\(kids)] /MediaBox [0 0 \(wide ? "960 540" : "612 792")] >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]

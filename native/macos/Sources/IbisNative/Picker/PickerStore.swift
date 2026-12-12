@@ -90,6 +90,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var peek: ItemRef?
     @Published private(set) var renderedPeek: PickerPeek?
     private var previewPanel = false
+    @Published private var peekDestination: (uri: String, page: UInt64)?
     private var peekOverride: Bool?
     private var peekRequest: PickerPeekRequest?
     private var peekTask: Task<Void, Never>?
@@ -1222,6 +1223,7 @@ final class PickerStore: ObservableObject {
                             if currentQuery, delivery == nil || outbox.isEmpty {
                                 paletteEffect = (effect, next.query, next.highlight)
                             }
+                        case .rowAction(_, let item): performEffect(effect, item: item)
                         default: performEffect(effect)
                         }
                     }
@@ -2002,8 +2004,26 @@ final class PickerStore: ObservableObject {
         refreshPeek()
     }
 
+    /// The engine resolved the printed page to a file page. Keep it until the
+    /// matching reader is ready, even when Peek is still loading the PDF.
+    func openPeek(uri: String, page: UInt64, item: ItemRef?) -> Bool {
+        if let item { highlight(item) }
+        peekOverride = true
+        refreshPeek()
+        guard peek != nil else { return false }
+        peekDestination = (uri, page)
+        return true
+    }
+
+    func takePeekPage(for uri: String) -> UInt64? {
+        guard let destination = peekDestination, destination.uri == uri else { return nil }
+        peekDestination = nil
+        return destination.page
+    }
+
     private func setPeek(_ item: ItemRef?) {
         if peek != item {
+            peekDestination = nil
             peek = item
             renderedPeek = nil
             peekTask?.cancel()
