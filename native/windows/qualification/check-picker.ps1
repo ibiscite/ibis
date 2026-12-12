@@ -379,20 +379,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($SettingsPage) {
             $found = $false
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
-                if ($SettingsPage -ceq 'Privacy and Permissions') {
-                    $type = [System.Windows.Automation.ControlType]::ListItem
-                    $privacy = Find-Named $SettingsPage $type
-                    $advanced = Find-Named 'Advanced' $type
-                    # At the default width, the full label needs more room than a single line.
-                    return @{ settings = [bool]($privacy -and $advanced -and
-                        -not $privacy.Current.IsOffscreen -and -not $advanced.Current.IsOffscreen -and
-                        $privacy.Current.BoundingRectangle.Height -gt $advanced.Current.BoundingRectangle.Height) }
-                }
                 $label = switch ($SettingsPage) {
-                    'General' { 'Interface language' }
-                    'Shortcuts' { 'Open Ibis' }
+                    'General' { 'Open Ibis' }
                     'Libraries' { 'Replace Library' + [char]0x2026 }
-                    'Picker' { 'Show authors' }
+                    'Citing' { 'Show authors' }
                 }
                 $control = Find-Named $label
                 $found = $control -and -not $control.Current.IsOffscreen

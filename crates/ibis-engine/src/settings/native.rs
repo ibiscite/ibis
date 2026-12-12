@@ -1761,18 +1761,13 @@ mod tests {
             locale: Some("fr-FR".into()),
         });
 
-        // The Mac keeps the picker's rows on Citing, beside the citation language.
-        let mac = matches!(Platform::HERE, Platform::MacOS);
+        // Every system keeps the picker's rows on Citing, beside the citation language.
         let restored = change(SettingsChangeRequest::ResetPage {
-            page: if mac {
-                SettingsPageId::Citing
-            } else {
-                SettingsPageId::Picker
-            },
+            page: SettingsPageId::Citing,
         });
         assert!(restored.preferences.row_year);
         assert!(!restored.changed_rows.contains(&SettingsRowId::RowYear));
-        assert_eq!(restored.citation_locale.as_deref(), (!mac).then_some("fr-FR"));
+        assert_eq!(restored.citation_locale.as_deref(), None);
         assert_eq!(get_key(&owner, "pause_ai").unwrap(), serde_json::Value::Bool(false));
     }
 
