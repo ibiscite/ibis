@@ -199,7 +199,9 @@ impl Updates {
             _ => "settings-updates-check-now",
         });
         self.each(|status| {
-            status.row.set_visible(result.available);
+            // A copy Nix or another package manager installed only says so.
+            status.row.set_visible(result.available || result.managed_by.is_some());
+            status.press.set_visible(result.available);
             status.row.set_subtitle(&text);
             status.press.set_label(&label);
             if matches!(result.state, UpdatesState::Available | UpdatesState::Ready) {

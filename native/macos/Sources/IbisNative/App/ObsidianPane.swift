@@ -85,7 +85,10 @@ final class ObsidianPane: ObservableObject {
     /// At launch: once Ibis has set up a vault, update every vault that has the plugin,
     /// which also lists them. A fresh install reads no vault. Runs off the main thread
     /// and never asks anything; a failure stays quiet.
-    func start(binary: URL) { start(runner: Self.process(binary)) }
+    /// `environment` adds to the command's own; tests point it at an invented settings folder.
+    func start(binary: URL, environment: [String: String] = [:]) {
+        start(runner: Self.process(binary, environment: environment))
+    }
 
     func start(runner: @escaping Runner) {
         self.runner = runner
@@ -204,7 +207,7 @@ final class ObsidianPane: ObservableObject {
     }
 
     /// Runs the bundled command off the main thread.
-    private static func process(_ binary: URL) -> Runner {
+    private static func process(_ binary: URL, environment: [String: String]) -> Runner {
         { arguments in
             await withCheckedContinuation { done in
                 DispatchQueue.global(qos: .utility).async {
@@ -213,6 +216,9 @@ final class ObsidianPane: ObservableObject {
                     let errors = Pipe()
                     process.executableURL = binary
                     process.arguments = arguments
+                    if !environment.isEmpty {
+                        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+                    }
                     process.standardInput = FileHandle.nullDevice
                     process.standardOutput = output
                     process.standardError = errors

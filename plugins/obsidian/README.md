@@ -123,10 +123,12 @@ choice, name the file under **Library files** or turn on **Zotero** in the
 plugin's settings. When you turn the plugin on, it says whether Ibis is ready
 or what to do first.
 
-The plugin also comes with Ibis: `ibis obsidian setup --vault ~/Notes`
-installs it in a vault and turns it on, and `ibis obsidian status`, `update`
-and `remove --vault FOLDER` check, update and take it out. Ibis looks inside
-no vault you did not set up. Or copy `main.js`, `manifest.json` and
+The plugin also comes with Ibis. In the Ibis app, open Settings › Connections
+› Obsidian (Settings › Citing on the Mac): it lists the vaults Obsidian knows,
+and turning one on installs the plugin there, turns it on and keeps it up to
+date. On the command line, `ibis obsidian setup --vault ~/Notes`,
+`ibis obsidian status`, `update` and `remove --vault FOLDER` do the same. Ibis
+looks inside no vault you did not set up. Or copy `main.js`, `manifest.json` and
 `styles.css` into `.obsidian/plugins/ibis/` and turn on **Ibis** under
 Settings › Community plugins.
 

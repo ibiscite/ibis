@@ -64,7 +64,7 @@ December 2026 local Nightly qualification used the shipped sample.
 ## Installation blocks
 
 Use packages from the [official releases](https://github.com/ibiscite/ibis/releases).
-The Nix flake provides the command line on Linux and macOS.
+On NixOS and other Linux with Nix, the flake builds the app and the command; see [Nix and NixOS](nix.md).
 
 Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
@@ -264,6 +264,15 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice | Zotero's toolbar today. |
 
+Word keeps an add-in it was not given from the Office Store for one session
+only: since Word's late-2026 updates, the Ibis buttons can be gone after Word
+restarts ([office-js #6973](https://github.com/OfficeDev/office-js/issues/6973)).
+Open Ibis once from **Add-ins > Developer Add-ins** after Word starts; the
+buttons then stay until Word quits. On a Mac, macOS can also keep Ibis from
+updating Word's copy of the add-in: Settings > Word then says so, and **Show
+Files** opens both folders so you can drag the new `ibis-word.xml` onto the old
+one in Finder.
+
 ## A .bib Zotero keeps current
 
 For LaTeX, Pandoc or Overleaf, a Zotero user can have the Better BibTeX
@@ -392,8 +401,10 @@ citation logic of their own:
   to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
-  the copy that comes with Ibis and turns it on, and `ibis obsidian update`
+  Obsidian's community directory. Settings › Connections › Obsidian (Settings ›
+  Citing on the Mac), or `ibis obsidian setup --vault FOLDER`, installs the copy
+  that comes with Ibis and turns it on; Obsidian from Flathub or the Snap Store
+  is found too, and `ibis obsidian update`
   keeps the copies in the vaults set up from Ibis current, looking inside no
   other vault. It leaves a newer copy, such as one Obsidian updated, as it is.
 

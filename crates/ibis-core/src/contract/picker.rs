@@ -903,6 +903,9 @@ pub enum PickerRowEffect {
     },
     Open {
         uri: String,
+        /// For a local PDF, the page to open it at, as in [`PickerPaletteEffect::page`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<std::num::NonZeroU32>,
     },
     QuickLook {
         uris: Vec<String>,
@@ -1386,6 +1389,11 @@ pub struct PickerPalette {
 pub struct PickerPaletteEffect {
     pub action: PickerActionId,
     pub uri: Option<String>,
+    /// For a local PDF, the page to open it at. The shell opens the file at
+    /// this page the way the system's PDF app takes one; a link carries its
+    /// own page and leaves this empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<std::num::NonZeroU32>,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

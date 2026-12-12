@@ -30,7 +30,7 @@ fn main() -> std::process::ExitCode {
 #[cfg(target_os = "linux")]
 mod linux_helper {
     use std::io::{Read, Write};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -45,9 +45,6 @@ mod linux_helper {
     /// Within the engine's own deadlines for a drawing and for reading.
     const DRAW_TIME: Duration = Duration::from_secs(9);
     const READ_TIME: Duration = Duration::from_secs(170);
-    /// The engine starts this helper with no environment, so tools are
-    /// found only in the system's own folders.
-    const FOLDERS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
 
     pub fn run() -> Option<()> {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -106,11 +103,10 @@ mod linux_helper {
         stdout.flush().ok()
     }
 
+    /// The engine starts this helper with no environment, so tools are
+    /// found only in fixed folders.
     fn tool(name: &str) -> Option<PathBuf> {
-        FOLDERS
-            .iter()
-            .map(|folder| Path::new(folder).join(name))
-            .find(|path| path.is_file())
+        ibis_os::tools::find(name)
     }
 
     /// The tool's standard output once it succeeds before `deadline`.
@@ -173,8 +169,8 @@ mod windows_helper {
     use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
     use windows::Foundation::Rect;
     use windows::Graphics::Imaging::{
-        BitmapAlphaMode, BitmapDecoder, BitmapEncoder, BitmapPixelFormat, BitmapRotation, BitmapTransform,
-        ColorManagementMode, ExifOrientationMode,
+        BitmapAlphaMode, BitmapDecoder, BitmapEncoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapRotation,
+        BitmapTransform, ColorManagementMode, ExifOrientationMode,
     };
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::{DataReader, DataWriter, IRandomAccessStream, InMemoryRandomAccessStream};
@@ -232,9 +228,9 @@ mod windows_helper {
         document.GetPage(number - 1).ok()
     }
 
-    /// The page drawn on white into a stream, `width` pixels wide and at most
-    /// `height` pixels tall, cut from the top when it is taller.
-    fn render(page: &PdfPage, width: u32, height: Option<u32>, png: bool) -> Option<IRandomAccessStream> {
+    /// Draws the page at `width` DIPs, taking the top of a taller page when
+    /// `max_height` is set. Returns the stream and the requested height in DIPs.
+    fn render(page: &PdfPage, width: u32, max_height: Option<u32>, png: bool) -> Option<(IRandomAccessStream, u32)> {
         let size = page.Size().ok()?;
         if size.Width.is_nan() || size.Height.is_nan() || size.Width <= 0.0 || size.Height <= 0.0 {
             return None;
@@ -242,9 +238,9 @@ mod windows_helper {
         let options = PdfPageRenderOptions::new().ok()?;
         options.SetDestinationWidth(width).ok()?;
         let full = (width as f32 * size.Height / size.Width).ceil().max(1.0) as u32;
-        let tall = height.unwrap_or(full);
-        if full > tall {
-            let shown = size.Width * tall as f32 / width as f32;
+        let height = full.min(max_height.unwrap_or(full));
+        if full > height {
+            let shown = size.Width * height as f32 / width as f32;
             options
                 .SetSourceRect(Rect {
                     X: 0.0,
@@ -254,7 +250,7 @@ mod windows_helper {
                 })
                 .ok()?;
         }
-        options.SetDestinationHeight(full.min(tall)).ok()?;
+        options.SetDestinationHeight(height).ok()?;
         if png {
             options.SetBitmapEncoderId(BitmapEncoder::PngEncoderId().ok()?).ok()?;
         }
@@ -264,11 +260,27 @@ mod windows_helper {
             .join()
             .ok()?;
         stream.Seek(0).ok()?;
-        Some(stream.into())
+        Some((stream.into(), height))
     }
 
     fn drawn(page: &PdfPage, width: u32) -> Option<Vec<u8>> {
-        let stream = render(page, width, Some(width * MAX_ASPECT), true)?;
+        let (mut stream, height) = render(page, width, Some(width * MAX_ASPECT), true)?;
+        // Windows renders in device-independent pixels. The preview contract
+        // uses the PNG's actual pixel dimensions.
+        let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.join().ok()?;
+        if decoder.PixelWidth().ok()? != width || decoder.PixelHeight().ok()? != height {
+            let resized = InMemoryRandomAccessStream::new().ok()?;
+            let encoder = BitmapEncoder::CreateForTranscodingAsync(&resized, &decoder)
+                .ok()?
+                .join()
+                .ok()?;
+            let transform = encoder.BitmapTransform().ok()?;
+            transform.SetScaledWidth(width).ok()?;
+            transform.SetScaledHeight(height).ok()?;
+            transform.SetInterpolationMode(BitmapInterpolationMode::Fant).ok()?;
+            encoder.FlushAsync().ok()?.join().ok()?;
+            stream = resized.into();
+        }
         let size = u32::try_from(stream.Size().ok()?).ok()?;
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
         reader.LoadAsync(size).ok()?.join().ok()?;
@@ -286,10 +298,8 @@ mod windows_helper {
         let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
         let side = READ_SIDE.min(OcrEngine::MaxImageDimension().ok()? as f32);
         let width = (size.Width * side / longest).ceil().max(1.0) as u32;
-        let decoder = BitmapDecoder::CreateAsync(&render(page, width, None, false)?)
-            .ok()?
-            .join()
-            .ok()?;
+        let (stream, _) = render(page, width, None, false)?;
+        let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.join().ok()?;
         // Papers turn wide tables and figures sideways, and scans come in
         // any way up. Upright first; the other turns only when it reads little.
         let mut best = String::new();

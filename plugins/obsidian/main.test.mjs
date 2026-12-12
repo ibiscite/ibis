@@ -2,11 +2,10 @@
 // Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
 // crates/ibis-cli/tests/obsidian.rs runs it with the built command.
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -80,11 +79,22 @@ globalThis.createFragment ??= (fill) => {
   return fragment;
 };
 const load = Module._load;
+let onServer;
 // Obsidian on a phone or tablet has none of Node's own modules.
 let phone = false;
 Module._load = function (request, ...rest) {
   if (phone && ["child_process", "os", "fs", "path"].includes(request)) throw new Error(`no ${request} on a phone`);
-  return request === "obsidian" ? obsidian : load.call(this, request, ...rest);
+  if (request === "obsidian") return obsidian;
+  const loaded = load.call(this, request, ...rest);
+  if (request !== "child_process") return loaded;
+  return {
+    ...loaded,
+    spawn(...args) {
+      const server = loaded.spawn(...args);
+      onServer?.(server);
+      return server;
+    },
+  };
 };
 const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
@@ -310,25 +320,35 @@ test("searches are answered by one running ibis, stopped on unload", { skip: !pr
   assert.equal(plugin.engine.child, null);
 });
 
-test("searches fired together while the command is still being found start one ibis", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+test("searches fired together while the command is still being found start one ibis", { timeout: 15_000, skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const path = process.env.PATH;
-  t.after(() => { process.env.PATH = path; return rm(temp, { recursive: true, force: true }); });
-  await symlink(process.env.IBIS, join(temp, "ibis"));
+  const servers = new Map();
+  onServer = (server) => servers.set(server, new Promise((resolve) => server.once("close", resolve)));
+  t.after(async () => {
+    onServer = undefined;
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
+    for (const [server, closed] of servers) {
+      if (server.exitCode === null && server.signalCode === null) server.kill();
+      await closed;
+    }
+    await rm(temp, { recursive: true, force: true });
+  });
+  if (process.platform === "win32") await copyFile(process.env.IBIS, join(temp, "ibis.exe"));
+  else await symlink(process.env.IBIS, join(temp, "ibis"));
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
-  process.env.PATH = `${temp}:${path}`;
-  // The servers this test process runs; other tests' plugins keep theirs.
-  const running = () => execFileSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.trim().startsWith(`${process.pid} `) && line.includes("serve --stdio")).length;
-  const before = running();
+  process.env.PATH = path ? `${temp}${delimiter}${path}` : temp;
   const { opened, plugin } = await modal({ command: "", file });
   const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
-  assert.equal(running(), before + 1);
+  assert.equal(servers.size, 1);
+  const closed = servers.get(plugin.engine.child);
+  assert.ok(closed);
   plugin.onunload();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(running(), before);
+  await closed;
 });
 
 test("a citation is edited in place, after wide characters, keeping its pages", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
@@ -796,7 +816,7 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   const before = await readFile(library, "utf8");
   // The Ibis app's choice, as its Welcome saves it after making a new file.
   const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
-  execFileSync("mkdir", ["-p", profile]);
+  await mkdir(profile, { recursive: true });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: library } }));
   const was = process.env.IBIS_CONFIG_DIR;
   process.env.IBIS_CONFIG_DIR = config;

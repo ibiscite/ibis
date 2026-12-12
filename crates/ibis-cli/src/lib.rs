@@ -54,6 +54,7 @@ mod toggle;
 mod uninstall;
 mod word;
 mod writings;
+mod zotero_web;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -201,6 +202,19 @@ pub fn command() -> Command {
             .help_heading(LIBRARIES)
             .display_order(1001)
             .help("Read the local Zotero personal library, open or closed"),
+    );
+    root = root.arg(
+        Arg::new("zotero-web")
+            .long("zotero-web")
+            .global(true)
+            .value_name("LIBRARY")
+            .value_parser(|text: &str| text.parse::<ibis_engine::settings::WebLibrary>())
+            .action(ArgAction::Append)
+            .help_heading(LIBRARIES)
+            .display_order(1006)
+            .help(
+                "Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several",
+            ),
     );
     root = root.arg(group.clone()).arg(source.clone()).arg(profile.clone()).arg(
         Arg::new("app-libraries")
@@ -682,6 +696,8 @@ pub fn command() -> Command {
                     "Each problem is named at its line and column: keys no library holds or holds twice,\n\
                      damaged citations and, with --set, keys the reference set lacks and records that changed\n\
                      since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
+                     With no library named, the .bib the manuscript names (\\bibliography, bibliography:, or\n\
+                     #bibliography) is the library.\n\n\
                      With --online, one named check runs against the manuscript's cited references (retractions,\n\
                      links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
                      and names suggest changes to a library and print a diff; nothing is written.\n\n\
@@ -726,7 +742,7 @@ pub fn command() -> Command {
                     .conflicts_with("document").help("With --online: check this one DOI, or link for links")),
             Method::Verify => subcommand
                 .about(about_line(method))
-                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
+                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list, or a text file that holds one. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
                     .help("Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only"))
                 .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
@@ -1129,6 +1145,7 @@ pub fn command() -> Command {
         .subcommand(writings::command())
         .subcommand(proposals::command())
         .subcommand(sources::command())
+        .subcommand(zotero_web::command())
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
         .subcommands(uninstall::commands())
@@ -1908,6 +1925,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "projects" {
         return Ok(Execution::Result(local(writings::run(engine, args, &backend)?), None));
     }
+    if name == "zotero-web" {
+        return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
+    }
     if name == "proposals" {
         return Ok(Execution::Result(local(proposals::run(args)?), None));
     }
@@ -2136,7 +2156,20 @@ fn open_libraries_using(
     let mut groups = source_values::<u64>(matches, "zotero-group");
     let mut personal = matches.get_flag("zotero");
     let sources = source_values::<String>(matches, "source");
-    let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
+    let mut web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
+    let mut named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty() || !web.is_empty();
+    // A manuscript checked with no library named is checked against the .bib
+    // it names itself, as LaTeX, Pandoc or Typst would build it.
+    if !named
+        && !matches.get_flag("app-libraries")
+        && let Some(own) = matches
+            .subcommand_matches("check")
+            .and_then(|check| check.get_one::<PathBuf>("document"))
+            .and_then(|document| ibis_engine::own_bibliography(document))
+    {
+        files.push(own);
+        named = true;
+    }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
     let asked = matches.get_flag("app-libraries");
@@ -2190,6 +2223,11 @@ fn open_libraries_using(
         for path in &app.files {
             if !files.contains(path) {
                 files.push(path.clone());
+            }
+        }
+        for library in &app.zotero_web {
+            if !web.contains(library) {
+                web.push(*library);
             }
         }
         for library in &app.zotero {
@@ -2304,6 +2342,14 @@ fn open_libraries_using(
                 }
             }
         }
+    }
+    if !web.is_empty() {
+        let params = serde_json::to_value(LibrariesRequest::OpenZoteroWeb {
+            libraries: Some(web),
+            reload: false,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+        dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
     Ok(OpenedLibraries { names, tokens })
 }
@@ -2642,13 +2688,7 @@ fn run_method<R: BufRead>(
                 .map_err(|error| match error.reason {
                     Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
                         error,
-                        cli(
-                            "cli-style-unknown",
-                            &[(
-                                "style",
-                                &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                            )],
-                        ),
+                        unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                     ),
                     Some(ErrorReason::UnknownLocale) if writing.is_none() => Failure::explained(
                         error,
@@ -2828,6 +2868,22 @@ fn run_method<R: BufRead>(
         }
         Method::Verify => {
             let text = match args.get_one::<String>("text") {
+                // A file name reads that file: a reference list kept as text.
+                Some(name) if !name.contains('\n') && Path::new(name).is_file() => {
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(name)
+                        .and_then(|file| {
+                            file.take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
+                                .read_to_end(&mut bytes)
+                        })
+                        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+                    String::from_utf8(bytes).map_err(|_| {
+                        Failure::new(
+                            ErrorCode::BadInput,
+                            cli("cli-verify-not-text", &[("path", &human::field(name))]),
+                        )
+                    })?
+                }
                 Some(text) => text.clone(),
                 None => {
                     let mut text = String::new();
@@ -2970,13 +3026,7 @@ fn run_method<R: BufRead>(
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match error.reason {
                 Some(ErrorReason::UnknownStyle) => Failure::explained(
                     error,
-                    cli(
-                        "cli-style-unknown",
-                        &[(
-                            "style",
-                            &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                        )],
-                    ),
+                    unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                 ),
                 Some(ErrorReason::UnknownLocale) => Failure::explained(
                     error,
@@ -3650,6 +3700,19 @@ fn bib_dialect(args: &clap::ArgMatches) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// An unknown style's message, naming up to three styles whose titles or ids hold
+/// the words typed ("chicago", "harvard"), so the next try can succeed.
+fn unknown_style(style: &str) -> String {
+    let choices = ibis_engine::outputs::close_styles(style, 3);
+    if choices.is_empty() {
+        return cli("cli-style-unknown", &[("style", &human::field(style))]);
+    }
+    cli(
+        "cli-style-unknown-close",
+        &[("style", &human::field(style)), ("choices", &choices.join(", "))],
+    )
 }
 
 #[cfg(test)]

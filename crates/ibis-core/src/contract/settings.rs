@@ -144,6 +144,7 @@ pub enum SettingsRowId {
     RemoveIbis,
     OpenPicker,
     WordPane,
+    ObsidianVaults,
     TryPractice,
     EditorEndpoint,
     ShowShortcutCard,
@@ -799,6 +800,12 @@ pub enum SettingsChangeRequest {
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
     },
+    /// Applies the recommended settings (on) or clears them (off). Applying
+    /// turns the bundle's switches on, its extras off and the online services
+    /// back to the basic lookups; clearing turns the bundle's switches off.
+    UseRecommended {
+        on: bool,
+    },
     SetCitationLocale {
         locale: Option<String>,
     },
@@ -815,6 +822,22 @@ pub enum SettingsChangeRequest {
     SetZoteroLibrary {
         group: Option<u64>,
         include: bool,
+    },
+    /// Read this zotero.org library, or stop; the first one replaces the
+    /// library chosen before, with Undo.
+    SetZoteroWebLibrary {
+        /// `user/ID` or `group/ID`.
+        #[schemars(regex(pattern = r"^(user|group)/[1-9][0-9]{0,18}$"))]
+        library: String,
+        include: bool,
+    },
+    /// Remove the zotero.org key from this computer's password store.
+    ForgetZoteroWebKey {},
+    /// Text typed in an entry, for what the entry is for.
+    Enter {
+        purpose: SettingsEntryPurpose,
+        #[schemars(length(max = 4096))]
+        text: String,
     },
     SetZoteroBetterBibtex {
         enabled: bool,
@@ -847,6 +870,8 @@ pub enum SettingsDetailTarget {
     Library {},
     ZoteroProfile {},
     ZoteroGroups {},
+    /// zotero.org libraries: the API key, the libraries it reads, and sync.
+    ZoteroWeb {},
     DefaultFormat {},
     DefaultKeyFormat {},
     CitationLocale {},
@@ -917,6 +942,24 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
+    /// A text field with a button: the shell sends what was typed back as
+    /// `SettingsChangeRequest::Enter` with `purpose`, and clears the field.
+    /// A `secret` field hides what is typed and is never prefilled.
+    Entry {
+        placeholder: String,
+        label: String,
+        secret: bool,
+        purpose: SettingsEntryPurpose,
+    },
+}
+
+/// What text typed in a Settings entry is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsEntryPurpose {
+    /// A zotero.org API key: checked with zotero.org, then kept in this
+    /// computer's password store, never in the settings file.
+    ZoteroWebKey,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1030,6 +1073,11 @@ pub struct UpdatesResult {
     pub restart: bool,
     pub checks: bool,
     pub channel: UpdateChannel,
+    /// The package manager that updates this copy, such as Nix. `available`
+    /// is then false and `text` says to update Ibis with it: the shell shows
+    /// the line without a button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -1108,6 +1156,20 @@ pub struct SettingsFolderChange {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsRecommendedState {
+    pub state: RecommendedState,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecommendedState {
+    On,
+    Customised,
+    Off,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsRowState {
     pub row: SettingsRowId,
     pub text: String,
@@ -1130,6 +1192,10 @@ pub struct SettingsResult {
     pub citation_locale: Option<String>,
     pub zotero_profile: Option<String>,
     pub zotero_selection: Option<SettingsZoteroSelection>,
+    /// The zotero.org libraries chosen, as `user/ID` or `group/ID`, when
+    /// zotero.org is the library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zotero_web: Vec<String>,
     pub zotero_better_bibtex: bool,
     /// Attachment files outside library folders may be opened, read and packed.
     pub outside_files: bool,
@@ -1157,6 +1223,8 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
+    /// Whether the recommended settings are on, customised or off, with the word to show.
+    pub recommended: SettingsRecommendedState,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.

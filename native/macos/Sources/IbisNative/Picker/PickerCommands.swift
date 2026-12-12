@@ -129,7 +129,10 @@ extension PickerStore {
                 return copyText(notice.text)
             }
         case .wordBibliography, .wordRefresh, .wordRestyle:
-            return false
+            // The command works on Word's document, so the picker gives Word back the keyboard.
+            let format = state?.format
+            dismiss()
+            WordPane.shared.document(command, format: format) { NoticeHUD.shared.show($0) }
         case .copy: deliver(copyOnly: true)
         case .deliverBibliography: deliverBibliography()
         case .deliver: deliver()
@@ -158,17 +161,29 @@ extension PickerStore {
     }
 
     func performPaletteEffect(_ effect: PickerPaletteEffect) {
-        if let uri = effect.uri, let url = URL(string: uri) {
-            if !NSWorkspace.shared.open(url) { reportFailedAction() }
+        if let uri = effect.uri {
+            if !openLink(uri, page: effect.page) { reportFailedAction() }
         } else {
             run(effect.action)
         }
     }
 
+    /// A local PDF with a page opens in Ibis's own reader, which knows the PDF's printed
+    /// page labels; Preview and most PDF apps take no page from another app. The reader
+    /// offers Open in the person's PDF app. Anything else opens in its own app.
+    private func openLink(_ uri: String, page: UInt64?) -> Bool {
+        guard let url = URL(string: uri) else { return false }
+        if page != nil, url.isFileURL {
+            if peek == nil { togglePeek() }
+            return peek != nil || NSWorkspace.shared.open(url)
+        }
+        return NSWorkspace.shared.open(url)
+    }
+
     func performRowEffect(_ effect: PickerRowEffect) {
         let succeeded = switch effect {
         case .copy(let text): copyText(text)
-        case .open(let uri): URL(string: uri).map { NSWorkspace.shared.open($0) } ?? false
+        case .open(let page, let uri): openLink(uri, page: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
             URL(string: uri).map { file in

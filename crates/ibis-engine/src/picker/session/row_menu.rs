@@ -348,6 +348,7 @@ impl PickerSession {
         let effect = match action {
             OpenFlagged => PickerRowEffect::Open {
                 uri: flagged.ok_or(ErrorCode::NotFound)?,
+                page: None,
             },
             // Zotero's reader is its own action; this one is the system's PDF app.
             OpenPdf | RevealPdf | CopyPdfPath | SavePdfCopy if zotero || action != OpenPdf => {
@@ -377,17 +378,23 @@ impl PickerSession {
                         item: item.clone(),
                         name: crate::service::reference_file_name(record, &path),
                     },
-                    _ => PickerRowEffect::Open { uri: uri()? },
+                    _ => PickerRowEffect::Open {
+                        uri: uri()?,
+                        page: None,
+                    },
                 }
             }
             OpenPdfInZotero => PickerRowEffect::Open {
-                uri: super::palette::pdf_link(engine, item, true, None, &cancel)?,
+                uri: super::palette::pdf_link(engine, item, true, None, &cancel)?.0,
+                page: None,
             },
             OpenLink => PickerRowEffect::Open {
                 uri: link(record).ok_or(ErrorCode::NotFound)?,
+                page: None,
             },
             ShowInBibdesk => PickerRowEffect::Open {
                 uri: bibdesk_link(row.citation_key.as_deref().ok_or(ErrorCode::NotFound)?),
+                page: None,
             },
             QuickLookPdf => {
                 let uris = engine.reference_pdfs(item, Reach::Read, &cancel)?;
@@ -402,8 +409,8 @@ impl PickerSession {
                 }
                 PickerRowEffect::QuickLook { uris }
             }
-            OpenPdf | OpenAtPage => PickerRowEffect::Open {
-                uri: super::palette::pdf_link(
+            OpenPdf | OpenAtPage => {
+                let (uri, page) = super::palette::pdf_link(
                     engine,
                     item,
                     zotero,
@@ -413,8 +420,9 @@ impl PickerSession {
                         None
                     },
                     &cancel,
-                )?,
-            },
+                )?;
+                PickerRowEffect::Open { uri, page }
+            }
             RevealInZotero => {
                 let request = ZoteroLinkRequest {
                     item: ItemSelector::Id(item.clone()),
@@ -422,6 +430,7 @@ impl PickerSession {
                 };
                 PickerRowEffect::Open {
                     uri: engine.zotero_link(&request, &cancel)?.value.uri,
+                    page: None,
                 }
             }
             _ => {

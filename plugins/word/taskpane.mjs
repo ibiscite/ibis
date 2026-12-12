@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
+import { pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -107,80 +108,8 @@ async function rpc(method, params) {
 /** Two references to the same record of the same library. */
 const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
 
-/**
- * One picker session on the engine, opened the way the desktop pickers open
- * theirs: the pane sends what the person does, one turn at a time and in
- * order, and draws the state each turn returns.
- */
-function pickerSession(opening) {
-  const session = crypto.randomUUID();
-  let frames = 0;
-  let opened = null;
-  let queue = Promise.resolve();
-  let waiting = 0;
-  let typed = null;
-  let typing = null;
-  async function send(method, params) {
-    const reply = await rpc("picker", { session, frame: { jsonrpc: "2.0", id: ++frames, method, params } });
-    if (reply?.error) throw new Error(reply.error.message || words.unavailable);
-    return reply.result;
-  }
-  // The server lets a quiet pane's engine go: the pane opens again and repeats the turn once.
-  async function opens(work) {
-    for (let again = false; ; again = true) {
-      try {
-        opened ??= await send("picker/open", opening());
-        return await work();
-      } catch (error) {
-        if (error.kind !== "picker" || again) throw error;
-        opened = null;
-      }
-    }
-  }
-  function enqueue(work) {
-    waiting += 1;
-    const turn = queue.then(() => opens(work)).finally(() => {
-      waiting -= 1;
-    });
-    queue = turn.catch(() => {});
-    return turn;
-  }
-  return {
-    open: () => enqueue(() => opened.state),
-    // Opening again, keeping the citation, reads what changed in the library
-    // and what was just highlighted in Zotero.
-    reopen: () => enqueue(async () => {
-      opened = await send("picker/open", { ...opening(), resume: true });
-      return opened.state;
-    }),
-    act: (intent) => enqueue(() => send("picker/act", intent)),
-    // Typing goes as the latest query once the turn before it ends.
-    type(query) {
-      const first = typed === null;
-      typed = query;
-      if (first) {
-        typing = enqueue(() => {
-          const intent = { intent: "type", query: typed };
-          typed = null;
-          return send("picker/act", intent);
-        });
-      }
-      return typing;
-    },
-    idle: () => waiting === 0,
-    // A granted delivery holds the engine until the pane says whether its write ended.
-    deliver: (request, write) => enqueue(async () => {
-      const grant = await send("picker/deliver", request);
-      let done = false;
-      try {
-        await write(grant);
-        done = true;
-      } finally {
-        await rpc("picker", { session, acknowledge: done }).catch(() => {});
-      }
-    }),
-  };
-}
+/** One picker session over the pane server's /rpc. */
+const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable);
 
 /** The app the pane cites in, as the desktop pickers name it, for its format and history. */
 function officeApp(office, host, platform) {

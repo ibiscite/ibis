@@ -9,22 +9,14 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.TopEdgeAlignedRight };
-    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Top };
     private CitationDetailsEditor? editor;
     private PickerFormsRequest? requestedForms;
+    /// <summary>The citation is open: its shelf under the search, its references or editor below.</summary>
+    private bool detailsOpen;
+    private bool referencesShown;
 
     private void ConfigureCitation()
     {
-        TrackFlyout(referencesMenu);
-        TrackFlyout(detailsFlyout);
-        detailsFlyout.Opened += (_, _) => editor?.FocusLocator();
-        detailsFlyout.Closed += (_, _) =>
-        {
-            editor = null;
-            requestedForms = null;
-            detailsFlyout.Content = null;
-        };
         Layout.ActualThemeChanged += (_, _) =>
         {
             if (shownState is { } state)
@@ -43,6 +35,14 @@ public sealed partial class PickerWindow
         ShowPreview(state);
         if (state is not null)
             ShowDetailForms(state);
+        // The open list follows the citation as it changes, such as after a move or removal.
+        if (detailsOpen && referencesShown && !menuOpen && state is not null)
+        {
+            if (state.Citation.Length > 1)
+                CitationDetailsContent.Children[0] = ReferenceList(state);
+            else
+                CloseDetails();
+        }
     }
 
     private void ShowPreview(PickerState? state)
@@ -58,6 +58,7 @@ public sealed partial class PickerWindow
         if (state is null || text is null || display is null)
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
+            CloseDetails();
             Preview.Text = "";
             ShowStatusLine();
             return;
@@ -128,6 +129,9 @@ public sealed partial class PickerWindow
 
     private void CitationPreviewClicked(object sender, RoutedEventArgs args)
     {
+        // The shelf is a disclosure: a second click folds the citation away again.
+        if (CloseDetails())
+            return;
         if (shownState?.Citation.Length > 1)
             OpenReferences(CitationPreviewButton);
         else
@@ -136,17 +140,28 @@ public sealed partial class PickerWindow
 
     private void OpenReferences(FrameworkElement anchor)
     {
-        if (InputPending || shownState is not { Citation: { Length: > 1 } entries } state)
+        if (InputPending || shownState is not { Citation: { Length: > 1 } } state)
             return;
+        OpenDetails(ReferenceList(state));
+        referencesShown = true;
+        if (CitationDetailsContent.Children[0] is StackPanel { Children: [Button first, ..] })
+            first.Focus(FocusState.Programmatic);
+    }
 
-        referencesMenu.Items.Clear();
+    /// <summary>
+    /// The citation's references, one row each with its own menu (page, repeat, move, remove), then the
+    /// citation's order and undo commands, as GNOME lists them.
+    /// </summary>
+    private StackPanel ReferenceList(PickerState state)
+    {
+        var entries = state.Citation;
+        var list = new StackPanel { Spacing = 2 };
         for (int index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
             string title = entry.Note is { } note ? $"{entry.Row.Title} · {note}" : entry.Row.Title;
-            var menu = new MenuFlyoutSubItem { Text = title };
-            if (entry.Added)
-                menu.Icon = new SymbolIcon(Symbol.Accept);
+            var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+            TrackFlyout(menu);
             var item = entry.Row.Id;
             menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(item, entry.Occurrence)));
             if (entry.Occurrence is { } occurrence)
@@ -160,18 +175,87 @@ public sealed partial class PickerWindow
                 menu.Items.Add(new MenuFlyoutSeparator());
                 menu.Items.Add(MenuItem(SettingsDeclaration.Text("remove"), () => SubmitAct(new PickerIntentRemove(item, Occurrence: occurrence))));
             }
-            referencesMenu.Items.Add(menu);
+
+            var line = new Grid { ColumnSpacing = 12 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            if (entry.Added)
+                line.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14 });
+            var name = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(name, 1);
+            line.Children.Add(name);
+            var more = new FontIcon { Glyph = "\uE712", FontSize = 14, Foreground = ReadsAs.Foreground };
+            Grid.SetColumn(more, 2);
+            line.Children.Add(more);
+            var row = new Button
+            {
+                Content = line,
+                Flyout = menu,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(12, 8, 12, 8),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+            };
+            AutomationProperties.SetName(row, title);
+            list.Children.Add(row);
         }
 
-        var commands = new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo }.Where(CanRun).ToArray();
-        if (commands.Length > 0)
-            referencesMenu.Items.Add(new MenuFlyoutSeparator());
-        foreach (var id in commands)
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12, 8, 0, 0) };
+        foreach (var id in new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo }.Where(CanRun))
         {
-            if (Action(id) is { } action)
-                referencesMenu.Items.Add(CommandItem(action));
+            if (Action(id) is not { } action)
+                continue;
+            ButtonBase button = id == PickerActionId.KeepOrder
+                ? new ToggleButton { Content = action.Label, IsChecked = state.KeepOrder }
+                : new Button { Content = action.Label };
+            button.Click += (_, _) =>
+            {
+                if (CanRun(id))
+                    Run(id);
+            };
+            commands.Children.Add(button);
         }
-        referencesMenu.ShowAt(anchor);
+        if (commands.Children.Count > 0)
+            list.Children.Add(commands);
+        return list;
+    }
+
+    private void OpenDetails(UIElement content)
+    {
+        ClosePeek();
+        CitationDetailsContent.Children.Clear();
+        CitationDetailsContent.Children.Add(content);
+        referencesShown = false;
+        if (detailsOpen)
+            return;
+        detailsOpen = true;
+        Grid.SetRow(PreviewStrip, 1);
+        SuggestionArea.Visibility = Visibility.Collapsed;
+        CitationDetailsArea.Visibility = Visibility.Visible;
+        ShowResultsArea();
+        ShelfChevron.Glyph = "\uE70E";
+    }
+
+    /// <summary>Folds the open citation back under the results. False when it was not open.</summary>
+    private bool CloseDetails()
+    {
+        if (!detailsOpen)
+            return false;
+        detailsOpen = false;
+        referencesShown = false;
+        editor = null;
+        requestedForms = null;
+        CitationDetailsContent.Children.Clear();
+        CitationDetailsArea.Visibility = Visibility.Collapsed;
+        Grid.SetRow(PreviewStrip, 3);
+        SuggestionArea.Visibility = Visibility.Visible;
+        ShowResultsArea();
+        ShelfChevron.Glyph = "\uE70D";
+        if (active && Search.IsEnabled)
+            Search.Focus(FocusState.Programmatic);
+        return true;
     }
 
     private void EditDetails(ItemRef? item = null, ulong? occurrence = null)
@@ -190,13 +274,13 @@ public sealed partial class PickerWindow
         {
             bool provisional = occurrence is null && shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
             SubmitAct(new PickerIntentDetails(details, id, Occurrence: occurrence), clearSearch: provisional);
-        }, detailsFlyout.Hide);
+        }, () => CloseDetails());
         if (state.Citation.Length == 1 && occurrence is { } added && state.Screen.RepeatReference is { } label)
         {
             var repeat = new Button { Content = label };
             repeat.Click += (_, _) =>
             {
-                detailsFlyout.Hide();
+                CloseDetails();
                 SubmitAct(new PickerIntentRepeat(added));
             };
             editor.Content.Children.Add(repeat);
@@ -207,11 +291,15 @@ public sealed partial class PickerWindow
                 PickerKeys.Has(Action(PickerActionId.Page)?.Keys, key))
             {
                 args.Handled = true;
-                detailsFlyout.Hide();
+                CloseDetails();
             }
         };
-        detailsFlyout.Content = editor.Content;
-        detailsFlyout.ShowAt(CitationPreviewButton.Visibility == Visibility.Visible ? CitationPreviewButton : FormatChooser);
+        // Inline, the editor takes the picker's width.
+        editor.Content.Width = double.NaN;
+        editor.Content.Margin = new Thickness(12, 8, 12, 0);
+        OpenDetails(editor.Content);
+        var opened = editor;
+        dispatcher.TryEnqueue(() => opened.FocusLocator());
         ShowDetailForms(state);
     }
 
@@ -223,7 +311,7 @@ public sealed partial class PickerWindow
             (editing.Occurrence is null || entry.Occurrence == editing.Occurrence));
         if (index < 0)
         {
-            detailsFlyout.Hide();
+            CloseDetails();
             return;
         }
 

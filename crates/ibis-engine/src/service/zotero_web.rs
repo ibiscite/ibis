@@ -1,0 +1,759 @@
+//! zotero.org libraries, for people who use Zotero without its app.
+//!
+//! The person's API key lives in the system's password store, under one
+//! account the CLI and every app share; requests and results never carry it
+//! back out. Each library's last complete read is kept in the cache folder,
+//! so it searches offline and opens at once. A sync asks zotero.org only what
+//! changed, at most every few minutes unless the person asks, and a failed
+//! sync keeps the copy, with the reason in the library's health.
+//! Read-only: writes stay in Zotero.
+
+use super::sources::info;
+use super::{Engine, LibraryInfo, State, error};
+use crate::Cancellation;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind};
+use ibis_core::zotero::WebLibrary;
+use ibis_os::sync::MutexExt;
+use ibis_sources::zotero_local::api::{Response, TransportError};
+use ibis_sources::zotero_web::{self, KeyAccess, Limits, WebCopy, WebError, WebTransport};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The password-store account that holds the key.
+pub const ACCOUNT: &str = "zotero.org";
+/// An automatic sync waits this long after the last one.
+const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
+/// A sync asked for, or a first read, waits at least this long after the last.
+const SYNC_AGAIN: Duration = Duration::from_secs(10);
+/// One sync stops after this long, inside the app's two-minute bound for a
+/// read; a large first read carries on from there next time.
+const SYNC_WITHIN: Duration = Duration::from_secs(90);
+
+/// What the saved key reads, for choosing libraries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ZoteroWebAccount {
+    /// The libraries the key may read: the person's own first, then groups by name.
+    pub libraries: Vec<ZoteroWebChoice>,
+}
+
+/// One zotero.org library the key reads, with a name safe to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ZoteroWebChoice {
+    pub library: WebLibrary,
+    pub name: String,
+}
+
+/// The open zotero.org libraries and their copies.
+#[derive(Default)]
+pub(super) struct WebOwner {
+    chosen: Vec<WebLibrary>,
+    copies: BTreeMap<WebLibrary, WebCopy>,
+    /// The failure of each library's last sync, cleared by a good one.
+    failures: BTreeMap<WebLibrary, EngineError>,
+    #[cfg(test)]
+    pace: Pace,
+    #[cfg(test)]
+    pub(crate) test: Option<TestPlace>,
+}
+
+/// Where tests keep the key and the copies instead of the real places.
+#[cfg(test)]
+pub(crate) struct TestPlace {
+    pub key: Mutex<Option<String>>,
+    pub cache: PathBuf,
+    pub http: std::sync::Arc<crate::online::http::Http>,
+}
+
+pub(super) type WebLock = Mutex<WebOwner>;
+
+/// When this process last synced, and until when zotero.org asked it to
+/// wait: one pace for every engine, since each library choice opens its own.
+#[derive(Default)]
+struct Pace {
+    tried: Option<Instant>,
+    wait_until: Option<Instant>,
+}
+
+#[cfg(not(test))]
+static PACE: Mutex<Pace> = Mutex::new(Pace {
+    tried: None,
+    wait_until: None,
+});
+
+/// The key typed by the person, when it has a key's shape: zotero.org keys
+/// are 24 letters and digits. Nothing else reaches a header.
+fn valid_key(key: &str) -> Option<&str> {
+    let key = key.trim();
+    (!key.is_empty() && key.len() <= 64 && key.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(key)
+}
+
+pub(crate) fn web_error(failure: WebError) -> EngineError {
+    use ErrorCode::*;
+    match failure {
+        WebError::Offline => EngineError::because(SourceUnavailable, ErrorReason::OnlineOffline),
+        WebError::KeyRefused => EngineError::because(SourceUnavailable, ErrorReason::ZoteroWebKeyRefused),
+        WebError::LibraryNotFound => EngineError::because(NotFound, ErrorReason::SourceLibraryNotFound),
+        WebError::Busy { .. } => EngineError::because(SourceUnavailable, ErrorReason::OnlineLimited),
+        WebError::Unfinished => EngineError::because(SourceUnavailable, ErrorReason::ZoteroWebUnfinished),
+        WebError::Limit => error(ResourceLimit),
+        WebError::Cancelled => error(Cancelled),
+        WebError::Changing | WebError::Incomplete | WebError::Status(_) => {
+            EngineError::because(SourceUnavailable, ErrorReason::OnlineService)
+        }
+    }
+}
+
+fn store_error(_: ibis_os::secrets::SecretError) -> EngineError {
+    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyStore)
+}
+
+struct Transport<'a> {
+    http: &'a crate::online::http::Http,
+    key: &'a str,
+}
+
+impl WebTransport for Transport<'_> {
+    fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError> {
+        self.http.zotero_web(path, self.key, known)
+    }
+}
+
+fn copy_name(library: WebLibrary) -> String {
+    match library {
+        WebLibrary::User(id) => format!("user-{id}.json"),
+        WebLibrary::Group(id) => format!("group-{id}.json"),
+    }
+}
+
+impl WebOwner {
+    fn pace<T>(&mut self, work: impl FnOnce(&mut Pace) -> T) -> T {
+        #[cfg(test)]
+        return work(&mut self.pace);
+        #[cfg(not(test))]
+        work(&mut PACE.recover_lock())
+    }
+
+    fn wait(&mut self, seconds: u64) {
+        let until = Instant::now() + Duration::from_secs(seconds.clamp(1, 3600));
+        self.pace(|pace| pace.wait_until = Some(until));
+    }
+
+    fn cache(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(test) = &self.test {
+            return Some(test.cache.clone());
+        }
+        crate::identity::cache_dir().map(|cache| cache.join("zotero-web"))
+    }
+
+    fn http(&self) -> crate::online::http::Http {
+        #[cfg(test)]
+        if let Some(test) = &self.test {
+            return (*test.http).clone();
+        }
+        crate::online::http::Http::shared().clone()
+    }
+
+    fn read_key(&self) -> Result<Option<String>, EngineError> {
+        #[cfg(test)]
+        if let Some(test) = &self.test {
+            return Ok(test.key.recover_lock().clone());
+        }
+        ibis_os::secrets::read(ACCOUNT).map_err(store_error)
+    }
+
+    fn write_key(&self, key: Option<&str>) -> Result<(), EngineError> {
+        #[cfg(test)]
+        if let Some(test) = &self.test {
+            *test.key.recover_lock() = key.map(str::to_owned);
+            return Ok(());
+        }
+        match key {
+            Some(key) => ibis_os::secrets::write(ACCOUNT, key),
+            None => ibis_os::secrets::delete(ACCOUNT),
+        }
+        .map_err(store_error)
+    }
+
+    /// The kept copy of `library`, or a new one when none is kept or it is unreadable.
+    fn load(&self, library: WebLibrary) -> WebCopy {
+        self.cache()
+            .map(|cache| cache.join(copy_name(library)))
+            .and_then(|path| {
+                let file = std::fs::File::open(path).ok()?;
+                let mut bytes = Vec::new();
+                use std::io::Read;
+                file.take(zotero_web::MAX_COPY_BYTES + 1).read_to_end(&mut bytes).ok()?;
+                WebCopy::from_bytes(&bytes, library)
+            })
+            .unwrap_or_else(|| WebCopy::new(library))
+    }
+
+    /// Keep `copy` privately; a copy that cannot be kept is read again next time.
+    fn keep(&self, copy: &WebCopy) {
+        let Some(cache) = self.cache() else {
+            return;
+        };
+        if std::fs::create_dir_all(&cache).is_err() {
+            return;
+        }
+        // The copies hold the person's references: only they may read them.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700));
+        }
+        let path = cache.join(copy_name(copy.library()));
+        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &copy.to_bytes()) {
+            let _ = staged.replace();
+        }
+    }
+
+    fn forget(&self, library: WebLibrary) {
+        if let Some(cache) = self.cache() {
+            let _ = std::fs::remove_file(cache.join(copy_name(library)));
+        }
+    }
+}
+
+impl Engine {
+    /// Open `libraries`, or the open ones again: kept copies at once, then a
+    /// sync when one is due, `reload` asks for one, or a library has never
+    /// been read whole. Fails only when a library has nothing to show.
+    pub(crate) fn open_zotero_web(
+        &self,
+        libraries: Option<&[WebLibrary]>,
+        reload: bool,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        cancel.check()?;
+        let mut owner = self.resources.web.recover_lock();
+        let chosen = match libraries {
+            Some(libraries) => libraries.to_vec(),
+            None => owner.chosen.clone(),
+        };
+        if chosen.is_empty() {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::NoLibraryChosen));
+        }
+        let mut changed: Vec<WebLibrary> = chosen
+            .iter()
+            .copied()
+            .filter(|library| !owner.chosen.contains(library))
+            .collect();
+        owner.copies.retain(|library, _| chosen.contains(library));
+        owner.failures.retain(|library, _| chosen.contains(library));
+        for &library in &chosen {
+            if !owner.copies.contains_key(&library) {
+                let copy = owner.load(library);
+                owner.copies.insert(library, copy);
+            }
+        }
+        let removed = owner.chosen.iter().any(|library| !chosen.contains(library));
+        owner.chosen = chosen.clone();
+        let now = Instant::now();
+        let (waiting, tried) = owner.pace(|pace| (pace.wait_until.is_some_and(|until| now < until), pace.tried));
+        let incomplete = owner.copies.values().any(|copy| !copy.complete());
+        let since = tried.map(|tried| now.duration_since(tried));
+        let due = since.is_none_or(|since| since >= SYNC_EVERY);
+        // Asking again at once only repeats the answer just given.
+        let asked = since.is_none_or(|since| since >= SYNC_AGAIN);
+        if !waiting && (due || (asked && (reload || incomplete))) {
+            owner.pace(|pace| pace.tried = Some(now));
+            changed.extend(self.sync_web(&mut owner, cancel)?);
+        }
+        let unread = chosen
+            .iter()
+            .find(|library| owner.copies.get(library).is_none_or(|copy| !copy.complete()));
+        let publish = !changed.is_empty() || removed || !self.web_published(&chosen)?;
+        if publish {
+            self.publish_web(&owner, cancel)?;
+        }
+        match unread {
+            Some(library) => Err(owner.failures.get(library).copied().unwrap_or_else(|| {
+                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebUnfinished)
+            })),
+            None => Ok(()),
+        }
+    }
+
+    /// Sync every chosen library; returns those whose copy or health changed.
+    fn sync_web(&self, owner: &mut WebOwner, cancel: &Cancellation) -> Result<Vec<WebLibrary>, EngineError> {
+        let before = owner.failures.clone();
+        let key = match owner.read_key() {
+            Ok(Some(key)) => Some(key),
+            Ok(None) => {
+                let needed = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded);
+                for &library in &owner.chosen {
+                    owner.failures.insert(library, needed);
+                }
+                None
+            }
+            Err(failure) => {
+                for &library in &owner.chosen {
+                    owner.failures.insert(library, failure);
+                }
+                None
+            }
+        };
+        let mut changed = Vec::new();
+        if let Some(key) = key {
+            let http = owner.http();
+            let mut transport = Transport { http: &http, key: &key };
+            let started = Instant::now();
+            let cancelled = || cancel.is_cancelled();
+            for library in owner.chosen.clone() {
+                let Some(mut copy) = owner.copies.remove(&library) else {
+                    continue;
+                };
+                let limits = Limits {
+                    elapsed: SYNC_WITHIN.saturating_sub(started.elapsed()),
+                    ..Limits::default()
+                };
+                let synced = copy.sync_within(&mut transport, super::now_ms(), limits, &cancelled);
+                match synced {
+                    Ok(synced) => {
+                        if let Some(seconds) = synced.backoff {
+                            owner.wait(seconds);
+                        }
+                        owner.keep(&copy);
+                        owner.failures.remove(&library);
+                        if synced.changed {
+                            changed.push(library);
+                        }
+                    }
+                    Err(WebError::Cancelled) => {}
+                    Err(failure) => {
+                        if let WebError::Busy { seconds } = failure {
+                            owner.wait(seconds);
+                        }
+                        // Keep what a first read fetched, so the next one carries on.
+                        if !copy.complete() {
+                            owner.keep(&copy);
+                        }
+                        owner.failures.insert(library, web_error(failure));
+                    }
+                }
+                owner.copies.insert(library, copy);
+                if matches!(synced, Err(WebError::Cancelled)) {
+                    return Err(error(ErrorCode::Cancelled));
+                }
+            }
+        }
+        changed.extend(
+            owner
+                .chosen
+                .iter()
+                .copied()
+                .filter(|library| before.get(library) != owner.failures.get(library)),
+        );
+        Ok(changed)
+    }
+
+    /// Whether every chosen library is published, and nothing else from zotero.org.
+    fn web_published(&self, chosen: &[WebLibrary]) -> Result<bool, EngineError> {
+        let state = self.state()?;
+        let published: Vec<WebLibrary> = state.libraries.values().filter_map(|info| info.zotero_web).collect();
+        Ok(published.len() == chosen.len() && chosen.iter().all(|library| published.contains(library)))
+    }
+
+    /// Publish every complete copy, with its last sync's failure, in place of
+    /// the zotero.org libraries published before.
+    fn publish_web(&self, owner: &WebOwner, cancel: &Cancellation) -> Result<(), EngineError> {
+        let cancelled = || cancel.is_cancelled();
+        let mut loaded = Vec::new();
+        for library in &owner.chosen {
+            let Some(copy) = owner.copies.get(library).filter(|copy| copy.complete()) else {
+                continue;
+            };
+            let read = copy.loaded(&cancelled).map_err(super::sources::zotero_error)?;
+            let mut observed: LibraryInfo = info(&read);
+            observed.zotero_web = Some(*library);
+            observed.updated_at_ms = copy.synced_at_ms().unwrap_or(observed.updated_at_ms);
+            if let Some(failure) = owner.failures.get(library) {
+                observed.refresh_error = Some(failure.code);
+                observed.refresh_reason = failure.reason;
+            }
+            loaded.push((observed, read));
+        }
+        cancel.check()?;
+        let _operation = self.resources.operation.recover_lock();
+        let _publication = self.shared.publication.recover_lock();
+        let current = self.snapshot()?;
+        for (_, read) in &mut loaded {
+            if let Some(read) = std::sync::Arc::get_mut(read) {
+                read.snapshot.reuse_unchanged(current.as_ref());
+            }
+        }
+        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
+        let entries = loaded
+            .iter()
+            .map(|(observed, read)| (observed.clone(), &read.snapshot))
+            .collect();
+        let next = State::replacement(&state, entries, |old| old.kind == LibraryKind::ZoteroWeb)?;
+        *state = std::sync::Arc::new(next);
+        drop(state);
+        self.shared.notify()
+    }
+
+    /// Check `key` with zotero.org, then save it in the password store in
+    /// place of any earlier one. Answers what it reads.
+    pub(crate) fn save_zotero_web_key(
+        &self,
+        key: &str,
+        cancel: &Cancellation,
+    ) -> Result<ZoteroWebAccount, EngineError> {
+        let key = valid_key(key)
+            .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroWebKeyRefused))?;
+        let mut owner = self.resources.web.recover_lock();
+        let account = account(&owner.http(), key, cancel)?;
+        owner.write_key(Some(key))?;
+        owner.pace(|pace| *pace = Pace::default());
+        Ok(account)
+    }
+
+    /// What the saved key reads.
+    pub(crate) fn zotero_web_account(&self, cancel: &Cancellation) -> Result<ZoteroWebAccount, EngineError> {
+        let owner = self.resources.web.recover_lock();
+        let key = owner
+            .read_key()?
+            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
+        account(&owner.http(), &key, cancel)
+    }
+
+    /// Whether a key is saved, without asking zotero.org.
+    pub(crate) fn zotero_web_key_saved(&self) -> Result<bool, EngineError> {
+        Ok(self.resources.web.recover_lock().read_key()?.is_some())
+    }
+
+    /// Remove the key from the password store, and the kept copies of
+    /// `libraries` from this computer. The libraries stay open until closed.
+    pub(crate) fn forget_zotero_web(&self, libraries: &[WebLibrary], key: bool) -> Result<(), EngineError> {
+        let owner = self.resources.web.recover_lock();
+        if key {
+            owner.write_key(None)?;
+        }
+        for &library in libraries {
+            owner.forget(library);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl Engine {
+    fn owner_pace_reset(&self) {
+        self.resources.web.recover_lock().pace = Pace::default();
+    }
+}
+
+fn account(
+    http: &crate::online::http::Http,
+    key: &str,
+    cancel: &Cancellation,
+) -> Result<ZoteroWebAccount, EngineError> {
+    let mut transport = Transport { http, key };
+    let cancelled = || cancel.is_cancelled();
+    let access: KeyAccess = zotero_web::key_access(&mut transport, &cancelled).map_err(web_error)?;
+    let mut libraries = Vec::new();
+    if access.user_library {
+        libraries.push(ZoteroWebChoice {
+            library: WebLibrary::User(access.user_id),
+            name: crate::catalogue::say(None, "settings-zotero-web-my-library", &[]),
+        });
+    }
+    if access.all_groups || !access.groups.is_empty() {
+        let mut groups = zotero_web::groups(&mut transport, access.user_id, &cancelled).map_err(web_error)?;
+        groups.retain(|group| access.reads(WebLibrary::Group(group.id)));
+        groups.sort_by_key(|group| group.name.to_lowercase());
+        libraries.extend(groups.into_iter().map(|group| ZoteroWebChoice {
+            library: WebLibrary::Group(group.id),
+            name: group.name,
+        }));
+    }
+    Ok(ZoteroWebAccount { libraries })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::online::http::Http;
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const KEY: &str = "InventedKey0123456789abc";
+
+    /// zotero.org as invented answers: the key's access, one library of
+    /// two items, and whatever `refuse` turns away.
+    struct Fake {
+        url: url::Url,
+        requests: Arc<Mutex<Vec<String>>>,
+        refuse: Arc<AtomicBool>,
+        stop: Arc<AtomicBool>,
+    }
+
+    fn answer(target: &str, key: &str, known: Option<u64>, refuse: bool) -> (u16, Vec<(&'static str, String)>, Value) {
+        if key != KEY || refuse {
+            return (403, vec![], json!("Forbidden"));
+        }
+        let version = |v: u64| vec![("Last-Modified-Version", v.to_string())];
+        let row = |key: &str, title: &str| {
+            json!({"key": key, "version": 3, "data": {"key": key, "version": 3, "itemType": "book",
+                "title": title, "creators": [{"creatorType": "author", "lastName": "Vale", "firstName": "Tomas"}],
+                "date": "2024", "dateModified": "2024-01-02T03:04:05Z"}})
+        };
+        match target {
+            "/keys/current" => (
+                200,
+                vec![],
+                json!({"userID": 475, "access": {"user": {"library": true}, "groups": {"all": {"library": true}}}}),
+            ),
+            "/users/475/groups?format=json&limit=100&start=0" => (
+                200,
+                vec![("Total-Results", "1".into())],
+                json!([{"id": 42, "data": {"name": "Invented lab"}}]),
+            ),
+            "/users/475/items/top?format=versions" if known == Some(7) => (304, version(7), Value::Null),
+            "/users/475/items/top?format=versions" => (200, version(7), json!({"ITEM0001": 3, "ITEM0002": 3})),
+            "/users/475/items?itemKey=ITEM0001,ITEM0002&format=json&include=data&limit=50" => (
+                200,
+                version(7),
+                json!([
+                    row("ITEM0001", "Invented harbour tides"),
+                    row("ITEM0002", "Invented lantern signals")
+                ]),
+            ),
+            "/users/475/collections?format=json&include=data&limit=100&start=0" => {
+                let mut headers = version(7);
+                headers.push(("Total-Results", "0".into()));
+                (200, headers, json!([]))
+            }
+            _ => (404, vec![], json!("Not found")),
+        }
+    }
+
+    impl Fake {
+        fn new() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let refuse = Arc::new(AtomicBool::new(false));
+            let stop = Arc::new(AtomicBool::new(false));
+            let (seen, refusing, stopped) = (requests.clone(), refuse.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stopped.load(Ordering::Relaxed) {
+                    let Ok((mut socket, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    };
+                    socket.set_nonblocking(false).unwrap();
+                    let mut read = BufReader::new(socket.try_clone().unwrap());
+                    let mut line = String::new();
+                    read.read_line(&mut line).unwrap();
+                    let (mut key, mut known) = (String::new(), None);
+                    loop {
+                        let mut header = String::new();
+                        read.read_line(&mut header).unwrap();
+                        if header == "\r\n" || header.is_empty() {
+                            break;
+                        }
+                        let (name, value) = header.split_once(':').unwrap();
+                        match name.to_ascii_lowercase().as_str() {
+                            "zotero-api-key" => key = value.trim().to_owned(),
+                            "if-modified-since-version" => known = value.trim().parse().ok(),
+                            _ => {}
+                        }
+                    }
+                    let target = line.split_whitespace().nth(1).unwrap().to_owned();
+                    seen.lock().unwrap().push(target.clone());
+                    let (status, headers, body) = answer(&target, &key, known, refusing.load(Ordering::Relaxed));
+                    let body = if body.is_null() {
+                        String::new()
+                    } else {
+                        body.to_string()
+                    };
+                    let mut reply = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n",
+                        body.len()
+                    );
+                    for (name, value) in headers {
+                        reply.push_str(&format!("{name}: {value}\r\n"));
+                    }
+                    reply.push_str("\r\n");
+                    reply.push_str(&body);
+                    let _ = socket.write_all(reply.as_bytes());
+                }
+            });
+            Self {
+                url,
+                requests,
+                refuse,
+                stop,
+            }
+        }
+
+        fn engine(&self, place: &std::path::Path, key: Option<&str>) -> Engine {
+            engine_at(self.url.clone(), place, key)
+        }
+
+        fn asked(&self) -> Vec<String> {
+            std::mem::take(&mut *self.requests.lock().unwrap())
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn engine_at(url: url::Url, place: &std::path::Path, key: Option<&str>) -> Engine {
+        let mut engine = Engine::new().unwrap().without_file_watches();
+        let owners = Arc::get_mut(&mut engine.resources).unwrap();
+        owners.web.get_mut().unwrap().test = Some(TestPlace {
+            key: Mutex::new(key.map(str::to_owned)),
+            cache: place.join("cache"),
+            http: Arc::new(Http::local(url)),
+        });
+        engine
+    }
+
+    fn titles(engine: &Engine) -> Vec<String> {
+        let found = engine
+            .search(
+                &crate::request::SearchRequest {
+                    query: "invented".into(),
+                    limit: 10,
+                    libraries: None,
+                    tag: None,
+                    collection: None,
+                    display: None,
+                    context: None,
+                    interpret_locator: false,
+                },
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let mut titles: Vec<String> = found
+            .hits
+            .iter()
+            .filter_map(|hit| hit.item.object.as_record())
+            .filter_map(|record| record.csl.get("title").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    fn web_info(engine: &Engine) -> LibraryInfo {
+        let listed = engine.libraries().unwrap().libraries;
+        let [info] = listed.as_slice() else {
+            panic!("one library, not {listed:?}")
+        };
+        info.clone()
+    }
+
+    const USER: WebLibrary = WebLibrary::User(475);
+
+    #[test]
+    fn a_key_is_checked_before_it_is_saved_and_lists_what_it_reads() {
+        let fake = Fake::new();
+        let place = tempfile::tempdir().unwrap();
+        let engine = fake.engine(place.path(), None);
+        let cancel = Cancellation::default();
+        assert_eq!(
+            engine.zotero_web_account(&cancel).unwrap_err().reason,
+            Some(ErrorReason::ZoteroWebKeyNeeded)
+        );
+        let refused = engine
+            .save_zotero_web_key("WrongKey0123456789abcdef", &cancel)
+            .unwrap_err();
+        assert_eq!(refused.reason, Some(ErrorReason::ZoteroWebKeyRefused));
+        assert!(!engine.zotero_web_key_saved().unwrap());
+        // Nothing that is not a key's shape reaches a header.
+        let shaped = engine.save_zotero_web_key("key\r\nX-Other: 1", &cancel).unwrap_err();
+        assert_eq!(shaped.code, ErrorCode::BadInput);
+        let account = engine.save_zotero_web_key(&format!("  {KEY}\n"), &cancel).unwrap();
+        assert!(engine.zotero_web_key_saved().unwrap());
+        assert_eq!(
+            account.libraries,
+            [
+                ZoteroWebChoice {
+                    library: USER,
+                    name: "My Library".into()
+                },
+                ZoteroWebChoice {
+                    library: WebLibrary::Group(42),
+                    name: "Invented lab".into()
+                }
+            ]
+        );
+        engine.forget_zotero_web(&[], true).unwrap();
+        assert!(!engine.zotero_web_key_saved().unwrap());
+    }
+
+    #[test]
+    fn a_library_opens_from_zotero_org_then_from_its_copy_offline_and_keeps_it_through_a_refused_key() {
+        let fake = Fake::new();
+        let place = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+
+        // Without a key there is nothing to show.
+        let engine = fake.engine(place.path(), None);
+        let failure = engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap_err();
+        assert_eq!(failure.reason, Some(ErrorReason::ZoteroWebKeyNeeded));
+        assert!(fake.asked().is_empty());
+
+        let engine = fake.engine(place.path(), Some(KEY));
+        engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        assert_eq!(titles(&engine), ["Invented harbour tides", "Invented lantern signals"]);
+        let info = web_info(&engine);
+        assert_eq!(
+            (info.kind, info.zotero_web, info.refresh_error),
+            (LibraryKind::ZoteroWeb, Some(USER), None)
+        );
+        assert_eq!(fake.asked().len(), 3);
+        assert!(place.path().join("cache/user-475.json").is_file());
+
+        // Soon after, nothing is asked; asked for, only "anything new?".
+        engine.open_zotero_web(None, false, &cancel).unwrap();
+        assert!(fake.asked().is_empty());
+        engine.owner_pace_reset();
+        engine.open_zotero_web(None, true, &cancel).unwrap();
+        assert_eq!(fake.asked(), ["/users/475/items/top?format=versions"]);
+
+        // Offline, a new engine opens the kept copy and says why it is not current.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let unreachable = url::Url::parse(&format!("http://{}/", closed.local_addr().unwrap())).unwrap();
+        drop(closed);
+        let offline = engine_at(unreachable, place.path(), Some(KEY));
+        offline.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        assert_eq!(titles(&offline), ["Invented harbour tides", "Invented lantern signals"]);
+        let info = web_info(&offline);
+        assert_eq!(info.refresh_reason, Some(ErrorReason::OnlineOffline));
+
+        // A refused key keeps the references and names the fix.
+        fake.refuse.store(true, Ordering::Relaxed);
+        let refused = fake.engine(place.path(), Some(KEY));
+        refused.open_zotero_web(Some(&[USER]), true, &cancel).unwrap();
+        assert_eq!(titles(&refused).len(), 2);
+        let info = web_info(&refused);
+        assert_eq!(info.refresh_reason, Some(ErrorReason::ZoteroWebKeyRefused));
+        let said = crate::library::LoadError::ZoteroWeb(EngineError::because(
+            ErrorCode::SourceUnavailable,
+            ErrorReason::ZoteroWebKeyRefused,
+        ))
+        .to_string();
+        assert!(said.contains("API key"), "{said}");
+
+        // Forgetting the copy leaves zotero.org alone and the next open reads it again.
+        refused.forget_zotero_web(&[USER], false).unwrap();
+        assert!(!place.path().join("cache/user-475.json").exists());
+    }
+}

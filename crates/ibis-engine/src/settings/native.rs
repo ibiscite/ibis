@@ -159,6 +159,10 @@ pub fn change_settings(
             set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, opened, |portable| {
                 let _ = set_preference(portable, key, &value);
+                // A choice someone made stays theirs if the default ever changes.
+                if key == Preference::OnlineActions {
+                    portable.online_actions = Some(portable.online_actions());
+                }
                 // Turning Online actions on brings the basic lookups with it the
                 // first time; the other services wait for their own switch.
                 if key == Preference::OnlineActions && portable.online_actions() && portable.online_services.is_empty()
@@ -229,10 +233,27 @@ pub fn change_settings(
         }
         SettingsChangeRequest::SetOnlineService { service, on } => {
             return change(owner, opened, |portable| {
+                portable.settle_online();
                 if on {
                     portable.online_services.insert(service);
                 } else {
                     portable.online_services.remove(&service);
+                }
+                Ok(())
+            });
+        }
+        SettingsChangeRequest::UseRecommended { on } => {
+            return change(owner, opened, |portable| {
+                for key in declaration::RECOMMENDED_ON {
+                    let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
+                }
+                // A choice made here stays the person's, as on the switch itself.
+                portable.online_actions = Some(on);
+                if on {
+                    for key in declaration::RECOMMENDED_OFF {
+                        let _ = set_preference(portable, key, &PreferenceValue::Switch(false));
+                    }
+                    portable.online_services = OnlineService::LOOKUP.into_iter().collect();
                 }
                 Ok(())
             });
@@ -333,6 +354,8 @@ pub fn change_settings(
             return change(owner, opened, |portable| {
                 if let Some(format) = format {
                     portable.key_output = Some(format.into());
+                    // Someone who cites by key sees each row's key, unless they chose otherwise.
+                    portable.row_citekey.get_or_insert(true);
                 }
                 Ok(())
             });
@@ -444,6 +467,27 @@ pub fn change_settings(
             let choice = super::ZoteroLibraries::new(libraries).ok_or(ErrorCode::BadInput)?;
             expected_zotero = Some(current.clone());
             LibrarySetting::Zotero(choice)
+        }
+        SettingsChangeRequest::SetZoteroWebLibrary { library, include } => {
+            let library: super::WebLibrary = library.parse().map_err(|_| ErrorCode::BadInput)?;
+            let loaded = owner.read();
+            let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+            let mut libraries = match &settings.portable.library {
+                Some(LibrarySetting::ZoteroWeb(current)) => current.libraries().to_vec(),
+                _ => Vec::new(),
+            };
+            if include {
+                if !libraries.contains(&library) {
+                    libraries.push(library);
+                }
+            } else {
+                libraries.retain(|chosen| chosen != &library);
+            }
+            LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
+        }
+        // The password store is the engine's: the connection handles these.
+        SettingsChangeRequest::ForgetZoteroWebKey {} | SettingsChangeRequest::Enter { .. } => {
+            return Err(ErrorCode::BadInput.into());
         }
         SettingsChangeRequest::SetKey { command, binding } => {
             if !crate::keys::rebindable(command, crate::SYSTEM) {
@@ -1065,6 +1109,31 @@ pub fn settings_backup(
     })
 }
 
+/// Whether the recommended settings hold as the bundle sets them.
+fn recommended(portable: &Portable, preferences: &Preferences) -> SettingsRecommendedState {
+    let switch = |key| preferences.value(key) == PreferenceValue::Switch(true);
+    let lookups: std::collections::BTreeSet<_> = OnlineService::LOOKUP.into_iter().collect();
+    let state = if declaration::RECOMMENDED_ON.into_iter().all(switch)
+        && !declaration::RECOMMENDED_OFF.into_iter().any(switch)
+        && portable.online_services() == lookups
+    {
+        RecommendedState::On
+    } else if !declaration::RECOMMENDED_ON.into_iter().any(switch) {
+        RecommendedState::Off
+    } else {
+        RecommendedState::Customised
+    };
+    let word = match state {
+        RecommendedState::On => "settings-state-on",
+        RecommendedState::Customised => "settings-state-customised",
+        RecommendedState::Off => "settings-state-off",
+    };
+    SettingsRecommendedState {
+        state,
+        text: crate::catalogue::say(None, word, &[]),
+    }
+}
+
 /// The state words of the rows that open a page of their own.
 fn row_states(preferences: &Preferences, editor_on: bool, pause_ai: bool) -> Vec<SettingsRowState> {
     let word = |on: bool| if on { "settings-state-on" } else { "settings-state-off" };
@@ -1146,6 +1215,12 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             .collect(),
         citation_locale: portable.citation_locale.clone(),
         zotero_profile: settings.device.zotero_profile.clone(),
+        zotero_web: match &portable.library {
+            Some(LibrarySetting::ZoteroWeb(libraries)) => {
+                libraries.libraries().iter().map(ToString::to_string).collect()
+            }
+            _ => Vec::new(),
+        },
         zotero_selection: match &portable.library {
             Some(LibrarySetting::Zotero(libraries)) => Some(SettingsZoteroSelection {
                 personal: libraries.libraries().contains(&ZoteroLibrary::User),
@@ -1183,8 +1258,9 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         zotero_presence: None,
         previous_nightly_zotero: None,
         found_libraries: None,
-        online_services: portable.online_services.iter().copied().collect(),
+        online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(&preferences, editor_on, settings.device.pause_ai),
+        recommended: recommended(portable, &preferences),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1376,6 +1452,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
                 return change(owner, None, |portable| {
+                    portable.settle_online();
                     portable.online_services = services;
                     Ok(())
                 })
@@ -1590,6 +1667,11 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
             )
         }
         LibrarySetting::Zotero(_) => (crate::catalogue::say(None, "picker-native-zotero", &[]), None, false),
+        LibrarySetting::ZoteroWeb(_) => (
+            crate::catalogue::say(None, "picker-native-zotero-web", &[]),
+            None,
+            false,
+        ),
     };
     let opened = opened.filter(|opened| opened.library() == library);
     let language = crate::catalogue::language();
@@ -1726,7 +1808,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_place_that_takes_keys_sets_the_key_format_and_nothing_else() {
+    fn the_first_place_that_takes_keys_sets_the_key_format_and_shows_keys() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let choose = |places: &[WritingPlace]| {
@@ -1743,10 +1825,12 @@ mod tests {
             (saved.portable.key_output, saved.portable.output)
         };
         assert_eq!(choose(&[WritingPlace::Word, WritingPlace::Anywhere]), (None, None));
+        assert!(!owner.read().settings.portable.row_citekey());
         assert_eq!(
             choose(&[WritingPlace::Word, WritingPlace::Latex, WritingPlace::Markdown]),
             (Some("cite".into()), None)
         );
+        assert!(owner.read().settings.portable.row_citekey());
         assert_eq!(choose(&[WritingPlace::Markdown]), (Some("pandoc".into()), None));
         // Choosing again with no key place keeps the format already set.
         assert_eq!(choose(&[WritingPlace::GoogleDocs]), (Some("pandoc".into()), None));
@@ -1997,13 +2081,13 @@ mod tests {
             on: true,
         })
         .unwrap();
-        assert_eq!(saved.online_services, [OnlineService::Unpaywall]);
+        // The basic lookups a new profile has stay on beside it.
+        let mut expected: Vec<_> = OnlineService::LOOKUP.into();
+        expected.push(OnlineService::Unpaywall);
+        assert_eq!(saved.online_services, expected);
         assert_eq!(saved.unpaywall_email.as_deref(), Some("reader@example.org"));
         let settings = owner.read().cites().unwrap().clone();
-        assert!(
-            !settings.portable.online_service(OnlineService::Unpaywall),
-            "needs Online actions"
-        );
+        assert!(settings.portable.online_service(OnlineService::Unpaywall));
         let backup = super::super::backup::export(&settings, "0.0.0").unwrap();
         assert!(
             !backup.contains("reader@example.org") && !backup.contains("unpaywall"),
@@ -2027,7 +2111,46 @@ mod tests {
     }
 
     #[test]
+    fn the_recommended_settings_apply_clear_and_say_when_customised() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let change = |request| change_settings(request, &owner, None, |_| Ok(0)).unwrap();
+        let state = |result: SettingsResult| result.recommended.state;
+        // A new profile starts with the bundle as it is recommended.
+        assert_eq!(
+            state(change(SettingsChangeRequest::Set {
+                key: Preference::RowYear,
+                value: PreferenceValue::Switch(true),
+            })),
+            RecommendedState::On
+        );
+        let extra = change(SettingsChangeRequest::Set {
+            key: Preference::RowDoi,
+            value: PreferenceValue::Switch(true),
+        });
+        assert_eq!(state(extra), RecommendedState::Customised);
+        let cleared = change(SettingsChangeRequest::UseRecommended { on: false });
+        assert!(!cleared.preferences.online_actions && !cleared.preferences.learn_search);
+        assert_eq!(cleared.recommended.state, RecommendedState::Off);
+        assert_eq!(cleared.recommended.text, "Off");
+        let applied = change(SettingsChangeRequest::UseRecommended { on: true });
+        assert!(applied.preferences.online_actions && !applied.preferences.row_doi);
+        assert_eq!(applied.online_services, Vec::from(OnlineService::LOOKUP));
+        assert_eq!(applied.recommended.state, RecommendedState::On);
+        // The person's own choice stays theirs if the default ever changes.
+        assert_eq!(owner.read().settings.portable.online_actions, Some(true));
+    }
+
+    #[test]
     fn online_actions_bring_the_basic_lookups_the_first_time() {
+        // A new profile looks up references online; the extras wait for their switch.
+        let fresh = crate::settings::Portable::default();
+        assert!(
+            OnlineService::LOOKUP
+                .iter()
+                .all(|service| fresh.online_service(*service))
+        );
+        assert!(!fresh.online_service(OnlineService::Wayback) && !fresh.online_service(OnlineService::Orcid));
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let set = |on| {
@@ -2088,6 +2211,10 @@ mod tests {
                 file: file.to_string_lossy().into_owned(),
             },
             SettingsChangeRequest::ChooseZotero {},
+            SettingsChangeRequest::SetZoteroWebLibrary {
+                library: "user/475".into(),
+                include: true,
+            },
             #[cfg(target_os = "macos")]
             SettingsChangeRequest::RestoreNightly {},
         ] {
@@ -2120,6 +2247,7 @@ mod tests {
                 | SettingsChangeRequest::SetProjectAppend { .. }
                 | SettingsChangeRequest::SetAiQueryLog { .. }
                 | SettingsChangeRequest::SetOnlineService { .. }
+                | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetUnpaywallEmail { .. }
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }
@@ -2140,7 +2268,12 @@ mod tests {
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup {}
                 | SettingsChangeRequest::KeepMySettings {}
+                | SettingsChangeRequest::ForgetZoteroWebKey {}
+                | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
+                SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
+                    crate::settings::WebLibraries::new(vec![crate::settings::WebLibrary::User(475)]).unwrap(),
+                )),
                 SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {
                     Some(LibrarySetting::Bibtex(file.clone()))
                 }

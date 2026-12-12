@@ -19,6 +19,7 @@ fn check_key(source: Option<&LibrarySetting>) -> Option<String> {
     match source? {
         LibrarySetting::Bibtex(path) => Some(path.to_string_lossy().into_owned()),
         LibrarySetting::Zotero(_) => Some("zotero".to_owned()),
+        LibrarySetting::ZoteroWeb(_) => Some("zotero.org".to_owned()),
     }
 }
 
@@ -77,6 +78,12 @@ impl Work {
             ),
             LibrarySetting::Zotero(_) => (
                 "Zotero".to_owned(),
+                self.words.get("home-library-kind-zotero"),
+                None,
+                false,
+            ),
+            LibrarySetting::ZoteroWeb(_) => (
+                "zotero.org".to_owned(),
                 self.words.get("home-library-kind-zotero"),
                 None,
                 false,

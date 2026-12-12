@@ -109,6 +109,7 @@ pub fn open_library(
         LibrarySetting::Zotero(libraries) => engine
             .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
+        LibrarySetting::ZoteroWeb(libraries) => engine.open_zotero_web(Some(libraries.libraries()), reload, cancel),
     }
 }
 
@@ -156,6 +157,11 @@ fn open_result(
             LibrarySetting::Zotero(_) => (
                 crate::catalogue::say(language, "picker-native-zotero", &[]),
                 LibraryKind::Zotero,
+                None,
+            ),
+            LibrarySetting::ZoteroWeb(_) => (
+                crate::catalogue::say(language, "picker-native-zotero-web", &[]),
+                LibraryKind::ZoteroWeb,
                 None,
             ),
         };
@@ -251,6 +257,7 @@ fn open_result(
         let load = match source {
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
+            LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
         };
         let reason = crate::catalogue::say(language, load.message_id(), &[]);
         let mut chars = reason.chars();

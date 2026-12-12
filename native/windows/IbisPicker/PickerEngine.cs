@@ -86,13 +86,16 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
+    /// <summary>This run of the picker app, so the engine keeps what was cited since it started (Reference List).</summary>
+    private static readonly string AppRun = Guid.NewGuid().ToString("N");
+
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
         string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null,
         ulong? editor = null, PickerPresentation? presentation = null)
     {
         this.language = language;
-        return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
+        return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 

@@ -47,12 +47,6 @@
       ],
       "rtf": "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0 \\li720 \\fi-720 \\sl480 \\slmult1 \\sa0 \nTaylor, A. (2026). {\\i{}Synthetic signals}. Imaginary Press.\\par\n}",
       "text": "Taylor, A. (2026). Synthetic signals. Imaginary Press.",
-      "warnings": [
-        {
-          "item": 0,
-          "code": "sentence-case-expected"
-        }
-      ],
       "language": "en-US"
     },
     "ibis": 1,
