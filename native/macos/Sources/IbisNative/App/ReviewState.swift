@@ -40,7 +40,9 @@ enum ReviewState: String, CaseIterable {
     case welcomeLanded = "welcome-landed"
     case welcomeRecording = "welcome-recording"
     case welcomeOffice = "welcome-office"
-    case welcomeTour = "welcome-tour"
+    case welcomeMoves = "welcome-moves"
+    case welcomeSettings = "welcome-settings"
+    case welcomeReady = "welcome-ready"
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
@@ -173,7 +175,7 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeTour: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady: true
         default: false
         }
     }
@@ -184,7 +186,7 @@ enum ReviewState: String, CaseIterable {
         }
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeTour,
+             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -537,7 +539,9 @@ enum ReviewState: String, CaseIterable {
             if self == .welcomeWriting || self == .welcomeOffice || self == .welcomeObsidian {
                 welcome.chooseWritingForReview(office: self == .welcomeOffice)
             }
-            if self == .welcomeTour { welcome.showStepForReview(.tour) }
+            if self == .welcomeMoves { welcome.showStepForReview(.moves) }
+            if self == .welcomeSettings { welcome.showStepForReview(.settings) }
+            if self == .welcomeReady { welcome.showStepForReview(.ready) }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,

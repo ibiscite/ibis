@@ -131,6 +131,7 @@ pub enum Turn {
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -267,6 +268,10 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::ChooseWritingPlaces(places) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::UseRecommended(on) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UseRecommended { on })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self

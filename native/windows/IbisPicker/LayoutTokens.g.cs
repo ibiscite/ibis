@@ -32,6 +32,8 @@ internal static class LayoutTokens
     internal const int SettingsSidebar = 200;
     internal const int SettingsMacSidebar = 240;
     internal const int SettingsSidebarBreakpoint = 680;
-    internal const int WelcomeWidth = 520;
-    internal const int WelcomeHeight = 440;
+    internal const int WelcomeWidth = 760;
+    internal const int WelcomeHeight = 520;
+    internal const int WelcomeColumn = 300;
+    internal const int SheetHeight = 440;
 }

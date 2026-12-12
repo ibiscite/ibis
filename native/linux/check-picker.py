@@ -633,7 +633,7 @@ def first_run(binary, zotero=False):
                          "an unreadable invented Zotero source did not return to the chooser")
                     print("Welcome offered Use Zotero and recovered after the invented source was refused.")
                     return
-                # Welcome's pages: Get Started, past the library, to Try it, whose Open Ibis opens the practice picker.
+                # Welcome's pages: Get Started, past the library, to the first citation, whose Open Ibis opens the practice picker.
                 click(welcome, say("settings-welcome-get-started"))
                 wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
                 click(welcome, say("onboarding-next"))
@@ -641,31 +641,67 @@ def first_run(binary, zotero=False):
                 before = b"practice clipboard sentinel"
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=before,
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                click(welcome, say("picker-native-open"))
+                click(welcome, say("settings-welcome-try-open"))
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Try it did not open the picker")
                 wait(lambda: named(frame, say("picker-sample-card-line")), "practice did not show the engine's help")
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
                 key("Return")
-                landed = (say("settings-welcome-try-done", value="KEY").split("KEY")[0], say("settings-welcome-try-done-open"))
-                wait(lambda: any(plain(node.name).startswith(landed) for node in walk(welcome)),
+                # Once it lands the steps are ticked, so practice no longer offers a skip.
+                skip = say("settings-welcome-skip-practice")
+                wait(lambda: not any(plain(node.name) == skip and node.getState().contains(pyatspi.STATE_SHOWING)
+                                     for node in walk(welcome)),
                      "the practice citation did not land in Welcome")
                 wait(lambda: any("Shannon" in plain(node.name) for node in walk(welcome)),
                      "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
-                # The last page offers basic online lookups, on from the first run, with what they send.
-                click(welcome, say("onboarding-next"))
-                wait(lambda: named(welcome, say("settings-welcome-writing-title")), "Welcome did not reach Where you write")
-                click(welcome, say("onboarding-next"))
-                wait(lambda: named(welcome, say("settings-welcome-online-line")), "Welcome's last page did not explain online lookups")
-                switch = wait(lambda: next((node for node in walk(welcome)
-                                            if node.getRoleName() in ("switch", "toggle button")
-                                            and plain(node.name) == say("settings-online-actions")), None),
-                              "Welcome's online lookups had no switch")
+                # Past the moves and Where you write, the Settings page offers the recommended
+                # settings as one switch, each with why it helps; online lookups are among them.
+                for title in ("settings-welcome-moves-title", "settings-welcome-writing-title",
+                              "settings-welcome-settings-title"):
+                    click(welcome, say("onboarding-next"))
+                    wait(lambda: named(welcome, say(title)), f"Welcome did not reach {say(title)}")
+                wait(lambda: named(welcome, say("recommended-why-online")), "Welcome did not say why online lookups help")
+
+                def switch(label):
+                    return wait(lambda: next((node for node in walk(welcome)
+                                              if node.getRoleName() in ("switch", "toggle button")
+                                              and plain(node.name) == say(label)), None),
+                                f"Welcome had no {say(label)} switch")
+
+                def on(label):
+                    return switch(label).getState().contains(pyatspi.STATE_CHECKED)
+
+                def flip(label, want):
+                    # GTK gives a switch row no accessible action, and window coordinates
+                    # differ by display, so reach it as a keyboard user would: Tab to it, Space.
+                    window = output("xdotool", "search", "--onlyvisible", "--name",
+                                    f"^{say('onboarding-title')}$").split()[0]
+                    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=False,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    for _ in range(60):
+                        if switch(label).getState().contains(pyatspi.STATE_FOCUSED):
+                            break
+                        key("Tab")
+                        time.sleep(0.05)
+                    else:
+                        raise AssertionError(f"Tab never reached {say(label)}")
+                    key("space")
+                    wait(lambda: on(label) == want, f"{say(label)} did not turn {'on' if want else 'off'}")
+
                 expected = environment.get("IBIS_TEST_PROFILE") != "1"
-                assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
-                print("Welcome's last page shows online lookups, on, with what they send.")
+                assert on("settings-online-actions") == expected, "online lookups did not start as set"
+                # The one switch clears the bundle and applies it again, and its rows follow.
+                if not on("recommended-title"):
+                    flip("recommended-title", True)
+                flip("recommended-title", False)
+                wait(lambda: not on("settings-online-actions") and not on("recommended-title"),
+                     "clearing the recommended settings left online lookups on")
+                flip("recommended-title", True)
+                wait(lambda: on("settings-online-actions") and on("recommended-title"),
+                     "the recommended settings did not turn online lookups on")
+                print("Welcome's Settings page applies and clears the recommended settings with one switch.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

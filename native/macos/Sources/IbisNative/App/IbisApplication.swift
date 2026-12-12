@@ -865,9 +865,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // On Welcome's Try it page, the shortcut opens the practice picker over sample papers.
+        // On Welcome's practice pages, the shortcut opens the practice picker over sample papers.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            if panel.pickerIsOpen { panel.dismiss() } else { panel.summonPractice() }
+            if panel.pickerIsOpen {
+                panel.dismiss()
+            } else {
+                welcomeWindow.practiceOpened()
+                panel.summonPractice()
+            }
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

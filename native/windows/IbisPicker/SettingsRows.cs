@@ -66,6 +66,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal SettingsResult? Saved => saved;
     internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
@@ -250,7 +251,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     // Only the Mac app is kept out of Word's folder.
                     SettingsAction.RevealWordAddIn => null,
                     // The engine declares no such action row for Windows.
-                    SettingsAction.ShowShortcutCard or SettingsAction.ChooseLibrary
+                    SettingsAction.ChooseLibrary
                         or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
                         or SettingsAction.ChooseDefaultKeyFormat or SettingsAction.EditAppFormats
                         or SettingsAction.ChooseCitationLocale or SettingsAction.ShowScreenAccess
@@ -262,9 +263,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         or SettingsAction.ExportSettings or SettingsAction.CopyDiagnostics
                         or SettingsAction.CopyVersion or SettingsAction.ViewLicence
                         or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
-                        or SettingsAction.SetUpLogin or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
-                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate
-                        or SettingsAction.TryPractice => null,
+                        or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
+                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate => null,
                 };
                 if (run is null)
                     return;

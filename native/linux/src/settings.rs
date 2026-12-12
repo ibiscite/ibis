@@ -430,8 +430,7 @@ impl Settings {
                                 | Action::SetUnpaywallEmail
                                 | Action::SetEditorEndpoint => continue,
                                 // The engine declares no such action row for GNOME.
-                                Action::ShowShortcutCard
-                                | Action::ChooseLibrary
+                                Action::ChooseLibrary
                                 | Action::ChooseZoteroProfile
                                 | Action::ChooseDefaultFormat
                                 | Action::ChooseDefaultKeyFormat
@@ -449,7 +448,6 @@ impl Settings {
                                 | Action::ResetPickerKeys
                                 | Action::ImportSettings
                                 | Action::ExportSettings
-                                | Action::SetUpLogin
                                 | Action::AllowPaste
                                 | Action::CheckForUpdates
                                 | Action::InstallUpdate
@@ -457,8 +455,7 @@ impl Settings {
                                 | Action::OpenPicker
                                 | Action::SetUpWord
                                 | Action::RemoveWord
-                                | Action::RevealWordAddIn
-                                | Action::TryPractice => continue,
+                                | Action::RevealWordAddIn => continue,
                             };
                             let shown = action_row(row, &declaration.words);
                             let button = gtk::Button::builder()
