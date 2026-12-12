@@ -39,12 +39,15 @@ fn raw(path: &Path) -> Value {
 #[test]
 fn every_preference_row_round_trips_through_restart_the_command_line_a_hand_edit_and_reset() {
     let mut covered = BTreeSet::new();
+    // Rows this system shows as a preference. The Mac's language row shares its id with the
+    // other systems' choice but opens System Settings, so it never shows as changed.
     let here: std::collections::HashSet<_> = declaration::compile(Platform::HERE, Language::English)
         .unwrap()
         .pages
         .iter()
         .flat_map(|page| &page.groups)
         .flat_map(|group| &group.rows)
+        .filter(|row| matches!(row.binding, Binding::Preference { .. }))
         .map(|row| row.id)
         .collect();
     for platform in Platform::ALL {
