@@ -219,6 +219,11 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
 {
     private PickerSectionKind Kind { get; } = section.Kind;
     private string? Title { get; } = section.Title;
+    private bool Heading { get; } = section.Heading == true;
+
+    /// <summary>The engine says which groups stand under a heading: never a lone list of matches.</summary>
+    public Microsoft.UI.Xaml.Visibility HeadingVisibility =>
+        Heading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
     public string Label => Title ?? (commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
@@ -238,6 +243,7 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
     public override string ToString() => Label;
 
     internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
+        Heading == (next.Heading == true) &&
         Count == next.Rows.Length &&
         this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
 }

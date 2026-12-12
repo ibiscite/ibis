@@ -332,7 +332,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified the picker opened ready to type", flush=True)
 
         send_checked(lambda: driver.text("invented"), "")
-        expect_first_in_apa(heading="Best matches")
+        expect_first_in_apa()
         if bibliography:
             expect_bibliography_copy(
                 lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
@@ -351,7 +351,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_selection(TITLES[1], second)
         send_checked(lambda: press(0x26), "invented")
         expect_selection(TITLES[0], first)
-        print("UIA verified the Best matches heading", flush=True)
+        print("UIA verified Up and Down move through the matches", flush=True)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
         # Tab in a typed search adds the highlighted reference, so the walk starts elsewhere:

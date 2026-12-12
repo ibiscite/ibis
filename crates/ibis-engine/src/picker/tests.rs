@@ -731,7 +731,16 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(repeated.citation[2].row.id, *item);
     assert_eq!(repeated.citation[2].details, PickerDetails::default());
     assert_eq!(repeated.screen.chosen_label.as_deref(), Some("3 chosen"));
-    assert_eq!(repeated.screen.sections[0].rows.len(), 2, "one search row per work");
+    let works: std::collections::BTreeSet<_> = repeated.citation.iter().map(|entry| entry.row.id.clone()).collect();
+    assert_eq!(works.len(), 2, "two works, one of them cited twice");
+    assert!(
+        repeated
+            .screen
+            .sections
+            .iter()
+            .all(|section| section.rows.iter().all(|row| row.id != *item)),
+        "a chosen work stays in the card, not the list"
+    );
 
     let page = |occurrence, value| {
         json!({"intent":"details", "item":item, "occurrence":occurrence,
@@ -1192,7 +1201,14 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     let mut picker = with_recent(&engine, vec![bridges.clone()]);
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    assert_eq!(state.screen.sections[0].kind, PickerSectionKind::Chosen);
+    assert!(
+        state
+            .screen
+            .sections
+            .iter()
+            .all(|section| section.kind != PickerSectionKind::Chosen),
+        "the citation card holds what is chosen, not a list"
+    );
     assert_eq!(state.highlight.as_ref(), Some(&state.citation[0].row.id));
     assert!(state.citation.iter().all(|entry| entry.added));
     assert!(decided(&state), "an added citation cites no guessed row");
