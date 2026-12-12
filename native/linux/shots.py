@@ -1,9 +1,10 @@
 """Capture the shared review states or the Ibis window in GTK under X11.
 
-Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
+Run under xvfb-run and dbus-run-session with Openbox, xdotool, xmessage and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
-The format popover also needs xcompmgr for its transparent edges and shadow.
+Build with IBIS_BUNDLE_VERSION set to a release-shaped stamp to capture Check Now.
+The shots profile still keeps the update check offline.
 """
 import argparse
 import http.client
@@ -27,8 +28,6 @@ check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
-# Quick Look has no GTK counterpart.
-MAC_ONLY = {"peek"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
@@ -108,14 +107,11 @@ def choose_home_document(frame, document):
     check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
 
 
-def picture(window, out, appearance, state, *, include_popover=False):
+def picture(window, out, appearance, state):
     settle()
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # GTK maps the popover separately on X11. Read the displayed pixels within
-    # the picker bounds to include the overlay.
-    options = ["-screen"] if include_popover else []
-    check.output("import", "-window", window, *options, str(path))
+    check.output("import", "-window", window, str(path))
     print(f"{appearance}/{state}.png")
 
 
@@ -134,40 +130,22 @@ def capture_welcome(desktop, window, out, appearance):
         time.sleep(0.6)
 
 
-def open_format_popover(frame, query, citation):
-    # Keep the virtual pointer off the picker so hover tooltips stay closed.
+def open_format_chooser(frame, query, citation):
     check.output("xdotool", "mousemove", "0", "0")
     check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
-    label = check.say("palette-search-formats")
-
-    def visible_search():
-        entry = check.named(frame, label)
-        if entry and entry.getState().contains(pyatspi.STATE_SHOWING):
-            return entry
-
-    check.wait(visible_search, "the format popover did not show its search field")
-    # The menu opens on the current format. Move backwards to its search field.
-    for _ in range(60):
-        if (entry := visible_search()) and any(node.getState().contains(pyatspi.STATE_FOCUSED)
-                                               for node in check.walk(entry)):
-            break
-        check.key("shift+Tab")
-        time.sleep(0.05)
-    else:
-        raise AssertionError("the format search field did not take focus")
+    entry = check.focus_format_search(frame)
     check.type_text(query)
 
     def searched():
-        if entry := visible_search():
-            text = entry.queryText()
-            # GTK 4.14 clamps a negative end offset to zero for editable text.
-            return text.getText(0, text.characterCount) == query
+        text = entry.queryText()
+        return text.getText(0, text.characterCount) == query
 
-    check.wait(searched, f"the open format popover did not show the query {query!r}")
-    settle()
-    check.key("Down")
+    check.wait(searched, f"the header did not show the format query {query!r}")
+    check.wait(lambda: check.named(frame, check.say("picker-format-options")), "the format footer was absent")
+    check.wait(lambda: check.named(frame, check.say("picker-format-remember-app"), pyatspi.ROLE_PUSH_BUTTON),
+               "the format footer did not offer to remember for the invented editor")
     choice = check.say("output-name-chicago-author-date")
-    check.wait(lambda: check.format_focused(frame, choice), f"Down did not focus {choice}")
+    check.wait(lambda: check.format_choice(frame, choice), f"the chooser did not show {choice}")
     # The preview sets the citation inside an invented sentence.
     citation = " ".join(check.plain(citation).split())
     check.wait(lambda: any(node.getRole() == pyatspi.ROLE_LABEL
@@ -180,12 +158,18 @@ def check_home_document(window, frame, document, out, appearance):
     choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
     offline = check.say("home-local-check")
-    check.wait(lambda: check.named(frame, finding) and check.named(frame, offline),
+
+    def missing():
+        # The finding may also name the correction offered by the engine.
+        return any(node.getRole() == pyatspi.ROLE_LIST_ITEM and check.plain(node.name).startswith(finding)
+                   for node in check.walk(frame))
+
+    check.wait(lambda: missing() and check.named(frame, offline),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
 
     check.click(frame, check.say("home-check-document"))
-    check.wait(lambda: check.named(frame, finding) and not check.named(frame, offline),
+    check.wait(lambda: missing() and not check.named(frame, offline),
                "the explicit check did not use the online-enabled settings")
 
     unreadable = document.with_name("Unreadable.docx")
@@ -194,7 +178,7 @@ def check_home_document(window, frame, document, out, appearance):
     check.wait(lambda: check.named(frame, check.say("home-unreadable-document")),
                "the unreadable document did not show its check error")
     assert check.named(frame, unreadable.name), "the failed check lost the selected document"
-    assert not check.named(frame, finding) and not check.named(frame, offline), "the prior report is still visible"
+    assert not missing() and not check.named(frame, offline), "the prior report is still visible"
     picture(window, out, appearance, "home-error")
 
 
@@ -328,8 +312,7 @@ def seed_backup_folder(ibis, environment, profile):
 def check_backup_folder(settings, window, out, appearance):
     """The other computer's settings wait for review and nothing changes on its own."""
     open_settings_page(settings, check.say("settings-advanced-title"))
-    # The row sits at the foot of Advanced, below the fold: press its button through AT-SPI.
-    press_button(settings, check.say("settings-backup-folder-button"))
+    press_row(settings, window, check.say("settings-backup-folder"))
     apply = check.say("settings-backup-apply")
     check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
     assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"
@@ -390,7 +373,10 @@ def check_picker_page(settings, window, out, appearance):
 def check_updates(settings, window, out, appearance):
     """A release build checks on request and says what it found; nothing installs."""
     open_settings_page(settings, check.say("settings-general"))
-    press_button(settings, check.say("settings-updates-check-now"))
+    try:
+        check.click(settings, check.say("settings-updates-check-now"))
+    except AssertionError as error:
+        raise AssertionError("Check Now was absent. Build with IBIS_BUNDLE_VERSION to enable the updater.") from error
     done = [check.say("settings-updates-failed")]
     check.wait(lambda: any(check.named(settings, text) for text in done)
                or any(check.plain(node.name).startswith("Last checked") for node in check.walk(settings)),
@@ -565,7 +551,7 @@ def check_tidy(window, frame, desktop, library, out, appearance):
 
 
 def capture(binary, scenario, appearance, out):
-    with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile, ExitStack() as processes:
         environment = check.isolated_environment(profile)
         subprocess.run([binary.with_name("ibis"), "settings", "set", "appearance", appearance],
                        env=environment, check=True, stdout=subprocess.DEVNULL)
@@ -575,6 +561,10 @@ def capture(binary, scenario, appearance, out):
             "none": [],
         }[scenario.get("library", "ready")]
         if scenario == HOME:
+            # Openbox has no GNOME Shell for the desktop portal. Drive GTK's
+            # own dialog on the Xvfb display, using only the invented profile.
+            environment["GDK_DEBUG"] = "no-portals"
+            environment["GIO_USE_VFS"] = "local"
             # Keep online actions enabled to distinguish normal open from an explicit check.
             for key, value in [("online_actions", "true"), ("online_services", "[]")]:
                 subprocess.run([binary.with_name("ibis"), "settings", "set", key, value],
@@ -588,6 +578,11 @@ def capture(binary, scenario, appearance, out):
         if scenario == HOME_TIDY:
             library = [Path(profile) / "Invented.bib"]
             library[0].write_text(UNTIDY)
+        if scenario == SETTINGS_CITATION_HISTORY:
+            # The shots profile uses the real Online actions default. This
+            # scenario exercises the Privacy summary for an explicit opt-out.
+            subprocess.run([binary.with_name("ibis"), "settings", "set", "online_actions", "false"],
+                           env=environment, check=True, stdout=subprocess.DEVNULL)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
             seed_cited(binary.with_name("ibis"), environment, library[0])
         if scenario == SETTINGS_BACKUP:
@@ -596,6 +591,15 @@ def capture(binary, scenario, appearance, out):
             vault = seed_obsidian(profile)
         if scenario == SETTINGS_LIBREOFFICE:
             handed = seed_libreoffice(profile, environment)
+        if "formatQuery" in scenario:
+            # Give the app-specific Format action a named X11 client on the empty desktop.
+            writer = processes.enter_context(subprocess.Popen(
+                ["xmessage", "-title", "Invented editor", "Invented writing app"], env=environment))
+            processes.callback(writer.terminate)
+            writer_window = check.wait(lambda: check.output(
+                "xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
+                "the invented editor was absent").splitlines()[0]
+            check.output("xdotool", "windowactivate", "--sync", writer_window)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -653,8 +657,8 @@ def capture(binary, scenario, appearance, out):
                         record = next(record for record in records if record["id"] == "okafor2019")
                         citation = check.output(binary.with_name("ibis"), "cite", "--records", "--style", "chicago-author-date",
                                                 input=json.dumps([record]), env=environment)
-                        open_format_popover(frame, scenario["formatQuery"], citation)
-                        picture(window, out, appearance, scenario["id"], include_popover=True)
+                        open_format_chooser(frame, scenario["formatQuery"], citation)
+                        picture(window, out, appearance, scenario["id"])
                         return
                     if "actionQuery" in scenario:
                         # Commands open on their key over the highlighted reference, as people browse them.
@@ -663,6 +667,11 @@ def capture(binary, scenario, appearance, out):
                         if scenario["actionQuery"]:
                             check.type_text(scenario["actionQuery"])
                             settle()
+                    if scenario["id"] == "peek":
+                        check.output("xdotool", "mousemove", "0", "0")
+                        check.click(frame, check.say("palette-peek"))
+                        check.wait(lambda: check.named(frame, check.say("picker-peek-entry")),
+                                   "Peek did not render the bibliography")
                 if scenario["id"].startswith("settings"):
                     check.output("gapplication", "action", check.output(binary, "--application-id"), "settings",
                                  env=environment)
@@ -712,7 +721,9 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
-    scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
+    scenarios = list(REVIEW["scenarios"])
+    scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+                      SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN])
     if args.only:
         scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
                           SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE])
@@ -726,10 +737,6 @@ if __name__ == "__main__":
         processes.callback(wm.terminate)
         check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                    "Openbox did not start")
-        if any("formatQuery" in scenario for scenario in scenarios):
-            compositor = processes.enter_context(subprocess.Popen(["xcompmgr"]))
-            processes.callback(compositor.terminate)
-            check.wait(lambda: check.output("xdotool", "search", "--name", "^xcompmgr$"), "xcompmgr did not start")
         for scenario in scenarios:
             for appearance in ("light", "dark"):
                 try:

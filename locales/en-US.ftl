@@ -2897,6 +2897,7 @@ picker-format-unpin = Unpin Format
 picker-format-remember-app = Remember for this app
 picker-format-menu-remembered = Remembered for this app: { $format }
 picker-format-options = Format Options
+picker-format-back-to-references = Back to References
 palette-choose = Choose
 palette-no-matches = No matches
 palette-use-again = Use { $format } in { $app } Again
