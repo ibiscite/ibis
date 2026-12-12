@@ -8932,6 +8932,31 @@
                   "kind"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A library Ibis has open, by its ID: a `.bib` file or Zotero. Omitted,\nthe one open library that takes additions, as the picker adds, such as\nthe file Welcome made; refused when there are several.",
+                "properties": {
+                  "kind": {
+                    "const": "library",
+                    "type": "string"
+                  },
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
               }
             ]
           },

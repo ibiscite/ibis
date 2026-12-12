@@ -916,8 +916,11 @@ public sealed partial class PickerWindow : Window
     private void ShowPreviewStrip()
     {
         if (LibraryScreen || palette is not null)
+        {
             CloseDetails();
-        PreviewStrip.Visibility = !LibraryScreen && palette is null &&
+            CloseFormats();
+        }
+        PreviewStrip.Visibility = !LibraryScreen && palette is null && !formatOpen &&
             (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -926,8 +929,9 @@ public sealed partial class PickerWindow : Window
     private void ShowResultsArea()
     {
         bool empty = libraryEmpty is not null;
-        EmptyLibrary.Visibility = empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
-        Results.Visibility = !empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+        bool covered = detailsOpen || formatOpen;
+        EmptyLibrary.Visibility = empty && !covered ? Visibility.Visible : Visibility.Collapsed;
+        Results.Visibility = !empty && !covered ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void InvalidatePreview()
@@ -1037,8 +1041,8 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
-        if (openFlyout == formatFlyout)
-            formatFlyout.Hide();
+        CloseFormats();
+        CloseDetails();
         ClosePeek();
         catalog = null;
         searchRefusal = null;
