@@ -1,3 +1,4 @@
+mod binding;
 mod fixtures;
 
 use fixtures::*;

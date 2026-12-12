@@ -31,6 +31,12 @@ Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time,
 with the copyright and licence texts for the Rust crates and Fluent UI assets
 compiled into Ibis.
 
+The isolated PDF preview helper uses **pdfium-render** (MIT OR Apache-2.0).
+The native **PDFium** distribution comes from
+[bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries).
+Its MIT packaging licence and PDFium and third-party licences accompany
+the library in `pdfium/LICENSE` and `pdfium/licenses/` in the notices.
+
 The Windows app also contains the **Windows Community Toolkit** settings
 controls (`CommunityToolkit.WinUI.Controls.SettingsControls` and the toolkit
 packages it needs) from https://github.com/CommunityToolkit/Windows, under the

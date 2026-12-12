@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 mod index;
 pub use index::{IndexProgress, PdfIndex};
 mod images;
+pub mod render;
 pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
 // SAFETY: only the post-fork descriptor boundary needs unsafe calls.
 #[cfg(unix)]
