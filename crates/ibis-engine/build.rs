@@ -10,26 +10,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=../../Cargo.lock");
     println!("cargo::rerun-if-changed=../../Cargo.toml");
-    write_licences()?;
-    if git(&["rev-parse", "--show-prefix"]).as_deref() != Some("crates/ibis-engine/") {
-        println!("cargo::rustc-env=IBIS_BUILD_COMMIT=");
-        return Ok(());
-    }
-    for name in ["HEAD", "logs/HEAD", "packed-refs"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(git(&["symbolic-ref", "--quiet", "HEAD"]))
-    {
-        if let Some(path) = git(&["rev-parse", "--git-path", &name]).filter(|path| Path::new(path).is_file()) {
-            println!("cargo::rerun-if-changed={path}");
-        }
-    }
-    let commit = git(&["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
-    let short = commit
-        .get(..7)
-        .filter(|short| short.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    println!("cargo::rustc-env=IBIS_BUILD_COMMIT={}", short.unwrap_or_default());
-    Ok(())
+    println!("cargo::rerun-if-env-changed=IBIS_BUILD_COMMIT");
+    let commit = match env::var("IBIS_BUILD_COMMIT") {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let short = if commit.is_empty() {
+        ""
+    } else if commit.len() >= 7 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        &commit[..7]
+    } else {
+        return Err("IBIS_BUILD_COMMIT must be a hexadecimal commit ID of at least seven characters".into());
+    };
+    println!("cargo::rustc-env=IBIS_BUILD_COMMIT={short}");
+    write_licences()
 }
 
 /// Use the release binaries' dependency graph, including build-time inputs.
@@ -63,6 +58,22 @@ fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
     let packages = metadata["packages"]
         .as_array()
         .ok_or("Cargo metadata has no packages")?;
+    let members = metadata["workspace_members"]
+        .as_array()
+        .ok_or("Cargo metadata has no workspace members")?;
+    let root = Path::new(
+        metadata["workspace_root"]
+            .as_str()
+            .ok_or("Cargo metadata has no workspace root")?,
+    );
+    for package in packages.iter().filter(|package| members.contains(&package["id"])) {
+        let manifest = Path::new(package["manifest_path"].as_str().ok_or("crate without a manifest")?);
+        let path = match manifest.strip_prefix(root) {
+            Ok(path) => Path::new("../..").join(path),
+            Err(_) => manifest.to_owned(),
+        };
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
     let nodes = metadata["resolve"]["nodes"]
         .as_array()
         .ok_or("Cargo metadata has no dependency graph")?;
@@ -145,12 +156,13 @@ fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
     }
     let out = PathBuf::from(env::var("OUT_DIR")?).join("open-source-licences.json");
     let inventory = json!({ "components": components.into_values().collect::<Vec<_>>(), "texts": texts });
-    fs::write(out, serde_json::to_vec(&inventory)?)?;
+    let contents = serde_json::to_vec(&inventory)?;
+    match fs::read(&out) {
+        Ok(current) if current == contents => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    fs::write(out, contents)?;
     Ok(())
-}
-
-fn git(args: &[&str]) -> Option<String> {
-    let output = Command::new("git").args(args).output().ok()?;
-    output.status.success().then_some(())?;
-    Some(String::from_utf8(output.stdout).ok()?.trim().to_owned())
 }

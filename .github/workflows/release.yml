@@ -121,6 +121,7 @@ jobs:
       IBIS_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       IBIS_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       IBIS_VERSION: ${{ needs.prepare.outputs.build }}
+      IBIS_BUILD_COMMIT: ${{ github.sha }}
       IBIS_BUNDLE_VERSION: ${{ needs.prepare.outputs.stamp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

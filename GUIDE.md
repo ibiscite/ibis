@@ -67,8 +67,17 @@ Settings. Compare the same screens on all three systems side by side.
 
 The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
 Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
-On a shared machine, keep one worktree per task at `.worktrees/TOPIC` and run
+
+### Sharing one machine
+
+Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once so old build output is cleared.
+Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
+worktrees on that machine. For example, add
+`export CARGO_TARGET_DIR="$HOME/ibis-target/dev"` to your shell environment.
+Run heavy builds through `scripts/serial.sh` so they take turns across
+worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
+The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
