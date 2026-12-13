@@ -20,7 +20,7 @@ const IDENTIFIER: &str = "org.ibiscite.ibis";
 /// How long a citation the picker sent waits for Writer to take it.
 const FRESH: Duration = Duration::from_secs(60);
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 5] = [
     (
         "META-INF/manifest.xml",
         include_str!("../../../plugins/libreoffice/extension/META-INF/manifest.xml"),
@@ -28,10 +28,6 @@ const FILES: [(&str, &str); 6] = [
     (
         "description.xml",
         include_str!("../../../plugins/libreoffice/extension/description.xml"),
-    ),
-    (
-        "description-en.txt",
-        include_str!("../../../plugins/libreoffice/extension/description-en.txt"),
     ),
     (
         "Addons.xcu",
@@ -48,7 +44,7 @@ const FILES: [(&str, &str); 6] = [
 ];
 
 /// The words the add-on shows, by the key its macros use.
-const WORDS: [&str; 8] = [
+const WORDS: [&str; 15] = [
     "step-insert",
     "step-bibliography",
     "step-refresh",
@@ -57,6 +53,13 @@ const WORDS: [&str; 8] = [
     "no-picker",
     "failed",
     "selection",
+    "no-citation",
+    "no-style",
+    "notes-change",
+    "citation-unavailable",
+    "document-changed",
+    "open-document",
+    "change-failed",
 ];
 
 /// The add-on this Ibis carries, as a LibreOffice extension file, in the
@@ -80,12 +83,16 @@ pub fn extension() -> Vec<u8> {
         .map(|(name, text)| {
             let text = text
                 .replace("@VERSION@", version())
+                .replace("@LANGUAGE@", language.tag())
                 .replace("@ADD_CITATION@", &xml(say("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
                 .replace("@REFRESH@", &xml(say("refresh")));
             (*name, text)
         })
-        .chain([("python/pythonpath/ibis_words.py", module)]);
+        .chain([
+            ("python/pythonpath/ibis_words.py", module),
+            ("description.txt", say("description")),
+        ]);
     for (name, text) in files {
         // Writing to memory cannot fail.
         let _ = zip.start_file(name, options);
@@ -322,6 +329,11 @@ mod tests {
             let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[]);
             assert!(!said.starts_with("libreoffice-addon-") && words.contains(key), "{key}");
         }
+        let description = read(&mut archive, "description.txt");
+        assert_eq!(
+            description,
+            crate::catalogue::say(None, "libreoffice-addon-description", &[])
+        );
     }
 
     #[cfg(unix)]

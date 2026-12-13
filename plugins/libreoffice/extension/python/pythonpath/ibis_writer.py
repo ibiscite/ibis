@@ -20,6 +20,10 @@ PREF = "ZOTERO_PREF_"
 TEXT = "com.sun.star.text."
 
 
+class WriterError(Exception):
+    """A fixed reason displayed through Ibis words."""
+
+
 def property_value(name, value):
     prop = PropertyValue()
     prop.Name, prop.Value = name, value
@@ -94,7 +98,7 @@ class Writer:
         text = view.getText()
         if not (text == self.body or text.supportsService(TEXT + "Footnote")
                 or text.supportsService(TEXT + "Endnote")):
-            raise ValueError("selection")
+            raise WriterError("selection")
         return text.createTextCursorByRange(view.getEnd())
 
     def placeholder(self, name, bibliography, footnote, heading=None):
@@ -115,7 +119,7 @@ class Writer:
                 continue
             paragraphs.append(paragraph)
         if not paragraphs or (self.at is not None and self.at > len(paragraphs)):
-            raise ValueError("No body paragraph at the requested position.")
+            raise WriterError("no-paragraph")
         cursor = self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
         return self.place(cursor, name, bibliography, footnote)
 
@@ -290,7 +294,7 @@ class Writer:
         for edit in edits:
             field, obj = fields[edit["id"]]
             if field["code"] != edit["expect"]:
-                raise ValueError("A Writer field changed before it could be saved.")
+                raise WriterError("field-changed")
             self.write(obj, edit)
         if prefs is not None:
             self.set_prefs(prefs)

@@ -102,3 +102,57 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     }
   });
 }
+
+test("private Writer preserves replies and translates fixed failure codes", {
+  skip: process.platform === "win32" && "The fake UNO launcher uses a POSIX shell",
+}, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "ibis-writer-errors-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const python = join(root, "python");
+  const soffice = join(root, "soffice");
+  const document = join(root, "invented draft.odt");
+  const fixture = fileURLToPath(new URL("writer.fake-uno.test.py", import.meta.url));
+  await writeFile(python, '#!/bin/sh\nexec python3 "$IBIS_TEST_FAKE_UNO" "$@"\n', { mode: 0o700 });
+  await writeFile(soffice, "");
+  await writeFile(document, "Invented, untouched input");
+  const command = async (mode, program, args, input) => {
+    const profile = await mkdtemp(join(root, "profile-"));
+    try {
+      return spawnSync(program, args, {
+        env: { ...process.env, LIBREOFFICE_PROGRAM: root, IBIS_TEST_FAKE_UNO: fixture,
+          IBIS_FAKE_WRITER_MODE: mode, IBIS: join(profile, "no-ibis"),
+          IBIS_TEST_PROFILE: "1", IBIS_CONFIG_DIR: profile, TMPDIR: profile },
+        input, encoding: "utf8", timeout: 5000,
+      });
+    } finally {
+      await rm(profile, { recursive: true, force: true });
+    }
+  };
+  const run = (mode, action = "read") =>
+    command(mode, process.execPath, [runner, action, "--document", document]);
+  const success = await run("ready");
+  assert.equal(success.status, 0, success.stderr);
+  assert.deepEqual(JSON.parse(success.stdout), { prefs: null, fields: [] });
+  for (const [mode, action, expected] of [
+    ["open-failed", "read", "Writer couldn’t open the document."],
+    ["wrong-document", "read", "The file isn’t a Writer text document."],
+    ["read-only", "refresh", "Writer opened the document read-only. Close it in other apps and check permissions."],
+    ["start-failed", "read", "The private LibreOffice instance didn’t start."],
+    ["unexpected-value", "read", "Writer couldn’t finish this action."],
+    ["unexpected-code", "read", "Writer couldn’t finish this action."],
+    ["invalid-reply", "read", "Writer automation sent an invalid reply."],
+    ["no-reply", "read", "Writer automation ended without a reply."],
+    ["closed-uncleanly", "read", "Writer automation couldn’t close cleanly."],
+  ]) {
+    const refused = await run(mode, action);
+    assert.equal(refused.status, 1, `${mode}: ${refused.error ?? refused.stderr}`);
+    assert.equal(refused.stdout, "", mode);
+    assert.equal(refused.stderr.trim(), expected, mode);
+  }
+  const wire = await command("ready", python, [fileURLToPath(new URL("writer.py", import.meta.url))],
+    [JSON.stringify({ action: "open", url: pathToFileURL(document).href, soffice, at: 2, readOnly: false }),
+      JSON.stringify({ action: "placeholder", name: "invented", bibliography: false, footnote: false }), ""].join("\n"));
+  assert.equal(wire.status, 1, wire.stderr);
+  assert.deepEqual(wire.stdout.trim().split("\n").map(JSON.parse), [{ result: null }, { error: "no-paragraph" }]);
+  assert.equal(await readFile(document, "utf8"), "Invented, untouched input");
+});

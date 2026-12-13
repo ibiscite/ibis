@@ -5,6 +5,11 @@ import { extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BIBLIOGRAPHY, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
+import errors from "./writer-errors.generated.mjs";
+
+function failure(code) {
+  return new Error(typeof code === "string" && Object.hasOwn(errors, code) ? errors[code] : errors["automation-failed"]);
+}
 
 export function libreOffice() {
   const directory = process.env.LIBREOFFICE_PROGRAM || (process.platform === "win32"
@@ -18,17 +23,18 @@ export function libreOffice() {
 async function main() {
   const { command, values, options } = await desktopArgs({ document: { type: "string" }, at: { type: "string" } });
   if (!values.document || extname(values.document).toLowerCase() !== ".odt" || !existsSync(values.document)) {
-    throw new Error("name an existing .odt with --document");
+    throw failure("document-required");
   }
   const at = values.at === undefined ? null : Number(values.at);
   if (at !== null && (!Number.isSafeInteger(at) || at < 1 || !["insert", "bibliography"].includes(command))) {
-    throw new Error("--at requires a positive paragraph number with insert or bibliography");
+    throw failure("invalid-paragraph");
   }
   const office = libreOffice();
-  if (!office) throw new Error("LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.");
+  if (!office) throw failure("program-required");
 
   const python = spawn(office.python, [fileURLToPath(new URL("writer.py", import.meta.url))], {
-    stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
+    // UNO may write document text or paths to stderr.
+    stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
   });
   const closed = new Promise((resolve) => {
     python.on("error", () => resolve(1));
@@ -40,9 +46,16 @@ async function main() {
   async function ask(action, args = {}) {
     python.stdin.write(`${JSON.stringify({ action, ...args })}\n`);
     const { value, done } = await lines.next();
-    if (done) throw new Error("Writer automation ended without a reply.");
-    const reply = JSON.parse(value);
-    if (reply.error) throw new Error(reply.error);
+    if (done) throw failure("no-reply");
+    let reply;
+    try {
+      reply = JSON.parse(value);
+    } catch {
+      throw failure("invalid-reply");
+    }
+    if (!reply || typeof reply !== "object" || Array.isArray(reply)) throw failure("invalid-reply");
+    if (Object.hasOwn(reply, "error")) throw failure(reply.error);
+    if (!Object.hasOwn(reply, "result")) throw failure("invalid-reply");
     return reply.result;
   }
 
@@ -68,7 +81,7 @@ async function main() {
     python.stdin.end();
     await closed;
   }
-  if (await closed !== 0) throw new Error("Writer automation could not close cleanly.");
+  if (await closed !== 0) throw failure("closed-uncleanly");
   console.log(JSON.stringify(result, null, command === "read" ? 1 : undefined));
 }
 

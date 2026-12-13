@@ -16,7 +16,7 @@ import threading
 
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK
 from com.sun.star.awt.MessageBoxType import INFOBOX
-from ibis_writer import Writer
+from ibis_writer import Writer, WriterError
 # Words shown in Writer, in the person's Ibis language: Ibis writes this module
 # from its catalogue when it builds the add-on. The rest come from `ibis`.
 from ibis_words import WORDS
@@ -134,15 +134,15 @@ def edit(command):
                 action = actions[message.pop("action")]
                 try:
                     reply = {"result": action(**message)}
-                except ValueError as error:
-                    reply = {"error": str(error)}
-                except Exception as error:
-                    # UNO errors can quote the document; only their kind goes back.
-                    reply = {"error": type(error).__name__}
+                except WriterError as error:
+                    reply = {"error": error.args[0]}
+                except Exception:
+                    # UNO errors can quote the document.
+                    reply = {"error": "automation-failed"}
                 process.stdin.write(json.dumps(reply) + "\n")
                 process.stdin.flush()
             elif "failed" in message:
-                failed = WORDS.get(message["failed"], message["failed"])
+                failed = WORDS.get(message["failed"], WORDS["change-failed"])
     except (OSError, ValueError, KeyError):
         failed = failed or WORDS["failed"]
     finally:
