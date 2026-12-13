@@ -1,5 +1,5 @@
 use super::*;
-use crate::{application_id, portal, shortcut::Parent};
+use crate::{Compositor, application_id, portal, shortcut::Parent};
 
 pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw::Window) -> adw::ActionRow {
     let row = action_row(declared, words);
@@ -60,17 +60,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
             );
             let surface = window.surface();
             glib::spawn_future_local(async move {
-                let parent = match surface {
-                    Some(surface) => Parent::export(surface).await,
-                    None => None,
-                };
-                let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
-                let answer = match portal::request_login(&parent_id, enabled, &help).await {
-                    // Hyprland, Sway and other desktops without a Background
-                    // portal start the XDG autostart entries at login.
-                    Err(portal::Failure::Unavailable) => own_entry(enabled).ok_or(portal::Failure::Unavailable),
-                    answer => answer,
-                };
+                let answer = request(surface, enabled, &help).await;
                 let message = match answer {
                     Ok(actual) if actual == enabled => None,
                     Ok(_) | Err(portal::Failure::Refused) => Some("general-login-refused"),
@@ -91,6 +81,26 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
         }
     ));
     row
+}
+
+pub(super) async fn request(
+    surface: Option<gdk::Surface>,
+    enabled: bool,
+    help: &str,
+) -> Result<bool, portal::Failure> {
+    if Compositor::current() != Compositor::Hyprland {
+        let parent = match surface {
+            Some(surface) => Parent::export(surface).await,
+            None => None,
+        };
+        let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
+        match portal::request_login(&parent_id, enabled, help).await {
+            Err(portal::Failure::Unavailable) => {}
+            answer => return answer,
+        }
+    }
+    // Only where there is no Background portal. Never override a refusal.
+    own_entry(enabled).ok_or(portal::Failure::Unavailable)
 }
 
 /// Ibis's own XDG autostart entry, where the Background portal also keeps it.

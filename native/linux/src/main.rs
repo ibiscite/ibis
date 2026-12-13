@@ -1,4 +1,5 @@
 mod about;
+mod compositor;
 mod delivery;
 mod desktop_focus;
 mod details;
@@ -9,6 +10,7 @@ mod hyprland;
 mod ibis_window;
 mod icons;
 mod keys;
+mod kwin;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
@@ -23,6 +25,7 @@ mod application;
 mod tray;
 
 use adw::prelude::*;
+use compositor::Compositor;
 use receipt::Receipt;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
@@ -77,13 +80,6 @@ fn launcher() -> String {
         .or_else(|| std::env::args_os().next().map(std::path::PathBuf::from))
         .and_then(|program| program.file_name().map(|name| name.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "ibis-gtk".to_owned())
-}
-
-/// Hyprland binds keys in its own settings, which Ibis never edits: say
-/// what to bind. Running the launcher again opens the picker.
-fn hyprland_shortcut() -> String {
-    let command = launcher();
-    catalogue::text("shortcuts-hyprland", None, &[("command", &command)]).unwrap_or(command)
 }
 
 /// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
@@ -155,14 +151,14 @@ fn main() -> ExitCode {
     app.connect_activate(glib::clone!(
         #[strong]
         picker,
-        move |app| picker.show(app.upcast_ref(), None, None, false)
+        move |app| picker.launch(app.upcast_ref(), None)
     ));
     app.connect_open(move |app, files, _| {
         if let [file] = files
             && let Some(path) = file.path()
             && let Ok(file) = engine::absolute_filename(path.as_os_str())
         {
-            picker.show(app.upcast_ref(), Some(file), None, false);
+            picker.launch(app.upcast_ref(), Some(file));
         }
     });
     // A service stays a while after its last search, so the overview's
@@ -180,6 +176,7 @@ fn main() -> ExitCode {
 
 #[derive(Default)]
 struct PickerApplication {
+    kwin: tokio::sync::OnceCell<Option<Rc<kwin::Windows>>>,
     window: RefCell<Option<Rc<PickerWindow>>>,
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     shortcut_started: Cell<bool>,
@@ -191,6 +188,7 @@ struct PickerApplication {
 
 impl PickerApplication {
     fn start(self: &Rc<Self>, app: &adw::Application) {
+        Compositor::current();
         icons::register();
         // Refresh the AI additions in the tray while the picker is put away.
         let state = Rc::downgrade(self);
@@ -519,6 +517,11 @@ impl PickerApplication {
         if self.shortcut_started.replace(true) {
             return;
         }
+        if Compositor::current() == Compositor::Hyprland {
+            let hint = word_with("shortcuts-hyprland", &[("binding", hyprland::binding())]);
+            self.update_shortcut(app, None, hint);
+            return;
+        }
         let surface = window.upcast_ref::<gtk::Window>().surface();
         let state = Rc::downgrade(self);
         let app = app.downgrade();
@@ -556,9 +559,6 @@ impl PickerApplication {
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }
-                    Ok(Event::Trigger(None)) if hyprland::running() => {
-                        state.update_shortcut(&app, None, hyprland_shortcut())
-                    }
                     Ok(Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
                     Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);
@@ -568,9 +568,6 @@ impl PickerApplication {
                         state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
                     }
                     Err(Failure::Denied) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
-                    Err(Failure::Unavailable) if hyprland::running() => {
-                        state.update_shortcut(&app, None, hyprland_shortcut())
-                    }
                     Err(Failure::Unavailable) => {
                         state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable"))
                     }
@@ -745,6 +742,21 @@ impl PickerApplication {
         }
     }
 
+    fn launch(self: &Rc<Self>, app: &adw::Application, file: Option<String>) {
+        if Compositor::current() == Compositor::Kwin && !self.kwin.initialized() {
+            let (state, app, hold) = (Rc::clone(self), app.clone(), app.hold());
+            glib::spawn_future_local(async move {
+                let _hold = hold;
+                state.kwin.get_or_init(|| kwin::watch(&app)).await;
+                state.show(&app, file, None, false);
+            });
+        } else {
+            // Hyprland's binding activates the launcher, including during practice.
+            let from_binding = file.is_none() && Compositor::current() == Compositor::Hyprland;
+            self.show(app, file, None, from_binding);
+        }
+    }
+
     fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>, from_shortcut: bool) {
         self.show_for(app, file, token, from_shortcut, None);
     }
@@ -780,7 +792,9 @@ impl PickerApplication {
                 }
                 window.picker.editor.set(editor);
                 if editor.is_none() {
-                    window.picker.delivery.focus.capture(&window.window);
+                    let focus = &window.picker.delivery.focus;
+                    focus.watch(self.kwin.get().and_then(Option::as_ref));
+                    focus.capture(&window.window);
                 } else {
                     window.picker.applying_query.set(true);
                     window.picker.search.set_text("");
@@ -796,6 +810,7 @@ impl PickerApplication {
                 self.close();
                 let may_show_welcome = file.is_none() && editor.is_none();
                 let window = Rc::new(Picker::new_window(app, file));
+                window.picker.delivery.focus.watch(self.kwin.get().and_then(Option::as_ref));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
@@ -1480,7 +1495,6 @@ impl Picker {
             (id, button)
         });
         header.set_title_widget(Some(&search_line));
-        header.set_decoration_layout(Some(":close"));
         let keep_open = word(ibis_engine::keys::label_id(PickerActionId::KeepOpen));
         let pin = gtk::ToggleButton::builder()
             .icon_name("view-pin-symbolic")
@@ -2365,7 +2379,7 @@ impl Picker {
     }
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
-        self.delivery.configured(state, &self.search.display());
+        self.delivery.configured(state);
         tray::set_paused(state.pause_ai);
         tray::set_recent(&state.recent_picker_citations);
         let saved = &state.preferences;
@@ -2416,7 +2430,6 @@ impl Picker {
 
     fn request_paste(self: &Rc<Self>, window: Option<&gtk::Window>) {
         self.delivery.ask(
-            &self.search.display(),
             window,
             glib::clone!(
                 #[weak(rename_to = picker)]
@@ -2431,14 +2444,14 @@ impl Picker {
 
     fn update_paste_access(&self) {
         let enabled = self.delivery.enabled.get();
-        let ready = self.delivery.ready(&self.search.display());
+        let ready = self.delivery.ready();
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
         }
     }
 
     fn paste_ready(&self) -> bool {
-        self.delivery.available(&self.search.display()) && self.delivery.focus.captured()
+        self.delivery.available() && self.delivery.focus.captured()
     }
 
     fn leave_practice(self: &Rc<Self>) {

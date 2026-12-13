@@ -8,6 +8,7 @@ mod welcome;
 
 pub use welcome::Welcome;
 
+use crate::Compositor;
 use crate::engine::absolute_filename;
 use crate::word;
 use adw::prelude::*;
@@ -128,7 +129,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
             && done.applied
             && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
         if removed {
-            let _ = crate::portal::request_login("", false, &done.title).await;
+            let _ = login::request(None, false, &done.title).await;
             if let Some(app) = shown.application() {
                 app.activate_action("quit", None);
             }
@@ -260,7 +261,7 @@ impl Settings {
                             rendered
                         }
                         Control::Shortcut { .. } => {
-                            let rendered = action_row(row, &declaration.words);
+                            let rendered = opening_shortcut(row, &declaration.words);
                             shortcut = Some(rendered.clone());
                             rendered
                         }
@@ -659,7 +660,12 @@ impl Settings {
     /// The shortcut the desktop approved, beside the approval row.
     pub fn set_live_shortcut(&self, shortcut: Option<&str>) {
         if let Some(portal) = &self.portal {
-            portal.set_label(&shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned));
+            let label = if Compositor::current() == Compositor::Hyprland {
+                word("shortcuts-hyprland-manual")
+            } else {
+                shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned)
+            };
+            portal.set_label(&label);
         }
     }
 
@@ -921,8 +927,7 @@ impl PasteAccess {
     }
 
     fn update(&self, enabled: bool, ready: bool) {
-        let wayland = crate::desktop_focus::is_wayland(&self.row.display());
-        self.row.set_visible(wayland && enabled);
+        self.row.set_visible(Compositor::current().uses_keyboard_portal() && enabled);
         self.row.set_subtitle(&word(if ready {
             "picker-native-settings-paste-ready"
         } else {
@@ -1487,6 +1492,40 @@ fn link_suffix(row: &adw::ActionRow) -> gtk::Label {
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row.set_activatable(true);
     state
+}
+
+fn opening_shortcut(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
+    let row = action_row(row, words);
+    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+    match Compositor::current() {
+        Compositor::Hyprland => {
+            button.set_label(&word("picker-native-copy"));
+            button.set_tooltip_text(Some(&word("shortcuts-hyprland-copy")));
+            button.connect_clicked(|button| button.clipboard().set_text(crate::hyprland::binding()));
+        }
+        Compositor::Kwin => {
+            button.set_label(&word("onboarding-card-change"));
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                row,
+                move |button| {
+                    button.set_sensitive(false);
+                    let surface = button.native().and_then(|native| native.surface());
+                    let (button, row) = (button.clone(), row.clone());
+                    glib::spawn_future_local(async move {
+                        if !crate::shortcut::change(surface).await {
+                            row.set_subtitle(&word("shortcuts-configure-failed"));
+                        }
+                        button.set_sensitive(true);
+                    });
+                }
+            ));
+        }
+        Compositor::X11 | Compositor::Gnome | Compositor::OtherWayland => return row,
+    }
+    row.add_suffix(&button);
+    row.set_activatable_widget(Some(&button));
+    row
 }
 
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {

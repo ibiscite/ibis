@@ -101,15 +101,12 @@ On Mac, check the packaged locales, App Intents and strings files with
 
 **Done when** every system opens the printed page and cites a selection with its page.
 
-## 6. NixOS and other Linux desktops
+## 6. Linux desktop search
 
-**Goal.** NixOS support (flake in PR 2988), then desktops beyond GNOME: KDE (KRunner), Hyprland (Walker, layer-shell).
+**Goal.** Extend desktop search to KRunner on Plasma and evaluate Walker on
+Hyprland. Reuse the GNOME search provider's engine connection.
 
-**Where things are.** `docs/nix.md`, `flake.nix`, `.github/workflows/nix.yml`. The tray already uses StatusNotifierItem (`native/linux/src/tray.rs`); the global shortcut uses the portal.
-
-**Test.** Use a NixOS VM, which needs KVM (the Ubuntu box has none). Run `nix run`, then the `check-picker.py` journey. On KDE, run the same journey plus KRunner search.
-
-**Done when** release-test sections 1 to 3 pass on that desktop.
+See [Linux desktops](linux-desktops.md) for the picker and device checks.
 
 ## 7. Change stream instead of polls (architecture move 8)
 

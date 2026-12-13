@@ -279,7 +279,7 @@ impl Welcome {
         });
 
         let library = LibraryRow::new(&onboarding.library, words, &window, select);
-        let shortcut = action_row(&onboarding.shortcut, words);
+        let shortcut = opening_shortcut(&onboarding.shortcut, words);
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let choose_places: Rc<dyn Fn(Vec<WritingPlace>)> = Rc::new(choose_places);

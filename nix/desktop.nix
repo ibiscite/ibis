@@ -1,4 +1,4 @@
-# The GNOME app (GTK 4 and libadwaita) with the `ibis` command beside it.
+# The GTK 4 and libadwaita app with the `ibis` command beside it.
 {
   lib,
   rustPlatform,
@@ -88,7 +88,7 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = ibis.meta // {
-    description = "Find and cite references from anywhere, in a GNOME app";
+    description = "Find and cite references from anywhere, in a GTK app";
     mainProgram = "ibis-gtk";
     platforms = lib.platforms.linux;
   };
