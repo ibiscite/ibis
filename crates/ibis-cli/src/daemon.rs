@@ -577,7 +577,10 @@ fn serve(
     }))?;
     framed.session()?;
     match mode {
-        Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
+        Mode::Rpc => {
+            let engine = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
+            crate::server::serve(engine, framed.reader, framed.writer).map_err(frame_error)
+        }
         Mode::Reading(selection) => reading::serve(
             host.cli_engine(),
             selection,

@@ -1,11 +1,12 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
+use crate::app_libraries::Selection;
 use crate::{Failure, app_libraries, daemon, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
 use ibis_engine::health::Checked;
-use ibis_engine::request::{KeyCitationRequest, ShowRequest, ZoteroLibrary};
+use ibis_engine::request::{KeyCitationRequest, ShowRequest};
 use ibis_engine::settings::{Owner, Watching, backup, writings::Writing};
 use ibis_engine::{
     Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
@@ -65,15 +66,12 @@ fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, 
     })
 }
 
-/// Clients that ask for the same selection reuse its index. Different
-/// selections have independent lookup/health state and share parsed files.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Selection {
-    pub files: Vec<PathBuf>,
-    pub adapters: Vec<String>,
-    pub adapter_directory: Option<PathBuf>,
-    pub zotero: Vec<ZoteroLibrary>,
-    pub profile: Option<String>,
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Lifetime {
+    Shared,
+    Session,
+    Transient,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -81,7 +79,7 @@ pub(super) struct Selection {
 pub(super) enum Intent {
     Select {
         selection: Selection,
-        transient: bool,
+        lifetime: Lifetime,
         read_text: bool,
     },
     Method {
@@ -225,7 +223,6 @@ fn cite_keys(
 
 pub(super) struct Host {
     pdf: Option<ibis_sources::pdf::PdfReader>,
-    rpc: Engine,
     formatting: Formatting,
     files: Arc<FileLoads>,
     scopes: Mutex<Vec<(Selection, Engine)>>,
@@ -248,13 +245,8 @@ impl Host {
         let formatting = Formatting::default();
         let files = Arc::new(FileLoads::default());
         let pdf = pdf_reader();
-        let rpc = engine_with_pdf(pdf.clone())?
-            .with_formatting(formatting.clone())
-            .with_file_loads(files.clone())
-            .with_external_sources(sources::configuration().unwrap_or_default());
         let host = Self {
             pdf,
-            rpc,
             formatting,
             files,
             scopes: Mutex::default(),
@@ -270,13 +262,15 @@ impl Host {
             && let Ok(settings) = host.settings()
         {
             host.picker_checks
-                .preload_zotero(host.rpc_engine(), settings.path().to_owned());
+                .preload_zotero(host.cli_engine()?, settings.path().to_owned());
         }
         Ok(host)
     }
 
-    pub fn rpc_engine(&self) -> Engine {
-        self.rpc.clone()
+    pub fn rpc_engine(&self) -> Result<Engine, EngineError> {
+        Ok(self
+            .cli_engine()?
+            .with_external_sources(sources::configuration().unwrap_or_default()))
     }
 
     pub fn cli_engine(&self) -> Result<Engine, EngineError> {
@@ -289,6 +283,8 @@ impl Host {
         self.files.parses()
     }
 
+    /// Commands with the same selection reuse the index. Different selections
+    /// have independent lookup and health state and share parsed files.
     fn scope(&self, selection: Selection) -> Result<Engine, EngineError> {
         let mut scopes = locked(&self.scopes);
         let engine = if let Some(index) = scopes.iter().position(|(key, _)| *key == selection) {
@@ -339,17 +335,21 @@ impl Host {
         match intent {
             Intent::Select {
                 selection,
-                transient,
+                lifetime,
                 read_text,
             } => {
                 let adapters = !selection.adapters.is_empty();
                 let directory = selection.adapter_directory.clone();
-                let mut selected = if transient {
-                    self.cli_engine()?.without_file_watches()
-                } else {
-                    self.scope(selection)?
+                let better_bibtex = selection.better_bibtex;
+                let mut selected = match lifetime {
+                    Lifetime::Shared => self.scope(selection)?,
+                    Lifetime::Session => self.cli_engine()?,
+                    Lifetime::Transient => self.cli_engine()?.without_file_watches(),
                 };
-                if adapters || transient {
+                if let Some(enabled) = better_bibtex {
+                    selected = selected.with_zotero_better_bibtex(enabled);
+                }
+                if adapters || matches!(lifetime, Lifetime::Transient) {
                     selected = selected
                         .with_external_sources(sources::configuration().unwrap_or_default())
                         .with_source_directory(directory);
@@ -516,6 +516,12 @@ impl Remote {
     }
 
     fn setup<T: DeserializeOwned>(&mut self, intent: Intent, repeat: bool) -> Result<T, EngineError> {
+        if let Intent::Select { selection, .. } = &intent
+            && let Some(enabled) = selection.better_bibtex
+            && let Some(engine) = self.here.as_mut()
+        {
+            **engine = (**engine).clone().with_zotero_better_bibtex(enabled);
+        }
         let selected = self.call(&intent, repeat)?;
         self.setup.push(intent);
         Ok(selected)
@@ -549,13 +555,13 @@ impl<'a> Backend<'a> {
         matches!(self, Self::Remote(remote) if locked(remote).lost)
     }
 
-    pub fn select(&self, selection: Selection, transient: bool, read_text: bool) -> Result<(), EngineError> {
+    pub fn select(&self, selection: Selection, lifetime: Lifetime, read_text: bool) -> Result<(), EngineError> {
         match self {
             Self::Local(_) => Ok(()),
             Self::Remote(remote) => locked(remote).setup(
                 Intent::Select {
                     selection,
-                    transient,
+                    lifetime,
                     read_text,
                 },
                 true,
@@ -748,12 +754,13 @@ fn absolute(path: &Path) -> Result<PathBuf, EngineError> {
 }
 
 pub(super) fn selection_paths(files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = files
-        .iter()
-        .map(|file| absolute(file).unwrap_or_else(|_| file.clone()))
-        .collect();
-    paths.sort_unstable();
-    paths.dedup();
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        let path = absolute(file).unwrap_or_else(|_| file.clone());
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
     paths
 }
 
