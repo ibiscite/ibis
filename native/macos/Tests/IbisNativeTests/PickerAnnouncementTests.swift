@@ -181,10 +181,11 @@ final class PickerAnnouncementTests: XCTestCase {
                         empty: nil, emptySearchHint: nil, enterAction: nil, escapeSteps: [], expanded: true, filters: [],
                         formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
                         hasDraft: entries.contains(where: \.added), keepOpen: false,
-                        keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
-                        rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
+                        keys: [], noMatchActions: [], notice: notice, peekTarget: highlight?.id, preview: nil, previewPending: nil,
+                        referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
+                        rowMenuTarget: highlight?.id, rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(heading: false, kind: .best, rows: [lantern, bridge], title: nil)],
-                        showActionRow: true, shownPreview: nil, size: .standard, sort: .relevance, sortOptions: [],
+                        shelf: nil, showActionRow: true, shownPreview: nil, size: .standard, sort: .relevance, sortOptions: [],
                         stayRules: [], tokens: [], typedAdd: nil), status: [],
                     suggestion: nil, suggestionPending: false)
     }

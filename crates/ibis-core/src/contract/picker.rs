@@ -177,11 +177,13 @@ pub struct PickerFormatSample {
 pub struct PickerFormatMenuRequest {
     pub query: String,
     pub revision: u64,
+    pub selection: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatMenu {
     pub groups: Vec<PickerFormatGroup>,
+    pub preferred_selection: Option<String>,
     pub remembered_format: Option<String>,
     pub remember_label: Option<String>,
     pub projects: Vec<String>,
@@ -235,6 +237,22 @@ pub struct PickerWhyOption {
 pub struct PickerUseOnce {
     /// None returns to the chosen format for the destination.
     pub id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerDragRequest {
+    pub revision: u64,
+    /// A result row. Omit for the whole citation on the shelf.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemRef>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerDragResult {
+    pub text: String,
+    pub html: Option<String>,
+    pub rtf: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -788,6 +806,12 @@ pub struct PickerScreen {
     pub stay_rules: Vec<PickerStayRule>,
     pub keep_open: bool,
     pub size: PickerSize,
+    /// The work Peek tracks on the current surface.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peek_target: Option<ItemRef>,
+    /// Where the citation shelf opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<PickerShelf>,
     /// Explicitly added references or a format held for this draft.
     pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -818,6 +842,9 @@ pub struct PickerScreen {
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
+    /// The work for the keyboard and Commands reference menu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_menu_target: Option<ItemRef>,
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
@@ -841,6 +868,17 @@ pub struct PickerScreen {
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
     pub copy_short_title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PickerShelf {
+    References {},
+    Edit {
+        item: ItemRef,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        occurrence: Option<u64>,
+    },
 }
 
 /// The surfaces to try in order after native controls pass Escape to Ibis.
@@ -1267,6 +1305,8 @@ pub enum PickerIntent {
     Toggle {
         item: ItemRef,
     },
+    /// Shift+Return: toggle the visible highlight after earlier input, retaining search.
+    ToggleHighlighted,
     /// Add another occurrence of a staged reference with its own details.
     Repeat {
         occurrence: u64,

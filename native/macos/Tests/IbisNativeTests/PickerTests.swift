@@ -1030,6 +1030,8 @@ final class PickerTests: XCTestCase {
         try await eventually { mode.selection == second.id && mode.preview?.sample != nil }
         XCTAssertNotEqual(mode.preview?.citation?.text, firstCitation)
         XCTAssertTrue(search.hasFocus)
+        store.searchInput("chicag")
+        try await eventually { mode.menu?.preferredSelection == second.id && mode.selection == second.id }
         try send("\u{f700}", key: UInt16(kVK_UpArrow), to: panel)
         try await eventually { mode.selection == first.id && mode.preview?.citation?.text == firstCitation }
         XCTAssertEqual(store.query, "north")

@@ -118,7 +118,7 @@ struct PickerCitationShelf: View {
         .frame(width: scale.iconWidth, height: ceil(citationFont.ascender - citationFont.descender))
         .accessibilityHidden(true)
         .anchor(.citationQuote)
-        .onDrag { store.citationDrag?.provider() ?? NSItemProvider() }
+        .onDrag { store.citationDrag() }
     }
 }
 

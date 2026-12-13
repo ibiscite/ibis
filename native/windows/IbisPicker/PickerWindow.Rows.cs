@@ -16,27 +16,71 @@ public sealed partial class PickerWindow
     private void ConfigureRows()
     {
         TrackFlyout(rowMenu);
-        Results.CanDragItems = true;
-        Results.DragItemsStarting += (_, args) =>
+        CitationPreviewButton.CanDrag = true;
+        CitationPreviewButton.DragStarting += (_, args) => StartCitationDrag(args, null);
+    }
+
+    private void StartCitationDrag(DragStartingEventArgs args, ItemRef? item)
+    {
+        if (engine is null || closing.IsCancellationRequested || running || Practicing || palette is not null
+            || opening || shownState is not { } state || (item is null && state.Screen.Preview is null))
         {
-            if (args.Items.FirstOrDefault() is PickerResult { Toggles: true } result)
+            args.Cancel = true;
+            return;
+        }
+        long source = libraryRevision;
+        long input = inputRevision;
+        var request = new PickerDragRequest(state.Revision, item);
+        var deferral = args.GetDeferral();
+        bool Current() => IsCurrent(source, input) && AppWindow.IsVisible && shownState?.Revision == state.Revision;
+        Enqueue(async client =>
+        {
+            try
             {
-                args.Data.SetText(result.Row.Cite);
+                if (!Current())
+                {
+                    args.Cancel = true;
+                    return;
+                }
+                var payload = await client.DragAsync(request, closing.Token);
+                if (!Current())
+                {
+                    args.Cancel = true;
+                    return;
+                }
+                args.Data.SetText(payload.Text);
+                if (payload.Html is { } html)
+                    args.Data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+                if (payload.Rtf is { } rtf)
+                    args.Data.SetRtf(rtf);
                 args.Data.RequestedOperation = DataPackageOperation.Copy;
             }
-            else
+            catch (PickerRequestException)
+            {
                 args.Cancel = true;
-        };
-        CitationPreviewButton.CanDrag = true;
-        CitationPreviewButton.DragStarting += (_, args) =>
-        {
-            args.Data.SetText(Preview.Text);
-            args.Data.RequestedOperation = DataPackageOperation.Copy;
-        };
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                args.Cancel = true;
+                throw;
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        });
     }
 
     private void TrackRowMenu(ListViewItem container)
     {
+        container.CanDrag = true;
+        container.DragStarting += (_, args) =>
+        {
+            if (container.Content is PickerResult { Toggles: true } result)
+                StartCitationDrag(args, result.Row.Id);
+            else
+                args.Cancel = true;
+        };
         container.ContextRequested += (_, args) =>
         {
             args.Handled = true;

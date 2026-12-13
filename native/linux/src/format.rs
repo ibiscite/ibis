@@ -370,9 +370,7 @@ impl Selector {
     fn clear_menu(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
         self.menu_loaded.set(false);
-        if self.selected.take().is_some() {
-            self.find.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
-        }
+        self.find.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
         self.previewed.take();
         self.read_preview.take();
         self.remember_label.take();
@@ -397,6 +395,7 @@ impl Selector {
         if let Some(why) = self.page.child_by_name("why") {
             self.page.remove(&why);
         }
+        self.selected.take();
         self.clear_menu();
         if let Some(toggled) = self.toggled.borrow().as_ref() {
             toggled(false, &query);
@@ -526,6 +525,7 @@ impl Selector {
                 PickerFormatMenuRequest {
                     query: self.find.text().to_string(),
                     revision: self.revision.get(),
+                    selection: self.selected.borrow().clone(),
                 },
             )
         })
@@ -551,25 +551,21 @@ impl Selector {
         }
         self.remember_label.replace(menu.remember_label);
         self.read_preview.replace(Some(Box::new(preview)));
-        let mut preferred = None;
-        let mut first = None;
         for group in menu.groups {
             self.choices.append(&heading(&group.label));
             for entry in group.formats {
-                first.get_or_insert_with(|| entry.id.clone());
-                if request.query.is_empty() && self.format.borrow().as_deref() == Some(&entry.id) {
-                    preferred = Some(entry.id.clone());
-                }
                 let (line, option) = self.option(&entry);
                 self.choices.append(&line);
                 self.options.borrow_mut().push((option, entry));
             }
         }
-        let selected = preferred.or(first);
+        let selected = menu.preferred_selection;
         self.no_matches.set_visible(selected.is_none());
         self.reset_preview();
         if let Some(id) = selected {
             self.highlight(&id);
+        } else {
+            self.selected.take();
         }
     }
 
@@ -957,6 +953,7 @@ mod tests {
                     can_remember: false,
                 }],
             }],
+            preferred_selection: Some("pandoc".to_owned()),
             remembered_format: None,
             remember_label: None,
             projects: Vec::new(),
@@ -1001,6 +998,7 @@ mod tests {
         let (empty_generation, empty) = selector.menu_request().unwrap();
         let mut menu = groups();
         menu.groups.clear();
+        menu.preferred_selection = None;
         selector.show_menu(empty_generation, &empty, menu, || {});
         assert!(selector.no_matches.is_visible());
         assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview-unavailable"));
@@ -1042,10 +1040,9 @@ mod tests {
             project: None,
             requires_bibliography: false,
         }));
-        for remember in [false, true] {
-            selector.popup();
-            let (generation, request) = selector.menu_request().unwrap();
+        let accepting_menu = |preferred_selection| {
             let mut menu = groups();
+            menu.preferred_selection = preferred_selection;
             menu.remember_label = Some(crate::word("picker-format-remember-app"));
             menu.groups[0].formats.push(PickerFormatOption {
                 id: "apa".into(),
@@ -1053,8 +1050,18 @@ mod tests {
                 pinned: false,
                 can_remember: true,
             });
-            selector.show_menu(generation, &request, menu, || {});
+            menu
+        };
+        for remember in [false, true] {
+            selector.popup();
+            let (generation, request) = selector.menu_request().unwrap();
+            selector.show_menu(generation, &request, accepting_menu(Some("pandoc".into())), || {});
             assert!(selector.move_choice(gtk::gdk::Key::Down));
+            selector.find.set_text("a");
+            selector.search_changed();
+            let (generation, request) = selector.menu_request().unwrap();
+            assert_eq!(request.selection.as_deref(), Some("apa"));
+            selector.show_menu(generation, &request, accepting_menu(request.selection.clone()), || {});
             selector.preview_format("pandoc");
             assert_eq!(selector.preview_request().unwrap().1.id, "pandoc");
             assert!(selector.remember.is_sensitive());

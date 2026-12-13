@@ -144,12 +144,9 @@ public sealed partial class PickerWindow
     {
         if (!formatOpen || changingFormat || shownState is not { FormatScope: not null } state)
             return;
-        var request = new PickerFormatMenuRequest(Search.Text, state.Revision);
-        if (formatMenuRequest == request)
+        if (formatMenuRequest is { } previous && previous.Query == Search.Text && previous.Revision == state.Revision)
             return;
-
-        if (formatMenuRequest is { } previous && previous.Query != request.Query)
-            formatHighlight = null;
+        var request = new PickerFormatMenuRequest(Search.Text, state.Revision, formatHighlight);
         formatMenuRequest = request;
         ClearFormatPreview();
         FormatOptions.IsEnabled = FormatOnce.IsEnabled = FormatRemember.IsEnabled = false;
@@ -192,13 +189,10 @@ public sealed partial class PickerWindow
             AutomationProperties.SetAutomationId(empty, "FormatNoMatches");
             formatList.Items.Add(empty);
         }
-        if (Search.Text.Length == 0)
-            formatHighlight ??= state.Format;
+        formatHighlight = menu.PreferredSelection;
         var highlight = FormatRows
             .FirstOrDefault(row => row.Tag is PickerFormatOption option && option.Id == formatHighlight);
-        if (highlight is null)
-            MoveFormat(0);
-        else
+        if (highlight is not null)
         {
             formatList.SelectedItem = highlight;
             formatList.ScrollIntoView(highlight);
@@ -276,14 +270,16 @@ public sealed partial class PickerWindow
         return true;
     }
 
-    /// <summary>Move the highlight to the next format, skipping headings; 0 picks the first.</summary>
+    /// <summary>Move the highlight to the next format, skipping headings.</summary>
     private void MoveFormat(int step)
     {
         var rows = FormatRows.ToList();
         if (rows.Count == 0)
             return;
         int here = formatList.SelectedItem is ListViewItem selected ? rows.IndexOf(selected) : -1;
-        int next = step == 0 || here < 0 ? 0 : Math.Clamp(here + step, 0, rows.Count - 1);
+        if (here < 0)
+            return;
+        int next = Math.Clamp(here + step, 0, rows.Count - 1);
         formatList.SelectedItem = rows[next];
         formatList.ScrollIntoView(rows[next]);
     }

@@ -217,7 +217,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         DeliverBibliography if mac => &["Command+Return"],
         ReopenLast if mac => &["Command+e"],
         ReopenLast => &["Control+e"],
-        RowMenu if !mac => &["Shift+F10"],
+        RowMenu => &["Shift+F10"],
         Format if mac => &["Shift+Command+f"],
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
@@ -260,7 +260,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
         | WordRestyle | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography
         | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen
-        | ResetPosition | VerifyCitations | ReferenceList | RowMenu => &[],
+        | ResetPosition | VerifyCitations | ReferenceList => &[],
     }
 }
 

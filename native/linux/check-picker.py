@@ -399,6 +399,9 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     key("Down")
     wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
          "Down did not preview unbracketed Pandoc with focus in Search")
+    key("BackSpace")
+    wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
+         "broadening the filter did not retain the highlighted unbracketed Pandoc")
     key("Up")
     wait(lambda: focused() and showing(frame, pandoc), "Up did not return to Pandoc with focus in Search")
     key("ctrl+a")

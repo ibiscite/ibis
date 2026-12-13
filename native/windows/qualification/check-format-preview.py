@@ -241,6 +241,8 @@ def exercise(app, environment, module, driver, pictures):
         press(0x28)
         preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
                        "References", query=SCENARIO["formatQuery"], shots=False)
+        preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
+                       "References", query="chicag", shots=False)
         press(check.ENTER)  # Enter uses the highlighted format once.
 
         def applied_edition():

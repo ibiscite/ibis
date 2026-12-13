@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 import XCTest
 @testable import IbisNative
 
@@ -44,14 +45,21 @@ final class LibraryEvidenceTests: XCTestCase {
         try await eventually { picker.settled && picker.screen?.preview?.text.contains("p. 2") == true }
         XCTAssertEqual(picker.query, "Invented Atlas")
         XCTAssertEqual(picker.state?.query, picker.query)
-        let drag = try XCTUnwrap(picker.citationDrag)
+        let drag = picker.citationDrag()
+        let textData: Data = try await withCheckedThrowingContinuation { continuation in
+            drag.loadDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier) { data, error in
+                if let data { continuation.resume(returning: data) }
+                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+            }
+        }
+        let text = String(decoding: textData, as: UTF8.self)
         // A plain citation drags as plain text, as Enter pastes it (#2788).
-        XCTAssertNil(drag.html)
-        XCTAssertNil(drag.rtf)
+        XCTAssertFalse(drag.hasItemConformingToTypeIdentifier(UTType.html.identifier))
+        XCTAssertFalse(drag.hasItemConformingToTypeIdentifier(UTType.rtf.identifier))
         reader.cite()
         try await eventually { delivery != nil && !picker.isDelivering }
-        XCTAssertEqual(delivery?.text, drag.text)
-        XCTAssertEqual(delivery?.html, drag.html)
-        XCTAssertEqual(delivery?.rtf, drag.rtf)
+        XCTAssertEqual(delivery?.text, text)
+        XCTAssertNil(delivery?.html)
+        XCTAssertNil(delivery?.rtf)
     }
 }

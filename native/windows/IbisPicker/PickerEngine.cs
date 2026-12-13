@@ -133,6 +133,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerPeek> PeekAsync(PickerPeekRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerPeek, request, cancellation);
 
+    public Task<PickerDragResult> DragAsync(PickerDragRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerDrag, request, cancellation);
+
     public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerForms, request, cancellation);
 

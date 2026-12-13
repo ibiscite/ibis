@@ -71,7 +71,7 @@ extension PickerStore {
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
-        case .toggle: if let highlight { toggle(highlight) }
+        case .toggle: toggleHighlighted()
         case .page: edit(highlight.flatMap { isAdded($0) ? $0 : nil })
         case .citationDetails: openCitationDetails()
         case .peek:
@@ -246,12 +246,12 @@ extension PickerStore {
     }
 
     private func openRowMenu() {
-        guard !inPalette, !practicing, let item = highlight else { return }
+        guard !inPalette, !practicing, let item = screen?.rowMenuTarget else { return }
         let menu = NSMenu()
         for action in referenceMenu(for: item) {
             menu.addItem(PickerMenuItem(action.label, perform: action.perform))
         }
-        panel?.popUp(menu, at: anchors[.selectedRow])
+        panel?.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
         restoreSearchFocus()
     }
 

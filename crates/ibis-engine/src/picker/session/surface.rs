@@ -1,5 +1,6 @@
 use ibis_core::contract::{
-    picker::{PickerEscapeStep, PickerStayRule},
+    ItemRef,
+    picker::{PickerEntry, PickerEscapeStep, PickerShelf, PickerStayRule},
     settings::PickerSize,
 };
 
@@ -20,6 +21,24 @@ pub(in crate::picker) struct Surface {
 }
 
 impl Surface {
+    pub fn shelf(commands: bool, practice: bool, entries: &[PickerEntry]) -> Option<PickerShelf> {
+        if commands || practice {
+            return None;
+        }
+        match entries {
+            [] => None,
+            [entry] => Some(PickerShelf::Edit {
+                item: entry.row.id.clone(),
+                occurrence: entry.occurrence,
+            }),
+            _ => Some(PickerShelf::References {}),
+        }
+    }
+
+    pub fn peek_target(available: bool, reference: Option<&ItemRef>) -> Option<ItemRef> {
+        available.then_some(reference).flatten().cloned()
+    }
+
     pub fn project(&self, size: PickerSize) -> (Vec<PickerEscapeStep>, Vec<PickerStayRule>, bool, PickerSize) {
         (
             ESCAPE.into(),

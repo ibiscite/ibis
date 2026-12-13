@@ -8,6 +8,7 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest,
+    PickerDragRequest, PickerDragResult,
     PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest,
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
     PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
@@ -221,6 +222,10 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
+    pub fn drag(&mut self, request: &PickerDragRequest) -> io::Result<PickerDragResult> {
+        self.call::<shell_methods::Drag>(request)
+    }
+
     pub fn settings_detail(&mut self, request: &SettingsDetailRequest) -> io::Result<SettingsDetailResult> {
         self.call::<shell_methods::SettingsDetail>(request)
     }

@@ -33,11 +33,11 @@ use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEffect,
+    PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerDragRequest, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
     PickerPeekRequest, PickerPracticeRequest, PickerRowMenu, PickerSection, PickerSectionKind, PickerState,
-    PickerStatusKind, PickerStayRule,
+    PickerShelf, PickerStatusKind, PickerStayRule,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1064,6 +1064,37 @@ enum Input {
 }
 
 impl Input {
+    fn keep_on_search(&self) -> bool {
+        matches!(
+            self,
+            Self::Open(_)
+                | Self::Reload
+                | Self::LibraryChanged(_)
+                | Self::ReadSettings
+                | Self::ReadAiAdditions
+                | Self::UseFormat(_)
+                | Self::ChangeFormat(_)
+                | Self::ChooseLibrary(_)
+                | Self::CreateLibrary(_)
+                | Self::ChooseZotero
+                | Self::RestoreNightly
+                | Self::Discover
+                | Self::Edit(_)
+                | Self::Command(PickerActionId::KeepOpen)
+                | Self::SetPreference(..)
+                | Self::ChooseWritingPlaces(_)
+                | Self::UseRecommended(_)
+                | Self::SetUnpaywallEmail(_)
+                | Self::SetKey(..)
+                | Self::OpenSettingsFile
+                | Self::ResetSettings
+                | Self::ClearHistory
+                | Self::UndoReset(_)
+                | Self::PauseAi(_)
+                | Self::NoticeShown(..)
+        )
+    }
+
     fn is_ordinary_return(&self) -> bool {
         matches!(
             self,
@@ -1074,6 +1105,21 @@ impl Input {
             }
         )
     }
+}
+
+fn queue_search(pending: &mut VecDeque<Input>, query: String) {
+    // A retained edit must see the search and navigation that came before it.
+    // Only navigation after the last retained turn is superseded by this search.
+    let boundary = pending.iter().rposition(Input::keep_on_search);
+    let mut index = 0;
+    pending.retain(|input| {
+        let keep = input.keep_on_search()
+            || (boundary.is_some_and(|end| index < end)
+                && matches!(input, Input::Search(_) | Input::Move(_) | Input::Highlight(_)));
+        index += 1;
+        keep
+    });
+    pending.push_back(Input::Search(query));
 }
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
@@ -1118,9 +1164,12 @@ struct Picker {
     details_open: RefCell<Option<gtk::Widget>>,
     /// The open citation lists its references, so the list follows each change.
     references_shown: Cell<bool>,
+    shelf: RefCell<Option<PickerShelf>>,
     /// Peek shares the results area and leaves keyboard focus in Search.
     peek_pane: gtk::ScrolledWindow,
     peek: RefCell<Option<ItemRef>>,
+    peek_enabled: Cell<bool>,
+    peek_target: RefCell<Option<ItemRef>>,
     /// The state revision Peek last asked the engine about.
     peek_revision: Cell<Option<u64>>,
     /// The part of the Peek card the engine fills: the citation and its entry.
@@ -1649,8 +1698,11 @@ impl Picker {
             shelf_after: notice_line.clone().upcast(),
             details_open: RefCell::default(),
             references_shown: Cell::new(false),
+            shelf: RefCell::default(),
             peek_pane,
             peek: RefCell::default(),
+            peek_enabled: Cell::new(false),
+            peek_target: RefCell::default(),
             peek_revision: Cell::new(None),
             peek_section: RefCell::default(),
             revision: Cell::new(0),
@@ -2122,7 +2174,7 @@ impl Picker {
             }
         ));
 
-        // Drag the citation into any app: from the preview strip, or from the highlighted row it shows.
+        // Drag the whole shelf or one result row.
         for (widget, row_only) in [
             (self.details_button.upcast_ref::<gtk::Widget>(), false),
             (self.results.upcast_ref(), true),
@@ -2134,17 +2186,13 @@ impl Picker {
                 #[upgrade_or]
                 None,
                 move |_, _, y| {
-                    if row_only {
+                    let item = if row_only {
                         let row = picker.results.row_at_y(y as i32)?;
-                        let item = picker.row_id(&row)?;
-                        if picker.highlighted.borrow().as_ref() != Some(&item) {
-                            return None;
-                        }
-                    }
-                    // A citation still being formatted is not the highlighted row's yet.
-                    let text = picker.preview.text();
-                    (!text.is_empty() && !picker.preview_pending.get())
-                        .then(|| gdk::ContentProvider::for_value(&text.to_value()))
+                        Some(picker.row_id(&row)?)
+                    } else {
+                        None
+                    };
+                    picker.drag_content(item)
                 }
             ));
             widget.add_controller(drag);
@@ -2233,14 +2281,6 @@ impl Picker {
                 // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.
                 // Any other key, such as the number itself, ends the wait.
                 picker.hold_numbers(modifiers.is_empty() && matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R));
-                if !picker.practice.get()
-                    && modifiers == gdk::ModifierType::SHIFT_MASK
-                    && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
-                {
-                    held_submit.set(Some(code));
-                    picker.enqueue(Input::Edit(PickerIntent::Add));
-                    return glib::Propagation::Stop;
-                }
                 // The engine says when Tab adds (typed search, highlight, no palette or practice);
                 // the field's own text is checked live. Otherwise Tab moves to the next control.
                 if !picker.search.text().trim().is_empty()
@@ -2838,37 +2878,8 @@ impl Picker {
         self.preview.set_text("");
         self.details_button.set_visible(false);
         self.copy.set_sensitive(false);
-        self.pending.borrow_mut().retain(|input| {
-            matches!(
-                input,
-                Input::Open(_)
-                    | Input::Reload
-                    | Input::LibraryChanged(_)
-                    | Input::ReadSettings
-                    | Input::ReadAiAdditions
-                    | Input::UseFormat(_)
-                    | Input::ChangeFormat(_)
-                    | Input::ChooseLibrary(_)
-                    | Input::CreateLibrary(_)
-                    | Input::ChooseZotero
-                    | Input::RestoreNightly
-                    | Input::Discover
-                    | Input::Edit(_)
-                    | Input::Command(PickerActionId::KeepOpen)
-                    | Input::SetPreference(..)
-                    | Input::ChooseWritingPlaces(_)
-                    | Input::UseRecommended(_)
-                    | Input::SetUnpaywallEmail(_)
-                    | Input::SetKey(..)
-                    | Input::OpenSettingsFile
-                    | Input::ResetSettings
-                    | Input::ClearHistory
-                    | Input::UndoReset(_)
-                    | Input::PauseAi(_)
-                    | Input::NoticeShown(..)
-            )
-        });
-        self.enqueue(Input::Search(self.search.text().to_string()));
+        queue_search(&mut self.pending.borrow_mut(), self.search.text().to_string());
+        self.next();
     }
 
     fn toggle_commands(self: &Rc<Self>, mouse: bool) {
@@ -2877,7 +2888,6 @@ impl Picker {
         }
         self.format.dismiss();
         self.close_details();
-        self.close_peek();
         self.search.grab_focus_without_selecting();
         self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
         let intent = if self.palette.borrow().is_some() {
@@ -2891,6 +2901,35 @@ impl Picker {
     fn enqueue(self: &Rc<Self>, input: Input) {
         self.pending.borrow_mut().push_back(input);
         self.next();
+    }
+
+    fn drag_content(self: &Rc<Self>, item: Option<ItemRef>) -> Option<gdk::ContentProvider> {
+        if self.practice.get()
+            || self.palette.borrow().is_some()
+            || self.editor.get().is_some()
+            || !self.pending.borrow().is_empty()
+            || (item.is_none() && self.ticket.borrow().is_none())
+        {
+            return None;
+        }
+        // DragSource needs the available types during prepare. Use the current
+        // connection only when it is between turns.
+        let mut stream = self.stream.take()?;
+        let result = stream.drag(&PickerDragRequest { revision: self.revision.get(), item });
+        match result {
+            Ok(payload) => {
+                self.stream.set(Some(stream));
+                Some(citation_content(&payload.text, payload.html.as_deref(), payload.rtf.as_deref()))
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                self.stream.set(Some(stream));
+                None
+            }
+            Err(_) => {
+                self.connection_lost(false);
+                None
+            }
+        }
     }
 
     fn queue_format_read(self: &Rc<Self>, input: Input) {
@@ -3061,12 +3100,6 @@ impl Picker {
                                 .push_front(Input::EditReference(entry.row.id.clone(), entry.occurrence));
                         }
                         continue;
-                    }
-                    PickerActionId::Toggle => {
-                        let Some(item) = self.highlighted.borrow().clone() else {
-                            continue;
-                        };
-                        Turn::Edit(PickerIntent::Toggle { item })
                     }
                     PickerActionId::Undo => Turn::Edit(PickerIntent::Undo),
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
@@ -3669,7 +3702,8 @@ impl Picker {
                             .borrow_mut()
                             .retain(|input| !matches!(input, Input::Submit { previewed: true, .. }));
                     }
-                    if sets_query && current && picker.format.reference_query() != state.query {
+                    let later_search = picker.pending.borrow().iter().any(|input| matches!(input, Input::Search(_)));
+                    if sets_query && current && !later_search && picker.format.reference_query() != state.query {
                         picker.format.dismiss();
                         picker.applying_query.set(true);
                         picker.search.set_text(&state.query);
@@ -3789,7 +3823,8 @@ impl Picker {
                 }
                 Ok(Reply::Peek(request, result)) => {
                     let current = picker.revision.get() == request.revision
-                        && picker.peek.borrow().as_ref() == Some(&request.item);
+                        && picker.peek.borrow().as_ref() == Some(&request.item)
+                        && picker.peek_target.borrow().as_ref() == Some(&request.item);
                     if current && result.pending {
                         // The citation is still rendering: ask again for the same revision.
                         let item = request.item.clone();
@@ -3918,7 +3953,7 @@ impl Picker {
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
         self.ordering.set(
             action(&state.screen, PickerActionId::KeepOrder)
-                .filter(|action| action.enabled)
+                .filter(|action| action.enabled || (action.id == PickerActionId::Toggle && !palette))
                 .map(|_| state.keep_order),
         );
         if let Some(on) = self.ordering.get() {
@@ -4064,6 +4099,8 @@ impl Picker {
             );
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
+        self.shelf.replace(state.screen.shelf.take());
+        self.peek_target.replace(state.screen.peek_target.take());
         let previous = self.entries.replace(state.citation);
         if self.references_shown.get() && previous != *self.entries.borrow() {
             let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
@@ -4138,10 +4175,7 @@ impl Picker {
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
-        // Peek follows the highlight, as Quick Look follows the selection.
-        if palette {
-            self.close_peek();
-        } else if self.peek.borrow().is_some() {
+        if self.peek_enabled.get() {
             self.show_peek();
         }
         self.accept_row_input.set(true);
@@ -4392,8 +4426,8 @@ impl Picker {
                 if picker.results.selected_row().as_ref() == Some(&view) {
                     picker.toggle_peek();
                 } else {
+                    picker.peek_enabled.set(true);
                     picker.results.select_row(Some(&view));
-                    picker.show_peek();
                 }
             }
         ));
@@ -4911,8 +4945,15 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear
+            Page | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear
             | SortDateAdded | ReferenceList => self.enqueue(Input::Command(command)),
+            Toggle => {
+                if self.palette.borrow().is_none() && !self.practice.get() {
+                    self.enqueue(Input::Edit(PickerIntent::ToggleHighlighted));
+                    self.search.grab_focus_without_selecting();
+                    self.search.select_region(0, -1);
+                }
+            }
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -5288,12 +5329,18 @@ impl Picker {
     }
 
     fn toggle_peek(self: &Rc<Self>) {
-        if !self.close_peek() {
+        if !self.close_peek() && self.peek_target.borrow().is_some() {
+            self.peek_enabled.set(true);
             self.show_peek();
         }
     }
 
     fn close_peek(&self) -> bool {
+        self.peek_enabled.set(false);
+        self.hide_peek()
+    }
+
+    fn hide_peek(&self) -> bool {
         if self.peek.take().is_none() {
             return false;
         }
@@ -5306,21 +5353,17 @@ impl Picker {
     }
 
     fn show_peek(self: &Rc<Self>) {
-        if self.practice.get()
-            || self.palette.borrow().is_some()
-            || self.format.is_open()
-            || self.details_open.borrow().is_some()
-        {
+        if self.format.is_open() || self.details_open.borrow().is_some() {
+            self.hide_peek();
             return;
         }
-        let rows = self.rows.borrow();
-        let Some(row) = self
-            .results
-            .selected_row()
-            .and_then(|view| rows.get(view.index() as usize))
-        else {
-            drop(rows);
-            self.close_peek();
+        let row = self.peek_target.borrow().as_ref().and_then(|item| {
+            self.rows.borrow().iter().find(|row| &row.id == item).cloned().or_else(|| {
+                self.entries.borrow().iter().find(|entry| &entry.row.id == item).map(|entry| entry.row.clone())
+            })
+        });
+        let Some(row) = row else {
+            self.hide_peek();
             return;
         };
         if self.peek.borrow().as_ref() == Some(&row.id) {
@@ -5328,7 +5371,11 @@ impl Picker {
             if self.peek_revision.get() != Some(self.revision.get()) {
                 self.peek_revision.set(Some(self.revision.get()));
                 let id = row.id.clone();
-                drop(rows);
+                if let Some(section) = self.peek_section.borrow().as_ref() {
+                    while let Some(child) = section.first_child() {
+                        section.remove(&child);
+                    }
+                }
                 self.enqueue(Input::Peek(id));
             }
             return;
@@ -5374,7 +5421,6 @@ impl Picker {
         card.append(&section);
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
-        drop(rows);
         self.peek_section.replace(Some(section));
         self.peek_revision.set(Some(self.revision.get()));
         self.peek.replace(Some(id.clone()));
@@ -5436,14 +5482,11 @@ impl Picker {
         if self.close_details() {
             return;
         }
-        let single = {
-            let entries = self.entries.borrow();
-            (entries.len() == 1 && !entries[0].added).then(|| (entries[0].row.id.clone(), entries[0].occurrence))
-        };
-        if let Some((item, occurrence)) = single {
-            self.enqueue(Input::EditReference(item, occurrence));
-        } else {
-            self.show_references(0);
+        let shelf = self.shelf.borrow().clone();
+        match shelf {
+            Some(PickerShelf::Edit { item, occurrence }) => self.enqueue(Input::EditReference(item, occurrence)),
+            Some(PickerShelf::References {}) => self.show_references(0),
+            None => {}
         }
     }
 
@@ -5577,6 +5620,33 @@ impl Picker {
                 }
             ),
         );
+        if let Some(occurrence) = entry.occurrence.filter(|_| entries.len() == 1) {
+            let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+            if let Some(label) = self.repeat_reference.borrow().as_deref() {
+                let repeat = gtk::Button::with_label(label);
+                repeat.connect_clicked(glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |_| {
+                        picker.close_details();
+                        picker.enqueue(Input::Edit(PickerIntent::Repeat { occurrence }));
+                    }
+                ));
+                actions.append(&repeat);
+            }
+            let item = entry.row.id.clone();
+            let remove = gtk::Button::with_label(&word("key-remove-from-citation"));
+            remove.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| {
+                    picker.close_details();
+                    picker.enqueue(Input::Edit(PickerIntent::Remove { item: item.clone(), occurrence: Some(occurrence) }));
+                }
+            ));
+            actions.append(&remove);
+            editor.append(&actions);
+        }
         self.open_details(&editor);
         locator.grab_focus();
         locator.set_position(-1);

@@ -152,8 +152,17 @@ public sealed partial class PickerWindow
         // The shelf is a disclosure: a second click folds the citation away again.
         if (CloseDetails())
             return;
-        if (!InputPending && !Practicing && shownState is { Citation.Length: > 0 } state)
-            ShowReferences(state);
+        if (InputPending || shownState is not { } state)
+            return;
+        switch (state.Screen.Shelf)
+        {
+            case PickerShelfEdit edit:
+                EditDetails(edit.Item, edit.Occurrence);
+                break;
+            case PickerShelfReferences:
+                ShowReferences(state);
+                break;
+        }
     }
 
     private void ShowCitationMenu()
@@ -173,7 +182,14 @@ public sealed partial class PickerWindow
             return;
         }
         var entries = state.Citation;
-        int? focused = (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag as int?;
+        int? focused = null;
+        if ((Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag
+            is ValueTuple<int, ItemRef, ulong?> selection)
+        {
+            int index = Array.FindIndex(entries, entry => entry.Row.Id == selection.Item2 &&
+                entry.Occurrence == selection.Item3);
+            focused = index >= 0 ? index : selection.Item1;
+        }
         var list = new StackPanel { Spacing = DesignTokens.GapTight };
         for (int index = 0; index < entries.Length; index++)
         {
@@ -210,7 +226,7 @@ public sealed partial class PickerWindow
             line.Children.Add(text);
             var row = new Button
             {
-                Content = line, ContextFlyout = menu, Tag = index,
+                Content = line, ContextFlyout = menu, Tag = (index, item, entry.Occurrence),
                 Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -228,7 +244,7 @@ public sealed partial class PickerWindow
                 {
                     Content = new FontIcon { Glyph = "\uE738", FontSize = 14 },
                     Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0, Tag = index,
+                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0, Tag = (index, item, entry.Occurrence),
                 };
                 string label = SettingsDeclaration.Text("remove");
                 AutomationProperties.SetName(remove, $"{label} {title}");
@@ -281,15 +297,27 @@ public sealed partial class PickerWindow
             bool provisional = occurrence is null && shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
             SubmitAct(new PickerIntentDetails(details, id, Occurrence: occurrence), clearSearch: provisional);
         }, () => CloseDetails());
-        if (state.Citation.Length == 1 && occurrence is { } added && state.Screen.RepeatReference is { } label)
+        if (state.Citation.Length == 1 && occurrence is { } added)
         {
-            var repeat = new Button { Content = label };
-            repeat.Click += (_, _) =>
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+            if (state.Screen.RepeatReference is { } label)
+            {
+                var repeat = new Button { Content = label };
+                repeat.Click += (_, _) =>
+                {
+                    CloseDetails();
+                    SubmitAct(new PickerIntentRepeat(added));
+                };
+                actions.Children.Add(repeat);
+            }
+            var remove = new Button { Content = SettingsDeclaration.Text("remove") };
+            remove.Click += (_, _) =>
             {
                 CloseDetails();
-                SubmitAct(new PickerIntentRepeat(added));
+                SubmitAct(new PickerIntentRemove(id, Occurrence: added));
             };
-            editor.Content.Children.Add(repeat);
+            actions.Children.Add(remove);
+            editor.Content.Children.Add(actions);
         }
         editor.Content.PreviewKeyDown += (_, args) =>
         {

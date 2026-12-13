@@ -836,11 +836,13 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(single.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 12)");
     let item = &single.citation[0].row.id;
     let original = single.citation[0].occurrence.unwrap();
+    assert_eq!(single.screen.shelf, Some(PickerShelf::Edit { item: item.clone(), occurrence: Some(original) }));
     let pair = add("rivera");
     let rivera = pair.citation[1].occurrence.unwrap();
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
     let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
     let later = repeated.citation[2].occurrence.unwrap();
+    assert_eq!(repeated.screen.shelf, Some(PickerShelf::References {}));
     assert_ne!(original, later);
     assert_eq!(repeated.citation[2].row.id, *item);
     assert_eq!(repeated.citation[2].details, PickerDetails::default());
@@ -884,6 +886,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     }
     let reorder = |occurrence, step| json!({"intent":"reorder","item":item,"occurrence":occurrence,"step":step});
     let moved = act(&mut picker, &engine, reorder(later, -1));
+    assert_eq!(moved.screen.shelf, Some(PickerShelf::References {}));
     assert_eq!(ids(&moved), [original, later, rivera]);
     assert_eq!(
         moved.screen.preview.unwrap().text,
@@ -906,6 +909,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(stale.citation[0].note.as_deref(), Some("p. 47"));
     act(&mut picker, &engine, page(later, "48"));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.screen.shelf, Some(PickerShelf::References {}));
     assert_eq!(ids(&restored), [later, rivera, original]);
     assert_eq!(
         restored.screen.preview.unwrap().text,
@@ -1120,11 +1124,57 @@ fn why_format_offers_a_one_time_choice_and_a_guarded_default_without_a_destinati
 }
 
 #[test]
+fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "chicago-notes-bibliography");
+    let first = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let vale = first.highlight.unwrap();
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let second = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let fen = second.highlight.unwrap();
+    let current = act(&mut picker, &engine, json!({"intent":"add"}));
+    let read = |revision, item| picker.drag(&engine, PickerDragRequest { revision, item });
+
+    let row = read(current.revision, Some(fen.clone())).unwrap();
+    assert!(row.text.contains("Invented Bridges"), "{}", row.text);
+    assert!(!row.text.contains("Vale"));
+    assert!(row.html.as_deref().is_some_and(|html| html.contains("<i>")));
+    assert!(row.rtf.as_deref().is_some_and(|rtf| rtf.contains("\\i")));
+    let row = read(current.revision, Some(vale)).unwrap();
+    assert!(row.text.contains("Vale") && row.text.contains("12"), "{}", row.text);
+    assert!(!row.text.contains("Fen"));
+
+    let shelf = read(current.revision, None).unwrap();
+    let preview = current.screen.preview.unwrap();
+    assert!(shelf.text.contains("Vale") && shelf.text.contains("Fen"), "{}", shelf.text);
+    assert_eq!(shelf.text, preview.text);
+    assert_eq!(shelf.html, preview.html);
+    assert_eq!(shelf.rtf, preview.rtf);
+    assert!(engine.citations().prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash).is_ok());
+    assert!(read(second.revision, Some(fen)).is_err());
+    assert!(read(second.revision, None).is_err());
+}
+
+#[test]
+fn plain_drag_uses_only_plain_text() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    for item in [state.highlight, None] {
+        let payload = picker.drag(&engine, PickerDragRequest { revision: state.revision, item }).unwrap();
+        assert_eq!(payload.text, "(Vale, 2024, p. 12)");
+        assert!(payload.html.is_none() && payload.rtf.is_none());
+    }
+}
+
+#[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
     let item = state.highlight.unwrap();
+    assert_eq!(state.screen.peek_target.as_ref(), Some(&item));
+    assert_eq!(state.screen.shelf, Some(PickerShelf::Edit { item: item.clone(), occurrence: None }));
     let request = |revision| PickerPeekRequest {
         item: item.clone(),
         revision,
@@ -1166,6 +1216,15 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let peek = show(&mut picker, sharing.revision).unwrap();
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
     assert!(peek.entry.is_some());
+
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert_ne!(commands.highlight.as_ref(), Some(&item));
+    assert_eq!(commands.screen.peek_target.as_ref(), Some(&item));
+    assert!(commands.screen.shelf.is_none());
+    assert!(picker.peek(&engine, request(sharing.revision)).is_err());
+    let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    assert_eq!(closed.screen.peek_target.as_ref(), Some(&item));
+    assert!(picker.peek(&engine, request(commands.revision)).is_err());
 }
 
 #[test]

@@ -253,7 +253,10 @@ impl PickerSession {
         let bibdesk = self.bibdesk_rows();
         let online = self.offered_online(engine);
         let mut menus: Vec<PickerRowMenu> = Vec::new();
-        let rows = sections.iter().flat_map(|section| &section.rows).filter_map(|row| {
+        let selected_on_shelf = self.reference_target()
+            .filter(|item| !self.visible_result(item))
+            .and_then(|item| self.added().find(|(row, _)| &row.id == item).map(|(row, _)| row));
+        let rows = sections.iter().flat_map(|section| &section.rows).chain(selected_on_shelf).filter_map(|row| {
             let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));
             let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
                 return None;

@@ -2238,7 +2238,19 @@ fn shell_replies_are_captured_for_the_shells() {
             .flat_map(|group| group["formats"].as_array().unwrap())
             .any(|format| format["id"] == "chicago-author-date" && format["pinned"] == true)
     );
+    assert_eq!(reply(&menu)["result"]["preferred_selection"], "chicago-author-date");
     transcripts.push(("picker-format-menu", menu));
+    for (query, selection, preferred) in [
+        ("chicago", "chicago-notes-bibliography", Some("chicago-notes-bibliography")),
+        ("chicago", "ieee", Some("chicago-author-date")),
+        ("zzqxvnoformat", "chicago-author-date", None),
+    ] {
+        let filtered = engine.call(
+            "picker/format-menu",
+            json!({"query":query,"revision":revision,"selection":selection}),
+        );
+        assert_eq!(filtered["preferred_selection"], json!(preferred), "{query}: {filtered:?}");
+    }
     let alternate = shell_turn(
         engine,
         "picker/format-preview",
@@ -2280,6 +2292,7 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"query":"","revision":state["revision"]}),
     );
     let menu = reply(&ranked_menu);
+    assert_eq!(menu["result"]["preferred_selection"], other);
     let groups = menu["result"]["groups"].as_array().unwrap();
     let ids = |group: usize| {
         groups[group]["formats"]

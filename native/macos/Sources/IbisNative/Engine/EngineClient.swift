@@ -338,23 +338,30 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerPeekMethod.self, request)
     }
 
+    /// Drag startup needs the offered types at once. Call only for a settled picker.
+    func drag(_ request: PickerDragRequest) throws -> PickerDragResult {
+        try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
+    }
+
     /// Only the session that showed the PDF knows its key.
     func pdfPlace(_ request: PickerPdfPlaceRequest) async throws -> PickerPdfPlace {
         try await readShown(PickerPdfPlaceMethod.self, request)
     }
 
     private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
-        try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
-            do {
-                return try self.exchange(method, request, on: socket)
-            } catch let error as Rejected {
-                throw error
-            } catch {
-                self.socket = nil
-                self.lastConnectionError = Diagnostics.connectionCode(error)
-                throw error
-            }
+        try await onQueue { try self.exchangeShown(method, request) }
+    }
+
+    private func exchangeShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) throws -> M.Reply {
+        guard let socket, !restoredSession else { throw LinkError.changed }
+        do {
+            return try exchange(method, request, on: socket)
+        } catch let error as Rejected {
+            throw error
+        } catch {
+            self.socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
+            throw error
         }
     }
 
