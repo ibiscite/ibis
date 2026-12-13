@@ -19,6 +19,9 @@ enum ReviewState: String, CaseIterable {
     case refusedPaste = "refused-paste"
     case permission = "permission"
     case settingsGeneral = "settings-general"
+    case settingsCiting = "settings-citing"
+    case settingsShortcuts = "settings-shortcuts"
+    case settingsAi = "settings-ai"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
     case settingsGeneralLarger = "settings-general-larger"
@@ -46,7 +49,6 @@ enum ReviewState: String, CaseIterable {
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
-    case settingsPermissions = "settings-permissions"
     case settingsAbout = "settings-about"
     case settingsAboutLinks = "settings-about-links"
     case home
@@ -246,11 +248,12 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft,
-             .settingsObsidian: .citing
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .general
+        case .settingsCiting, .settingsObsidian: .citing
+        case .settingsShortcuts: .shortcuts
+        case .settingsAi: .ai
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         case .settingsUpdates, .settingsUpdatesReady: .general
-        case .settingsPermissions: .ai
         case .settingsAbout, .settingsAboutLinks: .about
         default: nil
         }
@@ -401,7 +404,7 @@ enum ReviewState: String, CaseIterable {
             _ = await readyWindows { receipt.isVisible ? [receipt] : [] }
             // The beaks are marks, not words; Vision can join one to the bracket beside it.
             for mark in NoticeHUD.shared.reviewMarks.values {
-                let region = mark.insetBy(dx: -MacLayout.columnGap, dy: -MacLayout.spacing)
+                let region = mark.insetBy(dx: -DesignTokens.gapGroup, dy: -DesignTokens.gapRelated)
                 reportContrastRegion("symbol", region, in: receipt, capture: captureFrame(of: [receipt]))
             }
             if let area = area(of: [receipt]) { report(area) }
@@ -533,7 +536,7 @@ enum ReviewState: String, CaseIterable {
                 return true
             }
             if let shown {
-                let area = shown.insetBy(dx: -24, dy: -24)
+                let area = shown.insetBy(dx: -DesignTokens.gapPage, dy: -DesignTokens.gapPage)
                 report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
             }
             return
@@ -566,11 +569,11 @@ enum ReviewState: String, CaseIterable {
                 reportContrastRegion("default-button", button, in: window, capture: window.frame)
             }
             if let check = welcome.reviewAnchors[.welcomeSelection] {
-                reportContrastRegion("symbol", check.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing), in: window, capture: window.frame)
+                reportContrastRegion("symbol", check.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight), in: window, capture: window.frame)
             }
             // An app's own icon is a picture, not words, whatever letters it draws.
             if let icon = welcome.reviewAnchors[.welcomeAppIcon] {
-                reportContrastRegion("symbol", icon.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing),
+                reportContrastRegion("symbol", icon.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight),
                                      in: window, capture: window.frame)
             }
             reportFieldRegions(in: window, capture: window.frame)
@@ -905,7 +908,7 @@ enum ReviewState: String, CaseIterable {
             }
             if let peek = window as? PeekPanel {
                 for case let (.sidebarIcon, beak) in peek.reviewAnchors {
-                    let mark = beak.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing)
+                    let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
                     reportContrastRegion("symbol", mark, in: peek, capture: frame)
                 }
             }
@@ -964,8 +967,8 @@ enum ReviewState: String, CaseIterable {
             return view
         }
         let stack = NSStackView(views: views)
-        stack.spacing = MacLayout.columnGap
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: MacLayout.inset, bottom: 0, right: MacLayout.inset)
+        stack.spacing = DesignTokens.gapGroup
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: DesignTokens.gapSection, bottom: 0, right: DesignTokens.gapSection)
         let bar = NSVisualEffectView()
         bar.material = .menu
         bar.blendingMode = .behindWindow
@@ -992,7 +995,7 @@ enum ReviewState: String, CaseIterable {
         return window
     }
     /// The margin a rect shot keeps around what it shows.
-    private static let capturePadding: CGFloat = 24
+    private static let capturePadding = DesignTokens.gapPage
     private static var guide: PermissionGuide?
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
@@ -1063,7 +1066,7 @@ enum ReviewState: String, CaseIterable {
                 reportContrastRegion("symbol", region.insetBy(dx: -2, dy: -2), in: panel, capture: frame)
             case .citationQuote:
                 // Vision's box can extend into the padding around the beak.
-                let mark = region.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing)
+                let mark = region.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
                 reportContrastRegion("symbol", mark, in: panel, capture: frame)
             default: break
             }
@@ -1578,7 +1581,7 @@ enum ReviewState: String, CaseIterable {
             .compactMap { captureWindow.standardWindowButton($0) }
             .reduce(CGRect.null) { $0.union($1.convert($1.bounds, to: nil)) }
         if !trafficLights.isNull {
-            let rect = trafficLights.insetBy(dx: -MacLayout.spacing, dy: -MacLayout.spacing)
+            let rect = trafficLights.insetBy(dx: -DesignTokens.gapRelated, dy: -DesignTokens.gapRelated)
             reportContrastRegion("symbol", CGRect(x: rect.minX, y: captureWindow.frame.height - rect.maxY,
                                                    width: rect.width, height: rect.height),
                                  in: captureWindow, capture: captureWindow.frame)

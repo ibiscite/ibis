@@ -14,6 +14,8 @@ internal static class LayoutTokens
     internal const int PickerHeader = 56;
     internal const int PickerRow = 52;
     internal const int PickerCompactRow = 44;
+    internal const int PickerMinVisibleRows = 3;
+    internal const int PickerListHeading = 28;
     internal const int PickerRowTarget = 36;
     internal const int PickerPreviewOneLine = 36;
     internal const int PickerPreviewTwoLines = 52;

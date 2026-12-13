@@ -27,25 +27,17 @@
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
                             SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
-        <NavigationView.PaneFooter>
-            <StackPanel x:Name="PaneFooterContent" Margin="16,8,16,12">
-                <HyperlinkButton x:Name="AboutButton" Padding="0,2" Click="ShowAbout" />
-                <TextBlock x:Name="Version" TextWrapping="Wrap" Visibility="Collapsed"
-                           IsTextSelectionEnabled="True"
-                           Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </NavigationView.PaneFooter>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" Margin="24,16,24,12" MaxWidth="600" HorizontalAlignment="Left"
+            <TextBlock x:Name="PageTitle" AutomationProperties.AutomationId="PageTitle"
+                       Margin="{StaticResource SettingsHeadingInset}" MaxWidth="600" HorizontalAlignment="Left"
                        Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
-            <InfoBar x:Name="Status" Grid.Row="1" Margin="24,0,24,8" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
+            <InfoBar x:Name="Status" Grid.Row="1" Margin="{StaticResource SettingsStatusInset}" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
                      AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="Layout" Grid.Row="2"
                           HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" />

@@ -722,6 +722,7 @@ enum PickerWord {
     case settingsPermissionReview
     case settingsPermissionScreenOpen
     case settingsPermissionWords
+    case settingsPermissionsAccess
     case settingsPickerAppearance
     case settingsPickerBehaviour
     case settingsPickerCompact
@@ -1727,6 +1728,7 @@ enum PickerWords {
             .settingsPermissionReview: "راجع الوصول",
             .settingsPermissionScreenOpen: "افتح إعدادات تسجيل الشاشة",
             .settingsPermissionWords: "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
+            .settingsPermissionsAccess: "الوصول",
             .settingsPickerAppearance: "المظهر",
             .settingsPickerBehaviour: "السلوك",
             .settingsPickerCompact: "مضغوط",
@@ -2668,6 +2670,7 @@ enum PickerWords {
             .settingsPermissionReview: "Review Access",
             .settingsPermissionScreenOpen: "Open Screen Recording Settings",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
+            .settingsPermissionsAccess: "Access",
             .settingsPickerAppearance: "Appearance",
             .settingsPickerBehaviour: "Behaviour",
             .settingsPickerCompact: "Compact",
@@ -3609,6 +3612,7 @@ enum PickerWords {
             .settingsPermissionReview: "Revisar acceso",
             .settingsPermissionScreenOpen: "Abrir ajustes de grabación de pantalla",
             .settingsPermissionWords: "permiso accesibilidad privacidad seguridad permitir acceso",
+            .settingsPermissionsAccess: "Acceso",
             .settingsPickerAppearance: "Aspecto",
             .settingsPickerBehaviour: "Comportamiento",
             .settingsPickerCompact: "Compacto",
@@ -4550,6 +4554,7 @@ enum PickerWords {
             .settingsPermissionReview: "アクセス権を確認",
             .settingsPermissionScreenOpen: "「画面収録とシステムオーディオ録音」設定を開く",
             .settingsPermissionWords: "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
+            .settingsPermissionsAccess: "アクセス",
             .settingsPickerAppearance: "外観",
             .settingsPickerBehaviour: "動作",
             .settingsPickerCompact: "コンパクト",
@@ -5491,6 +5496,7 @@ enum PickerWords {
             .settingsPermissionReview: "检查权限",
             .settingsPermissionScreenOpen: "打开屏幕录制设置",
             .settingsPermissionWords: "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
+            .settingsPermissionsAccess: "访问权限",
             .settingsPickerAppearance: "外观",
             .settingsPickerBehaviour: "行为",
             .settingsPickerCompact: "紧凑",

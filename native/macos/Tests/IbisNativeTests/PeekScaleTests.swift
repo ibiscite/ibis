@@ -94,7 +94,7 @@ final class PeekScaleTests: XCTestCase {
 
         func checkFrame(size: TextSize) async throws {
             let expectedPickerWidth = min(CGFloat(LayoutTokens.pickerMacWidth),
-                                          PickerPlacement.openingLimit(in: visible, inset: MacLayout.inset).width)
+                                          PickerPlacement.openingLimit(in: visible, inset: DesignTokens.gapSection).width)
             let expectedPeekWidth = min(PickerScale(size).popoverWidth, visible.width)
             try await eventually(details: "Picker and Peek keep their widths at \(size)",
                                  observed: "Picker \(panel.frame), Peek \(peek.frame)") {

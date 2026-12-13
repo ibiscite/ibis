@@ -5,6 +5,7 @@
 //! A `.bib` library gets Tidy File and Check Library in Cited: each change shows in Review Changes
 //! first, and an Undo row stays until the next change or the window closes.
 use crate::engine::{Process, Stream};
+use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -163,7 +164,7 @@ fn button(text: &str, accent: bool) -> gtk::Button {
 }
 
 fn buttons() -> gtk::Box {
-    gtk::Box::new(gtk::Orientation::Horizontal, 8)
+    gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED)
 }
 
 /// The file name without its extension.
@@ -213,11 +214,11 @@ impl IbisWindow {
         let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
         let job_status = gtk::Label::builder().xalign(0.0).hexpand(true).css_classes(["dim-label"]).build();
         let cancel = gtk::Button::new();
-        let busy_bar = gtk::Box::builder().spacing(12).visible(false).build();
+        let busy_bar = gtk::Box::builder().spacing(design::GAP_GROUP).visible(false).build();
         busy_bar.append(&gtk::Spinner::builder().spinning(true).build());
         busy_bar.append(&job_status);
         busy_bar.append(&cancel);
-        let page = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(18).build();
+        let page = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(design::GAP_SECTION).build();
         let home = Rc::new(Home {
             window,
             sidebar,
@@ -340,11 +341,11 @@ impl Home {
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(24)
-            .margin_bottom(24)
-            .margin_start(24)
-            .margin_end(24)
+            .spacing(design::GAP_SECTION)
+            .margin_top(design::GAP_PAGE)
+            .margin_bottom(design::GAP_PAGE)
+            .margin_start(design::GAP_PAGE)
+            .margin_end(design::GAP_PAGE)
             .build();
         body.append(&self.busy_bar);
         body.append(&self.page);
@@ -502,7 +503,7 @@ impl Home {
                 Ok(model) => {
                     home.sidebar.remove_all();
                     for row in &model.sections {
-                        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                        let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                         line.append(&gtk::Image::from_icon_name(icon(row.section)));
                         line.append(&gtk::Label::builder().label(&row.title).xalign(0.0).build());
                         let item = gtk::ListBoxRow::builder().child(&line).build();
@@ -1354,7 +1355,7 @@ impl Home {
         }
         let choose = button(&words.choose_document, false);
         choose.set_halign(gtk::Align::Start);
-        choose.set_margin_top(6);
+        choose.set_margin_top(design::GAP_RELATED);
         self.on_click(&choose, |home| home.choose_document());
         documents.add(&choose);
         self.page.append(&documents);
@@ -1405,7 +1406,7 @@ impl Home {
         line.append(&paste);
         self.page.append(&line);
         if self.paste_open.get() {
-            let holder = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
+            let holder = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(design::GAP_GROUP).build();
             holder.append(&dim(&words.reference_input));
             self.input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
             holder.append(&framed(&self.input, 72));
@@ -1482,7 +1483,7 @@ impl Home {
             let tools = adw::WrapBox::builder()
                 .child_spacing(6)
                 .line_spacing(6)
-                .margin_top(12)
+                .margin_top(design::GAP_GROUP)
                 .build();
             let tidy = gtk::Button::builder()
                 .label(&words.tidy_file)

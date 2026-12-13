@@ -26,7 +26,7 @@ struct PickerAdditionView: View {
                         .padding(scale.tightSpacing)
                 }
                 // Leave the provenance heading and its result together below the card.
-                .frame(height: MacLayout.codePreviewHeight - 2 * MacLayout.spacing)
+                .frame(height: MacLayout.codePreviewHeight - 2 * DesignTokens.gapRelated)
                 // Concentric with the card around it.
                 .background(Color(nsColor: .textBackgroundColor),
                             in: scale.innerCardShape)

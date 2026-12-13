@@ -51,7 +51,7 @@ private struct ObsidianVaultRow: View {
 
     var body: some View {
         LabeledContent {
-            HStack(spacing: MacLayout.tightSpacing) {
+            HStack(spacing: DesignTokens.gapTight) {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else if vault.installed && !vault.current {

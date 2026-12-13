@@ -63,7 +63,7 @@ struct SettingsRoot: View {
                             .keyboardShortcut("z", modifiers: .command)
                         Spacer()
                     }
-                    .padding(MacLayout.columnGap)
+                    .padding(DesignTokens.gapGroup)
                     .accessibilityElement(children: .contain)
                     // The receipt waits while the pointer is on it, as docs/patterns.md asks on every system.
                     .onHover { model.holdUndo($0) }
@@ -121,10 +121,10 @@ struct SettingsRoot: View {
 
     private var sidebar: some View {
         let selection = Binding<SidebarRow?> {
-            searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane.root)
+            searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane)
         } set: { value in
             switch value {
-            case .pane(let pane): if model.pane.root != pane { model.choose(pane) }
+            case .pane(let pane): if model.pane != pane { model.choose(pane) }
             case .match(let id): model.highlighted = id
             case nil: break
             }
@@ -134,6 +134,9 @@ struct SettingsRoot: View {
                 Section {
                     ForEach(SettingsPane.allCases.filter { $0.parent == nil && $0 != .about }, id: \.self) { pane in
                         sidebarLabel(pane)
+                        ForEach(SettingsPane.allCases.filter { $0.parent == pane }, id: \.self) { child in
+                            sidebarLabel(child)
+                        }
                     }
                 }
                 Section {
@@ -179,7 +182,7 @@ struct SettingsRoot: View {
 
     private func matchRow(_ match: SettingsMatch) -> some View {
         Button { model.reveal(match) } label: {
-            VStack(alignment: .leading, spacing: MacLayout.hairline) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(match.title).lineLimit(2)
                 // A setting on a page inside the pane names that page.
                 if match.pane != match.pane.root {
@@ -203,7 +206,8 @@ struct SettingsRoot: View {
             SettingsSidebarIcon(pane: pane)
                 .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
         }
-        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane.root == pane)
+        .padding(.leading, pane.parent == nil ? 0 : DesignTokens.gapSection)
+        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
         .tag(SidebarRow.pane(pane))
     }
 
@@ -364,7 +368,7 @@ private struct SettingsPaneView: View {
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                             libraries: libraries, fixLibrary: fixLibrary, focus: $focused)
                 .frame(minHeight: MacLayout.settingsRowHeight)
-                .padding(.leading, follows(row, in: rows) ? MacLayout.settingsDependentIndent : 0)
+                .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
                 .background {
                     if let landing {
@@ -571,7 +575,6 @@ struct SettingsRowView: View {
                         .modifier(revealFocus(activate: pick))
                 } label: { label }
             } else if button != nil || row.binding == .native(key: .aiPermission)
-                || row.binding == .native(key: .onlinePermission) || row.binding == .native(key: .editorPermission)
                 || row.id == .backupFolder {
                 let open = { model.details.append(target) }
                 // A row that sums up a page shows the engine's state word, as Windows and GNOME do.
@@ -648,7 +651,7 @@ struct SettingsRowView: View {
     /// The row's control with its reset arrow just before it, so the label keeps its place.
     private func resettable(activate: (() -> Void)? = nil, @ViewBuilder _ control: () -> some View) -> some View {
         LabeledContent {
-            HStack(spacing: MacLayout.tightSpacing) {
+            HStack(spacing: DesignTokens.gapTight) {
                 if let resetToDefault { SettingsResetButton(action: resetToDefault) }
                 control().labelsHidden().modifier(revealFocus(activate: activate))
             }
@@ -703,7 +706,7 @@ struct SettingsRowView: View {
     private func recorderRow(restore: (() -> Void)?, note: String?,
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
-            HStack(spacing: MacLayout.spacing) {
+            HStack(spacing: DesignTokens.gapRelated) {
                 if let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
@@ -745,24 +748,10 @@ struct SettingsRowView: View {
     }
 
     @ViewBuilder private func status(_ state: SettingsStatusState) -> some View {
-        if model.pane == .permissions, row.binding == .native(key: .pasteAccess), state.action?.id != .allowPaste {
-            SettingsDisclosure(action: {
-                model.choose(.citing)
-                model.revealed = SettingsReveal(row: .pasteAccess)
-            }) {
-                Text(title).macTextStyle(.body)
-                Label(SettingsDeclaration.text(state.text),
-                      systemImage: model.pasteGranted ? "checkmark.circle" : "lock.circle")
-                    .macTextStyle(.subheadline)
-                    .foregroundStyle(.primary)
-            }
-            .focused(focus, equals: row.id)
-        } else {
-            let systemPermission = row.binding == .native(key: .pasteAccess) || row.binding == .native(key: .screenReading)
-            SettingsStatusLine(title: title, state: state, focus: revealFocus(),
-                               symbol: systemPermission ? (state.id == "allowed" ? "checkmark.circle" : "lock.circle") : nil,
-                               perform: perform)
-        }
+        let systemPermission = row.binding == .native(key: .pasteAccess) || row.binding == .native(key: .screenReading)
+        SettingsStatusLine(title: title, state: state, focus: revealFocus(),
+                           symbol: systemPermission ? (state.id == "allowed" ? "checkmark.circle" : "lock.circle") : nil,
+                           perform: perform)
     }
 
     private func perform(_ action: SettingsAction) {
@@ -770,6 +759,8 @@ struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
+        case .copyDiagnostics:
+            model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
         case .resetSettings: confirmingReset = true
         case .repairIbis: model.maintain(.repair)
         case .removeIbis: model.maintain(.uninstall)
@@ -796,7 +787,7 @@ struct SettingsRowView: View {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
         case .chooseDefaultFormat, .chooseDefaultKeyFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
-             .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
+             .importSettings, .exportSettings, .installCli, .copyVersion, .pauseAi,
              .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
              .openPicker: break
         }
@@ -874,7 +865,7 @@ private struct SettingsUpdatesRow: View {
         switch row.control {
         case .toggle:
             LabeledContent {
-                HStack(spacing: MacLayout.tightSpacing) {
+                HStack(spacing: DesignTokens.gapTight) {
                     if !updates.automatic { SettingsResetButton { updates.automatic = true } }
                     Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
                         .focused(focus, equals: row.id)
@@ -882,14 +873,22 @@ private struct SettingsUpdatesRow: View {
             } label: {
                 label
             }
-        case let .choice(_, options, _):
+        case let .choice(_, options, style):
             LabeledContent {
-                Picker(title, selection: $updates.channel) {
+                let picker = Picker(title, selection: $updates.channel) {
                     ForEach(options, id: \.id) { option in
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Group {
+                    switch style {
+                    case .segmented: picker.pickerStyle(.segmented).fixedSize()
+                    case .menu: picker.pickerStyle(.menu)
+                    case .swatches, .thumbnails, .samples:
+                        SettingsLookPicker(options: options, selection: $updates.channel, style: style)
+                    }
+                }
+                .labelsHidden()
                 .focused(focus, equals: row.id)
             } label: {
                 label
@@ -935,8 +934,8 @@ struct SettingsSidebarIcon: View {
             .imageScale(.small)
             .fontWeight(.semibold)
             .foregroundStyle(.white)
-            .frame(width: MacLayout.sidebarIcon, height: MacLayout.sidebarIcon)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: MacLayout.sidebarIconCorner, style: .continuous))
+            .frame(width: DesignTokens.iconLead, height: DesignTokens.iconLead)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: DesignTokens.radiusSmall, style: .continuous))
             .accessibilityHidden(true)
     }
 

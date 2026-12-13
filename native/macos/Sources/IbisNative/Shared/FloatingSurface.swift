@@ -20,7 +20,7 @@ final class FloatingSurface: NSVisualEffectView {
         // leaves square corners of blur and shadow around a borderless panel.
         maskImage = Self.mask
         wantsLayer = true
-        layer?.cornerRadius = MacLayout.corner
+        layer?.cornerRadius = DesignTokens.radiusWindow
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         content.autoresizingMask = [.width, .minYMargin]
@@ -32,7 +32,7 @@ final class FloatingSurface: NSVisualEffectView {
 
     /// The surface's continuous rounded rectangle, stretched between its corners.
     private static let mask: NSImage = {
-        let radius = MacLayout.corner
+        let radius = DesignTokens.radiusWindow
         // A continuous corner's curve reaches about 1.53 radii along each edge.
         let cap = (radius * 1.53).rounded(.up)
         let side = 2 * cap + 1
@@ -86,6 +86,6 @@ final class FloatingSurface: NSVisualEffectView {
 extension View {
     /// The in-window preview of the same floating surface.
     func floatingSurface() -> some View {
-        background(.regularMaterial, in: RoundedRectangle(cornerRadius: MacLayout.corner, style: .continuous))
+        background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.radiusWindow, style: .continuous))
     }
 }

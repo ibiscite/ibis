@@ -27,7 +27,7 @@ struct PickerKeycap: View {
             .accessibilityHidden(true)
     }
 
-    private var cap: RoundedRectangle { .rect(cornerRadius: scale.keyCorner, style: .continuous) }
+    private var cap: RoundedRectangle { .rect(cornerRadius: DesignTokens.radiusSmall, style: .continuous) }
 }
 
 extension View {

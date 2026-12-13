@@ -7,7 +7,7 @@
 /* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
 .ibis-mark, .ibis-search > image.left, .ibis-quote { color: #C23A1C; }
 /* The query is the headline: larger text and mark (sizes in icons.rs), no field box (the entry is .flat). */
-.ibis-search > image.left { -gtk-icon-size: 24px; margin-right: var(--ibis-gap-tight); }
+.ibis-search > image.left { -gtk-icon-size: var(--ibis-icon-lead); margin-right: var(--ibis-gap-tight); }
 
 .ibis-header > windowhandle > box { padding-left: var(--ibis-gap-section); padding-right: var(--ibis-gap-related); }
 /* The search owns the keyboard from the moment the picker opens; its caret is the focus mark, so no ring. */
@@ -15,7 +15,7 @@
 /* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
 .ibis-shelf { margin: var(--ibis-gap-related) var(--ibis-gap-group); padding: var(--ibis-gap-related) var(--ibis-gap-group); }
 .ibis-shelf label { font-weight: normal; }
-.ibis-count { border-radius: 999px; min-width: 22px; min-height: 22px; padding: 0 var(--ibis-gap-related); font-weight: 600;
+.ibis-count { border-radius: 999px; min-width: var(--ibis-gap-page); min-height: var(--ibis-gap-page); padding: 0 var(--ibis-gap-related); font-weight: 600;
   background: alpha(currentColor, 0.1); }
 
 /* Results: flat, rows rounded like the sidebar, the highlight an accent tint (blue on stock GNOME). */
@@ -40,13 +40,13 @@ button.ibis-format-selected {
 .ibis-keycap {
   padding: 0 var(--ibis-gap-related);
   border-radius: var(--ibis-radius-small);
-  font-size: 12px;
+  font-size: var(--ibis-byline-text);
   background-color: var(--window-bg-color);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
 }
 
 /* Menu rows drawn as GTK draws a menu: regular weight, the key dim and plain. */
-.ibis-menu-item { font-weight: normal; min-height: 32px; padding: 0 var(--ibis-gap-group); }
+.ibis-menu-item { font-weight: normal; min-height: var(--ibis-target); padding: 0 var(--ibis-gap-group); }
 .ibis-menu-heading { margin: var(--ibis-gap-group) var(--ibis-gap-group) var(--ibis-gap-related); }
 .ibis-menu-heading:first-child { margin-top: var(--ibis-gap-related); }
 checkbutton.ibis-menu-item { padding: 0 var(--ibis-gap-related); border-radius: var(--ibis-radius-small); }
@@ -60,10 +60,10 @@ window.ibis-text-smaller { font-size: 85%; }
 window.ibis-text-larger { font-size: 150%; }
 
 /* Welcome: the header's page dots, the first citation's numbered steps, the practice page. */
-.ibis-dot { min-width: 6px; min-height: 6px; border-radius: 999px; background-color: alpha(currentColor, .25); }
+.ibis-dot { min-width: var(--ibis-gap-tight); min-height: var(--ibis-gap-tight); border-radius: 999px; background-color: alpha(currentColor, .25); }
 .ibis-dot.ibis-dot-done { background-color: alpha(@accent_bg_color, .55); }
-.ibis-dot.ibis-dot-current { min-width: 16px; background-color: @accent_bg_color; transition: min-width 200ms ease-out; }
-.ibis-step { min-width: 22px; min-height: 22px; border-radius: 999px; font-weight: bold; font-size: 0.85em;
+.ibis-dot.ibis-dot-current { min-width: var(--ibis-gap-section); background-color: @accent_bg_color; transition: min-width 200ms ease-out; }
+.ibis-step { min-width: var(--ibis-gap-page); min-height: var(--ibis-gap-page); border-radius: 999px; font-weight: bold; font-size: 0.85em;
   background-color: alpha(currentColor, .1); transition: background-color 200ms ease-out; }
 .ibis-step.ibis-step-done { background-color: @success_bg_color; color: @success_fg_color;
   animation: ibis-pop 300ms ease-out; }
@@ -82,7 +82,7 @@ window.ibis-text-larger { font-size: 150%; }
 
 /* Welcome's Recommended pill beside Use Zotero, as on the Mac. */
 .ibis-recommended {
-  padding: 1px var(--ibis-gap-related);
+  padding: 0 var(--ibis-gap-related);
   border-radius: 999px;
   background-color: alpha(@accent_bg_color, 0.15);
   color: @accent_color;

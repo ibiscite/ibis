@@ -259,12 +259,15 @@ struct PickerCitationDetails: View {
     }
 }
 
-/// Back, Copy and the delivery, in the footer's one bordered style.
+/// Back and the available delivery actions, with Return's action prominent.
 struct PickerCitationDetailsFooter: View {
     @ObservedObject var store: PickerStore
     @Environment(\.pickerLayout) private var scale
 
     var body: some View {
+        let delivers = store.screen?.enterAction == .deliver
+        let copies = store.optionHeld || store.screen?.deliveryPlan.action == .copy
+        let canDeliver = store.canRun(store.optionHeld ? .copy : .deliver)
         HStack(spacing: scale.spacing) {
             // Back to the search, where the next reference joins this citation.
             Button {
@@ -275,17 +278,20 @@ struct PickerCitationDetailsFooter: View {
             }
             .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
             Spacer(minLength: 0)
-            Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
-                .disabled(!store.canRun(.copy))
-                .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
-            if store.screen?.enterAction == .deliver, store.screen?.deliveryPlan.action == .paste {
+            if !delivers || !copies {
+                Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
+                    .disabled(!store.canRun(.copy))
+                    .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
+            }
+            if delivers {
                 ViewThatFits(in: .horizontal) {
                     Button(store.deliveryTitle) { store.deliver() }
                     Button(store.deliveryShortTitle) { store.deliver() }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!store.canRun(.deliver))
-                .anchor(.systemButton, if: store.canRun(.deliver) && ReviewState.requested != nil)
+                .disabled(!canDeliver)
+                .anchor(.systemButton, if: canDeliver && ReviewState.requested != nil)
+                .anchor(.recoveryAction("Details Copy"), if: copies && ReviewState.requested != nil)
             }
         }
         .buttonStyle(.bordered)

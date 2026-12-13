@@ -15,7 +15,14 @@ spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).wit
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
-SUPPORTED = {"empty", "results", "chosen", "citation-details", "no-matches", "settings-general", "welcome"}
+SETTINGS_PAGES = {
+    "settings-general": "General",
+    "settings-citing": "Citing",
+    "settings-shortcuts": "Shortcuts",
+    "settings-ai": "AI Apps",
+    "settings-about": "About",
+}
+SUPPORTED = {"empty", "results", "chosen", "citation-details", "no-matches", "welcome", *SETTINGS_PAGES}
 DOCUMENT_TITLE = "Ibis Review Document"
 
 
@@ -140,10 +147,16 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     press(check.SHIFT, check.TAB)
                     press(check.ENTER)
                     sleep(1)
-                if identifier == "settings-general":
+                if page := SETTINGS_PAGES.get(identifier):
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")
-                    wait(process, lambda: read(window, settingsPage="General").get("settings"), "General settings")
+
+                    def settings_page():
+                        if driver.foreground() != window or driver.owner(window) != process.pid:
+                            raise check.Refused("Settings left the foreground before page selection")
+                        return read(window, settingsPage=page).get("settings")
+
+                    wait(process, settings_page, f"{page} settings")
 
             picture = output / theme / f"{identifier}.png"
             # A window can lose the foreground while its page loads; bring it back to capture it.

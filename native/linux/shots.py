@@ -33,9 +33,17 @@ HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
+SETTINGS_LIBRARIES = {"id": "settings-libraries", "library": "ready"}
+SETTINGS_PAGES = {
+    "settings-general": "settings-general",
+    "settings-libraries": "settings-libraries",
+    "settings-citing": "settings-citing",
+    "settings-ai": "settings-ai-apps",
+    "settings-about": "settings-about-title",
+}
 SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
-SETTINGS_PICKER = {"id": "settings-picker", "library": "ready"}
+SETTINGS_APPEARANCE = {"id": "settings-appearance", "library": "ready"}
 SETTINGS_OBSIDIAN = {"id": "settings-obsidian", "library": "ready"}
 SETTINGS_LIBREOFFICE = {"id": "settings-libreoffice", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
@@ -350,9 +358,9 @@ def press_button(settings, label):
     action.doAction(next((i for i in range(action.nActions) if action.getName(i) == "click"), 0))
 
 
-def check_picker_page(settings, window, out, appearance):
+def check_appearance(settings, window, out, appearance):
     """Two or three choices sit side by side, and a press saves one."""
-    open_settings_page(settings, check.say("settings-citing"))
+    open_settings_page(settings, check.say("settings-general"))
     ibis_accent = check.say("settings-accent-ibis")
 
     def toggle():
@@ -377,7 +385,7 @@ def check_picker_page(settings, window, out, appearance):
                                       or found.getState().contains(pyatspi.STATE_PRESSED))
     check.output("xdotool", "windowactivate", "--sync", window)
     settle()
-    picture(window, out, appearance, SETTINGS_PICKER["id"])
+    picture(window, out, appearance, SETTINGS_APPEARANCE["id"])
     button = check.wait(toggle, "The accent choices were absent")
     assert not chosen(), "The Ibis accent was chosen before anyone chose it"
     actions = button.queryAction()
@@ -510,33 +518,18 @@ def check_citation_history(settings, cited, window, out, appearance):
     assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
-    # A Privacy row that sums up a page shows its state and opens that page.
+
+def check_online_grant(settings):
+    """Libraries shows the offline default with the engine's grant description."""
     online = check.say("settings-online-actions")
-    row = next((node for node in check.walk(settings)
-                if check.plain(node.name) == online and node.getState().contains(pyatspi.STATE_SHOWING)), None)
-    while row is not None and row.getRole() != pyatspi.ROLE_LIST_ITEM:
-        row = row.parent
-    assert row is not None, "Online actions had no row"
-    assert any(check.plain(node.name) == check.say("settings-state-off") for node in check.walk(row)), \
-        "Online actions did not say Off"
-    # GTK gives an activatable row no accessible action, so press it with the pointer, as a person does.
-    pause = check.say("settings-pause-ai")
-
-    def opened():
-        return not any(check.plain(node.name) == pause and node.getState().contains(pyatspi.STATE_SHOWING)
-                       for node in check.walk(settings))
-
-    for _ in range(3):
-        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        check.output("xdotool", "windowactivate", "--sync", window)
-        settle()
-        check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                     str(box.y + box.height // 2), "click", "1")
-        settle()
-        if opened():
-            break
-    assert opened(), "Online actions did not open its page"
-    print("Online actions said Off and opened its page.")
+    grant = check.say("settings-permission-online-line")
+    check.wait(lambda: check.showing(settings, grant), "Online actions had no grant description")
+    switch = check.wait(lambda: next((node for node in check.walk(settings)
+                                      if check.plain(node.name) == online
+                                      and node.getRoleName() in ("switch", "toggle button", "check box")
+                                      and node.getState().contains(pyatspi.STATE_SHOWING)), None),
+                        "Online actions had no accessible switch")
+    assert not switch.getState().contains(pyatspi.STATE_CHECKED), "Online actions was not off"
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
@@ -591,9 +584,8 @@ def capture(binary, scenario, appearance, out):
         if scenario == HOME_TIDY:
             library = [Path(profile) / "Invented.bib"]
             library[0].write_text(UNTIDY)
-        if scenario == SETTINGS_CITATION_HISTORY:
-            # The shots profile uses the real Online actions default. This
-            # scenario exercises the Privacy summary for an explicit opt-out.
+        if scenario["id"] == "settings-libraries":
+            # The shots profile uses the real Online actions default.
             subprocess.run([binary.with_name("ibis"), "settings", "set", "online_actions", "false"],
                            env=environment, check=True, stdout=subprocess.DEVNULL)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
@@ -694,7 +686,7 @@ def capture(binary, scenario, appearance, out):
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
                     if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
-                                    SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
+                                    SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
@@ -703,8 +695,8 @@ def capture(binary, scenario, appearance, out):
                             check_backup_folder(settings, window, out, appearance)
                         elif scenario == SETTINGS_UPDATES:
                             check_updates(settings, window, out, appearance)
-                        elif scenario == SETTINGS_PICKER:
-                            check_picker_page(settings, window, out, appearance)
+                        elif scenario == SETTINGS_APPEARANCE:
+                            check_appearance(settings, window, out, appearance)
                         elif scenario == SETTINGS_OBSIDIAN:
                             check_obsidian(settings, window, out, appearance, vault)
                         elif scenario == SETTINGS_LIBREOFFICE:
@@ -712,6 +704,13 @@ def capture(binary, scenario, appearance, out):
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
+                    if heading := SETTINGS_PAGES.get(scenario["id"]):
+                        settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
+                                              "Settings was absent from AT-SPI")
+                        open_settings_page(settings, check.say(heading))
+                        settle()
+                        if scenario["id"] == "settings-libraries":
+                            check_online_grant(settings)
                 if scenario["id"] == "welcome":
                     capture_welcome(desktop, window, out, appearance)
                     return
@@ -735,11 +734,13 @@ if __name__ == "__main__":
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
     scenarios = list(REVIEW["scenarios"])
-    scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                      SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN])
+    extra = [HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+             SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE])
+        extra.append(SETTINGS_LIBREOFFICE)
+    included = {scenario["id"] for scenario in scenarios}
+    scenarios.extend(scenario for scenario in extra if scenario["id"] not in included)
+    if args.only:
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

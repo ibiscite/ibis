@@ -50,10 +50,10 @@ public sealed partial class SettingsWindow
 
     private StackPanel DetailContent(SettingsDetailTarget target, bool inline)
     {
-        var view = new StackPanel { Spacing = 4, Padding = inline ? new Thickness(0) : new Thickness(24, 0, 24, 24) };
+        var view = new StackPanel { Spacing = DesignTokens.GapTight, Padding = inline ? new Thickness(0) : new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
         var search = new TextBox { Visibility = Visibility.Collapsed };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var rows = new StackPanel { Spacing = 4 };
+        var rows = new StackPanel { Spacing = DesignTokens.GapTight };
         view.Children.Add(search);
         view.Children.Add(problem);
         view.Children.Add(rows);
@@ -237,7 +237,7 @@ public sealed partial class SettingsWindow
             card.ContextFlyout = menu;
             ToolTipService.SetToolTip(card, key);
         }
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         foreach (var control in row.Controls)
         {
             switch (control)
@@ -290,7 +290,7 @@ public sealed partial class SettingsWindow
     /// with the entry's purpose and the field empties. A secret field is a PasswordBox.
     private static StackPanel Entry(SettingsDetailControlEntry entry, string label, Func<SettingsDetailAction, Task> perform)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = entry.Label, IsEnabled = false };
         AutomationProperties.SetName(button, $"{entry.Label} · {label}");
         Func<string> typed;

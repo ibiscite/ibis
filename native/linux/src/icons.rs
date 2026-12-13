@@ -1,4 +1,5 @@
 //! The application theme and the artwork exported to the desktop tray.
+use crate::layout_tokens::{self as layout, design};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerRowKind};
 use std::{fs, path::PathBuf};
@@ -27,24 +28,27 @@ pub fn register() {
 
 /// Sizes from the shared layout (docs/design/layout.md) that grow with the text size.
 const SCALED: &[(&str, &str, f64)] = &[
-    (".ibis-header", "min-height", 64.0),
-    (".ibis-search", "min-height", 44.0),
-    (".ibis-search", "font-size", 20.0),
-    (".ibis-action-row", "min-height", 48.0),
-    (".ibis-shelf", "min-height", 44.0),
-    (".ibis-results > row", "min-height", 44.0),
-    (".ibis-results.ibis-comfortable > row", "min-height", 52.0),
+    (".ibis-header", "min-height", layout::PICKER_HEADER as f64),
+    (".ibis-search", "min-height", design::SEARCH_HEIGHT as f64),
+    (".ibis-search", "font-size", design::SEARCH_TEXT as f64),
+    (".ibis-action-row", "min-height", layout::PICKER_ACTION_ROW as f64),
+    (".ibis-shelf", "min-height", layout::PICKER_PREVIEW_ONE_LINE as f64),
+    (".ibis-results > row", "min-height", layout::PICKER_COMPACT_ROW as f64),
+    (
+        ".ibis-results.ibis-comfortable > row",
+        "min-height",
+        layout::PICKER_ROW as f64,
+    ),
     (
         ".ibis-results.ibis-commands > row",
         "min-height",
-        crate::layout_tokens::PICKER_PALETTE_ROW as f64,
+        layout::PICKER_PALETTE_ROW as f64,
     ),
-    (".ibis-row-title", "font-size", 14.0),
-    (".ibis-row-byline", "font-size", 13.0),
+    (".ibis-row-title", "font-size", design::ROW_TITLE_TEXT as f64),
+    (".ibis-row-byline", "font-size", design::BYLINE_TEXT as f64),
 ];
 
-/// The window class each text size sets (style.css), with the Mac's 0.85 and 1.5 scales.
-/// Written out because GTK 4.14 reads no CSS variables; later sizes win at equal weight.
+/// Scale the picker roles with the text size set on the window.
 fn scaled_css() -> String {
     let mut css = String::new();
     for (window, scale) in [

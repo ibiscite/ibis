@@ -57,7 +57,7 @@ public sealed partial class PickerWindow
         var image = new Image();
         var errorText = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var scroll = new ScrollViewer { Content = image, MaxHeight = 310, ZoomMode = ZoomMode.Enabled };
-        var body = new StackPanel { Spacing = 8, Children = { chooser, page, errorText, scroll } };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { chooser, page, errorText, scroll } };
         string title = screen!.Action(PickerActionId.QuickLookPdf).Label;
         var dialog = new ContentDialog { Title = title, Content = body };
         AutomationProperties.SetName(chooser, title);
@@ -139,7 +139,7 @@ public sealed partial class PickerWindow
 
     private async Task ShowCitationsAsync(CitationReview review, string text, string? file)
     {
-        var rows = new StackPanel { Spacing = 12 };
+        var rows = new StackPanel { Spacing = DesignTokens.GapGroup };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var dialog = new ContentDialog
         {
@@ -152,8 +152,8 @@ public sealed partial class PickerWindow
         {
             var status = new TextBlock { Text = string.Join(" · ", new[] { row.Label, row.Detail }.Where(s => s.Length > 0)),
                 TextWrapping = TextWrapping.Wrap };
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            rows.Children.Add(new StackPanel { Spacing = 4, Children = {
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+            rows.Children.Add(new StackPanel { Spacing = DesignTokens.GapTight, Children = {
                 new TextBlock { Text = row.Citation, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
                 status, controls } });
             if (row.Fix.Length > 0)

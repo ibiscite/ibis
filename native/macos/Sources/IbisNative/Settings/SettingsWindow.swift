@@ -313,11 +313,6 @@ final class SettingsModel: ObservableObject {
     }
 
     func refreshPasteAccess() {
-        if ReviewState.requested == .settingsPermissions {
-            pasteGranted = false
-            screenGranted = false
-            return
-        }
         pasteGranted = pasteAccess()
         screenGranted = CGPreflightScreenCaptureAccess()
     }

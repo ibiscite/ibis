@@ -8,7 +8,6 @@
             <!-- Cards keep their control beside the text, as in Settings, and sit a little tighter so a page never overflows. -->
             <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
             <x:Double x:Key="SettingsCardWrapNoIconThreshold">0</x:Double>
-            <Thickness x:Key="SettingsCardPadding">14,8,14,8</Thickness>
             <x:Double x:Key="SettingsCardMinHeight">52</x:Double>
             <!-- Brushes set from code come through these styles, so they follow this window's light or dark. -->
             <Style x:Key="WelcomePart" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
@@ -69,8 +68,8 @@
             </Style>
             <Style x:Key="WelcomePill" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource AccentFillColorSelectedTextBackgroundBrush}" />
-                <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Padding" Value="8,1,8,2" />
+                <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
+                <Setter Property="Padding" Value="{StaticResource WelcomeChoiceInset}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="WelcomePillText" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
@@ -78,7 +77,7 @@
             </Style>
             <Style x:Key="WelcomeCheck" TargetType="FontIcon">
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontSize" Value="{StaticResource IconControl}" />
             </Style>
             <Style x:Key="WelcomeLanded" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorSelectedTextBrush}" />
@@ -97,24 +96,24 @@
             </TitleBar.IconSource>
         </TitleBar>
         <!-- The three parts by name, each over one pip per page. -->
-        <StackPanel x:Name="Parts" Grid.Row="1" Orientation="Horizontal" Spacing="32"
-                    HorizontalAlignment="Center" Margin="0,0,0,4" />
+        <StackPanel x:Name="Parts" Grid.Row="1" Orientation="Horizontal" Spacing="{StaticResource GapPage}"
+                    HorizontalAlignment="Center" Margin="{StaticResource GapTightBottomInset}" />
         <!-- One page at a time, two equal columns: what it teaches, then its own rows. Nothing scrolls. -->
-        <Grid Grid.Row="2" Padding="40,8,40,8" ColumnSpacing="36">
+        <Grid Grid.Row="2" Padding="{StaticResource WelcomePageInset}" ColumnSpacing="{StaticResource GapPage}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="10" VerticalAlignment="Center">
-                <ContentControl x:Name="Hero" HorizontalAlignment="Left" IsTabStop="False" Margin="0,0,0,6" />
+            <StackPanel Spacing="{StaticResource GapRelated}" VerticalAlignment="Center">
+                <ContentControl x:Name="Hero" HorizontalAlignment="Left" IsTabStop="False" Margin="{StaticResource GapTightBottomInset}" />
                 <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
                 <TextBlock x:Name="Line" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <ContentControl x:Name="Teach" HorizontalContentAlignment="Stretch" IsTabStop="False"
-                                Margin="0,6,0,0" />
+                                Margin="{StaticResource GapTightTopInset}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Spacing="{StaticResource GapRelated}" VerticalAlignment="Center">
                 <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False" />
                 <InfoBar x:Name="Status" Severity="Error" IsClosable="False"
                          AutomationProperties.LiveSetting="Polite" />
@@ -122,7 +121,7 @@
         </Grid>
         <Border Grid.Row="3" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <Grid Padding="24,14" ColumnSpacing="8">
+            <Grid Padding="{StaticResource WelcomeFooterInset}" ColumnSpacing="{StaticResource GapRelated}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />

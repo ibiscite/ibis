@@ -145,7 +145,7 @@ struct CitationVerificationView: View {
             Image(systemName: fixed || added ? "checkmark.circle" : statusSymbol)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(row.citation).macTextStyle(.body).lineLimit(2)
                 Text([label, fixed ? "" : row.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                     .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -163,7 +163,7 @@ struct CitationVerificationView: View {
             }
         }
         .controlSize(.small)
-        .padding(.vertical, 5)
+        .padding(.vertical, scale.tightSpacing)
         .frame(minHeight: 58, alignment: .center)
     }
 }

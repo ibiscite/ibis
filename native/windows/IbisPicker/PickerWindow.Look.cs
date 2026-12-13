@@ -57,7 +57,7 @@ public sealed partial class PickerWindow
         double row = Layout.RowDefinitions[2].ActualHeight;
         double body;
         if (EmptyLibrary.Visibility == Visibility.Visible)
-            body = EmptyLibrary.DesiredSize.Height + 32;
+            body = EmptyLibrary.DesiredSize.Height + 2 * DesignTokens.GapSection;
         else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
             body = presenter.DesiredSize.Height;
         else
@@ -111,6 +111,10 @@ public sealed partial class PickerWindow
             Layout.BorderThickness = new Thickness(1);
         // The shared header, holding Fluent's 40 epx search field at the 18 search text, as on every system.
         SearchArea.Height = LayoutTokens.PickerHeader;
+        ReadsAs.Margin = new Thickness(DesignTokens.GapSection + Search.Padding.Left, 0,
+            DesignTokens.GapSection, DesignTokens.GapRelated);
+        ReferencesBadge.Padding = new Thickness(DesignTokens.GapRelated, 0, DesignTokens.GapRelated, 0);
+        ReferencesBadge.CornerRadius = Themed.FullRadius(ReferencesBadge.Height);
         CitationFooter.Height = LayoutTokens.PickerActionRow;
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Layout.LayoutUpdated += (_, _) => FollowContent();

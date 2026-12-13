@@ -1493,6 +1493,91 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn picker_primary_button_follows_return_across_screens() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let press_return = |picker: &mut PickerSession, state: &PickerState| {
+        picker
+            .act(
+                &engine,
+                PickerIntent::Enter {
+                    seen: state.highlight.clone(),
+                    clicked: None,
+                    page: None,
+                    run_action: true,
+                },
+            )
+            .unwrap()
+    };
+    // The shells gate accent by enter_action. An empty card's first button
+    // or an available command can exist without being the primary button.
+    let primary_count = |screen: &PickerScreen| {
+        let (delivery, recovery, save) = match screen.enter_action {
+            Some(PickerEnterAction::Deliver) => (screen.show_action_row, false, false),
+            Some(PickerEnterAction::Recovery) => (
+                false,
+                screen
+                    .empty
+                    .as_ref()
+                    .and_then(|empty| empty.primary.as_ref())
+                    .is_some_and(|action| action.enabled),
+                false,
+            ),
+            Some(PickerEnterAction::ConfirmAddition) => (
+                false,
+                false,
+                screen
+                    .addition
+                    .as_ref()
+                    .and_then(|addition| addition.review.as_ref())
+                    .is_some(),
+            ),
+            Some(PickerEnterAction::RunPalette) | None => (false, false, false),
+        };
+        usize::from(delivery) + usize::from(recovery) + usize::from(save)
+    };
+
+    let none = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    assert!(none.screen.empty.as_ref().unwrap().primary.is_some());
+    assert!(none.screen.enter_action.is_none());
+    assert_eq!(primary_count(&none.screen), 0);
+    let idle = press_return(&mut picker, &none);
+    assert!(!idle.deliver && idle.effect.is_none());
+
+    let results = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(matches!(results.screen.enter_action, Some(PickerEnterAction::Deliver)));
+    assert_eq!(primary_count(&results.screen), 1);
+    let delivered = press_return(&mut picker, &results);
+    assert!(delivered.deliver && delivered.effect.is_none());
+
+    let palette = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    assert!(matches!(
+        palette.screen.enter_action,
+        Some(PickerEnterAction::RunPalette)
+    ));
+    assert!(!palette.screen.show_action_row);
+    assert_eq!(primary_count(&palette.screen), 0);
+    let command = press_return(&mut picker, &palette);
+    assert!(!command.deliver && command.effect.is_some());
+
+    let blocked = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(matches!(blocked.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    assert!(!blocked.screen.show_action_row);
+    assert_eq!(primary_count(&blocked.screen), 1);
+    let action = blocked.screen.empty.as_ref().unwrap().primary.as_ref().unwrap().id;
+    let recovered = press_return(&mut picker, &blocked);
+    assert!(!recovered.deliver);
+    assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
+}
+
+#[test]
 fn return_delivers_the_chosen_citation_when_the_next_search_has_no_matches() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

@@ -16,7 +16,7 @@ struct SavedLibrarySummary: View {
     }
 
     private func source(name: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             Text(name).fontWeight(.medium)
             Text(detail)
                 .macTextStyle(.callout)

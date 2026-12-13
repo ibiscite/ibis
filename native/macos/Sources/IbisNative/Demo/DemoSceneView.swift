@@ -27,8 +27,8 @@ struct DemoSceneView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let margin = MacLayout.formInset
-            let gap = MacLayout.windowInset
+            let margin = DesignTokens.gapPage
+            let gap = DesignTokens.gapPage
             let column = DemoMetrics.tourWidth * scale
             let arrow = MacLayout.iconWidth * scale
             let room = max(0, geometry.size.width - margin * 2)
@@ -100,10 +100,10 @@ struct DemoSceneView: View {
                 WritingPlaceMark(place: .markdown)
             }
             Divider()
-            VStack(alignment: .leading, spacing: MacLayout.windowInset) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapPage) {
                 if let text = session.manuscript(tab) {
                     Text(marked(text)).macTextStyle(.body, monospaced: true)
-                        .lineSpacing(MacLayout.tightSpacing * scale)
+                        .lineSpacing(DesignTokens.gapTight * scale)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -122,7 +122,7 @@ struct DemoSceneView: View {
                 }
                 if let failure { Text(failure).foregroundStyle(supportingInk) }
             }
-            .padding(MacLayout.windowInset)
+            .padding(DesignTokens.gapPage)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .modifier(DemoPaper())
@@ -170,7 +170,7 @@ struct DemoSceneView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(MacLayout.windowInset)
+            .padding(DesignTokens.gapPage)
             .frame(maxWidth: .infinity, minHeight: MacLayout.codePreviewHeight * scale, alignment: .topLeading)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil)
         }
@@ -179,7 +179,7 @@ struct DemoSceneView: View {
 
     private func result(_ report: HomeReport) -> some View {
         let works = citations.flatMap { $0.works ?? [] }
-        return VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             Text(report.message)
                 .macTextStyle(.title3).fontWeight(.semibold)
                 .fixedSize(horizontal: false, vertical: true)
@@ -215,9 +215,9 @@ struct DemoSceneView: View {
     private func files(_ names: [String]) -> some View {
         let icon = MacLayout.iconWidth * 1.5 * scale
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: icon * 2.25), alignment: .top)],
-                         spacing: MacLayout.spacing) {
+                         spacing: DesignTokens.gapRelated) {
             ForEach(names, id: \.self) { name in
-                VStack(spacing: MacLayout.tightSpacing) {
+                VStack(spacing: DesignTokens.gapTight) {
                     DemoSymbol(name: "doc.text.fill")
                         .foregroundStyle(Color.accentColor)
                         .frame(width: icon, height: icon)

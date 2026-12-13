@@ -3,6 +3,7 @@
 //! snip does, and Tesseract reads its words on this computer. The engine
 //! turns the lines into a search, as it does for the Mac's and Windows'
 //! readers. The screenshot file the portal leaves is removed at once.
+use crate::layout_tokens::design;
 use crate::{desktop_focus, portal, shortcut::Parent};
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
@@ -110,7 +111,7 @@ async fn choose_area(app: &gtk::Application, screen: &gdk_pixbuf::Pixbuf) -> Opt
         .label(crate::word("picker-native-screen-area"))
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Start)
-        .margin_top(24)
+        .margin_top(design::GAP_PAGE)
         .css_classes(["osd", "toolbar"])
         .can_target(false)
         .build();

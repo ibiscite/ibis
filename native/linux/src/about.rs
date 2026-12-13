@@ -1,3 +1,4 @@
+use crate::layout_tokens::design;
 use adw::prelude::*;
 use gtk::glib;
 use ibis_core::contract::diagnostics::FeedbackKind;
@@ -86,11 +87,11 @@ pub fn open_source(parent: &impl IsA<gtk::Widget>) {
     ));
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
+        .spacing(design::GAP_GROUP)
+        .margin_top(design::GAP_GROUP)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
         .build();
     content.append(&search);
     content.append(&list);
@@ -126,10 +127,10 @@ fn text_page(title: &str, text: &str) -> adw::NavigationPage {
         .xalign(0.0)
         .yalign(0.0)
         .css_classes(["monospace"])
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
+        .margin_top(design::GAP_GROUP)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
         .build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
