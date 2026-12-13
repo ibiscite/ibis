@@ -29,7 +29,7 @@ const BATCH: usize = 50;
 const PAGE: usize = 100;
 /// A copy file larger than this is not read.
 pub const MAX_COPY_BYTES: u64 = 512 * 1024 * 1024;
-const COPY_VERSION: u32 = 1;
+const COPY_VERSION: u32 = 2;
 
 pub use ibis_core::zotero::WebLibrary;
 
@@ -308,7 +308,6 @@ pub struct WebCopy {
     /// Rows a sync fetched before it stopped, by key with their version, so
     /// the next sync carries on instead of fetching them again. Never shown:
     /// only a complete read becomes the copy.
-    #[serde(default)]
     pending: BTreeMap<String, (u64, Value)>,
 }
 
@@ -490,7 +489,7 @@ impl WebCopy {
             }
             let rows = json(&response)?;
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
-            let before = self.pending.len();
+            let mut batch = BTreeMap::new();
             for row in rows {
                 let live::ItemRow {
                     key,
@@ -499,28 +498,27 @@ impl WebCopy {
                     version: row_version,
                 } = live::item_row(row.clone()).map_err(WebError::from)?;
                 let key = key.ok_or(WebError::Incomplete)?;
-                let Some(&item_version) = versions.get(&key) else {
-                    return Err(WebError::Incomplete);
-                };
-                if row_version.is_some_and(|row_version| row_version != item_version) {
-                    return Err(WebError::Changing);
-                }
-                // A repeated row can also be from a previous batch.
-                if self.pending.contains_key(&key) {
-                    continue;
-                }
                 if !keys.contains(&key.as_str()) {
                     return Err(WebError::Incomplete);
                 }
-                let kept = if item.is_some() || warning.is_some() {
-                    row.clone()
-                } else {
-                    Value::Null
-                };
-                self.pending.insert(key, (item_version, kept));
+                if let Some((_, _, previous)) = batch.get(&key) {
+                    if *previous != row {
+                        return Err(WebError::Incomplete);
+                    }
+                    continue;
+                }
+                let item_version = versions[&key];
+                if row_version.ok_or(WebError::Incomplete)? != item_version {
+                    return Err(WebError::Changing);
+                }
+                batch.insert(key, (item_version, item.is_some() || warning.is_some(), row));
             }
-            // Every requested key was absent from pending. Repeats cannot cover a missing key.
-            if self.pending.len() - before != keys.len() {
+            let complete = batch.len() == keys.len();
+            self.pending
+                .extend(batch.into_iter().map(|(key, (item_version, keep, row))| {
+                    (key, (item_version, if keep { row.clone() } else { Value::Null }))
+                }));
+            if !complete {
                 return Err(WebError::Changing);
             }
         }
@@ -535,6 +533,7 @@ impl WebCopy {
     ) -> Result<BTreeMap<String, (String, Option<String>)>, WebError> {
         let prefix = prefix(self.library);
         let mut collections = BTreeMap::new();
+        let mut expected_total = None;
         loop {
             let start = collections.len();
             let path = format!("{prefix}/collections?format=json&include=data&limit={PAGE}&start={start}");
@@ -548,11 +547,18 @@ impl WebCopy {
                 .header("Total-Results")
                 .and_then(number)
                 .ok_or(WebError::Incomplete)?;
-            if total as usize > budget.limits.items {
+            let total = usize::try_from(total).map_err(|_| WebError::Limit)?;
+            if total > budget.limits.items {
                 return Err(WebError::Limit);
+            }
+            if *expected_total.get_or_insert(total) != total {
+                return Err(WebError::Incomplete);
             }
             let rows = json(&response)?;
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
+            if rows.len() > PAGE || start + rows.len() > total || (rows.is_empty() && start < total) {
+                return Err(WebError::Incomplete);
+            }
             for row in rows {
                 let data = &row["data"];
                 let key = data["key"]
@@ -568,9 +574,11 @@ impl WebCopy {
                     Value::String(key) if valid_key(key) => Some(key.clone()),
                     _ => return Err(WebError::Incomplete),
                 };
-                collections.insert(key.to_owned(), (name.to_owned(), parent));
+                if collections.insert(key.to_owned(), (name.to_owned(), parent)).is_some() {
+                    return Err(WebError::Incomplete);
+                }
             }
-            if collections.len() as u64 >= total || rows.is_empty() {
+            if collections.len() == total {
                 return Ok(collections);
             }
         }
@@ -663,6 +671,17 @@ mod tests {
             ));
             self
         }
+
+        fn total(mut self, total: u64) -> Self {
+            let (_, _, response) = self.answers.back_mut().unwrap();
+            let (_, value) = response
+                .headers
+                .iter_mut()
+                .find(|(name, _)| name == "Total-Results")
+                .unwrap();
+            *value = total.to_string();
+            self
+        }
     }
 
     impl WebTransport for Fake {
@@ -705,22 +724,30 @@ mod tests {
     const LIBRARY: WebLibrary = WebLibrary::User(475);
     const LIST: &str = "users/475/items/top?format=versions";
     const COLLECTIONS: &str = "users/475/collections?format=json&include=data&limit=100&start=0";
+    const COLLECTIONS_NEXT: &str = "users/475/collections?format=json&include=data&limit=100&start=1";
 
     #[test]
-    fn duplicate_rows_count_once_and_cannot_stand_in_for_a_missing_key() {
+    fn an_item_batch_requires_the_requested_keys_with_consistent_rows() {
         let listing = serde_json::json!({"AAAA0001": 3, "AAAA0002": 3});
         let first = row("AAAA0001", 3, "Invented lanterns");
         let second = row("AAAA0002", 3, "Invented tides");
+        let path = "users/475/items?itemKey=AAAA0001,AAAA0002&format=json&include=data&limit=50";
+        let mut copy = WebCopy::new(LIBRARY);
+        for rows in [
+            serde_json::json!([first, row("AAAA0001", 3, "Another lantern"), second]),
+            serde_json::json!([first, row("AAAA0003", 3, "Invented harbors")]),
+        ] {
+            let mut fake = Fake::default()
+                .expect(LIST, None, 200, Some(3), listing.clone())
+                .expect(path, None, 200, Some(3), rows);
+            assert_eq!(copy.sync(&mut fake, 1, &|| false), Err(WebError::Incomplete));
+            assert!(!copy.complete());
+            assert!(!copy.carrying_on());
+            assert!(fake.answers.is_empty());
+        }
         let mut fake = Fake::default()
             .expect(LIST, None, 200, Some(3), listing.clone())
-            .expect(
-                "users/475/items?itemKey=AAAA0001,AAAA0002&format=json&include=data&limit=50",
-                None,
-                200,
-                Some(3),
-                serde_json::json!([first, first]),
-            )
-            // Check the listing again and ask only for the missing key.
+            .expect(path, None, 200, Some(3), serde_json::json!([first, first]))
             .expect(LIST, None, 200, Some(3), listing)
             .expect(
                 "users/475/items?itemKey=AAAA0002&format=json&include=data&limit=50",
@@ -730,9 +757,41 @@ mod tests {
                 serde_json::json!([second, second]),
             )
             .expect(COLLECTIONS, None, 200, Some(3), serde_json::json!([]));
-        let mut copy = WebCopy::new(LIBRARY);
-        copy.sync(&mut fake, 1, &|| false).unwrap();
+        copy.sync(&mut fake, 2, &|| false).unwrap();
         assert_eq!(titles(&copy), ["Invented lanterns", "Invented tides"]);
+        assert!(fake.answers.is_empty());
+    }
+
+    #[test]
+    fn collection_pages_require_a_stable_total_and_each_key_once() {
+        let first = serde_json::json!({"data": {"key": "COLL0001", "name": "Tides"}});
+        let second = serde_json::json!({"data": {"key": "COLL0002", "name": "Harbors"}});
+        let mut copy = WebCopy::new(LIBRARY);
+        for (total, rows) in [
+            (1, serde_json::json!([])),
+            (2, serde_json::json!([])),
+            (2, serde_json::json!([first])),
+            (2, serde_json::json!([first, second])),
+        ] {
+            let mut fake = Fake::default()
+                .expect(LIST, None, 200, Some(3), serde_json::json!({}))
+                .expect(COLLECTIONS, None, 200, Some(3), serde_json::json!([first]))
+                .total(2)
+                .expect(COLLECTIONS_NEXT, None, 200, Some(3), rows)
+                .total(total);
+            assert_eq!(copy.sync(&mut fake, 1, &|| false), Err(WebError::Incomplete));
+            assert!(!copy.complete());
+            assert!(copy.collections.is_empty());
+            assert!(fake.answers.is_empty());
+        }
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), serde_json::json!({}))
+            .expect(COLLECTIONS, None, 200, Some(3), serde_json::json!([first]))
+            .total(2)
+            .expect(COLLECTIONS_NEXT, None, 200, Some(3), serde_json::json!([second]))
+            .total(2);
+        copy.sync(&mut fake, 2, &|| false).unwrap();
+        assert_eq!(copy.collections.len(), 2);
         assert!(fake.answers.is_empty());
     }
 
@@ -828,6 +887,9 @@ mod tests {
         let again = WebCopy::from_bytes(&bytes, LIBRARY).unwrap();
         assert_eq!(titles(&again), ["Invented lanterns, revised"]);
         assert!(WebCopy::from_bytes(&bytes, WebLibrary::Group(475)).is_none());
+        let mut old = copy;
+        old.format = COPY_VERSION - 1;
+        assert!(WebCopy::from_bytes(&old.to_bytes(), LIBRARY).is_none());
     }
 
     #[test]
@@ -938,6 +1000,20 @@ mod tests {
         // The kept progress travels with the copy file.
         let mut copy = WebCopy::from_bytes(&copy.to_bytes(), LIBRARY).unwrap();
 
+        // A key from an earlier batch does not belong to the resumed batch.
+        let path = format!("users/475/items?itemKey={}&format=json&include=data&limit=50", keys[50]);
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(2), Value::Object(listing.clone()))
+            .expect(
+                &path,
+                None,
+                200,
+                Some(2),
+                serde_json::json!([row(&keys[0], 2, &keys[0]), row(&keys[50], 2, &keys[50])]),
+            );
+        assert_eq!(copy.sync(&mut fake, 2, &|| false), Err(WebError::Incomplete));
+        assert_eq!(copy.pending.len(), 50);
+
         // Only the item not fetched yet is asked for.
         let mut fake = Fake::default()
             .expect(
@@ -948,12 +1024,11 @@ mod tests {
                 Value::Object(listing),
             )
             .expect(
-                &format!("users/475/items?itemKey={}&format=json&include=data&limit=50", keys[50]),
+                &path,
                 None,
                 200,
                 Some(2),
-                // The answer repeats a key from the first batch.
-                serde_json::json!([row(&keys[0], 2, &keys[0]), row(&keys[50], 2, &keys[50])]),
+                serde_json::json!([row(&keys[50], 2, &keys[50])]),
             )
             .expect(
                 "users/475/collections?format=json&include=data&limit=100&start=0",
@@ -962,7 +1037,7 @@ mod tests {
                 Some(2),
                 serde_json::json!([]),
             );
-        assert!(copy.sync(&mut fake, 2, &|| false).unwrap().changed);
+        assert!(copy.sync(&mut fake, 3, &|| false).unwrap().changed);
         assert!(copy.complete());
         assert_eq!(titles(&copy).len(), 51);
         assert!(copy.pending.is_empty());

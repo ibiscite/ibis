@@ -879,6 +879,22 @@ impl Engine {
         Ok(found)
     }
 
+    pub(super) fn reload_libraries(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
+        if let Some(id) = library {
+            let web = self.state()?.libraries.get(id).and_then(|info| info.zotero_web);
+            return match web {
+                Some(web) => self.reload_zotero_web(Some(web), cancel),
+                None => self.reload_files(Some(id), cancel),
+            };
+        }
+
+        self.reload_files(None, cancel)?;
+        if self.state()?.libraries.values().any(|info| info.zotero_web.is_some()) {
+            self.reload_zotero_web(None, cancel)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if self.reload_adapters(library, cancel)? && library.is_some() {
             return Ok(());
