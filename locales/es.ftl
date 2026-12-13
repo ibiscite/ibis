@@ -19,6 +19,8 @@
 
 error-usage = El comando no es válido.
 error-bad-input = La entrada no es válida.
+error-timed-out = Ibis no respondió a tiempo.
+error-already-delivered = Ibis ya envió esta cita para insertarla. Comprueba el documento antes de volver a enviarla.
 error-not-found = No se encontraron coincidencias.
 error-source-unavailable = No se ha podido leer una biblioteca.
     .app = Inténtalo de nuevo.
@@ -2039,9 +2041,10 @@ picker-delivery-uncertain =
     }
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-word-insert-editable = Insertar cita editable
-picker-word-pasted-text = La cita se ha pegado como texto sin formato porque Word no pudo insertarla como cita editable. Elige «Deshacer» en Word antes de volver a intentarlo.
-picker-word-copied-text = Copiado como texto sin formato porque Word no pudo insertar una cita editable. Pégalo o vuelve a abrir el selector para volver a intentarlo.
-picker-word-paste-uncertain = Word no pudo insertar una cita editable. Antes de volver a intentarlo, comprueba si la cita se ha pegado como texto sin formato.
+picker-word-inserted = Se insertó una cita editable en Word.
+picker-word-pasted-text = Word no pudo insertar una cita editable. Comprueba el texto pegado en Word. Ese texto no se actualizará.
+picker-word-copied-text = Se copió la cita como texto fijo porque Word no pudo insertarla como cita editable. Pégala o vuelve a abrir el selector para intentarlo de nuevo.
+picker-word-paste-uncertain = Word no pudo insertar una cita editable. Comprueba si hay una cita como texto fijo en el documento antes de volver a intentarlo.
 picker-word-insert-failed = Word no pudo insertar una cita editable ni copiar el texto. Vuelve a abrir el selector para volver a intentarlo.
 picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
 update-title = Actualizando Ibis
@@ -3679,7 +3682,10 @@ recommended-why-services = Unpaywall necesita tu correo, la comprobación de enl
 recommended-why-rows = Muestra más detalles en cada resultado y recarga las filas.
 recommended-why-remember = Se abre con tu última búsqueda en lugar de un campo vacío.
 recommended-why-preview = Un selector más ancho que muestra cada referencia junto a la lista.
-shortcuts-hyprland = Hyprland guarda los atajos en sus ajustes. Asigna allí una combinación como Super+I al comando { $command } para abrir Ibis.
+shortcuts-hyprland = Pega esta línea en la configuración Lua de Hyprland para abrir Ibis con Super+I.
+    { $binding }
+shortcuts-hyprland-copy = Copiar el atajo de Hyprland
+shortcuts-hyprland-manual = Configurar en Hyprland
 updates-available-title = Ibis { $value } está disponible
 updates-available-body = Abre Ajustes para instalarlo.
 verify-not-checked = Sin comprobar
@@ -3929,9 +3935,9 @@ demo-explain-library-local-line = Se lee en tu Mac y la aplicación solo recibe 
 demo-explain-word = Dos formas de citar en Word
 demo-explain-word-line = Una cita rápida con el atajo o citas editables desde el panel.
 demo-explain-word-shortcut = El atajo
-demo-explain-word-shortcut-line = Púlsalo en Word y elige una referencia. Se inserta un campo actualizable en Windows o texto con formato en el Mac
+demo-explain-word-shortcut-line = Elige una referencia en Word para insertar una cita editable. En el Mac, abre antes el panel de Ibis.
 demo-explain-word-pane = El panel de Ibis
-demo-explain-word-pane-line = Opcional en la pestaña Inicio de Word. Permite insertar citas editables que Zotero puede actualizar y la lista de referencias
+demo-explain-word-pane-line = Abre Ibis en la pestaña Inicio de Word para editar citas e insertar una bibliografía.
 demo-explain-fit = Qué es Ibis y para qué sirve
 demo-explain-fit-line = Ibis cita desde tu biblioteca actual sin crear otro lugar donde guardar referencias.
 demo-explain-fit-library = Tu biblioteca sigue siendo tuya

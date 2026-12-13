@@ -10,6 +10,7 @@ use std::path::PathBuf;
 struct Library {
     home: TestHome,
     root: PathBuf,
+    program: PathBuf,
 }
 
 impl Library {
@@ -48,14 +49,29 @@ impl Library {
              Gone:papers/gone.pdf:application/pdf}\n}\n",
         )
         .unwrap();
-        Self { home, root }
+        let program = PathBuf::from(env!("CARGO_BIN_EXE_ibis"));
+        Self { home, root, program }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn without_page_helper(mut self) -> Self {
+        // Ibis resolves helpers relative to its executable. Give this fixture
+        // its own installation so system tools cannot change the case it tests.
+        let installation = self.home.runtime_dir().join("without-helper");
+        std::fs::create_dir(&installation).unwrap();
+        let program = installation.join("ibis");
+        if std::fs::hard_link(&self.program, &program).is_err() {
+            std::fs::copy(&self.program, &program).unwrap();
+        }
+        self.program = program;
+        self
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let library = self.root.join("refs.bib");
         let output = self
             .home
-            .command(env!("CARGO_BIN_EXE_ibis"))
+            .command(&self.program)
             .arg("--file")
             .arg(&library)
             .args(args)
@@ -307,6 +323,8 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
 #[test]
 fn image_only_pdfs_say_they_have_no_text_to_search() {
     let library = Library::new();
+    #[cfg(target_os = "linux")]
+    let library = library.without_page_helper();
     std::fs::write(
         library.root.join("papers/atlas.pdf"),
         ibis_sources::pdf::read::invented_scan(),
@@ -413,9 +431,14 @@ fn page_images_need_the_platform_helper_and_a_current_attachment() {
     let library = Library::new();
     let outline = library.json(&["attachments", "atlas2026"]);
     let id = outline["data"]["attachments"][0]["id"].as_str().unwrap();
-    let (status, stdout, stderr) = library.run(&["page-image", id, "1", "--json"]);
-    if cfg!(windows) {
-        // Cargo builds the Windows page helper beside the test executable.
+    let helper_available = cfg!(windows)
+        || (cfg!(target_os = "linux")
+            && ["pdftoppm", "tesseract"]
+                .iter()
+                .all(|tool| ibis_os::tools::find(tool).is_some()));
+    if helper_available {
+        // Cargo builds the Windows and Linux page helper beside the executable.
+        let (status, stdout, stderr) = library.run(&["page-image", id, "1", "--json"]);
         assert_eq!(status, 0, "{stdout}{stderr}");
         let answer: Value = serde_json::from_str(&stdout).unwrap();
         assert_eq!(answer["data"]["width"], 800);
@@ -426,17 +449,23 @@ fn page_images_need_the_platform_helper_and_a_current_attachment() {
                 .starts_with("iVBORw0KGgo"),
             "{answer}"
         );
-    } else {
-        // The Mac helper is built apart, so none is beside the test executable.
-        assert_ne!(status, 0);
-        assert!(stdout.contains("page-images-unavailable"), "{stdout}{stderr}");
-        let (status, _, stderr) = library.run(&["page-image", id, "1"]);
-        assert_ne!(status, 0);
-        assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
     }
     // Another text check than the outline gave is not this attachment.
     let stale = format!("{}{}", &id[..id.len() - 1], if id.ends_with('0') { '1' } else { '0' });
     let (status, stdout, _) = library.run(&["page-image", &stale, "1", "--json"]);
     assert_ne!(status, 0);
     assert!(stdout.contains("not-found"), "{stdout}");
+
+    // The Mac helper is built separately. On Linux, exercise the missing
+    // helper with a separate installation even when both system tools exist.
+    #[cfg(target_os = "linux")]
+    let library = library.without_page_helper();
+    if !cfg!(windows) {
+        let (status, stdout, stderr) = library.run(&["page-image", id, "1", "--json"]);
+        assert_ne!(status, 0);
+        assert!(stdout.contains("page-images-unavailable"), "{stdout}{stderr}");
+        let (status, _, stderr) = library.run(&["page-image", id, "1"]);
+        assert_ne!(status, 0);
+        assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
+    }
 }

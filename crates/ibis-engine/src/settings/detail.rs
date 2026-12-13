@@ -249,7 +249,7 @@ pub(crate) fn read(
             "settings-permission-online-line",
             saved.preferences.online_actions,
             "online_actions",
-            SettingsPageId::Online,
+            SettingsPageId::Libraries,
         ),
         Target::OnlineServices {} => online_services(&saved),
         Target::EditorGrant {} => permission(
@@ -1290,7 +1290,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .button(
                     "settings-permission-online",
                     Effect::Page {
-                        page: SettingsPageId::Online,
+                        page: SettingsPageId::Libraries,
                     },
                 ),
         );

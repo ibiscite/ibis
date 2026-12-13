@@ -3,8 +3,7 @@
 Run under xvfb-run and dbus-run-session with Openbox, xdotool, xmessage and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
-Build with IBIS_BUNDLE_VERSION set to a release-shaped stamp to capture Check Now.
-The shots profile still keeps the update check offline.
+The shots profile keeps the update check offline.
 """
 import argparse
 import http.client
@@ -16,7 +15,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -280,10 +278,21 @@ def open_settings_page(settings, name):
     assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {name}"
 
 
-def reveal_row(settings, label):
+def reveal_row(settings, label, *, query=None):
     """Find a row by searching Settings for it, as a person would on a long page; Return opens its page and fold."""
-    check.type_text(label)
-    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    results_label = check.say("settings-results")
+
+    def results():
+        return next((node for node in check.walk(settings)
+                     if check.plain(node.name) == results_label
+                     and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+
+    check.key("ctrl+f")
+    replace_query(query or label)
+    check.wait(lambda: (found := results()) and check.named(found, label),
+               f"Settings search did not find {label}")
+    check.key("Return")
+    check.wait(lambda: not results(), f"Settings search did not open {label}")
     check.wait(lambda: any(check.plain(node.name) == label and node.getState().contains(pyatspi.STATE_SHOWING)
                            for node in check.walk(settings)), f"searching Settings did not show {label}")
     settle()
@@ -342,7 +351,9 @@ def press_button(settings, label):
         for node in check.walk(settings):
             if check.plain(node.name) == label and node.getRole() == pyatspi.ROLE_LABEL:
                 parent = node.parent
-                if parent is not None and parent.getRoleName() in ("push button", "button"):
+                if (parent is not None and parent.getRoleName() in ("push button", "button")
+                        and parent.getState().contains(pyatspi.STATE_SHOWING)
+                        and parent.getState().contains(pyatspi.STATE_SENSITIVE)):
                     return parent
         return None
     found = check.wait(button, f"{label} was absent")
@@ -352,13 +363,14 @@ def press_button(settings, label):
 
 def check_picker_page(settings, window, out, appearance):
     """Two or three choices sit side by side, and a press saves one."""
-    open_settings_page(settings, check.say("settings-citing"))
+    reveal_row(settings, check.say("settings-accent"))
     ibis_accent = check.say("settings-accent-ibis")
 
     def toggle():
         # The choice's word is a label inside its toggle, beside its swatch.
         for node in check.walk(settings):
-            if check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL:
+            if (check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL
+                    and node.getState().contains(pyatspi.STATE_SHOWING)):
                 for _ in range(3):
                     node = node.parent
                     if node is None:
@@ -375,11 +387,9 @@ def check_picker_page(settings, window, out, appearance):
         found = toggle()
         return found is not None and (found.getState().contains(pyatspi.STATE_CHECKED)
                                       or found.getState().contains(pyatspi.STATE_PRESSED))
-    check.output("xdotool", "windowactivate", "--sync", window)
-    settle()
-    picture(window, out, appearance, SETTINGS_PICKER["id"])
     button = check.wait(toggle, "The accent choices were absent")
     assert not chosen(), "The Ibis accent was chosen before anyone chose it"
+    picture(window, out, appearance, SETTINGS_PICKER["id"])
     actions = button.queryAction()
     actions.doAction(next((i for i in range(actions.nActions) if actions.getName(i) in ("click", "toggle")), 0))
     check.wait(chosen, "The Ibis accent did not stay chosen")
@@ -387,14 +397,11 @@ def check_picker_page(settings, window, out, appearance):
 
 
 def check_updates(settings, window, out, appearance):
-    """A release build checks on request and says what it found; nothing installs."""
+    """Check Now reports that the offline review profile could not reach the feed."""
     reveal_row(settings, check.say("settings-updates-check"))
     press_button(settings, check.say("settings-updates-check-now"))
-    done = [check.say("settings-updates-failed")]
-    check.wait(lambda: any(check.named(settings, text) for text in done)
-               or any(check.plain(node.name).startswith("Last checked") for node in check.walk(settings)),
+    check.wait(lambda: check.named(settings, check.say("settings-updates-failed")),
                "Check Now did not finish")
-    settle()
     picture(window, out, appearance, SETTINGS_UPDATES["id"])
 
 
@@ -410,11 +417,12 @@ def seed_obsidian(profile):
     return Path(profile) / "Vaults" / "Thesis"
 
 
-def press_row(settings, window, name):
+def press_row(settings, window, name, *, with_text=None):
     """Clicks the middle of a showing list row: GTK gives its rows no accessible action."""
     row = check.wait(lambda: next((node for node in check.walk(settings)
                                    if check.plain(node.name) == name and node.getRole() == pyatspi.ROLE_LIST_ITEM
-                                   and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"{name} was absent")
+                                   and node.getState().contains(pyatspi.STATE_SHOWING)
+                                   and (with_text is None or check.named(node, with_text))), None), f"{name} was absent")
     box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
     check.output("xdotool", "windowactivate", "--sync", window)
     check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
@@ -477,14 +485,13 @@ def check_libreoffice(settings, window, out, appearance, handed):
 
 
 def check_citation_history(settings, cited, window, out, appearance):
-    open_settings_page(settings, check.say("settings-general"))
-
+    clear = check.say("settings-clear-history")
+    reveal_row(settings, clear)
     history = check.say("settings-recent-citations")
     toggle = check.wait(lambda: next((node for node in check.walk(settings)
                                      if check.plain(node.name) == history
                                      and node.getState().contains(pyatspi.STATE_CHECKED)), None),
                         "Citation history was not on")
-    clear = check.say("settings-clear-history")
     button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
                         "Clear citation history had no accessible button")
     check.output("xdotool", "windowactivate", "--sync", window)
@@ -510,33 +517,18 @@ def check_citation_history(settings, cited, window, out, appearance):
     assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
-    # A Privacy row that sums up a page shows its state and opens that page.
+    # Libraries has both an Online actions switch and its permission summary.
     online = check.say("settings-online-actions")
-    row = next((node for node in check.walk(settings)
-                if check.plain(node.name) == online and node.getState().contains(pyatspi.STATE_SHOWING)), None)
-    while row is not None and row.getRole() != pyatspi.ROLE_LIST_ITEM:
-        row = row.parent
-    assert row is not None, "Online actions had no row"
-    assert any(check.plain(node.name) == check.say("settings-state-off") for node in check.walk(row)), \
-        "Online actions did not say Off"
-    # GTK gives an activatable row no accessible action, so press it with the pointer, as a person does.
-    pause = check.say("settings-pause-ai")
-
-    def opened():
-        return not any(check.plain(node.name) == pause and node.getState().contains(pyatspi.STATE_SHOWING)
-                       for node in check.walk(settings))
-
-    for _ in range(3):
-        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        check.output("xdotool", "windowactivate", "--sync", window)
-        settle()
-        check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                     str(box.y + box.height // 2), "click", "1")
-        settle()
-        if opened():
-            break
-    assert opened(), "Online actions did not open its page"
-    print("Online actions said Off and opened its page.")
+    reveal_row(settings, online, query=check.say("settings-permission-online-line"))
+    press_row(settings, window, online, with_text=check.say("settings-state-off"))
+    review = check.say("settings-permission-review")
+    check.wait(lambda: any(check.plain(node.name) == review and node.getState().contains(pyatspi.STATE_SHOWING)
+                           for node in check.walk(settings)), "Online actions did not open its permission details")
+    press_button(settings, review)
+    services = check.say("settings-online-services")
+    check.wait(lambda: any(check.plain(node.name) == services and node.getState().contains(pyatspi.STATE_SHOWING)
+                           for node in check.walk(settings)), "Review did not return to Online services in Libraries")
+    print("Online actions said Off, opened its details and returned to Online services.")
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
@@ -693,6 +685,7 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
+                    check.output("xdotool", "windowactivate", "--sync", window)
                     if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
                                     SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
@@ -738,8 +731,7 @@ if __name__ == "__main__":
     scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
                       SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN])
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE])
+        scenarios.append(SETTINGS_LIBREOFFICE)
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

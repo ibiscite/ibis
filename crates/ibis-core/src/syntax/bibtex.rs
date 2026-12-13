@@ -157,8 +157,11 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                 }
                 let suffix = name.suffix.as_deref().unwrap_or_default();
                 let (family, given, prefix) = name.bibtex_parts();
-                if let Some(literal) = name.literal.as_deref().filter(|s| !s.is_empty()) {
-                    // Organizations stay one name even when they contain `and`.
+                let literal = name.literal.as_deref().filter(|s| !s.is_empty());
+                // A single name stays whole. A leading comma for a missing
+                // family name also makes Biber's name parser abort.
+                let single_name = family.trim().is_empty() && prefix.is_none() && suffix.is_empty();
+                if let Some(literal) = literal.or_else(|| (single_name && !given.trim().is_empty()).then_some(given)) {
                     out.write_all(b"{")?;
                     escape(out, literal, classic)?;
                     out.write_all(b"}")?;
@@ -194,12 +197,14 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                             .split_whitespace()
                             .any(|word| word.starts_with(char::is_lowercase));
                         plain_name_part(out, &family, protect_parts || particle || family == "others", classic)?;
-                        out.write_all(b", ")?;
                         if !suffix.is_empty() {
-                            plain_name_part(out, suffix, false, classic)?;
                             out.write_all(b", ")?;
+                            plain_name_part(out, suffix, false, classic)?;
                         }
-                        plain_name_part(out, given, protect_parts, classic)?;
+                        if !given.trim().is_empty() || !suffix.is_empty() {
+                            out.write_all(b", ")?;
+                            plain_name_part(out, given, protect_parts, classic)?;
+                        }
                     }
                 }
             }
