@@ -1,6 +1,7 @@
 //! Byte-only acquisition and one persistent private cache. SQLite never sees a source path.
 use super::{ClosedError, ClosedSnapshot, ClosedWarning, CommittedCopy, Control, FileLease, database, keys, platform};
 use ibis_core::contract::Fingerprint;
+use ibis_core::zotero::Library;
 use ibis_os::atomic_file::{create_numbered, create_private, sync_directory};
 use ibis_os::checked_file::resident;
 use serde::{Deserialize, Serialize};
@@ -113,12 +114,17 @@ impl Store {
         Ok(Self { root, _lock: lock })
     }
 
-    pub(super) fn read_committed(cache: &Path, data: &Path, control: &Control) -> Result<CommittedCopy, ClosedError> {
+    pub(super) fn read_committed(
+        cache: &Path,
+        data: &Path,
+        control: &Control,
+        selection: Option<&[Library]>,
+    ) -> Result<CommittedCopy, ClosedError> {
         let (store, stamp) = Self::committed(cache, control)?;
         if !store.matches_profile(data, &stamp.capture, control)? || !store.matches_copy(&stamp.capture, control)? {
             return Err(ClosedError::NotFound);
         }
-        let snapshot = store.query(&stamp.capture, control)?;
+        let snapshot = store.query(&stamp.capture, control, selection)?;
         Ok(CommittedCopy {
             snapshot,
             read_at_ms: stamp.read_at_ms,
@@ -189,6 +195,7 @@ impl Store {
         &self,
         data: &Path,
         control: &Control,
+        selection: Option<&[Library]>,
         after_copy: &mut dyn FnMut() -> Result<(), ClosedError>,
         check_closed: &mut dyn FnMut() -> Result<(), ClosedError>,
     ) -> Result<ClosedSnapshot, ClosedError> {
@@ -203,7 +210,14 @@ impl Store {
         for _ in 0..3 {
             control.check()?;
             check_closed()?;
-            match self.attempt(data, &directory, control, &mut left, after_copy, check_closed) {
+            match self.attempt(
+                (data, &directory),
+                control,
+                selection,
+                &mut left,
+                after_copy,
+                check_closed,
+            ) {
                 Ok(mut snapshot) => {
                     if super::cloud_synced(data) || super::cloud_synced(&directory) {
                         snapshot.warnings.push(ClosedWarning::CloudSyncedDirectory);
@@ -224,13 +238,14 @@ impl Store {
 
     fn attempt(
         &self,
-        input: &Path,
-        data: &Path,
+        paths: (&Path, &Path),
         control: &Control,
+        selection: Option<&[Library]>,
         left: &mut u64,
         after_copy: &mut dyn FnMut() -> Result<(), ClosedError>,
         check_closed: &mut dyn FnMut() -> Result<(), ClosedError>,
     ) -> Result<ClosedSnapshot, ClosedError> {
+        let (input, data) = paths;
         let mut sources = Sources::open(data)?;
         let size = |files: &[Option<Source>]| {
             files
@@ -307,7 +322,7 @@ impl Store {
         }
         // Drop every source handle before querying the cache.
         drop(sources);
-        let snapshot = self.query(&capture, control)?;
+        let snapshot = self.query(&capture, control, selection)?;
         let read_at_ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .ok()
@@ -384,9 +399,14 @@ impl Store {
         Ok(true)
     }
 
-    fn query(&self, capture: &Capture, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
+    fn query(
+        &self,
+        capture: &Capture,
+        control: &Control,
+        selection: Option<&[Library]>,
+    ) -> Result<ClosedSnapshot, ClosedError> {
         let copy = self.prepare_query(capture, control)?;
-        let mut snapshot = database::read(&copy, control)?;
+        let mut snapshot = database::read(&copy, control, selection)?;
         keys::attach(&copy, capture.files[BBT] == StampedFile::Skipped, &mut snapshot);
         control.check()?;
         Ok(snapshot)

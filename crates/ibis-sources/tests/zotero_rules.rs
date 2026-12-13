@@ -5,8 +5,12 @@
 #![cfg(test)]
 
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ibis_core::contract::{LibraryId, LibraryObject, Record};
+use ibis_core::search::SnapshotIndex;
 use ibis_sources::zotero::{self, ZoteroItem};
 use ibis_sources::zotero_local::api::{Response, Transport, TransportError};
 use ibis_sources::zotero_source::{LiveError, ZoteroError, ZoteroSource};
@@ -24,79 +28,110 @@ enum Fault {
     ShortFirstBatch(usize),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Requests {
+    total: usize,
+    payloads: usize,
+    items: usize,
+}
+
 struct Api {
-    requests: usize,
-    rows: Vec<Value>,
+    requests: Requests,
+    rows: BTreeMap<String, Vec<Vec<u8>>>,
+    versions: BTreeMap<String, u64>,
+    inventory: Vec<u8>,
+    version: u64,
     fault: Fault,
 }
 
 impl Api {
-    fn new(rows: Vec<Value>) -> Self {
+    fn new(rows: impl IntoIterator<Item = Value>) -> Self {
+        let mut bodies = BTreeMap::<String, Vec<Vec<u8>>>::new();
+        let mut versions = BTreeMap::new();
+        for row in rows {
+            let key = row["key"].as_str().unwrap().to_owned();
+            versions.insert(key.clone(), row["version"].as_u64().unwrap());
+            bodies.entry(key).or_default().push(serde_json::to_vec(&row).unwrap());
+        }
         Self {
-            rows,
-            requests: 0,
+            requests: Requests::default(),
+            rows: bodies,
+            inventory: serde_json::to_vec(&versions).unwrap(),
+            versions,
+            version: 1,
             fault: Fault::None,
         }
     }
-}
 
-fn response(body: &Value, total: usize) -> Response {
-    Response {
-        status: 200,
-        headers: vec![
-            ("Zotero-API-Version".into(), "3".into()),
-            ("X-Zotero-Version".into(), "10.0".into()),
-            ("Zotero-Server-ID".into(), "synthetic-server".into()),
-            ("Last-Modified-Version".into(), "1".into()),
-            ("Total-Results".into(), total.to_string()),
-        ],
-        body: serde_json::to_vec(body).unwrap(),
+    fn edit(&mut self, key: &str, title: &str, version: u64) {
+        let body = &mut self.rows.get_mut(key).unwrap()[0];
+        let mut row: Value = serde_json::from_slice(body).unwrap();
+        row["version"] = json!(version);
+        row["data"]["version"] = json!(version);
+        row["data"]["title"] = json!(title);
+        row["data"]["dateModified"] = if version == 1 {
+            json!("2026-10-26T12:00:00Z")
+        } else {
+            json!("2026-10-26T12:01:00Z")
+        };
+        *body = serde_json::to_vec(&row).unwrap();
+        self.version = version;
+        *self.versions.get_mut(key).unwrap() = version;
+        self.inventory = serde_json::to_vec(&self.versions).unwrap();
+    }
+
+    fn response(&self, body: Vec<u8>, total: usize) -> Response {
+        Response {
+            status: 200,
+            headers: vec![
+                ("Zotero-API-Version".into(), "3".into()),
+                ("X-Zotero-Version".into(), "10.0".into()),
+                ("Zotero-Server-ID".into(), "synthetic-server".into()),
+                ("Last-Modified-Version".into(), self.version.to_string()),
+                ("Total-Results".into(), total.to_string()),
+            ],
+            body,
+        }
     }
 }
 
 impl Transport for Api {
     fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-        self.requests += 1;
+        self.requests.total += 1;
         if path.contains("/collections?") {
-            return Ok(response(&json!([]), 0));
+            return Ok(self.response(b"[]".to_vec(), 0));
         }
         if path.ends_with("format=versions") {
-            let versions: BTreeMap<_, _> = self
-                .rows
-                .iter()
-                .filter_map(|row| Some((row.get("key")?.as_str()?.to_owned(), json!(1))))
-                .collect();
             let total = match self.fault {
                 Fault::InventoryTotal(total) => total,
-                _ => versions.len(),
+                _ => self.versions.len(),
             };
-            return Ok(response(&json!(versions), total));
+            return Ok(self.response(self.inventory.clone(), total));
         }
+        self.requests.payloads += 1;
         let wanted: Vec<&str> = path
             .split(['?', '&'])
             .find_map(|part| part.strip_prefix("itemKey="))
             .unwrap_or_default()
             .split(',')
             .collect();
-        let mut rows: Vec<Value> = self
-            .rows
-            .iter()
-            .filter(|row| {
-                row.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| wanted.contains(&key))
-            })
-            .cloned()
-            .collect();
-        let mut total = rows.len();
-        match self.fault {
-            Fault::ShortFirstBatch(kept) if wanted.contains(&key(0).as_str()) => {
-                rows.truncate(kept);
-                total = rows.len();
-            }
-            _ => {}
+        let mut rows: Vec<_> = wanted.iter().flat_map(|key| self.rows.get(*key)).flatten().collect();
+        if let Fault::ShortFirstBatch(kept) = self.fault
+            && wanted.contains(&key(0).as_str())
+        {
+            rows.truncate(kept);
         }
-        Ok(response(&json!(rows), total))
+        self.requests.items += rows.len();
+        let mut body = Vec::with_capacity(rows.iter().map(|row| row.len() + 1).sum::<usize>() + 2);
+        body.push(b'[');
+        for (index, row) in rows.iter().enumerate() {
+            if index > 0 {
+                body.push(b',');
+            }
+            body.extend_from_slice(row);
+        }
+        body.push(b']');
+        Ok(self.response(body, rows.len()))
     }
 }
 
@@ -122,17 +157,27 @@ fn book(number: usize) -> Value {
 
 #[test]
 fn repeat_picker_checks_for_five_thousand_items() {
-    let mut api = Api::new((0..5000).map(book).collect());
+    let mut api = Api::new((0..5000).map(book));
     let mut source = ZoteroSource::default().with_better_bibtex(false);
     source.refresh(&mut api, false, &|| false).unwrap();
-    assert_eq!(std::mem::take(&mut api.requests), 103);
+    assert_eq!(std::mem::take(&mut api.requests).total, 103);
     for _ in 0..3 {
         assert!(source.picker_unchanged(&mut api, &|| false).unwrap());
     }
-    assert_eq!(api.requests, 3);
+    assert_eq!(
+        std::mem::take(&mut api.requests),
+        Requests {
+            total: 3,
+            payloads: 0,
+            items: 0,
+        }
+    );
+    source.refresh(&mut api, false, &|| false).unwrap();
+    assert_eq!(api.requests.payloads, 0);
+    assert_eq!(api.requests.items, 0);
 }
 
-fn refresh(api: &mut Api) -> Result<std::sync::Arc<LoadedLibrary>, ZoteroError> {
+fn refresh(api: &mut Api) -> Result<Arc<LoadedLibrary>, ZoteroError> {
     // The default choice is the personal library alone.
     ZoteroSource::default()
         .refresh(api, false, &|| false)
@@ -182,7 +227,7 @@ fn fixture_rows(file: &str) -> Vec<Value> {
 
 #[test]
 fn a_changed_total_at_one_version_cannot_publish_a_partial_snapshot() {
-    let mut api = Api::new((0..51).map(book).collect());
+    let mut api = Api::new((0..51).map(book));
     api.fault = Fault::InventoryTotal(200);
     let result = refresh(&mut api);
     assert!(
@@ -194,14 +239,14 @@ fn a_changed_total_at_one_version_cannot_publish_a_partial_snapshot() {
 
 #[test]
 fn a_short_page_never_publishes_a_snapshot_with_missing_items() {
-    let mut api = Api::new((0..51).map(book).collect());
+    let mut api = Api::new((0..51).map(book));
     api.fault = Fault::ShortFirstBatch(20);
     assert!(refresh(&mut api).is_err());
 }
 
 #[test]
 fn consistent_pages_publish_every_item() {
-    let loaded = refresh(&mut Api::new((0..51).map(book).collect())).unwrap();
+    let loaded = refresh(&mut Api::new((0..51).map(book))).unwrap();
     assert_eq!(records(&loaded).len(), 51);
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
 }
@@ -342,4 +387,170 @@ fn duplicate_api_rows_cannot_publish_an_ambiguous_identity() {
         refresh(&mut Api::new(vec![book(0), book(0)])).err(),
         Some(ZoteroError::Live(LiveError::Changing))
     );
+}
+
+// --- Zotero 10 source-to-search baseline ------------------------------------------------
+
+const BENCH_KEY: &str = "SYN00000";
+const BENCH_ORIGINAL: &str = "A study of jasperneedle";
+const BENCH_EDITED: &str = "A study of copperfinch";
+
+struct BenchSample {
+    elapsed: Duration,
+    resident_kib: u64,
+    requests: Requests,
+}
+
+impl BenchSample {
+    fn finish(started: Instant, api: &mut Api) -> Self {
+        Self {
+            elapsed: started.elapsed(),
+            resident_kib: resident_kib(),
+            requests: std::mem::take(&mut api.requests),
+        }
+    }
+}
+
+/// RSS of the benchmark process after the query returns, including fixture
+/// storage and allocator overhead. The OS query runs outside the elapsed time.
+fn resident_kib() -> u64 {
+    use std::process::{Command, id};
+
+    #[cfg(windows)]
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("(Get-Process -Id {}).WorkingSet64", id()),
+        ])
+        .output()
+        .unwrap();
+    #[cfg(not(windows))]
+    let output = Command::new("ps")
+        .args(["-o", "rss=", "-p", &id().to_string()])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "could not read benchmark process RSS");
+    let size = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .trim()
+        .parse::<u64>()
+        .unwrap();
+    if cfg!(windows) { size.div_ceil(1024) } else { size }
+}
+
+fn bench_search(index: &SnapshotIndex, query: &str, expected_title: &str) {
+    let hits = index.search(query, 1, None, &|| false).unwrap();
+    let hit = &hits[0];
+    let LibraryObject::Record(record) = &hit.item.object else {
+        panic!("search returned a non-record");
+    };
+    assert!(!hit.partial);
+    assert_eq!(record.id.key, BENCH_KEY);
+    assert_eq!(record.csl["title"], expected_title);
+}
+
+/// Run in release mode from the repo root after generating the two JSONL files:
+/// ```text
+/// node fixtures/zotero/generate.mjs "$BENCH_DIR"
+/// IBIS_ZOTERO_BENCH_DIR="$BENCH_DIR" cargo test -p ibis-sources --release --test all -- \
+///   --ignored --nocapture --exact zotero_rules::benchmark_zotero_10
+/// ```
+/// This measures Ibis source acquisition, mapping, indexing and query time
+/// against in-memory Zotero 10 responses for one personal library with Better
+/// BibTeX disabled. It excludes socket and Zotero server latency. Cold starts
+/// with a fresh source and index. Warm repeats a query on the current index.
+/// Unchanged checks version metadata before querying that index. Single edit
+/// detects a changed version, refreshes and updates the index.
+/// Each phase emits its nearest-rank p95 from 20 samples by default. Set
+/// IBIS_ZOTERO_BENCH_SAMPLES to override the sample count. The fixture's
+/// process RSS is sampled before the first cold read at each size.
+#[test]
+#[ignore = "release benchmark using generated 5k and 100k fixtures"]
+fn benchmark_zotero_10() {
+    let directory = std::path::PathBuf::from(std::env::var_os("IBIS_ZOTERO_BENCH_DIR").unwrap());
+    let repetitions = std::env::var("IBIS_ZOTERO_BENCH_SAMPLES").map_or(20, |text| text.parse::<usize>().unwrap());
+    assert!(repetitions > 0);
+
+    for size in [5_000, 100_000] {
+        let file = std::fs::File::open(directory.join(format!("zotero10-{size}.jsonl"))).unwrap();
+        let mut api = Api::new(
+            BufReader::new(file)
+                .lines()
+                .map(|line| serde_json::from_str(&line.unwrap()).unwrap()),
+        );
+        assert_eq!(api.rows.len(), size);
+        let fixture_rss = resident_kib();
+        let mut phases = [
+            ("cold", Vec::<BenchSample>::new()),
+            ("warm", Vec::new()),
+            ("unchanged", Vec::new()),
+            ("single_edit", Vec::new()),
+        ];
+        for _ in 0..repetitions {
+            let start = Instant::now();
+            let mut source = ZoteroSource::default().with_better_bibtex(false);
+            let loaded = source.refresh(&mut api, false, &|| false).unwrap();
+            let mut index = SnapshotIndex::new(Arc::new(loaded[0].snapshot.clone()));
+            bench_search(&index, "jasperneedle", BENCH_ORIGINAL);
+            let cold = BenchSample::finish(start, &mut api);
+            assert_eq!(cold.requests.items, size);
+            assert_eq!(index.snapshot().objects().len(), size);
+            assert!(loaded[0].warnings.is_empty());
+            drop(loaded);
+
+            let start = Instant::now();
+            bench_search(&index, "jasperneedle", BENCH_ORIGINAL);
+            let warm = BenchSample::finish(start, &mut api);
+            assert_eq!(warm.requests, Requests::default());
+
+            let start = Instant::now();
+            assert!(source.picker_unchanged(&mut api, &|| false).unwrap());
+            bench_search(&index, "jasperneedle", BENCH_ORIGINAL);
+            let unchanged = BenchSample::finish(start, &mut api);
+            assert_eq!(unchanged.requests.payloads, 0);
+            assert_eq!(unchanged.requests.items, 0);
+
+            api.edit(BENCH_KEY, BENCH_EDITED, 2);
+            let start = Instant::now();
+            assert!(!source.picker_unchanged(&mut api, &|| false).unwrap());
+            let loaded = source.refresh(&mut api, false, &|| false).unwrap();
+            index = SnapshotIndex::updated(Arc::new(loaded[0].snapshot.clone()), &index);
+            bench_search(&index, "copperfinch", BENCH_EDITED);
+            let edited = BenchSample::finish(start, &mut api);
+            assert_eq!(edited.requests.items, 1);
+            assert_eq!(index.snapshot().objects().len(), size);
+            api.edit(BENCH_KEY, BENCH_ORIGINAL, 1);
+
+            for ((_, samples), sample) in phases.iter_mut().zip([cold, warm, unchanged, edited]) {
+                samples.push(sample);
+            }
+        }
+
+        for (phase, samples) in phases {
+            let rank = (95 * samples.len()).div_ceil(100) - 1;
+            let mut elapsed: Vec<_> = samples.iter().map(|sample| sample.elapsed).collect();
+            elapsed.sort_unstable();
+            let mut rss: Vec<_> = samples.iter().map(|sample| sample.resident_kib).collect();
+            rss.sort_unstable();
+            let requests = samples[0].requests;
+            assert!(samples.iter().all(|sample| sample.requests == requests));
+            println!(
+                "{}",
+                json!({
+                    "items": size,
+                    "phase": phase,
+                    "samples": repetitions,
+                    "p95_search_ms": elapsed[rank].as_secs_f64() * 1000.0,
+                    "p95_resident_kib": rss[rank],
+                    "fixture_process_resident_kib": fixture_rss,
+                    "requests": requests.total,
+                    "item_payload_requests": requests.payloads,
+                    "items_downloaded": requests.items,
+                })
+            );
+        }
+    }
 }
