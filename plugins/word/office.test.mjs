@@ -11,8 +11,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
-import { desktopCitation } from "./session.mjs";
-import { document, editableWindow, otherManagers, textDocument } from "./office.mjs";
+import { document as wordDocument, editableWindow, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
@@ -36,6 +35,25 @@ async function lookup(params) {
   ]);
   return JSON.parse(stdout).data;
 }
+
+// The test bridge supplies the engine's placement steps; the Rust planner
+// has its own tests. Keep the same inputs and plan shape as the RPC.
+const document = (context) => wordDocument(context, async (at, insert) => {
+  const field = { step: "insert-field", code: insert.code, footnote: insert.footnote ?? false };
+  if (insert.kind === "citation") {
+    return [...(!insert.footnote && spaceAfter(at.preceding) ? [{ step: "insert-text", text: " " }] : []), field];
+  }
+  const own = !at.paragraph.text.trim();
+  const before = own ? at.previous : at.paragraph;
+  const title = (paragraph) => paragraph?.outline_level && paragraph.text.trim().toLowerCase() === insert.heading.trim().toLowerCase();
+  const steps = own ? [] : [{ step: "paragraph-after" }];
+  if (insert.heading && !title(before) && !at.outline.some(title)) {
+    if (before?.text.trim()) steps.push({ step: "paragraph-before", text: "", style: -1 });
+    const level = at.outline.length ? Math.min(...at.outline.map((heading) => heading.outline_level)) : 1;
+    steps.push({ step: "paragraph-before", text: insert.heading, style: -1 - level });
+  }
+  return [...steps, { step: "set-style", id: -1 }, field];
+});
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
@@ -251,16 +269,21 @@ class Word {
         },
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
-        getSelection: () => { const selection = {
+        getSelection: () => {
+          const caret = this.caret;
+          const selection = {
+          owner: { caret: caret - 0.5 },
+          compareLocationWith(other) { return relation(word.main, this.owner, other.owner); },
           paragraphs: { getFirst: () => ({ load() {}, text: "", styleBuiltIn: "Normal", getRange: (where) => {
             assert.equal(where, "Start");
-            return { expandTo: () => upTo(this.main, this.caret) };
+            return { ...selection, expandTo: () => upTo(this.main, caret) };
           },
           // Text comes before the caret's empty paragraph, so a new bibliography gets a blank line and a heading.
           getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal", ...word.before }),
+          getNextOrNullObject: () => ({ load() {}, isNullObject: true }),
           insertParagraph: (text, where) => this.title(text, where) }) },
           getRange: (where) => ({
-            ...selection, where, owner: { caret: this.caret - 0.5 },
+            ...selection, where, owner: { caret: caret - 0.5 },
             parentBody: { load() {}, type: "MainDoc" },
             compareLocationWith(other) { return relation(word.main, this.owner, other.owner); },
           }),
@@ -332,6 +355,7 @@ class Word {
     const paragraph = {
       text,
       styleBuiltIn: "Normal",
+      load() {},
       insertParagraph: (before, at) => {
         const made = this.title(before, at);
         this.titles.splice(this.titles.indexOf(made), 1);
@@ -636,15 +660,7 @@ test("the works a document cites export once each, with a key for every one", as
   assert.match(text, /\{vale-harbours,/);
 });
 
-async function itemId(query) {
-  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
-    "call", "search", "--file", library, "--params", JSON.stringify({ query, limit: 1 }), "--json",
-  ]);
-  return JSON.parse(stdout).data.hits[0].item.object.data.id;
-}
-
-test("the Mac picker writes a refreshable field and preferences in one changing sync", async () => {
-  const item = await itemId("Vale lanterns");
+test("the Word pane writes a refreshable field and preferences in one changing sync", async () => {
   for (const style of ["apa", "chicago-notes-bibliography"]) {
     const word = new Word();
     word.type("Evidence");
@@ -656,17 +672,7 @@ test("the Mac picker writes a refreshable field and preferences in one changing 
       if (last !== state()) changes++;
       last = state();
     };
-    const actions = [];
-    const rpc = async (method, { action, id, outcome }) => {
-      assert.equal(method, "desktop-citation");
-      assert.equal(id, 7);
-      actions.push(action);
-      if (action === "take") return { style, references: [{ item, locator: { term: "page", value: "7" } }] };
-      if (action === "ready") return true;
-      assert.equal(outcome, "written");
-    };
-    await desktopCitation(rpc, 7, (values) => run("insert", { ...values, defaultStyle: true }, doc, ibis));
-    assert.deepEqual(actions, ["take", "ready", "finish"]);
+    await run("insert", { style, key: "vale2024", page: "7" }, doc, ibis);
     assert.equal(changes, 1);
     assert.equal(word.caret, word.main.length);
     const { prefs, fields } = await doc.read();
@@ -678,14 +684,14 @@ test("the Mac picker writes a refreshable field and preferences in one changing 
   }
 });
 
-test("a desktop insertion renumbers existing fields and keeps the document style", async () => {
+test("a pane insertion renumbers existing fields and keeps the document style", async () => {
   const word = new Word();
   const doc = document(word.context);
   await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
   await run("bibliography", {}, doc, ibis);
   word.caret = 0;
   await run("insert", {
-    style: "apa", defaultStyle: true, key: "vale2024", authorize: async () => true,
+    style: "apa", defaultStyle: true, key: "vale2024",
   }, doc, ibis);
   const { fields } = await doc.read();
   assert.deepEqual(fields.slice(0, 2).map(({ text }) => text), ["[1]", "[2]"]);
@@ -693,7 +699,7 @@ test("a desktop insertion renumbers existing fields and keeps the document style
   assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
 });
 
-test("an inactive, protected or unfocused Word window leaves the desktop citation untouched", async () => {
+test("an inactive or protected Word window leaves the citation untouched", async () => {
   const word = new Word();
   const doc = document(word.context);
   const target = word.context.document;
@@ -702,8 +708,7 @@ test("an inactive, protected or unfocused Word window leaves the desktop citatio
   target.activeWindow.isActive = true;
   target.protectionType = "AllowOnlyReading";
   assert.equal(await editableWindow(word.context), false);
-  target.protectionType = "NoProtection";
-  const values = { style: "apa", key: "vale2024", authorize: async () => false };
+  const values = { style: "apa", key: "vale2024" };
   await assert.rejects(run("insert", values, doc, ibis));
   assert.deepEqual(word.main, []);
   assert.deepEqual(word.properties, []);
@@ -711,9 +716,14 @@ test("an inactive, protected or unfocused Word window leaves the desktop citatio
 
 test("the pane's citation of several references keeps each locator, text around it and omitted author", async () => {
   const word = new Word();
-  await apa(word, "insert", { references: [
-    { id: await itemId("Fen clouds"), prefix: "see", locator: { term: "chapter", value: "3" } },
-    { id: await itemId("Vale lanterns"), locator: { term: "page", value: "8" }, suppressAuthor: true },
+  function resolved(id, family, title, year, details) {
+    const identity = `urn:ibis:${id.repeat(64)}`;
+    const item_data = JSON.stringify({ id: identity, type: "book", title, author: [{ family }], issued: { "date-parts": [[year]] } });
+    return { identity, item_data, ...details };
+  }
+  await apa(word, "insert", { resolvedReferences: [
+    resolved("a", "Fen", "Clouds over invented hills", 2023, { prefix: "see", locator: { term: "chapter", value: "3" } }),
+    resolved("b", "Vale", "Lanterns of the North", 2024, { locator: { term: "page", value: "8" }, suppress_author: true }),
   ] });
   assert.equal(word.texts()[0], "(see Fen, 2023, Chapter 3; 2024, p. 8)");
 });
@@ -824,16 +834,19 @@ test("two citations side by side stay apart through a note style and back", asyn
   assert.equal(word.texts().join(""), text);
 });
 
-test("a refusal retains its reason when the new field cannot be removed", async () => {
+test("a bibliography refusal retains its reason if an empty field cannot be removed", async () => {
   const word = new Word();
   const doc = {
     ...document(word.context),
     remove() { throw new Error("Test cleanup failure"); },
   };
-  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, ibis), (error) => {
+  await apa(word, "insert", { key: "vale2024" });
+  const refuse = (params) => params.fields.some(({ set }) => set === "bibliography")
+    ? { outcome: "refused", reason: "style" } : ibis(params);
+  await assert.rejects(run("bibliography", {}, doc, refuse), (error) => {
     assert.equal(error.word, "emptyLeft");
     assert.equal(error.cause.word, "actionFieldsRefused");
-    assert.equal(error.cause.values.reason, "reference");
+    assert.equal(error.cause.values.reason, "style");
     return true;
   });
 });
@@ -884,8 +897,8 @@ test("a shifted bibliography placeholder cannot overwrite a citation", async () 
   const [citation] = (await doc.read()).fields;
   const shifted = {
     ...doc,
-    async placeholder(code, footnote) {
-      const id = await doc.placeholder(code, footnote);
+    async placeholder(...args) {
+      const id = await doc.placeholder(...args);
       word.caret = 0;
       const added = word.context.document.getSelection().insertOoxml(FIELD_XML, "End").fields.getFirst();
       added.code = " PRINTDATE ";
@@ -896,41 +909,33 @@ test("a shifted bibliography placeholder cannot overwrite a citation", async () 
   assert.deepEqual((await doc.read()).fields, [{ ...citation, id: "b2" }]);
 });
 
-test("a refused citation leaves text added to its placeholder", async () => {
-  for (const style of ["apa", "chicago-notes-bibliography"]) {
-    const word = new Word();
-    const text = "An invented edit";
-    const busy = async (params) => {
-      if (params.fields.some((field) => field.set)) {
-        const placeholder = word.main[0].notes?.[0] ?? word.main[0];
-        placeholder.result.insertText(text, "Replace");
-      }
-      return ibis(params);
-    };
-    await assert.rejects(run("insert", { style, key: "absent" }, document(word.context), busy), /refused/);
-    assert.deepEqual(word.texts(), [style === "apa" ? text : `[1] ${text}`]);
-  }
-});
-
-test("a refused footnote takes away only its own note, wherever the notes moved", async () => {
+test("a refused bibliography preserves text added to its placeholder", async () => {
   const word = new Word();
-  const notes = (values, ask = ibis) => run("insert", { style: "chicago-notes-bibliography", ...values }, document(word.context), ask);
-  await notes({ key: "vale2024", page: "7" });
-  word.caret = 0;
-  // The person adds a note of their own before Ibis's while Ibis is asked.
-  const meanwhile = async (params) => {
-    if (params.fields.some((field) => field.set)) {
-      const caret = word.caret;
-      word.caret = 0;
-      const own = word.context.document.getSelection().insertFootnote("").body.getRange("Start").insertOoxml(FIELD_XML, "Start").fields.getFirst();
-      own.code = " PRINTDATE ";
-      own.result.runs = [{ text: "Invented note.", font: {} }];
-      word.caret = caret + 1;
+  const text = "An invented edit";
+  await apa(word, "insert", { key: "vale2024" });
+  const refuse = (params) => {
+    if (params.fields.some(({ set }) => set === "bibliography")) {
+      word.main.at(-1).result.insertText(text, "Replace");
+      return { outcome: "refused", reason: "style" };
     }
     return ibis(params);
   };
-  await assert.rejects(notes({ key: "absent" }, meanwhile), /refused/);
-  assert.deepEqual(word.texts(), ["[1] Invented note.", "[2] Avery Vale, Lanterns of the North (Imaginary Press, 2024), 7."]);
+  await assert.rejects(run("bibliography", {}, document(word.context), refuse), /refused/);
+  assert.equal(word.texts().at(-1), text);
+});
+
+test("moving the selection during the style check leaves Word untouched", async () => {
+  const word = new Word();
+  word.type("First paragraph.");
+  const doc = document(word.context);
+  const moved = (params) => {
+    if (!params.fields.some(({ set }) => set)) word.caret = 0;
+    return ibis(params);
+  };
+  const beginWrite = () => assert.fail("the selection moved before insertion");
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, doc, moved, beginWrite), /changed/);
+  assert.deepEqual(word.texts(), ["First paragraph."]);
+  assert.deepEqual(word.properties, []);
 });
 
 // PowerPoint's and Excel's common API, as far as textDocument uses it: text

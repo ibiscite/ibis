@@ -18,7 +18,7 @@ use std::time::Duration;
 
 #[derive(Clone)]
 pub(super) struct Request {
-    pub id: u64,
+    pub id: String,
     pub format: std::borrow::Cow<'static, OutputInfo>,
     pub form: CitationForm,
     pub copy: bool,
@@ -44,6 +44,7 @@ struct State {
 
 pub struct Editors {
     owner: Arc<Owner>,
+    issuer: Option<u64>,
     /// Serialize bind and shutdown without holding state while joining the listener.
     lifecycle: Mutex<()>,
     state: Mutex<State>,
@@ -52,12 +53,14 @@ pub struct Editors {
 
 impl Editors {
     pub(super) fn new(owner: Arc<Owner>) -> Arc<Self> {
+        let issuer = getrandom::u64().ok();
         Arc::new(Self {
             owner,
+            issuer,
             lifecycle: Mutex::default(),
             // A shell can tell when its first wait has reached the daemon.
             state: Mutex::new(State {
-                generation: 1,
+                generation: issuer.map_or(1, |nonce| nonce >> 16),
                 ..State::default()
             }),
             changed: Condvar::new(),
@@ -184,12 +187,12 @@ impl Editors {
                 .pending
                 .as_ref()
                 .filter(|pending| !pending.claimed)
-                .map(|pending| pending.request.id),
+                .map(|pending| pending.request.id.clone()),
         }
     }
 
     /// Only the connection that opened a request may answer or dismiss it.
-    pub(super) fn claim(&self, id: u64, continuing: bool) -> Option<Request> {
+    pub(super) fn claim(&self, id: &str, continuing: bool) -> Option<Request> {
         let mut state = self.state.recover_lock();
         if !self.enabled(&state) {
             return None;
@@ -202,12 +205,12 @@ impl Editors {
         Some(pending.request.clone())
     }
 
-    pub(super) fn waiting(&self, id: u64) -> bool {
+    pub(super) fn waiting(&self, id: &str) -> bool {
         let state = self.state.recover_lock();
         self.enabled(&state) && state.pending.as_ref().is_some_and(|pending| pending.request.id == id)
     }
 
-    pub(super) fn answer(&self, id: u64, text: String) -> bool {
+    pub(super) fn answer(&self, id: &str, text: String) -> bool {
         let (written, result) = mpsc::sync_channel(1);
         {
             let mut state = self.state.recover_lock();
@@ -229,7 +232,7 @@ impl Editors {
         sent
     }
 
-    pub(super) fn cancel(&self, id: u64) {
+    pub(super) fn cancel(&self, id: &str) {
         let mut state = self.state.recover_lock();
         if state.pending.take_if(|pending| pending.request.id == id).is_some() {
             self.notify(&mut state);
@@ -263,13 +266,11 @@ impl Editors {
                 .is_ok_and(|saved| saved.portable.library.is_some())
     }
 
-    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(u64, mpsc::Receiver<http::Answer>), Refusal> {
+    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
         let loaded = self.owner.view();
         let saved = loaded.cites().map_err(|_| Refusal::Unavailable)?;
         let format = pick_format(&pick, saved)?;
-        // Exact in JSON readers that represent numbers as doubles, and
-        // independent of the previous daemon's request numbers.
-        let id = getrandom::u64().map_err(|_| Refusal::Unavailable)? >> 12;
+        let issuer = self.issuer.ok_or(Refusal::Unavailable)?;
         let mut state = self.state.recover_lock();
         if stopped.load(Ordering::Acquire) || !self.enabled(&state) {
             return Err(Refusal::Unavailable);
@@ -277,10 +278,11 @@ impl Editors {
         if state.pending.is_some() {
             return Err(Refusal::Busy);
         }
+        let id = format!("{issuer:016x}-{:016x}", state.generation);
         let (answer, receive) = mpsc::sync_channel(1);
         state.pending = Some(Pending {
             request: Request {
-                id,
+                id: id.clone(),
                 format,
                 form: pick.form,
                 copy: pick.clipboard,

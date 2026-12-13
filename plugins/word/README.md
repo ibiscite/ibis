@@ -6,25 +6,25 @@ Citations in Word are kept in Zotero's own format:
 - the style is stored in the document's `ZOTERO_PREF_` properties.
 
 So a document Ibis wrote keeps refreshing in Zotero, and one Zotero wrote
-refreshes in Ibis. The clients below share `client.mjs`, which reads the
-document's fields, asks `ibis call fields` what to write and writes it
-([the method](../../docs/cli.md#citations-in-word-and-libreoffice)). The
-style's footnotes become Word footnotes.
+refreshes in Ibis. The native CLI and Office pane use the engine's fields
+method. When a citation style uses notes, Ibis creates Word footnotes.
+([The fields method](../../docs/cli.md#citations-in-word-and-libreoffice).)
 
 ## Desktop Word
 
-- **The picker.** In Word on Mac, open the Ibis pane in the document first.
-  On Windows the picker uses COM. With paste enabled and **Editable citations
-  in Word** on, choose a formatted citation and press Enter. The picker
-  offers **Insert Bibliography**, **Update Citations** and **Restyle Document**
-  on both systems. These commands and the command line use Apple Events on
-  Mac and COM through Windows PowerShell on Windows.
-- **The command line**, optional: `ibis word insert KEY...`,
+- **The picker.** With paste and **Editable citations in Word** enabled,
+  choose a formatted citation and press Enter. On Mac, the picker works
+  with the Office pane closed and needs macOS Automation access to Word.
+  The picker also offers **Insert Bibliography**, **Update Citations** and
+  **Restyle Document**. The picker and command line use Apple Events on Mac
+  and COM through Windows PowerShell on Windows.
+- **The command line**, optional. `ibis word insert [--page PAGE] KEY...`,
   `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
   front document with the app's libraries, or those named with `--file`.
 
-`mac.mjs` and `windows.mjs` are the older Node clients, kept for the real
-Word check below and its `edit` and `read` steps. They need Node and an
+`mac.mjs` and `windows.mjs` run the real Word check below. They call
+`ibis word` for insertion, bibliography, and refresh, and provide field-level
+`edit` and `read` for the check. They need Node and an
 `ibis` command. Set `IBIS` to its path if it is not on the PATH. Options after
 `--` name the library, as for any `ibis` command. Place the caret in the main
 text to insert a citation or bibliography. `read` lists fields as `b<n>` in the
@@ -36,23 +36,25 @@ automation.
 ### Mac picker check in Word
 
 1. In a test profile, choose `fixtures/matrix/bibtex.bib`, allow paste and
-   enable **Settings › Word › Editable citations in Word**. Set up Word,
-   restart Word and open Ibis from Home or **Add-ins › Developer Add-ins**
-   in a blank document. The picker needs WordApiDesktop 1.4 to check which
-   document is active and editable.
-2. Type `Evidence` in the document. With the caret after it, summon the
+   enable **Settings › Word › Editable citations in Word**. Open a blank Word
+   document and leave the Office pane closed. Allow Ibis to control Word
+   when macOS prompts. Check **System Settings › Privacy & Security ›
+   Automation** if access was previously denied.
+2. Type `Evidence` in the document and put the caret after it. Summon the
    desktop picker, choose APA, search for `Vale 2024 p7` and press Return on
    **Insert Editable Citation**. Check for one space and one citation.
    Option+F9 (Fn if needed) should show one `ADDIN ZOTERO_ITEM CSL_CITATION`
    containing the locator. Toggle codes back.
-3. Press Command+Z once. Only `Evidence` should remain. Redo, add a second
-   citation, insert a bibliography and restyle to IEEE. Check both citations
-   and the bibliography update. Save, reopen and run **Update Citations**.
-4. Open a second blank document without the pane. Cite there and check
-   for a fixed-text notice and no new field in either document. Repeat in
-   a protected document, where Word may also refuse the paste. Switch apps
-   before delivery and check no field or paste lands in the wrong window.
-   Option+Return should only copy.
+3. Press Command+Z once and check that only `Evidence` remains. Redo, add a
+   second citation, insert a bibliography and restyle to IEEE. Check that
+   both citations and the bibliography update. Save, reopen and run
+   **Update Citations**.
+4. Open a second Word document. Summon the picker over the original
+   document, then try switching documents or moving the original caret
+   before delivery. Check that a live citation is placed only in the
+   original window at the captured caret when the target is still valid.
+   Confirm that a refused live write offers Copy. Repeat with Automation
+   denied and with a protected document. Option+Return should copy directly.
 
 ### Real Word check
 

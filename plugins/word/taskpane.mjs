@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
-import { editableWindow, spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, desktopCitation, pickerSession as engineSession } from "./session.mjs";
+import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
+import { citationValues, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -283,7 +283,7 @@ export function mountPane(page, office, word, host, platform) {
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
-    : (callback) => word.run((context) => callback(wordDocument(context)));
+    : (callback) => word.run((context) => callback(wordDocument(context, (at, insert) => rpc("placement", { at, insert }))));
   const fields = (params) => rpc("fields", params);
   const style = get("style");
   const newStyle = () => {
@@ -649,14 +649,18 @@ export function mountPane(page, office, word, host, platform) {
     tell(parts.join(" "), kept.length || changed.length ? "warning" : "info");
   }
 
-  // Text typed before the citation, such as a quotation, goes when the citation is refused.
-  async function writeDocument(command, values = {}, before) {
+  // Remove a preparatory quotation when the citation is refused before its write starts.
+  async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await doc.type(before) : null;
+      const typed = before ? await doc.type(before, beginWrite) : null;
+      let writing = false;
       try {
-        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields);
+        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
+          beginWrite();
+          writing = true;
+        });
       } catch (error) {
-        await typed?.remove();
+        if (!writing) await typed?.remove();
         throw error;
       }
     });
@@ -962,12 +966,12 @@ export function mountPane(page, office, word, host, platform) {
       content_hash: shown.content_hash,
       intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
       delivery: crypto.randomUUID().replaceAll("-", ""),
-    }, async ({ word, text }) => {
+    }, async ({ word, text }, beginWrite) => {
       // With editable Word citations turned off in Ibis, the citation goes in as text.
       result = word
-        ? await writeDocument("insert", citationValues(word), before)
+        ? await writeDocument("insert", citationValues(word), before, beginWrite)
         : await withWord(async (doc) => {
-          await doc.type(`${before ?? ""}${text}`);
+          await doc.type(`${before ?? ""}${text}`, beginWrite);
           return { written: 1, kept: [], changed: [] };
         });
     });
@@ -1305,7 +1309,7 @@ export function mountPane(page, office, word, host, platform) {
     await readLanguage();
     await readDocumentOptions();
     await settled();
-    unlinkArea.hidden = !canUnlink || !listed.length;
+    unlinkArea.hidden = !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
       const row = element("li", "citation");
@@ -1432,8 +1436,6 @@ export function mountPane(page, office, word, host, platform) {
     preferencesToggle.querySelector("use").setAttribute("href", `#icon-chevron-${open ? "up" : "down"}`);
   });
 
-  // Field.unlink needs WordApiDesktop 1.4; older Word shows no Unlink.
-  const canUnlink = office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");
@@ -1651,32 +1653,6 @@ export function mountPane(page, office, word, host, platform) {
       if (!tablist.hidden) tablist.activeid = "tab-cite";
       query.focus();
     });
-  }
-  // Only ask Word about its window when the desktop picker has a citation.
-  // A background document, or a pane busy with its own write, must leave it alone.
-  if (!textOnly && platform === office.PlatformType.Mac && office.context.requirements.isSetSupported("WordApiDesktop", "1.4")) {
-    async function poll() {
-      try {
-        if (busy || page.hidden) return;
-        const id = await rpc("desktop-citation", { action: "poll" });
-        if (!id || !await word.run(editableWindow) || busy || page.hidden) return;
-        busy = true;
-        try {
-          const result = await desktopCitation(rpc, id, (values) => writeDocument("insert", values));
-          if (result) {
-            report(result);
-            void listCitations().catch(() => {});
-          }
-        } finally {
-          busy = false;
-        }
-      } catch {
-        // The desktop picker reports a refusal or an uncertain write.
-      } finally {
-        setTimeout(poll, 500);
-      }
-    }
-    void poll();
   }
   void cite.open().then(library.render).catch(showError);
   // Back from Zotero with nothing typed, the pane looks again for a fresh highlight.

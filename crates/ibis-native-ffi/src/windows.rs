@@ -13,7 +13,7 @@ use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, Host};
 use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
-use ibis_native::site::{self, Front};
+use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -86,7 +86,7 @@ impl Host for Picker {
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes
-/// `{"generation","app","identity","name","site"}` as JSON into `out` and returns its
+/// `{"generation","app","identity","name","site","window"}` as JSON into `out` and returns its
 /// length, or 0 when it does not fit; `app` is absent when nothing pasteable
 /// was in front and `site` is optional. Ibis itself in front keeps the
 /// earlier capture under the new generation.
@@ -108,6 +108,7 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         *pending = None;
     }
     let mut selected = None;
+    let mut retained_window = None;
     let (front, replaced) = site::read(own, || {
         let (mut front, window) = windows::capture();
         selected = front
@@ -117,7 +118,8 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         let captured = capture::captured(System::Windows, front, own);
         let replaced = captured.is_some();
         TARGET.publish_capture(captured, window, generation, || GENERATION.load(Ordering::Acquire));
-        (replaced, TARGET.captured_window())
+        retained_window = TARGET.captured_window();
+        (replaced, retained_window)
     });
     let described = TARGET
         .with_captured(|captured| {
@@ -131,7 +133,7 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         })
         .unwrap_or_else(|| describe_capture(generation, None, None));
     let mut described = described;
-    if let Some(ibis_native::site::CapturedWindow::Windows(window)) = TARGET.captured_window() {
+    if let Some(CapturedWindow::Windows(window)) = retained_window {
         described["window"] = window.into();
     }
     // One short line selected in the app in front seeds the search; it is not kept.
@@ -327,7 +329,6 @@ impl From<CopyReason> for IbisDelivery {
             | CopyReason::CitationNotSelected
             | CopyReason::UnsupportedSystem
             | CopyReason::PriorPaste
-            | CopyReason::SentToApp
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }

@@ -360,8 +360,12 @@ impl Stream {
         self.stop.send_replace(true);
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
-        self.read = read;
+        self.set_read_timeout(read)?;
         self.set_write_timeout(write)
+    }
+    pub fn set_read_timeout(&mut self, read: Option<Duration>) -> io::Result<()> {
+        self.read = read;
+        Ok(())
     }
     pub fn set_write_timeout(&mut self, write: Duration) -> io::Result<()> {
         self.write = write;
@@ -396,13 +400,7 @@ impl io::Read for Stream {
             }
         });
         match result {
-            Err(error)
-                if error
-                    .raw_os_error()
-                    .is_some_and(|code| code == ERROR_BROKEN_PIPE as i32 || code == ERROR_NO_DATA as i32) =>
-            {
-                Ok(0)
-            }
+            Err(error) if disconnected(&error) => Ok(0),
             result => result,
         }
     }
@@ -410,15 +408,25 @@ impl io::Read for Stream {
 
 impl io::Write for Stream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        runtime()?.block_on(async {
+        let result = runtime()?.block_on(async {
             tokio::time::timeout(self.write, self.pipe.write(bytes))
                 .await
                 .map_err(|_| io::ErrorKind::TimedOut)?
-        })
+        });
+        match result {
+            Err(error) if disconnected(&error) => Err(io::ErrorKind::BrokenPipe.into()),
+            result => result,
+        }
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+fn disconnected(error: &io::Error) -> bool {
+    error
+        .raw_os_error()
+        .is_some_and(|code| [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED].contains(&(code as u32)))
 }
 
 pub(super) struct Process(OwnedHandle);

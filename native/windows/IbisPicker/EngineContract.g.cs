@@ -836,7 +836,7 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
 }
 
 [JsonConverter(typeof(CopyReasonConverter))]
-public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste, SentToApp }
+public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
 
 internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
 {
@@ -862,7 +862,6 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         "selection-not-shown" => CopyReason.SelectionNotShown,
         "citation-not-selected" => CopyReason.CitationNotSelected,
         "prior-paste" => CopyReason.PriorPaste,
-        "sent-to-app" => CopyReason.SentToApp,
         _ => null,
     };
 
@@ -888,7 +887,6 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         CopyReason.SelectionNotShown => "selection-not-shown",
         CopyReason.CitationNotSelected => "citation-not-selected",
         CopyReason.PriorPaste => "prior-paste",
-        CopyReason.SentToApp => "sent-to-app",
         _ => throw new JsonException($"Unknown CopyReason {value}"),
     };
 
@@ -959,6 +957,7 @@ internal sealed class DeliveryActionConverter : JsonConverter<DeliveryAction>
 [JsonDerivedType(typeof(DeliveryEffectCopied), "copied")]
 [JsonDerivedType(typeof(DeliveryEffectPasteSent), "paste-sent")]
 [JsonDerivedType(typeof(DeliveryEffectWordInserted), "word-inserted")]
+[JsonDerivedType(typeof(DeliveryEffectDestinationSent), "destination-sent")]
 [JsonDerivedType(typeof(DeliveryEffectUnknown), "unknown")]
 [JsonDerivedType(typeof(DeliveryEffectWriteFailed), "write-failed")]
 public abstract partial record DeliveryEffect;
@@ -966,6 +965,9 @@ public sealed partial record DeliveryEffectCopied(
     [property: JsonPropertyName("reason")] CopyReason? Reason = null) : DeliveryEffect;
 public sealed partial record DeliveryEffectPasteSent : DeliveryEffect;
 public sealed partial record DeliveryEffectWordInserted : DeliveryEffect;
+public sealed partial record DeliveryEffectDestinationSent(
+    [property: JsonPropertyName("copied"), JsonRequired] bool Copied,
+    [property: JsonPropertyName("send"), JsonRequired] DestinationSend Send) : DeliveryEffect;
 public sealed partial record DeliveryEffectUnknown(
     [property: JsonPropertyName("uncertainty"), JsonRequired] PasteUncertainty Uncertainty) : DeliveryEffect;
 public sealed partial record DeliveryEffectWriteFailed : DeliveryEffect;
@@ -1079,6 +1081,32 @@ internal sealed class DensityConverter : JsonConverter<Density>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown Density");
 
     public override void Write(Utf8JsonWriter writer, Density value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(DestinationSendConverter))]
+public enum DestinationSend { Confirmed, Unconfirmed }
+
+internal sealed class DestinationSendConverter : JsonConverter<DestinationSend>
+{
+    internal static DestinationSend? Parse(string? wire) => wire switch
+    {
+        "confirmed" => DestinationSend.Confirmed,
+        "unconfirmed" => DestinationSend.Unconfirmed,
+        _ => null,
+    };
+
+    internal static string Wire(DestinationSend value) => value switch
+    {
+        DestinationSend.Confirmed => "confirmed",
+        DestinationSend.Unconfirmed => "unconfirmed",
+        _ => throw new JsonException($"Unknown DestinationSend {value}"),
+    };
+
+    public override DestinationSend Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DestinationSend");
+
+    public override void Write(Utf8JsonWriter writer, DestinationSend value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -2835,6 +2863,7 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("destination_send")] DestinationSend? DestinationSend = null,
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
@@ -2849,7 +2878,7 @@ public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("target_label")] string? TargetLabel = null,
     [property: JsonPropertyName("word_automation_denied")] bool? WordAutomationDenied = null,
-    [property: JsonPropertyName("word_fallback")] bool? WordFallback = null);
+    [property: JsonPropertyName("word_refused")] bool? WordRefused = null);
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
@@ -2865,7 +2894,7 @@ public sealed partial record PickerEditorWaitRequest(
 
 public sealed partial record PickerEditorWaitResult(
     [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
-    [property: JsonPropertyName("request")] ulong? Request = null);
+    [property: JsonPropertyName("request")] string? Request = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerEffectRun), "run")]
@@ -3454,7 +3483,7 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("app")] string? App = null,
     [property: JsonPropertyName("app_run")] string? AppRun = null,
-    [property: JsonPropertyName("editor")] ulong? Editor = null,
+    [property: JsonPropertyName("editor")] string? Editor = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("history_document")] PickerHistoryDocument? HistoryDocument = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
@@ -4169,10 +4198,10 @@ public sealed partial record PickerWordCitation(
     [property: JsonPropertyName("style"), JsonRequired] string Style);
 
 public sealed partial record PickerWordReference(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("identity"), JsonRequired] string Identity,
+    [property: JsonPropertyName("item_data"), JsonRequired] string ItemData,
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
-    [property: JsonPropertyName("record")] string? Record = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null,
     [property: JsonPropertyName("suppress_author")] bool? SuppressAuthor = null);
 
@@ -6111,4 +6140,16 @@ internal sealed class ZoteroReadConverter : JsonConverter<ZoteroRead>
 
     public override void Write(Utf8JsonWriter writer, ZoteroRead value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
+}
+
+public abstract partial record PickerIntent
+{
+    internal bool ReplacesAdjacent(PickerIntent earlier) => (this, earlier) switch
+    {
+        (PickerIntentType, PickerIntentType) => true,
+        (PickerIntentDetails next, PickerIntentDetails prior) => next.Item == prior.Item && next.Occurrence == prior.Occurrence && next.KeepSearch == prior.KeepSearch,
+        (PickerIntentNoticeContext, PickerIntentNoticeContext) => true,
+        (PickerIntentPresentation, PickerIntentPresentation) => true,
+        _ => false,
+    };
 }

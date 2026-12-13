@@ -7,6 +7,29 @@ import { pickerSession } from "./session.mjs";
 
 const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
 
+test("adjacent typing coalesces without crossing an action or losing moves", async () => {
+  const sent = [];
+  const open = Promise.withResolvers();
+  const call = async (_, { frame }) => {
+    if (frame.method === "library/open") await open.promise;
+    else sent.push(frame.params);
+    const result = frame.method === "library/open" ? opening("ready", 1) : { revision: frame.id };
+    return { jsonrpc: "2.0", id: frame.id, result };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable");
+  const pending = [
+    session.open(), session.type("v"), session.type("vale"), session.act({ intent: "add" }),
+    session.type("f"), session.type("fen"), session.act({ intent: "move", step: -1 }),
+    session.act({ intent: "move", step: 1 }),
+  ];
+  open.resolve();
+  await Promise.all(pending);
+  assert.deepEqual(sent, [
+    { intent: "type", query: "vale" }, { intent: "add" }, { intent: "type", query: "fen" },
+    { intent: "move", step: -1 }, { intent: "move", step: 1 },
+  ]);
+});
+
 test("typing continues while a single subscription carries the opening", async () => {
   const sent = [];
   const change = Promise.withResolvers();
@@ -54,25 +77,26 @@ test("the library subscription has no RPC turn deadline", async () => {
 });
 
 test("the pane releases the turn before writing, then reports the same delivery", async () => {
-  for (const uncertain of [false, true]) {
+  for (const outcome of ["word-inserted", "write-failed", "unknown"]) {
     const events = [];
     const call = async (_, { frame, acknowledge }) => {
       events.push(acknowledge ?? frame.method);
       if (acknowledge) return null;
       if (frame.method === "picker/delivery-receipt") {
         assert.equal(frame.params.delivery, "a".repeat(32));
-        assert.deepEqual(frame.params.effect, uncertain
-          ? { outcome: "unknown", uncertainty: "word-field" } : { outcome: "word-inserted" });
+        assert.deepEqual(frame.params.effect, outcome === "unknown"
+          ? { outcome, uncertainty: "word-field" } : { outcome });
       }
       const result = frame.method === "library/open" ? opening("ready", 1) : { word: {} };
       return { jsonrpc: "2.0", id: frame.id, result };
     };
     const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable");
-    const sent = session.deliver({ delivery: "a".repeat(32) }, async () => {
+    const sent = session.deliver({ delivery: "a".repeat(32) }, async (_, beginWrite) => {
       events.push("insert");
-      if (uncertain) throw Object.assign(new Error("lost"), { kind: "picker" });
+      if (outcome !== "write-failed") beginWrite();
+      if (outcome !== "word-inserted") throw new Error("write did not finish");
     });
-    if (uncertain) await assert.rejects(sent, /lost/);
+    if (outcome !== "word-inserted") await assert.rejects(sent, /write did not finish/);
     else await sent;
     assert.deepEqual(events, ["library/open", "picker/deliver", "held", "insert", "picker/delivery-receipt"]);
   }
@@ -99,14 +123,20 @@ test("the grant and held write each spend one deadline, including their final fr
     return { jsonrpc: "2.0", id: frame.id, result: frame.method === "library/open" ? opening("ready", 1) : { word: {} } };
   };
   const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable", { now: () => clock });
-  await session.deliver({ delivery: "b".repeat(32) }, async () => { clock += 100; });
+  await session.deliver({ delivery: "b".repeat(32) }, async (_, beginWrite) => { beginWrite(); clock += 100; });
   assert.equal(budgets.held, deadlineMs["picker/deliver"] - 25);
   assert.equal(budgets["picker/delivery-receipt"], deadlineMs["picker/delivery-receipt"] - 125);
   let writes = 0;
   delete budgets["picker/delivery-receipt"];
-  await assert.rejects(session.deliver({ delivery: "c".repeat(32) }, async () => {
+  await assert.rejects(session.deliver({ delivery: "c".repeat(32) }, async (_, beginWrite) => {
+    beginWrite();
     writes += 1;
     clock += deadlineMs["picker/delivery-receipt"];
+  }), { code: "timed-out" });
+  await assert.rejects(session.deliver({ delivery: "d".repeat(32) }, async (_, beginWrite) => {
+    clock += deadlineMs["picker/delivery-receipt"];
+    beginWrite();
+    writes += 1;
   }), { code: "timed-out" });
   assert.equal(writes, 1);
   assert.equal(budgets["picker/delivery-receipt"], undefined);

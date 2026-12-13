@@ -3,6 +3,7 @@
 //! the pipe LyX reads. LyX makes a real citation inset from it; pasted
 //! LaTeX would only be text. Ibis reads LyX's preferences to find the pipe
 //! and never changes them: with the server off, the citation is copied.
+use ibis_core::contract::picker::DestinationSend;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -100,35 +101,64 @@ fn pipes(flatpak: Option<bool>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Send `keys` as one citation to the LyX that `app` names: on Linux its
-/// Flatpak ID or its program, so a second LyX build running never gets it.
-/// `false` when LyX's server is off, LyX is not running or says it could
-/// not insert (no document open), or the keys cannot be sent.
-pub fn cite(keys: &[String], app: &str) -> bool {
-    let Some(line) = command(keys) else {
-        return false;
-    };
+/// Send to the requested LyX build. Try the next pipe only if opening or
+/// writing the first one had no effect.
+pub fn cite(keys: &[String], app: &str) -> Option<DestinationSend> {
+    let command = command(keys)?;
+    // The reply pipe is shared. A late reply to a previous command must
+    // never confirm this delivery or authorize a text fallback.
+    let client = format!("ibis-{:016x}", getrandom::u64().ok()?);
+    let line = command.replacen("LYXCMD:ibis:", &format!("LYXCMD:{client}:"), 1);
     let flatpak = cfg!(target_os = "linux").then(|| app.eq_ignore_ascii_case("org.lyx.LyX"));
-    pipes(flatpak).iter().any(|pipe| send(pipe, &line))
+    for pipe in pipes(flatpak) {
+        match send(&pipe, &line, &client) {
+            PipeSend::Unavailable => {}
+            #[cfg(unix)]
+            PipeSend::Rejected => return None,
+            PipeSend::Sent(outcome) => return Some(outcome),
+        }
+    }
+    None
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PipeSend {
+    Unavailable,
+    #[cfg(unix)]
+    Rejected,
+    Sent(DestinationSend),
+}
+
+fn write_line(mut pipe: std::fs::File, line: &str) -> PipeSend {
+    match pipe.write(line.as_bytes()) {
+        Ok(0) | Err(_) => PipeSend::Unavailable,
+        Ok(_) => PipeSend::Sent(DestinationSend::Unconfirmed),
+    }
 }
 
 /// What LyX answered on its `.out` pipe: `Some(true)` for `INFO`,
 /// `Some(false)` for `ERROR`, for this command only.
 #[cfg(any(unix, test))]
-fn answered(reply: &str) -> Option<bool> {
-    reply.lines().find_map(|line| {
-        if line.starts_with("INFO:ibis:citation-insert") {
-            Some(true)
-        } else if line.starts_with("ERROR:ibis:citation-insert") {
-            Some(false)
-        } else {
-            None
-        }
-    })
+fn answered(reply: &str, client: &str) -> Option<bool> {
+    reply
+        .split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .find_map(|line| {
+            let mut words = line.splitn(4, ':');
+            let status = words.next()?;
+            if words.next()? != client || words.next()? != "citation-insert" {
+                return None;
+            }
+            match status {
+                "INFO" => Some(true),
+                "ERROR" => Some(false),
+                _ => None,
+            }
+        })
 }
 
 #[cfg(unix)]
-fn send(pipe: &Path, line: &str) -> bool {
+fn send(pipe: &Path, line: &str, client: &str) -> PipeSend {
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
     const ANSWER: std::time::Duration = std::time::Duration::from_millis(800);
     let mut input = pipe.as_os_str().to_owned();
@@ -136,7 +166,7 @@ fn send(pipe: &Path, line: &str) -> bool {
     let input = PathBuf::from(input);
     // Only LyX's own pipe: never a regular file someone named like it.
     if !std::fs::symlink_metadata(&input).is_ok_and(|meta| meta.file_type().is_fifo()) {
-        return false;
+        return PipeSend::Unavailable;
     }
     // LyX answers on `.out`; open it first so the answer is not missed.
     let mut output = pipe.as_os_str().to_owned();
@@ -153,16 +183,17 @@ fn send(pipe: &Path, line: &str) -> bool {
         })
         .flatten();
     // Without a reader (LyX closed) opening fails at once instead of waiting.
-    let sent = std::fs::OpenOptions::new()
+    let Ok(fifo) = std::fs::OpenOptions::new()
         .write(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(&input)
-        .and_then(|mut fifo| fifo.write_all(line.as_bytes()))
-        .is_ok();
-    let Some(answers) = answers.as_mut().filter(|_| sent) else {
+    else {
+        return PipeSend::Unavailable;
+    };
+    let sent = write_line(fifo, line);
+    let Some(answers) = answers.as_mut().filter(|_| matches!(sent, PipeSend::Sent(_))) else {
         return sent;
     };
-    // An answer that never comes still means LyX read the line.
     let deadline = std::time::Instant::now() + ANSWER;
     let mut reply = String::new();
     let mut chunk = [0; 512];
@@ -170,29 +201,32 @@ fn send(pipe: &Path, line: &str) -> bool {
         match std::io::Read::read(answers, &mut chunk) {
             Ok(read) if read > 0 => {
                 reply.push_str(&String::from_utf8_lossy(&chunk[..read]));
-                if let Some(done) = answered(&reply) {
-                    return done;
+                if let Some(done) = answered(&reply, client) {
+                    return if done {
+                        PipeSend::Sent(DestinationSend::Confirmed)
+                    } else {
+                        PipeSend::Rejected
+                    };
                 }
             }
             _ => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     }
-    true
+    sent
 }
 
 #[cfg(windows)]
-fn send(pipe: &Path, line: &str) -> bool {
+fn send(pipe: &Path, line: &str, _client: &str) -> PipeSend {
     // LyX on Windows listens on `\\.\pipe\NAME.in`.
     let mut input = pipe.as_os_str().to_owned();
     input.push(".in");
     if !pipe.to_string_lossy().starts_with(r"\\.\pipe\") {
-        return false;
+        return PipeSend::Unavailable;
     }
     std::fs::OpenOptions::new()
         .write(true)
         .open(PathBuf::from(input))
-        .and_then(|mut fifo| fifo.write_all(line.as_bytes()))
-        .is_ok()
+        .map_or(PipeSend::Unavailable, |fifo| write_line(fifo, line))
 }
 
 #[cfg(test)]
@@ -241,7 +275,10 @@ mod tests {
                 .success()
         );
         // No reader yet: LyX is closed, so nothing waits.
-        assert!(!send(&pipe, "LYXCMD:ibis:citation-insert:a\n"));
+        assert_eq!(
+            send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis"),
+            PipeSend::Unavailable
+        );
         let reader = std::thread::spawn({
             let input = input.clone();
             move || {
@@ -264,7 +301,7 @@ mod tests {
             }
         });
         let started = std::time::Instant::now();
-        while !send(&pipe, "LYXCMD:ibis:citation-insert:a\n") {
+        while send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis") == PipeSend::Unavailable {
             assert!(started.elapsed() < std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -272,14 +309,20 @@ mod tests {
         // A regular file with the pipe's name is never written.
         let fake = folder.path().join("fake");
         std::fs::write(folder.path().join("fake.in"), "").unwrap();
-        assert!(!send(&fake, "x\n"));
+        assert_eq!(send(&fake, "x\n", "ibis"), PipeSend::Unavailable);
     }
 
     #[test]
     fn only_this_commands_answer_counts() {
-        assert_eq!(answered("NOTIFY:other\nINFO:ibis:citation-insert:\n"), Some(true));
-        assert_eq!(answered("ERROR:ibis:citation-insert:Command disabled\n"), Some(false));
-        assert_eq!(answered("INFO:jabref:citation-insert:\n"), None);
+        assert_eq!(
+            answered("NOTIFY:other\nINFO:ibis:citation-insert:\n", "ibis"),
+            Some(true)
+        );
+        assert_eq!(
+            answered("ERROR:ibis:citation-insert:Command disabled\n", "ibis"),
+            Some(false)
+        );
+        assert_eq!(answered("INFO:jabref:citation-insert:\n", "ibis"), None);
     }
 
     #[cfg(unix)]
@@ -297,8 +340,11 @@ mod tests {
             );
         }
         for (reply, cited) in [
-            ("ERROR:ibis:citation-insert:Command disabled\n", false),
-            ("INFO:ibis:citation-insert:\n", true),
+            ("ERROR:ibis:citation-insert:Command disabled\n", PipeSend::Rejected),
+            (
+                "INFO:ibis:citation-insert:\n",
+                PipeSend::Sent(DestinationSend::Confirmed),
+            ),
         ] {
             // A stand-in LyX: read one line, then answer on `.out`.
             let lyx = std::thread::spawn({
@@ -321,11 +367,11 @@ mod tests {
             });
             let started = std::time::Instant::now();
             // Until the stand-in has the pipe open, nothing is read and nothing waits.
-            let mut answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n");
-            while !lyx.is_finished() {
+            let mut answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis");
+            while answer == PipeSend::Unavailable {
                 assert!(started.elapsed() < std::time::Duration::from_secs(5));
                 std::thread::sleep(std::time::Duration::from_millis(10));
-                answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n");
+                answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis");
             }
             assert_eq!(lyx.join().unwrap(), "LYXCMD:ibis:citation-insert:a\n");
             assert_eq!(answer, cited, "{reply}");

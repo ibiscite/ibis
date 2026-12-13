@@ -198,11 +198,6 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
     let names: &[&str] = match path {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
-        // PowerShell suppresses exception text and sends only the HRESULT to WordActionError.
-        "plugins/word/windows.mjs" => &[
-            "Place the selection in the main text.",
-            "Word did not keep the new field.",
-        ],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
         // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
         "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],

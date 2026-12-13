@@ -2,87 +2,23 @@
 //! daemon, over the standard streams of an engine the shell started for
 //! itself. A delivery turn ends at the acknowledgement. A Held Word write
 //! keeps its restart fence until its receipt, expiry or disconnect.
-use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
+use super::{
+    Endpoint, FrameSize, Framed, Stream, decode as decode_frame, read_frame_by, read_started, remaining, send_value_by,
+};
 use crate::rpc;
 use ibis_core::contract::{ErrorCode, picker::DeliveryAck};
 use ibis_engine::picker::connection::{self, Connection, LibraryCompletion, Services, Turned};
 use ibis_engine::{Deadline, ShellMethod, Turn, protocol};
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
-
-fn remaining(until: Instant) -> io::Result<Duration> {
-    until
-        .checked_duration_since(Instant::now())
-        .filter(|left| !left.is_zero())
-        .ok_or_else(|| io::ErrorKind::TimedOut.into())
-}
-
-struct Reader<'a> {
-    reader: &'a mut BufReader<Stream>,
-    until: Instant,
-}
-impl Read for Reader<'_> {
-    fn read(&mut self, destination: &mut [u8]) -> io::Result<usize> {
-        let n = self.fill_buf()?.read(destination)?;
-        self.consume(n);
-        Ok(n)
-    }
-}
-impl BufRead for Reader<'_> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        let left = remaining(self.until)?;
-        if self.reader.buffer().is_empty() {
-            self.reader.get_mut().set_timeouts(Some(left), WRITE_TIMEOUT)?;
-        }
-        self.reader.fill_buf()
-    }
-    fn consume(&mut self, n: usize) {
-        self.reader.consume(n);
-    }
-}
-
-struct Writer<'a> {
-    writer: &'a mut Stream,
-    until: Instant,
-}
-impl Write for Writer<'_> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let left = remaining(self.until)?;
-        self.writer.set_write_timeout(left)?;
-        self.writer.write(data)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        remaining(self.until)?;
-        self.writer.flush()
-    }
-}
-
-impl Framed {
-    pub(super) fn response_by(&mut self, until: Instant) -> io::Result<Value> {
-        let mut reader = Reader {
-            reader: &mut self.reader,
-            until,
-        };
-        let reply = decode_frame(protocol::read_response_frame(&mut reader));
-        remaining(until)?;
-        reply?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
-    }
-}
+use std::time::Instant;
 
 fn frame_limit(start: Instant, limit: Option<Instant>) -> Instant {
     let until = start + Deadline::Read.duration();
     limit.map_or(until, |end| end.min(until))
-}
-
-pub(super) fn send_by(writer: &mut Stream, message: &Value, until: Instant) -> io::Result<()> {
-    let mut writer = Writer { writer, until };
-    let sent = protocol::write_frame(&mut writer, message).map_err(super::frame_error);
-    remaining(until)?;
-    sent
 }
 
 enum Event {
@@ -94,16 +30,22 @@ enum Event {
 
 // Report the first byte independently so a stalled frame spends its budget
 // while the event loop can still deliver library changes.
-fn requests(mut reader: impl BufRead, events: mpsc::SyncSender<Event>) {
+fn requests<R: BufRead>(
+    mut reader: R,
+    events: mpsc::SyncSender<Event>,
+    mut first_byte: impl FnMut(&mut R) -> io::Result<bool>,
+    mut read_frame: impl FnMut(&mut R, Instant) -> io::Result<Option<Value>>,
+) {
     loop {
-        let frame = match reader.fill_buf() {
-            Ok([]) => Ok(None),
+        let frame = match first_byte(&mut reader) {
+            Ok(false) => Ok(None),
             Err(error) => Err(error),
-            Ok(_) => {
-                if events.send(Event::Start(Instant::now())).is_err() {
+            Ok(true) => {
+                let start = Instant::now();
+                if events.send(Event::Start(start)).is_err() {
                     break;
                 }
-                decode_frame(protocol::read_frame(&mut reader))
+                read_frame(&mut reader, start)
             }
         };
         let end = !matches!(frame, Ok(Some(_)));
@@ -140,7 +82,7 @@ fn decode_ack(frame: Option<Value>) -> io::Result<DeliveryAck> {
 
 /// A writer worker keeps the turn deadline even when stdout is full.
 struct Pipes {
-    writes: mpsc::Sender<Value>,
+    writes: mpsc::Sender<(Value, Instant)>,
     written: mpsc::Receiver<io::Result<()>>,
 }
 
@@ -150,12 +92,20 @@ impl Pipes {
         mut writer: impl Write + Send + 'static,
         events: mpsc::SyncSender<Event>,
     ) -> Self {
-        std::thread::spawn(move || requests(reader, events));
+        std::thread::spawn(move || {
+            requests(
+                reader,
+                events,
+                |reader| Ok(!reader.fill_buf()?.is_empty()),
+                |reader, _| decode_frame(protocol::read_frame(reader)),
+            )
+        });
         let (writes, messages) = mpsc::channel();
         let (done, written) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
-            for message in messages {
-                let result = protocol::write_frame(&mut writer, &message).map_err(super::frame_error);
+            for (message, until) in messages {
+                let result = remaining(until)
+                    .and_then(|_| protocol::write_frame(&mut writer, &message).map_err(super::frame_error));
                 if done.send(result).is_err() {
                     break;
                 }
@@ -167,7 +117,7 @@ impl Pipes {
     fn send(&self, message: &Value, until: Instant) -> io::Result<()> {
         remaining(until)?;
         self.writes
-            .send(message.clone())
+            .send((message.clone(), until))
             .map_err(|_| io::ErrorKind::BrokenPipe)?;
         receive(&self.written, until)?
     }
@@ -184,9 +134,13 @@ pub(super) fn warm(
     let control = writer.try_clone()?;
     std::thread::scope(|scope| {
         let frames = sender.clone();
-        scope.spawn(move || requests(reader, frames));
+        scope.spawn(move || {
+            requests(reader, frames, super::first_frame_byte, |reader, start| {
+                read_frame_by(reader, FrameSize::Request, frame_limit(start, None))
+            })
+        });
         let result = serve(
-            |message, until| send_by(&mut writer, message, until),
+            |message, until| send_value_by(&mut writer, message, until),
             sender,
             events,
             host,
@@ -426,7 +380,7 @@ impl Relay {
         let Framed { mut reader, writer } = framed;
         std::thread::spawn(move || {
             loop {
-                let frame = decode_frame(protocol::read_response_frame(&mut reader));
+                let frame = read_started(&mut reader);
                 let end = !matches!(frame, Ok(Some(_)));
                 if sender.send(Event::Engine(frame)).is_err() || end {
                     break;
@@ -450,7 +404,7 @@ impl Relay {
         if self.lost {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        send_by(&mut self.engine, message, until)
+        send_value_by(&mut self.engine, message, until)
     }
 
     fn incoming(&self, limit: Option<Instant>) -> io::Result<Event> {

@@ -2,7 +2,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private ulong? editorRequest;
+    private string? editorRequest;
     private bool editorDelivering;
 
     private async Task WaitForEditors()
@@ -15,7 +15,7 @@ public sealed partial class PickerWindow
                 using var waiting = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
                     interfaceLanguage: SettingsDeclaration.Language);
                 ulong generation = 0;
-                ulong? shown = null;
+                string? shown = null;
                 while (!closing.IsCancellationRequested)
                 {
                     var reply = await waiting.WaitForEditorAsync(generation, closing.Token);

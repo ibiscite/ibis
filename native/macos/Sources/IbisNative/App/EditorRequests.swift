@@ -4,12 +4,12 @@ import Foundation
 @MainActor
 final class EditorRequests {
     private let engine: EngineClient
-    private let open: @MainActor (UInt64) -> Bool
-    private let ended: @MainActor (UInt64) -> Void
+    private let open: @MainActor (String) -> Bool
+    private let ended: @MainActor (String) -> Void
     private var task: Task<Void, Never>?
 
-    init(engine: EngineClient, open: @escaping @MainActor (UInt64) -> Bool,
-         ended: @escaping @MainActor (UInt64) -> Void) {
+    init(engine: EngineClient, open: @escaping @MainActor (String) -> Bool,
+         ended: @escaping @MainActor (String) -> Void) {
         self.engine = engine
         self.open = open
         self.ended = ended
@@ -19,7 +19,7 @@ final class EditorRequests {
         guard task == nil else { return }
         task = Task { [engine, open, ended] in
             var generation: UInt64 = 0
-            var shown: UInt64?
+            var shown: String?
             while !Task.isCancelled {
                 do {
                     let reply = try await engine.waitForEditor(after: generation)

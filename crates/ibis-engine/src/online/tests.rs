@@ -425,15 +425,12 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
     assert!(guard.content().html.is_none(), "a plain citation goes as plain text");
     drop(guard);
     let word = checked.citation().word_citation().unwrap();
-    let reference = &word.references[0];
     let fields = dispatch(
         &engine,
         Method::Fields,
         json!({
             "app": "word", "style": word.style,
-            "fields": [{"id":"one", "set":{"citation":[{
-                "item":{"by":"id", "value":reference.item}, "record":reference.record
-            }]}}]
+            "fields": [{"id":"one", "set":{"resolved-citation":word.references}}]
         }),
     );
     assert_eq!(fields["outcome"], "refreshed", "{fields}");

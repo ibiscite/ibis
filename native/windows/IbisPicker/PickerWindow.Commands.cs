@@ -671,17 +671,17 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
-        pendingSearch = null;
         long input = inputRevision;
         long source = libraryRevision;
         var seen = InputPending ? null : shownState?.Highlight;
         var shownPlan = shownState?.Screen.DeliveryPlan;
         string query = inputQuery;
-        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, seen, shownPlan));
+        long? started = PickerEngine.TimingStart();
+        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, seen, shownPlan, started));
     }
 
     private async Task ResolveEnter(PickerEngine engine, long source, long input, string query, Control? origin,
-        ItemRef? seen, DeliveryPlan? shownPlan)
+        ItemRef? seen, DeliveryPlan? shownPlan, long? started)
     {
         if (!await ValidateDeliveryInput(engine, source, input, query))
             return;
@@ -693,13 +693,13 @@ public sealed partial class PickerWindow
             return;
 
         if (state.Deliver && preview is { } selected)
-            await DeliverPreview(engine, source, input, selected, shownPlan, PickerActionId.Deliver);
+            await DeliverPreview(engine, source, input, selected, shownPlan, PickerActionId.Deliver, started);
         else if (state.Effect is PickerEffectRun { Action: var action })
         {
             if (action is PickerActionId.Copy or PickerActionId.Deliver)
-                await Copy(engine, source, input, state.Query, action == PickerActionId.Copy, state.Highlight, shownPlan);
+                await Copy(engine, source, input, state.Query, action == PickerActionId.Copy, state.Highlight, shownPlan, started: started);
             else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
-                await DeliverPreview(engine, source, input, entryPreview, shownPlan, action);
+                await DeliverPreview(engine, source, input, entryPreview, shownPlan, action, started);
             else if (CanRunHere(action))
                 Run(action, origin);
         }

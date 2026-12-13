@@ -1998,7 +1998,6 @@ picker-paste-refusal =
         [selection-not-shown] Ibis reemplaza solo el texto que te mostró.
         [citation-not-selected] Ibis solo reemplaza una cita si la seleccionas.
         [prior-paste] { picker-delivery-prior-paste }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] Ibis no pudo confirmar dónde iría el texto.
     }
 picker-delivery-copied =
@@ -2013,7 +2012,6 @@ picker-delivery-copied =
            *[no] Copiado. La app se ejecuta como administrador. Pulsa { $key } para pegar.
         }
         [prior-paste] Copiado. { picker-paste-refusal } { picker-delivery-check }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] Copiado. { picker-paste-refusal } Pulsa { $key } para pegar.
     }
 picker-delivery-paste-sent =
@@ -2031,18 +2029,24 @@ picker-delivery-check =
     }
 picker-delivery-uncertain =
     { $reason ->
-        [ctrl-held] Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.
-        [v-held] Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
-        [ctrl-and-v-held] Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
+        [ctrl-held] { picker-delivery-ctrl-held }
+        [v-held] { picker-delivery-v-held }
+        [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
        *[partial-input] Ibis no pudo enviar el comando Pegar por completo. { picker-delivery-check }
     }
+picker-delivery-sent-copy-failed = Cita insertada en la aplicación. Ibis no pudo copiarla.
+picker-delivery-app-unconfirmed = Cita enviada. { picker-delivery-check }
+picker-delivery-app-unconfirmed-copy-failed = Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.
+picker-delivery-app-unconfirmed-generic = Cita enviada. Revisa el documento antes de volver a intentarlo.
+picker-delivery-app-confirmed-generic = Cita insertada en la aplicación.
+picker-delivery-partial-input = Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.
+picker-delivery-ctrl-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.
+picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
+picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-word-insert-editable = Insertar cita editable
-picker-word-pasted-text = La cita se ha pegado como texto sin formato porque Word no pudo insertarla como cita editable. Elige «Deshacer» en Word antes de volver a intentarlo.
-picker-word-copied-text = Copiado como texto sin formato porque Word no pudo insertar una cita editable. Pégalo o vuelve a abrir el selector para volver a intentarlo.
-picker-word-paste-uncertain = Word no pudo insertar una cita editable. Antes de volver a intentarlo, comprueba si la cita se ha pegado como texto sin formato.
-picker-word-insert-failed = Word no pudo insertar una cita editable ni copiar el texto. Vuelve a abrir el selector para volver a intentarlo.
+picker-word-insert-failed = Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.
 picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
 update-title = Actualizando Ibis
 app-newer-installed = Ya se ha instalado una versión más reciente de Ibis. Sal de Ibis y vuelve a abrirlo para usarla.
@@ -2890,7 +2894,7 @@ picker-native-restart-ibis = Reiniciar Ibis
 picker-allow-automation = Abrir los ajustes de Automatización
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Abrir los ajustes de Archivos y carpetas
-picker-word-automation-denied = macOS no ha permitido que Ibis controle Word. La cita se ha pegado como texto sin formato. En Ajustes del Sistema → Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis.
+picker-word-automation-denied = En Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis. También puedes volver a abrir el selector y elegir Copiar para usar texto sin formato.
 picker-settings-unreadable = Ibis no pudo leer su archivo de ajustes
 picker-settings-unreadable-hint = Abre Ajustes para revisar el problema o restablecer los ajustes. Tu biblioteca no ha cambiado.
 picker-native-copied-screenshot = De la captura de pantalla que has copiado.

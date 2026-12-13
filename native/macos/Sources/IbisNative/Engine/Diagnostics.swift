@@ -4,6 +4,18 @@ import CIbisNative
 /// The shell's part of Copy Diagnostics. The engine renders the one report;
 /// these are the facts only the app knows, all codes, flags and identifiers.
 enum Diagnostics {
+    private static let timingEnabled = ProcessInfo.processInfo.environment["IBIS_PICKER_TIMING"] == "1"
+
+    static func timingStart() -> ContinuousClock.Instant? { timingEnabled ? .now : nil }
+
+    static func timing(_ phase: String, since start: ContinuousClock.Instant?, word: Bool) {
+        guard let start else { return }
+        let elapsed = start.duration(to: .now).components
+        let milliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+        let lane = word ? "word" : "standard"
+        try? FileHandle.standardError.write(contentsOf: Data("ibis-picker-timing \(lane) \(phase) \(milliseconds)\n".utf8))
+    }
+
     /// The latest deliveries of this run, newest first: the app's bundle id and
     /// how the delivery ended, never the citation. Memory only. App versions
     /// are looked up when a report is made, never while delivering.

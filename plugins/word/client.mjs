@@ -23,7 +23,7 @@ export async function engineCall(method, params, send, unavailable, budget) {
     return { response, answer: await response.json() };
   }
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : method === "desktop-citation" ? "picker/delivery-receipt" : method;
+    : method === "placement" ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -100,7 +100,7 @@ function desktopEdit(edit, oldText) {
   return {
     id: edit.id, expect: edit.expect, oldText, code: edit.code,
     text: edit.code_only ? "" : editText(edit), spans,
-    hanging: edit.hanging_indent, codeOnly: edit.code_only,
+    indent: edit.indent, codeOnly: edit.code_only,
   };
 }
 
@@ -148,9 +148,8 @@ export async function desktopArgs(extra = {}) {
 }
 
 /**
- * Word desktop command line. The adapter reads the active document, places and
- * removes its empty field, and writes preference pieces and prepared edits.
- * `write` returns the ids it skipped because their code or text changed.
+ * Real Word checks use the native CLI for insertion and refresh. The adapter
+ * still supports reading fields and replacing one existing citation.
  */
 export async function desktop(adapter) {
   try {
@@ -159,8 +158,24 @@ export async function desktop(adapter) {
       console.log(JSON.stringify(adapter.read(), null, 1));
       return;
     }
+    const ibis = process.env.IBIS || "ibis";
+    if (["insert", "bibliography", "refresh"].includes(command)) {
+      const { spawnSync } = await import("node:child_process");
+      const args = ["word", command, "--json", ...options];
+      if (values.style) args.push("--style", values.style);
+      if (command === "insert") {
+        if (!values.key) throw new WordActionError("actionNeedKey");
+        const locator = page(values.page);
+        if (locator) args.push("--page", locator.value);
+        args.push("--", values.key);
+      }
+      const launched = spawnSync(ibis, args, { stdio: "inherit", windowsHide: true });
+      if (launched.error) throw new WordActionError("actionEngineUnavailable");
+      process.exitCode = launched.status ?? 1;
+      return;
+    }
+    if (command !== "edit") throw new WordActionError("actionUnknownCommand", { command });
     let name = null;
-    const placed = new Map();
     const doc = {
       read() {
         const snapshot = adapter.read();
@@ -168,12 +183,6 @@ export async function desktop(adapter) {
         if (snapshot.name !== name) throw new WordActionError("actionDocumentSwitched");
         return snapshot;
       },
-      placeholder(code, footnote, heading) {
-        const id = adapter.placeholder(name, code, footnote, heading);
-        placed.set(id, code);
-        return id;
-      },
-      remove: (id) => placed.has(id) && adapter.remove(name, id, placed.get(id)),
       apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
@@ -182,7 +191,7 @@ export async function desktop(adapter) {
         return { written: edits.length - changed.length, changed, kept: answer.kept };
       },
     };
-    console.log(JSON.stringify(await run(command, values, doc, (params) => fields(process.env.IBIS || "ibis", options, params))));
+    console.log(JSON.stringify(await run(command, values, doc, (params) => fields(ibis, options, params))));
   } catch (failure) {
     console.error(failure.message);
     process.exitCode = 1;
@@ -382,8 +391,10 @@ async function revise(doc, snapshot, ibis, style, id, revisions) {
  * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`,
  * or `references` for a citation of several.
  */
-export async function run(command, values, doc, ibis) {
+export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const app = doc.app ?? "word";
+  const inserting = command === "insert" || command === "bibliography";
+  const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
   let snapshot = await doc.read();
   let set = {};
   const style = values.defaultStyle && snapshot.prefs ? undefined : values.style;
@@ -392,33 +403,37 @@ export async function run(command, values, doc, ibis) {
   )) {
     throw new WordActionError("actionCitationChanged");
   }
-  if (command === "insert" || command === "bibliography") {
+  if (inserting) {
     // Ask for nothing Ibis would refuse before touching the document.
-    const cites = command === "insert" ? cite(values) : null;
+    const citation = command === "bibliography" ? "bibliography" : values.resolvedReferences
+      ? { "resolved-citation": values.resolvedReferences } : { citation: cite(values) };
     const first = await ask(ibis, request(app, snapshot, style));
-    const notes = command === "insert" && first.notes;
-    // The desktop picker can prepare a field at the caret in memory, so
+    const notes = command === "insert" && Boolean(first.notes);
+    // Word can prepare a field at the caret in memory, so
     // Word sees just one change including the result and any renumbering.
-    if (cites && values.authorize) {
-      return doc.insertCitation(snapshot, notes, (ordered, id) =>
-        ask(ibis, request(app, ordered, style, { [id]: { citation: cites } })), values.authorize);
+    if (command === "insert" && doc.insertCitation) {
+      return doc.insertCitation(target, snapshot, notes, (ordered, id) =>
+        ask(ibis, request(app, ordered, style, { [id]: citation })), beginWrite);
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
     const heading = command === "bibliography" ? first.bibliography_heading : null;
-    const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes, heading);
+    const code = command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY;
+    if (!target) beginWrite();
+    const id = await doc.placeholder(code, notes, heading, target, snapshot, beginWrite);
     try {
       const next = await doc.read();
       const existing = next.fields.filter((field) => field.id !== id);
       // Inserting a field can renumber fields and notes. Removing the new
       // field from the snapshot must leave the previous contents in order.
-      if (next.prefs !== snapshot.prefs || existing.length !== snapshot.fields.length
+      if ((target && !next.fields.some((field) => field.id === id && field.code === code && !field.text))
+          || next.prefs !== snapshot.prefs || existing.length !== snapshot.fields.length
           || next.fields.length !== existing.length + 1
           || existing.some((field, index) => field.code !== snapshot.fields[index].code
             || field.text !== snapshot.fields[index].text)) {
         throw new WordActionError("actionPlaceholderChanged");
       }
       snapshot = next;
-      set = { [id]: cites ? { citation: cites } : "bibliography" };
+      set = { [id]: citation };
       return await store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)));
     } catch (failure) {
       // Live clients remove their own empty placeholder; file clients discard

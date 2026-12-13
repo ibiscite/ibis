@@ -770,6 +770,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `KEY…` | Citation keys of the references to cite |
+| `--page PAGE` | Page locator for the cited references |
 | `--style STYLE` | CSL style ID or Ibis format for a document that has none yet, default APA |
 
 **`ibis word bibliography`**: Insert the bibliography at the cursor in the front Word document

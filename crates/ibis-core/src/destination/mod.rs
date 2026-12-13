@@ -174,11 +174,6 @@ pub enum CopyReason {
     CitationNotSelected,
     /// A durable claim could already have sent paste for this Return.
     PriorPaste,
-    /// The citation went into the app another way, such as LyX's server
-    /// pipe or the LibreOffice add-on, which make a real citation; it is on
-    /// the clipboard too. The picker closes and gives that app the keyboard
-    /// back, as after a paste.
-    SentToApp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

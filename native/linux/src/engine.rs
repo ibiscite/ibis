@@ -124,7 +124,7 @@ pub struct Stream {
     grant_until: Option<Instant>,
     pub changes: Option<events::UnboundedReceiver<Box<PickerOpenResult>>>,
     id: u64,
-    editor: Option<u64>,
+    editor: Option<String>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
     app: Option<crate::desktop_focus::App>,
@@ -135,7 +135,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
-        editor: Option<u64>,
+        editor: Option<String>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
@@ -339,7 +339,7 @@ impl Stream {
                     _ => unreachable!(),
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
-                self.open(self.editor, None, false, false, false)
+                self.open(self.editor.clone(), None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
@@ -398,7 +398,7 @@ impl Stream {
 
     fn open(
         &mut self,
-        editor: Option<u64>,
+        editor: Option<String>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
@@ -416,7 +416,7 @@ impl Stream {
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
-            editor,
+            editor: editor.clone(),
             file,
             app: editor
                 .is_none()

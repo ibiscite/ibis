@@ -24,7 +24,6 @@ mod certificate;
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;
-mod handoff;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -50,6 +49,13 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .required_unless_present("with-app")
                 .help("Citation keys of the references to cite"),
         )
+        .arg(
+            Arg::new("page")
+                .long("page")
+                .value_name("PAGE")
+                .requires("key")
+                .help("Page locator for the cited references"),
+        )
         .arg(style(
             "CSL style ID or Ibis format for a document that has none yet, default APA",
         ))
@@ -62,11 +68,25 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .help("Started by the picker: read its citation from standard input"),
         )
         .arg(
-            Arg::new("demo-document")
-                .long("demo-document")
+            Arg::new("document")
+                .long("document")
                 .hide(true)
                 .requires("with-app")
                 .value_parser(clap::value_parser!(PathBuf)),
+        )
+        .arg(
+            Arg::new("window-title")
+                .long("window-title")
+                .hide(true)
+                .requires("with-app"),
+        )
+        .arg(
+            Arg::new("window-handle")
+                .long("window-handle")
+                .hide(true)
+                .requires("with-app")
+                .allow_negative_numbers(true)
+                .value_parser(clap::value_parser!(i32)),
         );
     Command::new("word")
         .about("Cite in desktop Word with the Ibis pane")
@@ -249,7 +269,7 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
 
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
-/// with the citation it formatted, and pastes text when nothing was written.
+/// with the resolved citation it granted.
 #[cfg(any(target_os = "macos", windows))]
 fn edit(
     engine: &Engine,
@@ -262,7 +282,8 @@ fn edit(
 ) -> Result<ExitCode, Failure> {
     use document::{Command, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-    use ibis_engine::{FieldCite, FieldsResult, request::ItemSelector};
+    use ibis_core::contract::{Locator, LocatorTerm};
+    use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let command = match name {
@@ -274,36 +295,33 @@ fn edit(
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
+            Command::InsertResolved(citation.references)
+        }
+        "insert" => {
+            let locator = action
+                .get_one::<String>("page")
+                .map(|page| page.trim())
+                .filter(|page| !page.is_empty())
+                .map(|page| Locator {
+                    term: LocatorTerm::Page,
+                    value: page.to_owned(),
+                });
             Command::Insert(
-                citation
-                    .references
+                action
+                    .get_many::<String>("key")
                     .into_iter()
-                    .map(|reference| FieldCite {
-                        item: ItemSelector::Id(reference.item),
-                        record: reference.record,
-                        locator: reference.locator,
-                        prefix: reference.prefix,
-                        suffix: reference.suffix,
-                        suppress_author: reference.suppress_author,
+                    .flatten()
+                    .map(|key| FieldCite {
+                        item: ItemSelector::Key(key.clone()),
+                        record: None,
+                        locator: locator.clone(),
+                        prefix: String::new(),
+                        suffix: String::new(),
+                        suppress_author: false,
                     })
                     .collect(),
             )
         }
-        "insert" => Command::Insert(
-            action
-                .get_many::<String>("key")
-                .into_iter()
-                .flatten()
-                .map(|key| FieldCite {
-                    item: ItemSelector::Key(key.clone()),
-                    record: None,
-                    locator: None,
-                    prefix: String::new(),
-                    suffix: String::new(),
-                    suppress_author: false,
-                })
-                .collect(),
-        ),
         "bibliography" => Command::Bibliography,
         _ => Command::Refresh,
     };
@@ -327,18 +345,26 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        let data = libraries
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| document::Problem::Engine)?;
-        serde_json::from_value::<FieldsResult>(data).map_err(|_| document::Problem::Engine)
-    };
-    let target = with_app.then(|| action.get_one::<PathBuf>("demo-document")).flatten();
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
-    let word = desktop::Word::front(target.map(PathBuf::as_path));
+    let word = desktop::Word::front(
+        target.map(PathBuf::as_path),
+        if with_app {
+            action.get_one::<String>("window-title").map(String::as_str)
+        } else {
+            None
+        },
+    );
     #[cfg(windows)]
     let word = if target.is_none() {
-        desktop::Word::front()
+        let handle = with_app
+            .then(|| action.get_one::<i32>("window-handle").copied())
+            .flatten();
+        match handle {
+            Some(0) | None if with_app => Err(document::Problem::NoDocument),
+            expected => desktop::Word::front(expected),
+        }
     } else {
         Err(document::Problem::NoDocument)
     };
@@ -495,7 +521,6 @@ pub(crate) struct Libraries<'a> {
     defaults: Defaults,
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
-    handoff: handoff::Handoff,
 }
 
 struct Opened<'a> {
@@ -521,7 +546,6 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
-            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(PathBuf::new()),
         }
     }
@@ -532,7 +556,6 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
-            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
         }
     }
@@ -600,6 +623,22 @@ impl<'a> Libraries<'a> {
         {
             *open = None;
         }
+    }
+
+    pub(crate) fn fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+    ) -> Result<ibis_engine::FieldsResult, document::Problem> {
+        if !request.needs_library() {
+            return self
+                .engine
+                .document_fields(request, &Cancellation::default())
+                .map_err(|_| document::Problem::Engine);
+        }
+        let data = self
+            .call(&json!({ "method": "fields", "params": request }))
+            .map_err(|_| document::Problem::Engine)?;
+        serde_json::from_value(data).map_err(|_| document::Problem::Engine)
     }
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
@@ -687,7 +726,7 @@ fn serve(
     let tls = match tls(directory) {
         Ok(tls) => tls,
         // The app starts the server whether or not Word is set up.
-        Err(_) if with_app => return Ok(ExitCode::Ok),
+        Err(_) if with_app => return serve_status(output, "unavailable"),
         Err(_) => {
             return Err(unavailable(
                 "Ibis could not load its Word certificate and key. Run ibis word setup first.",
@@ -707,7 +746,7 @@ fn serve(
             Ok(listener) => break listener,
             Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
             // Another server already serves the pane.
-            Err(_) if with_app => return Ok(ExitCode::Ok),
+            Err(_) if with_app => return serve_status(output, "busy"),
             Err(_) => {
                 return Err(unavailable(
                     "Ibis could not open localhost port 37477. Is the Ibis app serving Word already?",
@@ -725,7 +764,9 @@ fn serve(
     if own && with_app {
         install::refresh(directory);
     }
-    if !with_app {
+    if with_app {
+        serve_status(output, "ready")?;
+    } else {
         writeln!(
             output,
             "Ibis for Word is serving https://localhost:{PORT}/taskpane.html"
@@ -749,10 +790,16 @@ fn serve(
             // The app holds this pipe open while it runs; the server stops with
             // it. The caller already holds standard input's lock, so this reads
             // the reader it was given rather than locking it again.
-            let _ = libraries.handoff.serve(input, output);
+            let _ = std::io::copy(input, &mut std::io::sink());
             std::process::exit(0);
         }
     });
+    Ok(ExitCode::Ok)
+}
+
+fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failure> {
+    protocol::write_frame(output, &json!(status))
+        .map_err(|_| unavailable("Ibis could not report the Word server’s status."))?;
     Ok(ExitCode::Ok)
 }
 
@@ -959,12 +1006,30 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
     let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
     let data = match call.get("method").and_then(Value::as_str) {
+        Some("fields") => {
+            let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            if ibis_engine::FieldsRequest::needs_library(&request) {
+                libraries.call(&call)?
+            } else {
+                let answer = libraries.fields(&request).map_err(|_| refuse(BAD, "engine-request"))?;
+                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
+            }
+        }
+        Some("placement") => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Placement {
+                at: ibis_engine::WordPlacement,
+                insert: ibis_engine::WordInsertion,
+            }
+            let request: Placement =
+                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            serde_json::to_value(ibis_engine::plan_word_placement(&request.at, request.insert))
+                .map_err(|_| refuse(BAD, "reply"))?
+        }
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
             libraries.call(&call)?
-        }
-        Some("desktop-citation") if only("x-ibis-server") == Some(server_id().as_bytes()) => {
-            libraries.handoff.call(&call["params"])
         }
         // The pane's picker session: the same turns as the desktop pickers.
         Some("picker") => libraries
@@ -1041,6 +1106,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/deadlines.generated.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
+        ),
+        "/picker-inputs.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/picker-inputs.generated.mjs"),
         ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",

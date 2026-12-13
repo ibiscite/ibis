@@ -541,7 +541,6 @@ picker-paste-refusal =
         [selection-not-shown] Ibis 只替换它向你显示过的文本。
         [citation-not-selected] Ibis 只在引用被选中时替换它。
         [prior-paste] { picker-delivery-prior-paste }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] Ibis 无法确认文本会粘贴到哪里。
     }
 picker-delivery-copied =
@@ -556,7 +555,6 @@ picker-delivery-copied =
            *[no] 已拷贝。该应用以管理员身份运行。按 { $key } 粘贴。
         }
         [prior-paste] 已拷贝。{ picker-paste-refusal }{ picker-delivery-check }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] 已拷贝。{ picker-paste-refusal }按 { $key } 粘贴。
     }
 picker-delivery-paste-sent =
@@ -574,18 +572,24 @@ picker-delivery-check =
     }
 picker-delivery-uncertain =
     { $reason ->
-        [ctrl-held] Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。
-        [v-held] Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。
-        [ctrl-and-v-held] Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。
+        [ctrl-held] { picker-delivery-ctrl-held }
+        [v-held] { picker-delivery-v-held }
+        [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
+picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
+picker-delivery-app-unconfirmed = 已发送引用。{ picker-delivery-check }
+picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
+picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
+picker-delivery-app-confirmed-generic = 已在应用中插入引用。
+picker-delivery-partial-input = Ibis 未能完成粘贴。重试前请检查文稿。
+picker-delivery-ctrl-held = Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。
+picker-delivery-v-held = Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。
+picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
 picker-word-insert-editable = 插入可编辑引用
-picker-word-pasted-text = 由于 Word 无法插入可编辑引用，已以纯文本粘贴。重试前请先在 Word 中撤销。
-picker-word-copied-text = 由于 Word 无法插入可编辑引用，已以纯文本拷贝。请粘贴它，或重新打开选取器以重试。
-picker-word-paste-uncertain = Word 无法插入可编辑引用。重试前请检查文稿中是否已有纯文本粘贴。
-picker-word-insert-failed = Word 无法插入可编辑引用，也无法拷贝文本。请重新打开选取器以重试。
+picker-word-insert-failed = Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。
 picker-word-field-unconfirmed = Word 未确认插入。重试前请检查引用是否已在文稿中。
 picker-use-usual = 在 { $app } 中再次使用 { $format }
 picker-stop-writing = 在 { $app } 中停止使用 { $name }
@@ -792,7 +796,7 @@ picker-native-screen-recording-restart = 在“屏幕录制”中打开 Ibis 后
 picker-native-restart-ibis = 重新启动 Ibis
 picker-allow-automation = 打开自动化设置
 picker-allow-file-access = 打开文件与文件夹设置
-picker-word-automation-denied = macOS 未允许 Ibis 控制 Word，因此 Ibis 改用了纯文本。请在“隐私与安全性”→“自动化”中，打开 Ibis 下的 Microsoft Word。
+picker-word-automation-denied = 请在“隐私与安全性”→“自动化”中，打开 Ibis 下的 Microsoft Word。也可以重新打开选取器并选择“拷贝”，以使用纯文本。
 picker-settings-unreadable = Ibis 无法读取其设置文件
 picker-settings-unreadable-hint = 请打开“设置”查看问题或进行重置。你的文献库没有变化。
 picker-native-copied-screenshot = 来自你拷贝的屏幕截图。

@@ -153,6 +153,7 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                     let mut watched = stream.try_clone().map_err(|_| Refusal::Unavailable)?;
                     watched.set_read_timeout(None).map_err(|_| Refusal::Unavailable)?;
                     let (id, answer) = editors.begin(pick, stopped)?;
+                    let watched_id = id.clone();
                     let peer = Arc::downgrade(&editors);
                     // EOF is legal after a GET: the reader may have only shut
                     // down its write half. A reset or extra bytes still cancel.
@@ -167,15 +168,15 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                         if !matches!(read, Ok(0))
                             && let Some(editors) = peer.upgrade()
                         {
-                            editors.cancel(id);
+                            editors.cancel(&watched_id);
                         }
                     });
                     if disconnect.is_err() {
-                        editors.cancel(id);
+                        editors.cancel(&id);
                         return Err(Refusal::Unavailable);
                     }
                     let text = answer.recv_timeout(ANSWER_DEADLINE).or_else(|_| {
-                        editors.cancel(id);
+                        editors.cancel(&id);
                         // A reply that won the lock at the deadline is already queued.
                         answer.try_recv()
                     });

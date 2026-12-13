@@ -7,9 +7,10 @@
 //! window by handing LibreOffice's own command line a script URL, which a
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
-use ibis_core::contract::picker::PickerWordCitation;
+use ibis_core::contract::picker::{DestinationSend, PickerWordCitation};
+use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -254,14 +255,24 @@ fn command() -> Option<PathBuf> {
     })
 }
 
-/// Leaves `request` for the add-on, readable by this person only.
-fn leave(path: &Path, request: &Request) -> std::io::Result<()> {
-    let text = serde_json::to_vec(request).map_err(std::io::Error::other)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(&text)
+/// Serializes sending and taking across picker processes and the add-on's CLI.
+fn reserve(path: &Path) -> io::Result<std::fs::File> {
+    let lock = open_private(&path.with_extension("lock"))?;
+    lock_within(&lock, Duration::from_millis(150))?;
+    Ok(lock)
+}
+
+/// Leaves the entire request available to the add-on at once.
+fn leave(path: &Path, request: &Request) -> io::Result<()> {
+    AtomicFile::new(path, &serde_json::to_vec(request).map_err(io::Error::other)?)?.replace()
+}
+
+fn read(path: &Path) -> io::Result<Request> {
+    serde_json::from_slice(&std::fs::read(path)?).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn fresh(request: &Request) -> bool {
+    now().saturating_sub(request.sent) <= FRESH.as_secs()
 }
 
 /// Takes the citation the picker left, once, if it is still fresh. The
@@ -271,10 +282,11 @@ pub fn take() -> Option<PickerWordCitation> {
 }
 
 fn take_from(path: &Path) -> Option<PickerWordCitation> {
-    let mut request: Request = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let _reservation = reserve(path).ok()?;
+    let mut request = read(path).ok()?;
     let citation = request.citation.take()?;
-    let _ = leave(path, &request);
-    (now().saturating_sub(request.sent) <= FRESH.as_secs()).then_some(citation)
+    leave(path, &request).ok()?;
+    fresh(&request).then_some(citation)
 }
 
 /// The script URL that runs `function` from the add-on in a running LibreOffice.
@@ -282,22 +294,44 @@ pub fn script(function: &str) -> String {
     format!("vnd.sun.star.script:{FILE}|python|ibis.py${function}?language=Python&location=user:uno_packages")
 }
 
-/// Sends `citation` to the Writer window in front, as a live citation. False
-/// when LibreOffice or the add-on is missing: the citation is pasted as text.
-pub fn cite(citation: &PickerWordCitation) -> bool {
+/// Launching Writer's macro hands off the request without proving insertion.
+pub fn cite(citation: &PickerWordCitation) -> Option<DestinationSend> {
     let (Some(program), Some(_), Some(ibis)) = (program(), installed(), command()) else {
-        return false;
+        return None;
     };
     send(&program, &request_path(), ibis, citation)
 }
 
-fn send(program: &Path, path: &Path, ibis: PathBuf, citation: &PickerWordCitation) -> bool {
-    let request = Request {
+fn send(program: &Path, path: &Path, ibis: PathBuf, citation: &PickerWordCitation) -> Option<DestinationSend> {
+    let _reservation = reserve(path).ok()?;
+    match read(path) {
+        Ok(pending) if pending.citation.is_some() && fresh(&pending) => return None,
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidData
+                && path
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > FRESH)) => {}
+        Err(_) => return None,
+    }
+    let mut request = Request {
         ibis,
         citation: Some(citation.clone()),
         sent: now(),
     };
-    leave(path, &request).is_ok() && run(program, &[script("insert").as_str()])
+    leave(path, &request).ok()?;
+    if run(program, &[script("insert").as_str()]) {
+        Some(DestinationSend::Unconfirmed)
+    } else {
+        request.citation = None;
+        // A failed launch must not leave work for a later macro invocation.
+        match leave(path, &request) {
+            Ok(()) => None,
+            Err(_) => Some(DestinationSend::Unconfirmed),
+        }
+    }
 }
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
@@ -392,7 +426,11 @@ mod tests {
             style: "apa".into(),
             references: Vec::new(),
         };
-        assert!(send(&program, &path, "/invented/ibis".into(), &citation));
+        assert_eq!(
+            send(&program, &path, "/invented/ibis".into(), &citation),
+            Some(DestinationSend::Unconfirmed)
+        );
+        assert_eq!(send(&program, &path, "/invented/second-ibis".into(), &citation), None);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         for _ in 0..100 {
             if handed.exists() {

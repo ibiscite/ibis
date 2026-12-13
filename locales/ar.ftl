@@ -628,7 +628,6 @@ picker-paste-refusal =
         [selection-not-shown] لا يستبدل Ibis إلا نصًا عرضه عليك.
         [citation-not-selected] لا يستبدل Ibis استشهادًا إلا حين يكون محددًا.
         [prior-paste] { picker-delivery-prior-paste }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] تعذّر على Ibis التأكد من مكان وصول النص.
     }
 picker-delivery-copied =
@@ -643,7 +642,6 @@ picker-delivery-copied =
            *[no] نُسخ. يعمل التطبيق بصلاحيات المسؤول. اضغط { $key } للصق.
         }
         [prior-paste] نُسخ. { picker-paste-refusal } { picker-delivery-check }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] نُسخ. { picker-paste-refusal } اضغط { $key } للصق.
     }
 picker-delivery-paste-sent =
@@ -661,18 +659,24 @@ picker-delivery-check =
     }
 picker-delivery-uncertain =
     { $reason ->
-        [ctrl-held] أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.
-        [v-held] أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
-        [ctrl-and-v-held] أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
+        [ctrl-held] { picker-delivery-ctrl-held }
+        [v-held] { picker-delivery-v-held }
+        [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
        *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
     }
+picker-delivery-sent-copy-failed = أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.
+picker-delivery-app-unconfirmed = أُرسل الاستشهاد. { picker-delivery-check }
+picker-delivery-app-unconfirmed-copy-failed = أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.
+picker-delivery-app-unconfirmed-generic = أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.
+picker-delivery-app-confirmed-generic = أُدرج الاستشهاد في التطبيق.
+picker-delivery-partial-input = تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.
+picker-delivery-ctrl-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.
+picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
+picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
 picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
 picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
-picker-word-pasted-text = لُصق كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. تراجع في Word قبل إعادة المحاولة.
-picker-word-copied-text = نُسخ كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. الصقه أو أعد فتح المنتقي لإعادة المحاولة.
-picker-word-paste-uncertain = تعذّر على Word إدراج استشهاد قابل للتعديل. ابحث في المستند عن لصق نصي عادي قبل إعادة المحاولة.
-picker-word-insert-failed = تعذّر على Word إدراج استشهاد قابل للتعديل أو نسخ النص. أعد فتح المنتقي لإعادة المحاولة.
+picker-word-insert-failed = تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.
 picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
 picker-use-usual = استخدم { $format } في { $app } مجددًا
 picker-stop-writing = توقف عن استخدام { $name } في { $app }
@@ -888,7 +892,7 @@ picker-native-restart-ibis = أعد تشغيل Ibis
 picker-allow-automation = افتح إعدادات الأتمتة
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = افتح إعدادات الملفات والمجلدات
-picker-word-automation-denied = لم يسمح macOS لـ Ibis بالتحكم في Word، لذا استخدم Ibis نصًا عاديًا. في الخصوصية والأمن ← الأتمتة، فعّل Microsoft Word تحت Ibis.
+picker-word-automation-denied = في الخصوصية والأمن ← الأتمتة، فعّل Microsoft Word تحت Ibis. يمكنك أيضًا إعادة فتح المنتقي واختيار «نسخ» لاستخدام نص عادي.
 picker-settings-unreadable = تعذّر على Ibis قراءة ملف إعداداته
 picker-settings-unreadable-hint = افتح الإعدادات لمعرفة الخطأ أو لإعادة ضبطها. لم تتغيّر مكتبتك.
 picker-native-copied-screenshot = من لقطة الشاشة التي نسختها.

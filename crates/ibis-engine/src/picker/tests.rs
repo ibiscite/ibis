@@ -410,7 +410,11 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
     let word = word.unwrap();
     assert_eq!(word.style, "apa");
     assert_eq!(word.references.len(), 1);
-    assert_eq!(word.references[0].item, item);
+    let fingerprint = Fingerprint::of_bytes(&serde_json::to_vec(&item).unwrap());
+    assert_eq!(
+        word.references[0].identity,
+        format!("urn:ibis:{}", fingerprint.as_str())
+    );
     assert_eq!(
         word.references[0].locator,
         Some(ibis_core::contract::Locator {
@@ -2168,7 +2172,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
                 attempted_paste: true,
-                word_fallback: false,
+                word_refused: false,
                 word_automation_denied: false,
             },
         )
@@ -2192,7 +2196,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_fallback: false,
+            word_refused: false,
             word_automation_denied: false,
         },
     );
@@ -2207,7 +2211,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_fallback: false,
+            word_refused: false,
             word_automation_denied: false,
         },
     );
@@ -2224,11 +2228,11 @@ fn word_automation_refused_by_macos_offers_its_setting() {
             system,
             PickerDeliveryReceiptRequest {
                 delivery: "a".repeat(32).try_into().unwrap(),
-                effect: DeliveryEffect::PasteSent {},
+                effect: DeliveryEffect::WriteFailed {},
                 target_label: Some("Word".into()),
                 attempted_paste: true,
                 language: Language::English,
-                word_fallback: true,
+                word_refused: true,
                 word_automation_denied: true,
             },
         )

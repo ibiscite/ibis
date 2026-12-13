@@ -450,7 +450,6 @@ public sealed partial class PickerWindow
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {
-            pendingSearch = null;
             long source = libraryRevision;
             Enqueue(async engine =>
             {

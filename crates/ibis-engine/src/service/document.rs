@@ -1331,12 +1331,15 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
 mod authorities;
 mod copy;
 mod fields;
+mod placement;
+pub(crate) use fields::field_record;
+pub use placement::{WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, plan_word_placement};
 mod format;
 mod missing;
 pub(crate) use fields::bibliography_heading;
 pub use fields::{
-    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
-    KeptField, KeptReason,
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
+    FieldsResult, KeptField, KeptReason,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};

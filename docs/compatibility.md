@@ -267,16 +267,15 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Word, any library Ibis reads | Use the Mac or Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. On Mac, open the Ibis pane in the document first. [Details](../plugins/word/README.md) |
+| Word, any library Ibis reads | Use the Mac or Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. On Mac, allow Ibis to control Word in Privacy & Security → Automation. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice, any library Ibis reads | **Settings › Connections › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
 
-On Mac the picker needs WordApiDesktop 1.4 to check the active window and
-document protection. If the pane is unavailable or the document is protected,
-Ibis tries to paste fixed text and says so. If focus moves, the usual paste
-checks can leave the citation on the clipboard instead. If Word might already
-have inserted a field, check the document before retrying.
+The picker inserts into the Word window it opened for. If the window or
+selection changes or Word refuses the insertion, reopen the picker and
+choose **Copy** for fixed text. If Word might already have inserted a field,
+check the document before retrying.
 
 Word keeps an add-in it was not given from the Office Store for one session
 only: since Word's late-2026 updates, the Ibis buttons can be gone after Word

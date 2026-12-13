@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
-// Cite in Word for Mac through Apple Events, the way Zotero's own Mac
-// integration drives Word. It reads the front document's Zotero fields in
-// order, asks `ibis call fields` what to write and writes it, so the document
-// stays one Zotero can refresh too. It also serves as the repeatable real-Word
-// check (GUIDE.md).
+// Real Word checks for Mac. Insert, bibliography, and refresh use the native
+// CLI. Read and Edit inspect the front document's Zotero fields with Apple
+// Events and use `ibis call fields` to replace an existing citation.
 //
 //   node plugins/word/mac.mjs refresh [--style apa] [-- ibis options]
 //   node plugins/word/mac.mjs insert --key vale2024 [--page 7] [-- ibis options]
@@ -131,7 +129,7 @@ function writeEdit(name, edit) {
   const ref = fieldRef(edit.id);
   const source = `${PLAIN}
 on run argv
-  set {docName, expect, oldText, code, txt, spans, hanging, codeOnly} to argv
+  set {docName, expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to argv
   tell application "Microsoft Word"
     set d to document docName
     set nowCode to content of field code of ${ref}
@@ -148,9 +146,9 @@ on run argv
     set base to start of content of r
     set italic of font object of r to false
     set bold of font object of r to false
-    if hanging is "1" then
-      set paragraph format left indent of paragraph format of r to 36
-      set first line indent of paragraph format of r to -36
+    if leftIndent is not "" then
+      set paragraph format left indent of paragraph format of r to (leftIndent as integer)
+      set first line indent of paragraph format of r to (firstLineIndent as integer)
     end if
     set AppleScript's text item delimiters to ","
     set spanList to text items of spans
@@ -176,7 +174,7 @@ on run argv
   return "written"
 end run`;
   const spans = edit.spans.map((span) => span.join(":")).join(",");
-  return osascript(source, [name, edit.expect, edit.oldText, edit.code, edit.text, spans, edit.hanging ? "1" : "0", edit.codeOnly ? "1" : "0"]);
+  return osascript(source, [name, edit.expect, edit.oldText, edit.code, edit.text, spans, edit.indent?.left_points ?? "", edit.indent?.first_line_points ?? "", edit.codeOnly ? "1" : "0"]);
 }
 
 // Word for Mac will not delete a document property (error -1708), so each
@@ -210,77 +208,6 @@ function write(name, prefs, edits) {
     .map((edit) => edit.id);
 }
 
-// Word gives no usable reference to a field it has just made (Zotero says
-// the same), so the new one is found again where it was made: the first
-// field of a new footnote, or the field at the selection in the text, as
-// Zotero finds it.
-const PLACEHOLDER = `
-on run argv
-  set {docName, code, inNote} to argv
-  tell application "Microsoft Word"
-    set d to document docName
-    if inNote is "1" then
-      set newNote to make new footnote at d
-      -- A new note made this way holds Word's No Reference text (Zotero
-      -- overwrites them too); its text has to start empty.
-      set content of text object of newNote to ""
-      make new field at text object of newNote with properties {field type:field print date}
-      set j to entry_index of newNote
-      set content of field code of field 1 of text object of footnote j of d to code
-      return "n" & j & ".1"
-    end if
-    -- At the end of the selection, never over it.
-    set selection start of selection to (selection end of selection)
-    set p to selection start of selection
-    make new field at text object of selection with properties {field type:field print date}
-    set lo to p - 1
-    if lo < 0 then set lo to 0
-    set fieldZone to create range d start (lo) end (p + 2)
-    -- A field that ends at the caret lies in this range too; the new one
-    -- is the first whose code starts at or after the caret.
-    repeat with k from 1 to (count of fields of fieldZone)
-      if (start of content of field code of field k of fieldZone) >= p then
-        set i to entry_index of (field k of fieldZone)
-        set content of field code of field i of d to code
-        return "b" & i
-      end if
-    end repeat
-    error number -1728
-  end tell
-end run`;
-
-// Only the placeholder, still empty, goes: a field or note that moved into
-// its place, or that someone wrote in meanwhile, stays.
-const REMOVE = `
-on run argv
-  set {docName, which, code} to argv
-  tell application "Microsoft Word"
-    set d to document docName
-    if which starts with "b" then
-      set i to (text 2 thru -1 of which) as integer
-      if i > (count of fields of d) then return
-      if content of field code of field i of d is code then delete field i of d
-    else
-      set AppleScript's text item delimiters to "."
-      set j to (text 2 thru -1 of (text item 1 of which)) as integer
-      if j > (count of footnotes of d) then return
-      set holder to text object of footnote j of d
-      if (count of fields of holder) is not 1 then return
-      if content of field code of field 1 of holder is not code then return
-      set noteText to content of holder
-      set shown to content of result range of field 1 of holder
-      if noteText is missing value then set noteText to ""
-      if shown is missing value then set shown to ""
-      if noteText is shown then delete footnote j of d
-    end if
-  end tell
-end run`;
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await desktop({
-    read,
-    placeholder: (name, code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]),
-    write,
-    remove: (name, id, code) => osascript(REMOVE, [name, id, code]),
-  });
+  await desktop({ read, write });
 }

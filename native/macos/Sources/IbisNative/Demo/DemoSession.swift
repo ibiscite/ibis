@@ -108,8 +108,10 @@ final class DemoSession: ObservableObject {
         self.document = document
         // The document takes the citation itself, so the system's paste never runs.
         let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in IbisPasted },
-                                  insertWord: { citation, file in
-            WordPane.insertDemo(citation, libraryFile: file, binary: binary, profile: folder, document: wordDocument)
+                                  insertWord: { citation, _ in
+            WordPane.insert(citation, binary: binary, configuration: folder,
+                            destination: .init(path: wordDocument.path, title: nil),
+                            until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs))
         })
         self.engine = engine
         let receiver = DemoReceiver()

@@ -4,6 +4,22 @@
 //! never in their source, and a failure names Word's error number only: its
 //! message can quote the document.
 use super::document::{DocField, Document, Edit, Problem, Snapshot};
+use ibis_engine::{WordInsertion, WordPlacement, WordStep, plan_word_placement};
+
+fn placement(at: &WordPlacement, code: &str, footnote: bool, heading: Option<&str>) -> Result<Vec<WordStep>, Problem> {
+    let insert = if let Some(heading) = heading {
+        WordInsertion::Bibliography {
+            code: code.into(),
+            heading: heading.into(),
+        }
+    } else {
+        WordInsertion::Citation {
+            code: code.into(),
+            footnote,
+        }
+    };
+    plan_word_placement(at, insert).ok_or(Problem::NoDocument)
+}
 
 #[cfg(target_os = "macos")]
 pub(crate) use mac::Word;
@@ -21,6 +37,7 @@ fn unique() -> String {
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
+    use ibis_engine::{WordParagraph, WordSelection};
     use ibis_sources::adapter::{ChildError, ChildLimits, run_bounded_child};
     use std::path::Path;
     use std::process::Command;
@@ -51,10 +68,13 @@ mod mac {
     pub(crate) struct Word {
         name: Option<String>,
         expected_path: String,
+        expected_title: String,
+        window: Option<String>,
+        selection: Option<(String, String, WordPlacement)>,
     }
 
     impl Word {
-        pub(crate) fn front(expected: Option<&Path>) -> Result<Self, Problem> {
+        pub(crate) fn front(expected: Option<&Path>, title: Option<&str>) -> Result<Self, Problem> {
             let expected_path = match expected {
                 Some(path) if path.is_absolute() => path.to_str().ok_or(Problem::NoDocument)?.to_owned(),
                 Some(_) => return Err(Problem::NoDocument),
@@ -63,7 +83,25 @@ mod mac {
             Ok(Self {
                 name: None,
                 expected_path,
+                expected_title: title.unwrap_or_default().into(),
+                window: None,
+                selection: None,
             })
+        }
+    }
+
+    impl Word {
+        fn check_foreground(&self) -> Result<(), Problem> {
+            if self.expected_path.is_empty() && self.expected_title.is_empty() {
+                return Ok(());
+            }
+            let word = objc2::rc::autoreleasepool(|_| {
+                objc2_app_kit::NSWorkspace::sharedWorkspace()
+                    .frontmostApplication()
+                    .and_then(|app| app.bundleIdentifier())
+                    .is_some_and(|id| id.to_string().eq_ignore_ascii_case("com.microsoft.Word"))
+            });
+            if word { Ok(()) } else { Err(Problem::Switched) }
         }
     }
 
@@ -108,6 +146,7 @@ mod mac {
             .and_then(|(_, code)| code.parse::<i64>().ok());
         match code {
             Some(-600) => Problem::NoDocument,
+            Some(-128) => Problem::Changed,
             Some(-1712) => kind.timeout(),
             Some(-1743) => Problem::Automation,
             code => Problem::Word(code),
@@ -150,7 +189,7 @@ end checkBoundDocument"#;
     // Word is not started by a read: a picker paste finds it running.
     const READ: &str = r#"
 on run argv
-  set expectedPath to item 1 of argv
+  set {expectedPath, expectedTitle} to argv
   set unitSep to ASCII character 31
   set recordSep to ASCII character 30
   set out to ""
@@ -159,7 +198,8 @@ on run argv
     if (count of documents) is 0 then error number -600
     set d to active document
     my checkBoundDocument(d, expectedPath)
-    set out to out & "D" & unitSep & (name of d) & recordSep
+    if expectedTitle is not "" and name of active window is not expectedTitle then error number -128
+    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & recordSep
     repeat with i from 1 to (count of fields of d)
       set c to content of field code of field i of d
       if c contains "ZOTERO_" then
@@ -196,74 +236,150 @@ end run"#;
     // piece is overwritten or made, and a piece the new preferences no longer
     // need is left empty: the pieces still join to the same preferences.
     const WRITE_PREFS: &str = r#"
-on run argv
+on writePreferences(d, pieces)
   tell application "Microsoft Word"
-    set d to document (item 1 of argv)
-    my checkBoundDocument(d, item 2 of argv)
     set wanted to {}
-    repeat with i from 3 to (count of argv) by 2
-      set end of wanted to item i of argv
+    repeat with i from 1 to (count of pieces) by 2
+      set end of wanted to item i of pieces
     end repeat
     repeat with i from 1 to (count of custom document properties of d)
       set p to custom document property i of d
       if name of p starts with "ZOTERO_PREF_" and (name of p) is not in wanted then set value of p to ""
     end repeat
-    repeat with i from 3 to (count of argv) by 2
+    repeat with i from 1 to (count of pieces) by 2
       try
-        set value of custom document property (item i of argv) of d to item (i + 1) of argv
+        set value of custom document property (item i of pieces) of d to item (i + 1) of pieces
       on error
-        make new custom document property at d with properties {name:item i of argv, value:item (i + 1) of argv}
+        make new custom document property at d with properties {name:item i of pieces, value:item (i + 1) of pieces}
       end try
     end repeat
   end tell
-end run"#;
+end writePreferences"#;
 
     // Word gives no usable reference to a field it has just made (Zotero says
     // the same), so the new one is found again where it was made: the first
     // field of a new footnote, or the field at the selection in the text.
+    const PLACEMENT: &str = r#"
+on run argv
+  set {docName, expectedPath, expectedWindow, includeOutline} to argv
+  set unitSep to ASCII character 31
+  set recordSep to ASCII character 30
+  tell application "Microsoft Word"
+    set d to active document
+    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
+    my checkBoundDocument(d, expectedPath)
+    if read only of d or protection type of d is not no document protection then error number -128
+    if story type of selection is not main text story then error number -128
+    set selectionStart to selection start of selection
+    set selectionEnd to selection end of selection
+    set here to paragraph 1 of (create range d start selectionEnd end selectionEnd)
+    set hereStart to start of content of text object of here
+    set hereEnd to end of content of text object of here
+    set beforeCaret to my shownText(content of (create range d start hereStart end selectionEnd))
+    set out to "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & beforeCaret & recordSep
+    set out to out & "C" & unitSep & my paragraphData(here, unitSep) & recordSep
+    if hereStart > 0 then
+      set priorPoint to hereStart - 1
+      set prior to paragraph 1 of (create range d start priorPoint end priorPoint)
+      set out to out & "P" & unitSep & my paragraphData(prior, unitSep) & recordSep
+    end if
+    if hereEnd < (end of content of text object of d) then
+      set followingParagraph to paragraph 1 of (create range d start hereEnd end hereEnd)
+      set out to out & "N" & unitSep & my paragraphData(followingParagraph, unitSep) & recordSep
+    end if
+    if includeOutline is "1" then
+      set paragraphsInDocument to paragraphs of d
+      repeat with one in paragraphsInDocument
+        if outline level of one is not outline level body text then set out to out & "H" & unitSep & my paragraphData(one, unitSep) & recordSep
+      end repeat
+    end if
+    return out
+  end tell
+end run
+
+on paragraphData(p, sep)
+  tell application "Microsoft Word"
+    set levels to {outline level1, outline level2, outline level3, outline level4, outline level5, outline level6, outline level7, outline level8, outline level9}
+    set depth to 0
+    set levelOfParagraph to outline level of p
+    repeat with i from 1 to 9
+      if levelOfParagraph is item i of levels then
+        set depth to i
+        exit repeat
+      end if
+    end repeat
+    set styleName to ""
+    try
+      set styleName to style of p as text
+    end try
+    return (depth as text) & sep & styleName & sep & (my shownText(content of text object of p))
+  end tell
+end paragraphData"#;
+
+    // The script executes the placement plan after it checks the window and
+    // selection again. All strings and built-in style ids arrive as data.
     const PLACEHOLDER: &str = r#"
 on run argv
-  set {docName, code, inNote, expectedPath, heading} to argv
+  set {docName, expectedPath, expectedWindow, expectedStart, expectedEnd} to items 1 thru 5 of argv
   tell application "Microsoft Word"
     if (count of documents) is 0 then error number -600
     set d to active document
-    if name of d is not docName then error number -600
+    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if expectedPath is not "" then
-      if story type of selection is not main text story then error number -600
-      if selection start of selection is not selection end of selection then error number -600
-    end if
+    if read only of d or protection type of d is not no document protection then error number -128
+    if story type of selection is not main text story then error number -128
+    if (selection start of selection as text) is not expectedStart or (selection end of selection as text) is not expectedEnd then error number -128
+    set selection start of selection to selection end of selection
+    repeat with i from 6 to (count of argv) by 3
+      set op to item i of argv
+      set arg1 to item (i + 1) of argv
+      set arg2 to item (i + 2) of argv
+      if op is "paragraph-after" then
+        set here to paragraph 1 of text object of selection
+        set insertionPosition to (end of content of text object of here) - 1
+        select (create range d start insertionPosition end insertionPosition)
+        type paragraph selection
+      else if op is "paragraph-before" then
+        set here to paragraph 1 of text object of selection
+        set insertionPosition to start of content of text object of here
+        select (create range d start insertionPosition end insertionPosition)
+        if arg1 is not "" then type text selection text arg1
+        type paragraph selection
+        set style of paragraph 1 of (create range d start insertionPosition end insertionPosition) to my builtinStyle(arg2)
+      else if op is "set-style" then
+        set style of paragraph 1 of text object of selection to my builtinStyle(arg1)
+      else if op is "insert-text" then
+        type text selection text arg1
+      else if op is "insert-field" then
+        return my insertField(d, arg1, arg2)
+      end if
+    end repeat
+    error number -1728
+  end tell
+end run
+
+on builtinStyle(styleId)
+  tell application "Microsoft Word"
+    set builtins to {style normal, style heading1, style heading2, style heading3, style heading4, style heading5, style heading6, style heading7, style heading8, style heading9}
+    return item (-(styleId as integer)) of builtins
+  end tell
+end builtinStyle
+
+on insertField(d, code, inNote)
+  tell application "Microsoft Word"
     if inNote is "1" then
       set newNote to make new footnote at d
-      -- A new note made this way holds the words "No Reference" (Zotero
-      -- overwrites them too); its text has to start empty.
       set content of text object of newNote to ""
       make new field at text object of newNote with properties {field type:field print date}
       set j to entry_index of newNote
       set content of field code of field 1 of text object of footnote j of d to code
       return "n" & j & ".1"
     end if
-    -- At the end of the selection, never over it.
-    set selection start of selection to (selection end of selection)
     set p to selection start of selection
-    -- A citation typed against a word or a closing mark gets a space, as in the pane.
-    if p > 0 and code does not contain "ZOTERO_BIBL" then
-      set prior to content of (create range d start (p - 1) end p)
-      if prior is not in {" ", tab, return, linefeed, "(", "[", "{", "“", "‘", "\"", "'", "/", "–", "—", "-", character id 160} then
-        type text selection text " "
-        set p to selection start of selection
-      end if
-    end if
-    if heading is not "" and code contains "ZOTERO_BIBL" then
-      my titleBibliography(d, heading)
-      set p to selection start of selection
-    end if
     make new field at text object of selection with properties {field type:field print date}
     set lo to p - 1
     if lo < 0 then set lo to 0
-    set fieldZone to create range d start (lo) end (p + 2)
-    -- A field that ends at the caret lies in this range too; the new one
-    -- is the first whose code starts at or after the caret.
+    set fieldZone to create range d start lo end (p + 2)
     repeat with k from 1 to (count of fields of fieldZone)
       if (start of content of field code of field k of fieldZone) >= p then
         set i to entry_index of (field k of fieldZone)
@@ -273,50 +389,7 @@ on run argv
     end repeat
     error number -1728
   end tell
-end run
-
--- The bibliography's hanging indent formats its whole paragraph, so it gets a paragraph
--- of its own after the one holding the caret, under the heading the style names its list
--- by, as in the pane. A heading with that name just above stays the only one.
-on titleBibliography(d, heading)
-  tell application "Microsoft Word"
-    set here to paragraph 1 of text object of selection
-    set hereText to content of text object of here
-    -- The caret on the list's own heading: the list goes in a new paragraph under it.
-    set titled to (outline level of here is not outline level body text) and (my bare(hereText) = heading)
-    if hereText is not in {return, linefeed, ""} then
-      set selection start of selection to (end of content of text object of here) - 1
-      set selection end of selection to selection start of selection
-      type paragraph selection
-    end if
-    if titled then
-      set style of paragraph 1 of text object of selection to style normal
-      return
-    end if
-    set p to selection start of selection
-    if p > 0 then
-      set prior to paragraph 1 of (create range d start (p - 1) end (p - 1))
-      if outline level of prior is not outline level body text then
-        -- Only a heading with the list's own name counts; a last section's heading does not.
-        if my bare(content of text object of prior) = heading then return
-      end if
-      if (content of text object of prior) is not in {return, linefeed, ""} then type paragraph selection
-    end if
-    set titleStart to selection start of selection
-    type text selection text heading
-    type paragraph selection
-    set style of paragraph 1 of (create range d start titleStart end titleStart) to style heading1
-    -- The list itself keeps the body's look, not the heading's.
-    set style of paragraph 1 of text object of selection to style normal
-  end tell
-end titleBibliography
-
--- A paragraph's text without its closing paragraph mark.
-on bare(t)
-  if (length of t) > 1 and (t ends with return or t ends with linefeed) then return text 1 thru -2 of t
-  if t is in {return, linefeed} then return ""
-  return t
-end bare"#;
+end insertField"#;
 
     // Only the placeholder, still empty, goes: a field or note that moved into
     // its place, or that someone wrote in meanwhile, stays.
@@ -364,16 +437,14 @@ end run"#;
         }
     }
 
-    fn write_edit(name: &str, expected_path: &str, edit: &Edit) -> Result<bool, Problem> {
+    fn edit_handler(index: usize, edit: &Edit) -> Result<String, Problem> {
         let field = field_ref(&edit.id).ok_or(Problem::Word(None))?;
         let caret = caret_after(&edit.id, &field);
-        let source = format!(
-            r#"{PLAIN}{BOUND_DOCUMENT}
-on run argv
-  set {{docName, expect, oldText, code, txt, spans, hanging, codeOnly, expectedPath}} to argv
+        Ok(format!(
+            r#"
+on writeField{index}(d, args)
+  set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
   tell application "Microsoft Word"
-    set d to document docName
-    my checkBoundDocument(d, expectedPath)
     set nowCode to content of field code of {field}
     set nowText to my shownText(content of result range of {field})
   end tell
@@ -381,7 +452,6 @@ on run argv
     if nowCode is not expect or nowText is not oldText then return "changed"
   end considering
   tell application "Microsoft Word"
-    my checkBoundDocument(d, expectedPath)
     set content of field code of {field} to code
     if codeOnly is "1" then return "written"
     set content of result range of {field} to txt
@@ -389,9 +459,9 @@ on run argv
     set base to start of content of r
     set italic of font object of r to false
     set bold of font object of r to false
-    if hanging is "1" then
-      set paragraph format left indent of paragraph format of r to 36
-      set first line indent of paragraph format of r to -36
+    if leftIndent is not "" then
+      set paragraph format left indent of paragraph format of r to (leftIndent as integer)
+      set first line indent of paragraph format of r to (firstLineIndent as integer)
     end if
     set AppleScript's text item delimiters to ","
     set spanList to text items of spans
@@ -415,8 +485,11 @@ on run argv
     if spans is not "" then{caret}
   end tell
   return "written"
-end run"#
-        );
+end writeField{index}"#
+        ))
+    }
+
+    fn edit_arguments(edit: &Edit) -> [String; 8] {
         let spans = edit
             .spans
             .iter()
@@ -424,23 +497,23 @@ end run"#
             .collect::<Vec<_>>()
             .join(",");
         let flag = |on: bool| if on { "1" } else { "0" };
-        let answer = osascript(
-            &source,
-            &[
-                name,
-                &edit.expect,
-                &edit.old_text,
-                &edit.code,
-                &edit.text,
-                &spans,
-                flag(edit.hanging),
-                flag(edit.code_only),
-                expected_path,
-            ],
-            ScriptKind::Change,
-        )?;
-        Ok(answer == "written")
+        [
+            edit.expect.clone(),
+            edit.old_text.clone(),
+            edit.code.clone(),
+            edit.text.clone(),
+            spans,
+            edit.indent
+                .map_or_else(String::new, |indent| indent.left_points.to_string()),
+            edit.indent
+                .map_or_else(String::new, |indent| indent.first_line_points.to_string()),
+            flag(edit.code_only).into(),
+        ]
     }
+
+    const APPLY: &str = r#"
+on applyFields(d, argv)
+  set changed to {}"#;
 
     impl Document for Word {
         fn read(&mut self) -> Result<Snapshot, Problem> {
@@ -449,13 +522,21 @@ end run"#
             let mut fields = Vec::new();
             let reply = osascript(
                 &format!("{PLAIN}{BOUND_DOCUMENT}{READ}"),
-                &[&self.expected_path],
+                &[&self.expected_path, &self.expected_title],
                 ScriptKind::Read,
             )?;
             for record in reply.split(RS) {
                 let mut parts = record.split(US);
                 match parts.next() {
-                    Some("D") => name = parts.next().unwrap_or_default().to_owned(),
+                    Some("D") => {
+                        name = parts.next().unwrap_or_default().to_owned();
+                        let window = parts.next().ok_or(Problem::NoDocument)?;
+                        if self.window.as_deref().is_some_and(|expected| expected != window) {
+                            return Err(Problem::Switched);
+                        }
+                        self.window = Some(window.to_owned());
+                    }
+
                     Some("F") => {
                         let rest: Vec<&str> = parts.collect();
                         if let [id, at, note, code, text] = rest[..] {
@@ -484,19 +565,82 @@ end run"#
             Ok(Snapshot::new(name, pieces, fields))
         }
 
+        fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
+            self.check_foreground()?;
+            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
+            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let reply = osascript(
+                &format!("{PLAIN}{BOUND_DOCUMENT}{PLACEMENT}"),
+                &[name, &self.expected_path, window, if bibliography { "1" } else { "0" }],
+                ScriptKind::Read,
+            )?;
+            let mut at = WordPlacement {
+                selection: WordSelection::Caret,
+                paragraph: WordParagraph::default(),
+                previous: None,
+                next: None,
+                outline: Vec::new(),
+                preceding: String::new(),
+            };
+            let mut coordinates = None;
+            for record in reply.split(RS).filter(|record| !record.is_empty()) {
+                let mut parts = record.splitn(4, US);
+                match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some("S"), Some(start), Some(end), Some(text)) => {
+                        coordinates = Some((start.to_owned(), end.to_owned()));
+                        at.preceding = text.into();
+                        if start != end {
+                            at.selection = WordSelection::Range;
+                        }
+                    }
+                    (Some(kind), Some(level), Some(style), Some(text)) => {
+                        let paragraph = WordParagraph {
+                            text: text.into(),
+                            style: style.into(),
+                            outline_level: level.parse().ok(),
+                        };
+                        match kind {
+                            "C" => at.paragraph = paragraph,
+                            "P" => at.previous = Some(paragraph),
+                            "N" => at.next = Some(paragraph),
+                            "H" => at.outline.push(paragraph),
+                            _ => return Err(Problem::Changed),
+                        }
+                    }
+                    _ => return Err(Problem::Changed),
+                }
+            }
+            let (start, end) = coordinates.ok_or(Problem::Changed)?;
+            self.selection = Some((start, end, at));
+            Ok(())
+        }
+
         fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
-            let name = self.name.clone().ok_or(Problem::NoDocument)?;
-            osascript(
-                &format!("{BOUND_DOCUMENT}{PLACEHOLDER}"),
-                &[
-                    &name,
-                    code,
-                    if footnote { "1" } else { "0" },
-                    &self.expected_path,
-                    heading.unwrap_or(""),
-                ],
-                ScriptKind::Change,
-            )
+            self.check_foreground()?;
+            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
+            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let (start, end, at) = self.selection.take().ok_or(Problem::Changed)?;
+            let steps = placement(&at, code, footnote, heading)?;
+            let arguments = steps
+                .into_iter()
+                .flat_map(|step| match step {
+                    WordStep::ParagraphAfter => ["paragraph-after".into(), String::new(), String::new()],
+                    WordStep::ParagraphBefore { text, style } => ["paragraph-before".into(), text, style.to_string()],
+                    WordStep::SetStyle { id } => ["set-style".into(), id.to_string(), String::new()],
+                    WordStep::InsertText { text } => ["insert-text".into(), text, String::new()],
+                    WordStep::InsertField { code, footnote } => {
+                        ["insert-field".into(), code, u8::from(footnote).to_string()]
+                    }
+                })
+                .collect::<Vec<_>>();
+            let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
+            args.extend(arguments.iter().map(String::as_str));
+            osascript(&format!("{BOUND_DOCUMENT}{PLACEHOLDER}"), &args, ScriptKind::Change).map_err(|problem| {
+                match problem {
+                    Problem::Word(_) => Problem::ChangeUnconfirmed,
+                    problem => problem,
+                }
+            })
         }
 
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -510,21 +654,78 @@ end run"#
         }
 
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
-            let name = self.name.clone().ok_or(Problem::NoDocument)?;
-            if let Some(prefs) = prefs {
-                let mut args = vec![name.as_str(), self.expected_path.as_str()];
-                for (key, value) in prefs {
-                    args.extend([key.as_str(), value.as_str()]);
-                }
-                osascript(&format!("{BOUND_DOCUMENT}{WRITE_PREFS}"), &args, ScriptKind::Change)?;
+            use std::fmt::Write as _;
+
+            self.check_foreground()?;
+            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
+            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let pieces = prefs.unwrap_or_default();
+            let mut args = vec![
+                name.to_owned(),
+                self.expected_path.clone(),
+                window.to_owned(),
+                (pieces.len() * 2).to_string(),
+            ];
+            for (key, value) in pieces {
+                args.extend([key.clone(), value.clone()]);
             }
-            let mut changed = Vec::new();
-            for edit in edits {
-                if !write_edit(&name, &self.expected_path, edit)? {
-                    changed.push(edit.id.clone());
-                }
+            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}");
+            let mut calls = String::new();
+            for (index, edit) in edits.iter().enumerate() {
+                let first = args.len() + 1;
+                args.extend(edit_arguments(edit));
+                source.push_str(&edit_handler(index, edit)?);
+                // Argument offsets and the edit number are generated here; the
+                // document's text and field code travel only as arguments.
+                writeln!(calls, "  if my writeField{index}(d, items {first} thru {} of argv) is \"changed\" then set end of changed to \"{index}\"", args.len())
+                    .map_err(|_| Problem::Engine)?;
             }
-            Ok(changed)
+            source.push_str(APPLY);
+            source.push('\n');
+            source.push_str(&calls);
+            source.push_str(
+                r#"
+  set AppleScript's text item delimiters to ASCII character 31
+  return changed as text
+end applyFields
+
+on run argv
+  set argsFile to POSIX file (item 1 of argv)
+  set body to read argsFile as «class utf8»
+  set AppleScript's text item delimiters to ASCII character 0
+  set argv to text items of body
+  set {docName, expectedPath, expectedWindow, prefCount} to items 1 thru 4 of argv
+  tell application "Microsoft Word"
+    set d to active document
+    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
+    my checkBoundDocument(d, expectedPath)
+  end tell
+  if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
+  return my applyFields(d, argv)
+end run"#,
+            );
+            // Larger bibliographies can exceed the system's argv limit.
+            use std::io::Write as _;
+            if args.iter().any(|arg| arg.contains('\0')) {
+                return Err(Problem::Changed);
+            }
+            let mut input = tempfile::NamedTempFile::new().map_err(|_| Problem::Engine)?;
+            input
+                .write_all(args.join("\0").as_bytes())
+                .map_err(|_| Problem::Engine)?;
+            let path = input.path().to_str().ok_or(Problem::Engine)?;
+            let changed = osascript(&source, &[path], ScriptKind::Change)?;
+            changed
+                .split(US)
+                .filter(|index| !index.is_empty())
+                .map(|index| {
+                    let index: usize = index.parse().map_err(|_| Problem::ChangeUnconfirmed)?;
+                    edits
+                        .get(index)
+                        .map(|edit| edit.id.clone())
+                        .ok_or(Problem::ChangeUnconfirmed)
+                })
+                .collect()
         }
 
         fn convert(&mut self, _notes: bool) -> Result<(), Problem> {
@@ -593,6 +794,8 @@ mod windows {
         input: ChildStdin,
         output: BufReader<ChildStdout>,
         placeholder: String,
+        placement: Option<WordPlacement>,
+        window: Option<i32>,
     }
 
     impl Drop for Word {
@@ -624,7 +827,7 @@ mod windows {
     }
 
     impl Word {
-        pub(crate) fn front() -> Result<Self, Problem> {
+        pub(crate) fn front(window: Option<i32>) -> Result<Self, Problem> {
             use std::os::windows::process::CommandExt as _;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let root = std::env::var_os("SystemRoot")
@@ -649,11 +852,15 @@ mod windows {
                 input,
                 output,
                 placeholder: unique(),
+                placement: None,
+                window,
             })
         }
 
         fn ask(&mut self, action: &str, data: Value) -> Result<Value, Problem> {
-            let mut request = json!({ "action": action, "pref": PREF, "placeholderText": self.placeholder });
+            let mut request = json!({
+                "action": action, "pref": PREF, "placeholderText": self.placeholder, "window": self.window,
+            });
             if let (Some(request), Value::Object(data)) = (request.as_object_mut(), data) {
                 request.extend(data);
             }
@@ -728,12 +935,22 @@ mod windows {
             Ok(Snapshot::new(text(&data["name"]), pieces, fields))
         }
 
+        fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
+            let data = self.ask("placement", json!({ "outline": bibliography }))?;
+            self.placement = Some(serde_json::from_value(data).map_err(|_| Problem::Word(None))?);
+            Ok(())
+        }
+
         fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
-            let id = self.ask(
-                "placeholder",
-                json!({ "code": code, "footnote": footnote, "heading": heading }),
-            )?;
-            id.as_str().map(str::to_owned).ok_or(Problem::Word(None))
+            let at = self.placement.take().ok_or(Problem::NoDocument)?;
+            let steps = placement(&at, code, footnote, heading)?;
+            let id = self
+                .ask("placeholder", json!({ "steps": steps }))
+                .map_err(|problem| match problem {
+                    Problem::Word(_) => Problem::ChangeUnconfirmed,
+                    problem => problem,
+                })?;
+            id.as_str().map(str::to_owned).ok_or(Problem::ChangeUnconfirmed)
         }
 
         fn remove(&mut self, _id: &str, code: &str) -> Result<(), Problem> {
@@ -751,7 +968,7 @@ mod windows {
                         "code": edit.code,
                         "text": edit.text,
                         "spans": edit.spans.iter().map(|(start, end, flags)| json!([start, end, flags])).collect::<Vec<_>>(),
-                        "hanging": edit.hanging,
+                        "indent": edit.indent,
                         "codeOnly": edit.code_only,
                     })
                 })
@@ -762,7 +979,12 @@ mod windows {
                     .map(|(name, value)| json!([name, value]))
                     .collect::<Vec<_>>()
             });
-            let changed = self.ask("write", json!({ "pieces": pieces, "edits": edits }))?;
+            let changed = self
+                .ask("write", json!({ "pieces": pieces, "edits": edits }))
+                .map_err(|problem| match problem {
+                    Problem::Word(_) => Problem::ChangeUnconfirmed,
+                    problem => problem,
+                })?;
             Ok(list(&changed).iter().map(text).collect())
         }
 

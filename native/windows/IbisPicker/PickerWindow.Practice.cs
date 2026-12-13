@@ -69,7 +69,6 @@ public sealed partial class PickerWindow
         }
         if (practiceEngine is not { } practice || practiceResult is not { Preview: not null, Completed: null })
             return;
-        pendingSearch = null;
         long source = libraryRevision;
         long input = inputRevision;
         Enqueue(_ => practiceResult is { Preview: not null, Completed: null }

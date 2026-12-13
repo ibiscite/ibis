@@ -7257,11 +7257,6 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-                "type": "string"
               }
             ]
           },
@@ -11522,11 +11517,6 @@
               {
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
-                "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
                 "type": "string"
               }
             ]
@@ -30404,6 +30394,22 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Share-safe items held by a delivery grant. Never reread their source.",
+                "properties": {
+                  "resolved-citation": {
+                    "items": {
+                      "$ref": "#/$defs/PickerWordReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "resolved-citation"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Rewrite one reference in an existing citation. A null locator removes it.",
                 "properties": {
                   "revise": {
@@ -30580,6 +30586,48 @@
             ],
             "type": "string"
           },
+          "PickerWordReference": {
+            "additionalProperties": false,
+            "properties": {
+              "identity": {
+                "description": "Stable Zotero field URI, shared by all citations of this record.",
+                "type": "string"
+              },
+              "item_data": {
+                "description": "Share-safe CSL-JSON captured from the preview’s immutable snapshot.",
+                "type": "string"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "prefix": {
+                "default": "",
+                "type": "string"
+              },
+              "suffix": {
+                "default": "",
+                "type": "string"
+              },
+              "suppress_author": {
+                "default": false,
+                "description": "Shows only the year, as the Year form does.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "identity",
+              "item_data"
+            ],
+            "type": "object"
+          },
           "RecordId": {
             "type": "string",
             "x-ibis-opaque": "RecordId"
@@ -30705,12 +30753,19 @@
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
               },
-              "hanging_indent": {
-                "description": "Hang each bibliography paragraph's later lines.",
-                "type": "boolean"
-              },
               "id": {
                 "type": "string"
+              },
+              "indent": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldIndent"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Indentation to apply to the field's paragraphs."
               },
               "paragraphs": {
                 "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
@@ -30733,6 +30788,27 @@
               "code",
               "paragraphs",
               "text"
+            ],
+            "type": "object"
+          },
+          "FieldIndent": {
+            "properties": {
+              "first_line_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              },
+              "left_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "left_points",
+              "first_line_points"
             ],
             "type": "object"
           },
@@ -34247,11 +34323,6 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-                "type": "string"
               }
             ]
           },
@@ -34944,12 +35015,19 @@
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
               },
-              "hanging_indent": {
-                "description": "Hang each bibliography paragraph's later lines.",
-                "type": "boolean"
-              },
               "id": {
                 "type": "string"
+              },
+              "indent": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldIndent"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Indentation to apply to the field's paragraphs."
               },
               "paragraphs": {
                 "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
@@ -34972,6 +35050,27 @@
               "code",
               "paragraphs",
               "text"
+            ],
+            "type": "object"
+          },
+          "FieldIndent": {
+            "properties": {
+              "first_line_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              },
+              "left_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "left_points",
+              "first_line_points"
             ],
             "type": "object"
           },

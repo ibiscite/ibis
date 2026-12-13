@@ -123,13 +123,13 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testWordGrantWaitsForTheFieldBeforeFallingBackToPaste() async throws {
+    func testWordGrantNeverPastesFixedTextAfterInsertionRefusal() async throws {
         let word = "com.microsoft.Word"
         let cases: [(String, WordPane.Insertion, DeliveryEffect, Int)] = [
             (word, .written, .wordInserted, 0),
-            (word, .refused, .pasteSent, 1),
+            (word, .refused, .writeFailed, 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
-            ("com.apple.TextEdit", .written, .copied(reason: .targetChanged), 1),
+            ("com.apple.TextEdit", .written, .writeFailed, 0),
         ]
         for (front, answer, expected, writes) in cases {
             let fixture = try Fixture()
@@ -158,12 +158,13 @@ final class PickerTests: XCTestCase {
             try await eventually { store.settled && store.canRun(.deliver) }
             XCTAssertEqual(store.deliveryTitle, "Insert Editable Citation")
             store.deliver()
-            try await eventually { receipt != nil }
-            XCTAssertEqual(receipt?.1, expected)
-            XCTAssertEqual(pasted.count, writes)
-            if writes == 1 {
-                XCTAssertEqual(receipt?.0, PickerWords.text(front == word ? .wordPastedText : .wordCopiedText))
+            try await eventually { !store.isDelivering }
+            if expected == .writeFailed {
+                XCTAssertNotNil(store.clientProblem)
+            } else {
+                XCTAssertEqual(receipt?.1, expected)
             }
+            XCTAssertEqual(pasted.count, writes)
         }
     }
 
