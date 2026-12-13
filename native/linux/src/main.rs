@@ -3610,15 +3610,20 @@ impl Picker {
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
                         let reopened = same_presentation && hid && accepted && picker.reopen_pinned();
-                        if same_presentation && let Some(receipt) = receipt {
-                            if hid
-                                && !reopened
-                                && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
-                                && let Some(app) = gio::Application::default()
-                            {
+                        if same_presentation
+                            && let Some(receipt) = receipt.filter(|receipt| receipt.show)
+                            && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
+                        {
+                            if hid && !reopened && let Some(app) = gio::Application::default() {
                                 let notice = gio::Notification::new(&word("picker-native-app"));
-                                notice.set_body(Some(&receipt.text));
+                                let text = receipt.copied_text.map_or_else(
+                                    || receipt.text.clone(),
+                                    |copied| format!("{}\n{copied}", receipt.text),
+                                );
+                                notice.set_body(Some(&text));
                                 app.send_notification(Some("delivery"), &notice);
+                            } else if !matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
+                                picker.receipt.show(&receipt.text, false);
                             }
                         }
                         picker.stream.set(Some(stream));

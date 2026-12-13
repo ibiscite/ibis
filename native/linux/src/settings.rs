@@ -729,13 +729,14 @@ impl Settings {
 
     /// The engine refused a change: the rows waiting for it say so and can be changed again.
     pub fn rejected_preference(&self) {
-        for preference in self
-            .preferences
-            .iter()
-            .filter(|preference| !preference.row.is_sensitive())
-        {
+        for preference in &self.preferences {
+            if !preference.pending.replace(false) {
+                continue;
+            }
+            if let Some(saved) = preference.confirmed.take() {
+                preference.confirm(&saved);
+            }
             preference.row.set_subtitle(&word("settings-choice-failed"));
-            preference.set_enabled(true);
         }
         self.keys.rejected();
         if let Some(editor) = &self.editor
@@ -1735,6 +1736,8 @@ struct PreferenceRow {
     control: PreferenceControl,
     /// Set while the row shows a saved value, so showing it sends nothing.
     applying: Cell<bool>,
+    pending: Cell<bool>,
+    confirmed: RefCell<Option<PreferenceValue>>,
 }
 
 enum PreferenceControl {
@@ -1846,6 +1849,8 @@ impl PreferenceRow {
             help_line,
             control,
             applying: Cell::new(false),
+            pending: Cell::new(false),
+            confirmed: RefCell::new(None),
         });
         match &preference.control {
             PreferenceControl::Toggle(switch) => {
@@ -1854,7 +1859,7 @@ impl PreferenceRow {
                     preference,
                     move |switch| {
                         if !preference.applying.get() {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Switch(switch.is_active()));
                         }
                     }
@@ -1868,7 +1873,7 @@ impl PreferenceRow {
                         if let Some(id) = target.and_then(|value| value.str())
                             && action.state().and_then(|state| state.get::<String>()).as_deref() != Some(id)
                         {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Choice(id.into()));
                         }
                     }
@@ -1882,7 +1887,7 @@ impl PreferenceRow {
                         if !preference.applying.get()
                             && let Some(id) = group.active_name()
                         {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Choice(id.as_str().into()));
                         }
                     }
@@ -1893,8 +1898,15 @@ impl PreferenceRow {
         Some(preference)
     }
 
+    fn begin_change(&self) {
+        self.pending.set(true);
+        self.set_enabled(false);
+    }
+
     /// Show the saved value; a choice this Ibis does not offer shows none.
     fn confirm(&self, saved: &PreferenceValue) {
+        self.pending.set(false);
+        self.confirmed.replace(Some(saved.clone()));
         self.applying.set(true);
         match (&self.control, saved) {
             (PreferenceControl::Toggle(switch), PreferenceValue::Switch(on)) => switch.set_active(*on),

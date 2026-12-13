@@ -120,4 +120,22 @@ final class LoginItemTests: XCTestCase {
         XCTAssertEqual(item.status, .off)
         XCTAssertEqual(registrations, 1)
     }
+
+    @MainActor
+    func testResetRestoresOpenAtLoginDefault() {
+        var actual = SMAppService.Status.notRegistered
+        let item = LoginItem(readStatus: { actual }, register: { actual = .enabled }, unregister: {
+            XCTFail("Reset should enable Open at Login.")
+        })
+
+        item.refresh()
+        XCTAssertTrue(item.canResetToDefault)
+        item.resetToDefault()
+        XCTAssertEqual(item.status, .on)
+        XCTAssertFalse(item.canResetToDefault)
+
+        actual = .requiresApproval
+        item.refresh()
+        XCTAssertFalse(item.canResetToDefault)
+    }
 }

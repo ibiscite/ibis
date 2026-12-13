@@ -26,6 +26,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use ibis_core::contract::Fingerprint;
 use super::{
     LibrarySetting, MAX_SETTINGS_BYTES, Portable, PrimaryRead, SCHEMA_VERSION, Settings, SettingsError, Shortcuts,
 };
@@ -46,6 +47,8 @@ pub struct Backup {
     pub settings: Portable,
     /// The computer that kept this copy in a backup folder, and when.
     pub origin: Option<Origin>,
+    /// The identity of the exact bytes checked by the reader.
+    pub fingerprint: Fingerprint,
 }
 
 /// Which computer saved a backup folder's copy, and when. The id is a random
@@ -111,7 +114,7 @@ pub enum BackupError {
 pub(crate) fn kept(settings: &Settings) -> super::Portable {
     let mut portable = settings.portable.clone();
     portable.online_actions = None;
-    portable.online_services.clear();
+    portable.online_services = None;
     portable.unpaywall_email = None;
     portable
 }
@@ -338,6 +341,7 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
                 made_by: "unknown".into(),
                 settings: settings?.portable,
                 origin: None,
+                fingerprint: Fingerprint::of_bytes(text.as_bytes()),
             });
         }
         return Err(match settings {
@@ -392,6 +396,7 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
         made_by,
         settings,
         origin,
+        fingerprint: Fingerprint::of_bytes(text.as_bytes()),
     })
 }
 
@@ -438,6 +443,13 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Bind the review to the exact copy, current settings and resulting changes.
+    pub(super) fn identity(&self, copy: &Fingerprint) -> Result<Fingerprint, BackupError> {
+        let reviewed = serde_json::to_vec(&(copy, &self.current, &self.changes, &self.notes))
+            .map_err(|_| BackupError::Invalid("the changes could not be reviewed"))?;
+        Ok(Fingerprint::of_bytes(&reviewed))
+    }
+
     /// The settings file holds the backup's settings already, undamaged.
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty() && !self.notes.contains(&Note::RepairsSettings)

@@ -1,6 +1,7 @@
 //! One queue owns every settings operation and every outside-edit report.
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
+use ibis_core::contract::Fingerprint as CopyFingerprint;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
@@ -179,7 +180,7 @@ enum UndoableSettings {
         after: Box<settings::Portable>,
         /// For a backup folder copy: the copy this computer had seen before
         /// applying it, so Undo offers the copy again.
-        seen: Option<Option<super::backup::Origin>>,
+        seen: Option<FolderSeen>,
     },
     Edit {
         before: Box<Settings>,
@@ -190,6 +191,19 @@ enum UndoableSettings {
         before: Box<LibraryChoice>,
         after: Box<LibraryChoice>,
     },
+}
+
+struct FolderSeen {
+    folder: Option<String>,
+    before: Option<CopyFingerprint>,
+    after: CopyFingerprint,
+}
+
+impl FolderSeen {
+    fn matches(&self, settings: &Settings) -> bool {
+        settings.device.backup_folder == self.folder
+            && settings.device.backup_seen.as_ref() == Some(&self.after)
+    }
 }
 
 pub(super) const LIBRARY_SWITCHED: &str = "settings-library-switched";
@@ -711,12 +725,12 @@ impl Owner {
                         prior.as_ref().clone().replace(saved);
                     }
                     UndoableSettings::Import { before, after, seen } => {
-                        if &saved.portable != after.as_ref() {
+                        if &saved.portable != after.as_ref() || seen.as_ref().is_some_and(|seen| !seen.matches(saved)) {
                             return Err(SettingsError::Changed);
                         }
                         saved.portable = before.as_ref().clone();
                         if let Some(seen) = seen {
-                            saved.device.backup_seen.clone_from(seen);
+                            saved.device.backup_seen.clone_from(&seen.before);
                         }
                     }
                     UndoableSettings::Edit { before, after, .. } => {
@@ -748,14 +762,25 @@ impl Owner {
 
     /// Restores a backup folder copy. Undo also forgets that it was seen, so
     /// the copy is offered again.
-    pub(super) fn restore_offer(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
-        self.restore_with(plan, Some(plan.current.device.backup_seen.clone()))
+    pub(super) fn restore_offer(
+        &self,
+        mut plan: super::backup::Plan,
+        identity: CopyFingerprint,
+    ) -> Result<Settings, super::backup::BackupError> {
+        let seen = FolderSeen {
+            folder: plan.current.device.backup_folder.clone(),
+            before: plan.current.device.backup_seen.clone(),
+            after: identity.clone(),
+        };
+        plan.restored.device.backup_seen = Some(identity);
+        self.restore_with(&plan, Some(seen))?;
+        Ok(plan.restored)
     }
 
     fn restore_with(
         &self,
         plan: &super::backup::Plan,
-        seen: Option<Option<super::backup::Origin>>,
+        seen: Option<FolderSeen>,
     ) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
             let backed_up = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
@@ -781,7 +806,11 @@ impl Owner {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         let message = match &pending.change {
-            UndoableSettings::Import { after, .. } if &settings.portable == after.as_ref() => "settings-import-done",
+            UndoableSettings::Import { after, seen, .. }
+                if &settings.portable == after.as_ref() && seen.as_ref().is_none_or(|seen| seen.matches(settings)) =>
+            {
+                "settings-import-done"
+            }
             UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
             UndoableSettings::Library { after, .. } if &LibraryChoice::from(&settings.portable) == after.as_ref() => {
                 LIBRARY_SWITCHED

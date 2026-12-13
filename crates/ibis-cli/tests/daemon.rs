@@ -1300,6 +1300,40 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
 }
 
 #[test]
+fn a_picker_opening_a_fresh_profile_enables_history_cleanup_on_external_edits() {
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    let settings = profile.join("settings.json");
+    let history = profile.join("recents.json");
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let _connection = home.connect(Path::new(IBIS));
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    assert_eq!(picker.call("diagnostics/report", json!({}))["engine"], "daemon");
+    picker.call("settings/read", json!({"operation":"read"}));
+    assert!(!settings.exists());
+    std::fs::write(
+        &history,
+        r#"{"groups":[{"app":"invented-app","document":null,"items":[]}],"search":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    wait_for(
+        "the daemon to clear history after the first external settings save",
+        READINESS_TIMEOUT,
+        || {
+            let history = std::fs::read_to_string(&history).unwrap();
+            if history == r#"{"groups":[],"search":[]}"# {
+                Ok(())
+            } else {
+                Err(history)
+            }
+        },
+    )
+    .unwrap();
+    picker.close();
+}
+
+#[test]
 fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() {
     let home = Home::new();
     let profile = home.config().join(ibis_engine::settings::PROFILE);

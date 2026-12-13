@@ -1455,8 +1455,14 @@ fn backup_folder(saved: &SettingsResult) -> Page {
             .collect();
         let mut decide = Row::new("decide", say("settings-backup-review"))
             .help(say("settings-backup-review-line"))
-            .main_button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
-            .button("settings-backup-keep-mine", change(Change::KeepMySettings {}));
+            .main_button(
+                "settings-backup-apply",
+                change(Change::ApplyFolderBackup { identity: offer.identity.clone() }),
+            )
+            .button(
+                "settings-backup-keep-mine",
+                change(Change::KeepMySettings { identity: offer.identity.clone() }),
+            );
         decide.timestamp = Some(offer.saved_at).filter(|time| *time > 0);
         rows.push(decide);
         page.groups.push(Group {

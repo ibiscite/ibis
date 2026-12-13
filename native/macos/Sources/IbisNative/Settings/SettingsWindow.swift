@@ -204,6 +204,14 @@ final class SettingsModel: ObservableObject {
     private var values: [String: PreferenceValue] = [:]
 
     func preference(_ key: SettingsPreference) -> PreferenceValue? { values[key.rawValue] }
+
+    func dependencyMet(for row: SettingsRow) -> Bool {
+        switch row.enabledWhen {
+        case nil: true
+        case let .on(key): preference(key)?.isOn == true
+        }
+    }
+
     @Published private(set) var busy = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
@@ -391,10 +399,10 @@ final class SettingsModel: ObservableObject {
         send(afterSaving: { [weak self] in
             guard let self, pane == .general else { return }
             // Open at Login is on by default, so a reset turns it on.
-            let defaultLogin = login.status == .off
+            let defaultLogin = login.canResetToDefault
             let restoreUpdates = updates?.automatic == false
             guard defaultLogin || restoreUpdates else { return }
-            if defaultLogin { login.setEnabled(true) }
+            if defaultLogin { login.resetToDefault() }
             if restoreUpdates { updates?.automatic = true }
             if resetUndo?.token == priorUndo {
                 showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,

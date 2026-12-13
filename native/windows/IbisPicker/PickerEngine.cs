@@ -267,7 +267,8 @@ internal sealed class PickerEngine : IDisposable
         catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
             // The picker closed, but the failed acknowledgement prevented insertion.
-            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), SettingsDeclaration.Text("wordInsertFailed"));
+            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), Show: true,
+                Text: SettingsDeclaration.Text("wordInsertFailed"));
         }
         if (grant.Editor is not null)
             return null;
@@ -291,8 +292,8 @@ internal sealed class PickerEngine : IDisposable
         catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
             // A lost reply cannot authorize another paste.
-            return new DeliveryReceipt(false, new DeliveryEffectUnknown(PasteUncertainty.WordField),
-                SettingsDeclaration.Text("wordFieldUnconfirmed"));
+            return new DeliveryReceipt(false, new DeliveryEffectUnknown(PasteUncertainty.WordField), Show: true,
+                Text: SettingsDeclaration.Text("wordFieldUnconfirmed"));
         }
     }
 

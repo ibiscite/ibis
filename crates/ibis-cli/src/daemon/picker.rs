@@ -278,7 +278,7 @@ fn serve(
     profile: &str,
 ) -> io::Result<()> {
     let engine = || host.cli_engine();
-    let settings = |path| host.settings_for(path, |_| {});
+    let settings = |path| host.settings_for(path);
     let services = Services {
         engine: &engine,
         settings: &settings,

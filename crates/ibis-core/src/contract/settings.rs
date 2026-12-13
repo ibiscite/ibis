@@ -873,10 +873,10 @@ pub enum SettingsChangeRequest {
     },
     /// Apply the settings another computer kept in the backup folder. The
     /// reply carries an Undo, as a restore does.
-    ApplyFolderBackup {},
+    ApplyFolderBackup { identity: Fingerprint },
     /// Keep this computer's settings over the copy another computer kept;
     /// that copy is not offered again.
-    KeepMySettings {},
+    KeepMySettings { identity: Fingerprint },
 }
 
 /// An engine-declared destination within the Settings window.
@@ -1187,6 +1187,8 @@ pub struct SettingsBackupFolder {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFolderOffer {
+    /// Identifies this copy and the changes reviewed against local settings.
+    pub identity: Fingerprint,
     /// "Newer settings from your Mac", in words.
     pub text: String,
     /// When the other computer saved them, in seconds since 1970.

@@ -477,7 +477,7 @@ pub struct Connection<'a> {
     loading: Option<Loading>,
     editor: Option<editors::Request>,
     waiting_for_editors: Option<Attached>,
-    last_delivery: Option<DeliveryId>,
+    last_delivery: Option<(DeliveryId, String)>,
     ai_files: Option<watches::Files>,
     library_files: Option<watches::Files>,
     /// The PDFs Peek showed lately, and whether each has verified page labels.
@@ -774,13 +774,20 @@ impl<'a> Connection<'a> {
                         self.record_delivery(delivered);
                     }
                 }
-                let observed = self.last_delivery.as_ref() == Some(&request.delivery);
-                let receipt = delivery::receipt(crate::SYSTEM, request);
+                let observed = self.last_delivery.as_ref().is_some_and(|(id, _)| *id == request.delivery);
+                let delivered_text = if observed {
+                    self.last_delivery.take().map(|(_, text)| text)
+                } else {
+                    None
+                };
+                let receipt = delivery::receipt(
+                    crate::SYSTEM,
+                    request,
+                    &self.owner().view().settings.portable,
+                    delivered_text,
+                );
                 if observed {
-                    self.last_delivery = None;
-                    if self.owner().view().settings.portable.show_copy_receipt() {
-                        self.session.set_receipt(&receipt);
-                    }
+                    self.session.set_receipt(&receipt);
                 }
                 Ok(receipt)
             }),
@@ -1881,11 +1888,6 @@ impl<'a> Connection<'a> {
             self.owner()
                 .change(|saved| {
                     saved.portable.online_actions = Some(true);
-                    // The person agreed to lookups, so the lookup services go on too.
-                    saved
-                        .portable
-                        .online_services
-                        .extend(ibis_core::contract::settings::OnlineService::LOOKUP);
                     Ok::<_, settings::SettingsError>(())
                 })
                 .map_err(|error| error.code())?;
@@ -2374,6 +2376,7 @@ impl<'a> Connection<'a> {
             && !self.session.shares_references()
             && !self.session.has_prepared_reference_list();
         let mut citation_text = None;
+        let mut delivered_text = None;
         let mut editor_finished = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
@@ -2446,6 +2449,9 @@ impl<'a> Connection<'a> {
                 if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
+                if accepted != DeliveryAck::Declined {
+                    delivered_text = Some(result.text.clone());
+                }
                 if accepted != DeliveryAck::Declined && remember_citation {
                     citation_text = Some(SystemCitation {
                         text: result.text,
@@ -2501,7 +2507,7 @@ impl<'a> Connection<'a> {
                         name: self.session.captured_name().map(str::to_owned),
                         document: self.history_document.clone(),
                     };
-                    self.last_delivery = Some(delivery.clone());
+                    self.last_delivery = delivered_text.map(|text| (delivery.clone(), text));
                     if ack == DeliveryAck::Held {
                         self.pending = Some((
                             delivery,

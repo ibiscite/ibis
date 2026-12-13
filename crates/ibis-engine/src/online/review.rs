@@ -588,7 +588,7 @@ pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<
     let no_email = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing);
     // Switched on without an email, Unpaywall is unusable for that reason, not because it is off.
     if crate::settings::load(settings).cites().is_ok_and(|saved| {
-        saved.portable.online_services.contains(&OnlineService::Unpaywall) && saved.portable.unpaywall_email.is_none()
+        saved.portable.online_services().contains(&OnlineService::Unpaywall) && saved.portable.unpaywall_email.is_none()
     }) {
         return Err(no_email());
     }
