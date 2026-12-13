@@ -46,17 +46,19 @@ impl Compositor {
 }
 
 pub fn owner(bus: &gio::DBusConnection, name: &str) -> Option<String> {
-    let reply = bus.call_sync(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "GetNameOwner",
-        Some(&(name,).to_variant()),
-        None,
-        gio::DBusCallFlags::NO_AUTO_START,
-        300,
-        gio::Cancellable::NONE,
-    ).ok()?;
+    let reply = bus
+        .call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            Some(&(name,).to_variant()),
+            None,
+            gio::DBusCallFlags::NO_AUTO_START,
+            300,
+            gio::Cancellable::NONE,
+        )
+        .ok()?;
     Some(reply.get::<(String,)>()?.0)
 }
 
@@ -68,7 +70,10 @@ mod tests {
     fn only_an_answering_compositor_selects_a_special_path() {
         assert_eq!(super::Compositor::wayland(true, |_| panic!("no bus probe")), Hyprland);
         assert_eq!(super::Compositor::wayland(false, |_| true), Kwin);
-        assert_eq!(super::Compositor::wayland(false, |name| name == "org.gnome.Mutter.DisplayConfig"), Gnome);
+        assert_eq!(
+            super::Compositor::wayland(false, |name| name == "org.gnome.Mutter.DisplayConfig"),
+            Gnome
+        );
         assert_eq!(super::Compositor::wayland(false, |_| false), OtherWayland);
         for desktop in [Gnome, Kwin, OtherWayland] {
             assert!(desktop.uses_keyboard_portal());

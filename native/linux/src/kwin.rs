@@ -19,14 +19,16 @@ const TIMEOUT_MS: i32 = 500;
 fn script(destination: &str) -> String {
     // Use strings for the QUuid and PID too, so the D-Bus signature is
     // independent of how Qt converts JS numbers and null windows.
-    format!(r#"function report() {{
+    format!(
+        r#"function report() {{
     const w = workspace.activeWindow;
     callDBus("{destination}", "{PATH}", "{INTERFACE}", "Activated",
              w ? String(w.internalId) : "", w ? String(w.pid) : "", w ? String(w.resourceClass) : "");
 }}
 workspace.windowActivated.connect(report);
 report();
-"#)
+"#
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +45,7 @@ impl Window {
         if !glib::uuid_string_is_valid(id) || id == "00000000-0000-0000-0000-000000000000" {
             return None;
         }
-        let class = (!class.is_empty() && class.len() <= 255 && !class.chars().any(char::is_control)).then_some(class);
+        let class = crate::desktop_focus::app_class(Some(&class));
         Some(Self {
             id: id.to_owned(),
             pid: pid.parse().ok().filter(|pid| *pid != 0),
@@ -64,7 +66,10 @@ impl Windows {
     }
 
     pub fn active(&self) -> Option<Window> {
-        self.active.borrow().clone().filter(|window| self.available() && window.pid != Some(std::process::id()))
+        self.active
+            .borrow()
+            .clone()
+            .filter(|window| self.available() && window.pid != Some(std::process::id()))
     }
 
     pub fn handoff(&self) {
@@ -90,9 +95,15 @@ impl Drop for Script {
         // Shutdown is the last turn of the main loop. Address the original
         // owner, even if another compositor has since taken its bus name.
         let _ = self.bus.call_sync(
-            Some(&self.owner), "/Scripting", SCRIPTING, "unloadScript",
-            Some(&(&self.name,).to_variant()), None, gio::DBusCallFlags::NO_AUTO_START,
-            TIMEOUT_MS, gio::Cancellable::NONE,
+            Some(&self.owner),
+            "/Scripting",
+            SCRIPTING,
+            "unloadScript",
+            Some(&(&self.name,).to_variant()),
+            None,
+            gio::DBusCallFlags::NO_AUTO_START,
+            TIMEOUT_MS,
+            gio::Cancellable::NONE,
         );
         if let Some(registration) = self.registration.take() {
             let _ = self.bus.unregister_object(registration);
@@ -102,18 +113,37 @@ impl Drop for Script {
 
 impl Script {
     async fn run(&self, file: &str) -> Option<()> {
-        let result = self.bus.call_future(
-            Some(&self.owner), "/Scripting", SCRIPTING, "loadScript",
-            Some(&(file, &self.name).to_variant()), None, gio::DBusCallFlags::NO_AUTO_START, TIMEOUT_MS,
-        ).await.ok()?;
+        let result = self
+            .bus
+            .call_future(
+                Some(&self.owner),
+                "/Scripting",
+                SCRIPTING,
+                "loadScript",
+                Some(&(file, &self.name).to_variant()),
+                None,
+                gio::DBusCallFlags::NO_AUTO_START,
+                TIMEOUT_MS,
+            )
+            .await
+            .ok()?;
         let (id,) = result.get::<(i32,)>()?;
         if id < 0 {
             return None;
         }
-        self.bus.call_future(
-            Some(&self.owner), &format!("/Scripting/Script{id}"), "org.kde.kwin.Script", "run",
-            None, None, gio::DBusCallFlags::NO_AUTO_START, TIMEOUT_MS,
-        ).await.ok()?;
+        self.bus
+            .call_future(
+                Some(&self.owner),
+                &format!("/Scripting/Script{id}"),
+                "org.kde.kwin.Script",
+                "run",
+                None,
+                None,
+                gio::DBusCallFlags::NO_AUTO_START,
+                TIMEOUT_MS,
+            )
+            .await
+            .ok()?;
         Some(())
     }
 }
@@ -125,14 +155,18 @@ pub async fn watch(app: &adw::Application) -> Option<Rc<Windows>> {
     let owner = crate::compositor::owner(&bus, "org.kde.KWin")?;
     let destination = bus.unique_name()?;
     let windows = Rc::new(Windows::default());
-    let node = gio::DBusNodeInfo::for_xml(&format!(r#"<node><interface name="{INTERFACE}">
+    let node = gio::DBusNodeInfo::for_xml(&format!(
+        r#"<node><interface name="{INTERFACE}">
         <method name="Activated"><arg type="s" direction="in"/><arg type="s" direction="in"/>
-        <arg type="s" direction="in"/></method></interface></node>"#)).ok()?;
+        <arg type="s" direction="in"/></method></interface></node>"#
+    ))
+    .ok()?;
     let (send, first) = oneshot::channel();
     let send = Cell::new(Some(send));
     let current = Rc::clone(&windows);
     let expected = owner.clone();
-    let registration = bus.register_object(PATH, &node.lookup_interface(INTERFACE)?)
+    let registration = bus
+        .register_object(PATH, &node.lookup_interface(INTERFACE)?)
         .method_call(move |_, sender, _, _, _, parameters, invocation| {
             if sender != Some(&expected) {
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Expected KWin");
@@ -140,28 +174,50 @@ pub async fn watch(app: &adw::Application) -> Option<Rc<Windows>> {
             }
             let front = Window::parse(&parameters);
             let valid = front.is_some() || parameters == ("", "", "").to_variant();
+            if !valid {
+                current.lost.set(true);
+            }
             current.active.replace(front);
             if let Some(send) = send.take() {
                 let _ = send.send(valid);
             }
             invocation.return_value(None);
         })
-        .build().ok()?;
+        .build()
+        .ok()?;
     let name = format!("ibis-focus-{}", glib::uuid_string_random());
-    let monitor = Script { bus, owner, name, registration: Some(registration) };
+    let monitor = Script {
+        bus,
+        owner,
+        name,
+        registration: Some(registration),
+    };
     let file = glib::user_runtime_dir().join(format!("{}.js", monitor.name));
-    let mut output = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file).ok()?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&file)
+        .ok()?;
     let started = async {
         output.write_all(script(&destination).as_bytes()).ok()?;
         monitor.run(file.to_str()?).await?;
-        glib::future_with_timeout(Duration::from_millis(500), first).await.ok()?.ok()?.then_some(())
-    }.await;
+        glib::future_with_timeout(Duration::from_millis(500), first)
+            .await
+            .ok()?
+            .ok()?
+            .then_some(())
+    }
+    .await;
     let _ = std::fs::remove_file(file);
     started?;
 
     let current = Rc::clone(&windows);
     let watcher = gio::bus_watch_name_on_connection(
-        &monitor.bus, &monitor.owner, gio::BusNameWatcherFlags::NONE, |_, _, _| {},
+        &monitor.bus,
+        &monitor.owner,
+        gio::BusNameWatcherFlags::NONE,
+        |_, _, _| {},
         move |_, _| {
             current.lost.set(true);
             current.active.take();
@@ -186,7 +242,9 @@ mod tests {
     #[test]
     fn script_reports_now_and_on_activation_to_this_instance_only() {
         let js = script(":1.123");
-        assert!(js.contains(r#"callDBus(":1.123", "/org/ibiscite/Ibis/Focus", "org.ibiscite.Ibis.Focus", "Activated""#));
+        assert!(
+            js.contains(r#"callDBus(":1.123", "/org/ibiscite/Ibis/Focus", "org.ibiscite.Ibis.Focus", "Activated""#)
+        );
         assert!(js.contains("workspace.activeWindow"));
         assert!(js.contains("workspace.windowActivated.connect(report);\nreport();"));
         for field in ["internalId", "pid", "resourceClass"] {
@@ -198,10 +256,20 @@ mod tests {
     #[test]
     fn parses_qt_uuids_and_empty_or_malformed_reports() {
         let message = (format!("{{{FIRST}}}"), "4242", "invented-editor").to_variant();
-        assert_eq!(Window::parse(&message), Some(Window {
-            id: FIRST.into(), pid: Some(4242), class: Some("invented-editor".into()),
-        }));
-        for id in ["", "undefined", "[object Object]", "00000000-0000-0000-0000-000000000000"] {
+        assert_eq!(
+            Window::parse(&message),
+            Some(Window {
+                id: FIRST.into(),
+                pid: Some(4242),
+                class: Some("invented-editor".into()),
+            })
+        );
+        for id in [
+            "",
+            "undefined",
+            "[object Object]",
+            "00000000-0000-0000-0000-000000000000",
+        ] {
             assert_eq!(Window::parse(&(id, "4242", "invented-editor").to_variant()), None);
         }
         assert_eq!(Window::parse(&("", "", "").to_variant()), None);
@@ -213,7 +281,11 @@ mod tests {
     #[test]
     fn paste_needs_a_fresh_activation_of_the_same_window_even_with_the_same_pid() {
         let windows = Windows::default();
-        let activate = |id: &str| windows.active.replace(Window::parse(&(id, "4242", "invented-editor").to_variant()));
+        let activate = |id: &str| {
+            windows
+                .active
+                .replace(Window::parse(&(id, "4242", "invented-editor").to_variant()))
+        };
         activate(FIRST);
         windows.handoff();
         assert!(!windows.still_active(FIRST));

@@ -44,6 +44,7 @@
 
       checks = forAll linux (pkgs: {
         nixos = import ./nix/test.nix { inherit self pkgs; };
+        nixos-gnome = import ./nix/test-gnome.nix { inherit self pkgs; };
         nixos-plasma6 = import ./nix/test-plasma6.nix { inherit self pkgs; };
         nixos-hyprland = import ./nix/test-hyprland.nix { inherit self pkgs; };
       });

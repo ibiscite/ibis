@@ -107,10 +107,8 @@ impl Focus {
             return;
         }
         let display = gtk::prelude::WidgetExt::display(window);
-        let mut class = None;
-        let (target, pid) = match Compositor::current() {
-            Compositor::X11 => {
-            connect_x11(&display)
+        let (target, pid, class) = match Compositor::current() {
+            Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
                     let target = current_x11(&connection)?;
                     Some((target, pid_x11(&connection, target)))
@@ -121,28 +119,35 @@ impl Focus {
                         .and_downcast::<gdk4_x11::X11Surface>()
                         .is_none_or(|surface| *target != surface.xid() as u32)
                 })
-                .map_or((None, None), |(target, pid)| (Some(Target::X11(target)), pid))
-        }
-            Compositor::Hyprland => {
-            crate::hyprland::active()
+                .map_or((None, None, None), |(target, pid)| {
+                    (Some(Target::X11(target)), pid, None)
+                }),
+            Compositor::Hyprland => crate::hyprland::active()
                 .filter(|front| front.pid != Some(std::process::id()))
-                .map_or((None, None), |front| (Some(Target::Hyprland(front.address)), front.pid))
-        }
+                .map_or((None, None, None), |front| {
+                    (Some(Target::Hyprland(front.address)), front.pid, front.class)
+                }),
             Compositor::Kwin if let Some(windows) = self.kwin.get().filter(|windows| windows.available()) => {
-                windows.active().map_or((None, None), |front| {
-                    class = front.class;
-                    (Some(Target::Kwin(front.id)), front.pid)
+                windows.active().map_or((None, None, None), |front| {
+                    (Some(Target::Kwin(front.id)), front.pid, front.class)
                 })
             }
             Compositor::Gnome | Compositor::Kwin | Compositor::OtherWayland => {
-            self.watch_at_spi();
-            let target = self.at_spi.borrow().clone();
-            let pid = target.is_some().then(|| self.at_spi_pid.get()).flatten();
-            (target, pid)
+                self.watch_at_spi();
+                let target = self.at_spi.borrow().clone();
+                let pid = target.is_some().then(|| self.at_spi_pid.get()).flatten();
+                (target, pid, None)
             }
         };
-        let app = pid.filter(|pid| *pid != std::process::id()).and_then(app_of)
-            .or_else(|| class.map(|id| App { name: desktop_name(&id), id }));
+        let app = pid
+            .filter(|pid| *pid != std::process::id())
+            .and_then(app_of)
+            .or_else(|| {
+                class.map(|id| App {
+                    name: desktop_name(&id),
+                    id,
+                })
+            });
         let app = match app {
             // AT-SPI can report Mutter's frame process for an XWayland window.
             Some(app) if matches!(target, Some(Target::AtSpi(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
@@ -203,8 +208,7 @@ impl Focus {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 let until = until - crate::portal::KEYBOARD_WRITE_BUDGET;
-                let focused =
-                    || still_hidden() && Instant::now() < until && self.still_active(&target);
+                let focused = || still_hidden() && Instant::now() < until && self.still_active(&target);
                 while still_hidden() && Instant::now() < until {
                     if focused() {
                         return keyboard.paste(focused).await;
@@ -214,9 +218,8 @@ impl Focus {
                 Paste::Refused(CopyReason::TargetChanged)
             }
             Some(Target::Hyprland(address)) => {
-                // Hyprland gives focus back once the picker is gone. The keys then
-                // go to that window by address, so a later focus change cannot
-                // redirect them; if it never comes back, Ibis copies instead.
+                // Wait for the compositor to return focus after hiding. The
+                // Hyprland dispatcher checks the same address again when it runs.
                 while still_hidden() && Instant::now() < until {
                     if crate::hyprland::active().is_some_and(|front| front.address == address) {
                         let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
@@ -233,6 +236,12 @@ impl Focus {
             None => Paste::Refused(CopyReason::NoTarget),
         }
     }
+}
+
+pub(crate) fn app_class(class: Option<&str>) -> Option<String> {
+    class
+        .filter(|class| !class.is_empty() && class.len() <= 255 && !class.chars().any(char::is_control))
+        .map(str::to_owned)
 }
 
 impl Drop for Focus {

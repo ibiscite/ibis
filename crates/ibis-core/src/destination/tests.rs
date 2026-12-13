@@ -475,6 +475,11 @@ fn linux_programs_name_their_app_however_nix_wraps_them() {
         id: linux_program(".kgx-wrapped", &none).unwrap(),
     };
     assert_eq!(paste_hazard(&kgx), Some(CopyReason::Terminal));
+    let konsole = AppId {
+        system: System::Linux,
+        id: "org.kde.konsole".into(),
+    };
+    assert_eq!(paste_hazard(&konsole), Some(CopyReason::Terminal));
 }
 
 #[test]

@@ -13,6 +13,7 @@ import ./test-wayland.nix {
       };
     };
   };
+  session = "export KDE_SESSION_VERSION=6";
   ready = "pgrep -x plasmashell && pgrep -x kwin_wayland";
   picker = ''${pkgs.kdotool}/bin/kdotool search --name "^Ibis$" | grep -q .'';
 }

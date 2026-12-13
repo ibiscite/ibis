@@ -1,8 +1,7 @@
 //! Hyprland (as on Omarchy) has no RemoteDesktop portal and no portal that
 //! says which window is in front, so Ibis asks Hyprland itself, over the
 //! socket every Hyprland session opens. Ctrl+V goes to one window by its
-//! address, so a citation can never land in a window that took focus in the
-//! meantime. Ibis never edits Hyprland's settings.
+//! address after checking focus in the same compositor request.
 use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
@@ -19,6 +18,7 @@ const TIMEOUT: Duration = Duration::from_millis(500);
 pub struct Window {
     pub address: String,
     pub pid: Option<u32>,
+    pub class: Option<String>,
 }
 
 /// Hyprland's request socket for this session, when Ibis runs inside one.
@@ -78,34 +78,38 @@ fn window(reply: &[u8]) -> Option<Window> {
             .as_u64()
             .and_then(|pid| u32::try_from(pid).ok())
             .filter(|pid| *pid > 0),
+        class: crate::desktop_focus::app_class(value["class"].as_str()),
     })
 }
 
-/// Press Ctrl+V in one window, named by its address, and in no other.
-/// Hyprland sends the keys to that window even if another one took focus.
+/// Press Ctrl+V if the window named by its address still has focus.
 pub fn paste_into(address: &str) -> bool {
     socket().is_some_and(|socket| paste_at(&socket, address))
 }
 
 fn paste_at(socket: &Path, address: &str) -> bool {
-    shortcut_requests(address).is_some_and(|requests| {
-        requests
-            .iter()
-            .any(|request| ask(socket, request).is_some_and(|reply| reply.trim_start().starts_with("ok")))
-    })
+    shortcut_request(address)
+        .and_then(|request| ask(socket, &request))
+        .is_some_and(|reply| reply.trim() == "ok")
 }
 
-/// The same Ctrl+V, first as Hyprland's Lua settings spell it (0.55 on),
-/// then as older releases do. Each form fails harmlessly on the other.
-fn shortcut_requests(address: &str) -> Option<[String; 2]> {
+fn shortcut_request(address: &str) -> Option<String> {
     let hex = address.strip_prefix("0x")?;
     if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    Some([
-        format!(r#"dispatch hl.dsp.send_shortcut({{ mods = "CTRL", key = "v", window = "address:{address}" }})"#),
-        format!("dispatch sendshortcut CTRL, V, address:{address}"),
-    ])
+    // Keep the focus test and the address-bound dispatcher on the same
+    // compositor turn. XWayland may deliver to the currently focused X client.
+    Some(format!(
+        concat!(
+            "dispatch (function() ",
+            "local w = hl.get_active_window(); ",
+            "assert(w and w.address == \"{0}\", \"Ibis paste target changed\"); ",
+            "return hl.dsp.send_shortcut({{ mods = \"CTRL\", key = \"v\", window = \"address:{0}\" }}) ",
+            "end)()",
+        ),
+        address
+    ))
 }
 
 /// One request and its reply; Hyprland answers one request per connection.
@@ -141,7 +145,8 @@ mod tests {
             window(reply),
             Some(Window {
                 address: "0x5581a2b3c4d0".into(),
-                pid: Some(4242)
+                pid: Some(4242),
+                class: Some("obsidian".into()),
             })
         );
         assert_eq!(window(b"{}"), None);
@@ -150,7 +155,8 @@ mod tests {
             window(br#"{"address":"0x1","pid":-1}"#),
             Some(Window {
                 address: "0x1".into(),
-                pid: None
+                pid: None,
+                class: None,
             })
         );
     }
@@ -175,7 +181,8 @@ mod tests {
             active_at(&socket),
             Some(Window {
                 address: "0xabc".into(),
-                pid: Some(77)
+                pid: Some(77),
+                class: None,
             })
         );
         server.join().unwrap();
@@ -184,38 +191,37 @@ mod tests {
 
     #[test]
     fn ctrl_v_names_one_window_and_nothing_else() {
-        let [lua, legacy] = shortcut_requests("0x5581a2b3c4d0").unwrap();
-        assert_eq!(
-            lua,
-            r#"dispatch hl.dsp.send_shortcut({ mods = "CTRL", key = "v", window = "address:0x5581a2b3c4d0" })"#
+        let request = shortcut_request("0x5581a2b3c4d0").unwrap();
+        assert!(request.starts_with("dispatch (function() local w = hl.get_active_window(); "));
+        assert!(request.contains(r#"assert(w and w.address == "0x5581a2b3c4d0""#));
+        assert!(
+            request
+                .contains(r#"hl.dsp.send_shortcut({ mods = "CTRL", key = "v", window = "address:0x5581a2b3c4d0" })"#)
         );
-        assert_eq!(legacy, "dispatch sendshortcut CTRL, V, address:0x5581a2b3c4d0");
         for odd in ["", "0x", "5581", "0x12\"\nos.exit()", "0xzz", "0x1 2"] {
-            assert_eq!(shortcut_requests(odd), None, "{odd:?}");
+            assert_eq!(shortcut_request(odd), None, "{odd:?}");
         }
     }
 
     #[test]
-    fn pastes_with_whichever_form_hyprland_takes() {
+    fn reports_success_only_when_hyprland_confirms_the_dispatch() {
         let runtime = std::env::temp_dir().join(format!("ibis-hypr-paste-{}", std::process::id()));
         std::fs::create_dir_all(&runtime).unwrap();
         let socket = runtime.join(".socket.sock");
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let server = std::thread::spawn(move || {
-            let mut seen = Vec::new();
-            for reply in ["Invalid dispatcher", "ok"] {
+            let request = shortcut_request("0xabc").unwrap();
+            for reply in ["Ibis paste target changed", "ok"] {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut request = vec![0; 512];
-                let read = stream.read(&mut request).unwrap();
-                seen.push(String::from_utf8_lossy(&request[..read]).into_owned());
+                let mut received = vec![0; request.len()];
+                stream.read_exact(&mut received).unwrap();
+                assert_eq!(received, request.as_bytes());
                 stream.write_all(reply.as_bytes()).unwrap();
             }
-            seen
         });
+        assert!(!paste_at(&socket, "0xabc"));
         assert!(paste_at(&socket, "0xabc"));
-        let seen = server.join().unwrap();
-        assert!(seen[0].starts_with("dispatch hl.dsp.send_shortcut("), "{seen:?}");
-        assert_eq!(seen[1], "dispatch sendshortcut CTRL, V, address:0xabc");
+        server.join().unwrap();
         assert!(
             !paste_at(&socket, "not an address"),
             "nothing is sent for a bad address"

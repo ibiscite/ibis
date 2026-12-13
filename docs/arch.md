@@ -1,8 +1,7 @@
 # Arch Linux, Omarchy and Hyprland
 
 Ibis runs on Arch Linux and on Omarchy, the Arch setup with the Hyprland
-desktop. It is the same GNOME app as on Ubuntu. Where Hyprland differs,
-Ibis uses Hyprland's own ways instead of GNOME's.
+desktop. It is the same GTK 4 and libadwaita app as on Ubuntu.
 
 ## Install
 
@@ -22,24 +21,23 @@ never updates itself here, and Settings › Updates says so.
 
 ## On Hyprland
 
-- **Shortcut.** Hyprland keeps shortcuts in its own settings, and Ibis
-  never changes them. Bind a key to run `ibis-gtk`, and that key opens
-  the picker. Ibis shows the command to bind in its shortcut settings.
-  On Omarchy, add the binding the way Omarchy's manual describes for your
-  own key bindings.
-- **Paste.** Ibis asks Hyprland to press Ctrl+V in the window that was in
-  front, and in no other, so a citation never lands in a window that took
-  focus meanwhile. If that window is gone, Ibis copies the citation and
-  says so. Terminals always get a copy.
+- **Shortcut.** Open **Settings › Shortcuts** and copy the binding shown
+  there. In the current Hyprland Lua configuration, paste it into your own
+  bindings. For `ibis-git`, the Super+I binding is
+  `hl.bind("SUPER + I", hl.dsp.exec_cmd("ibis-gtk"))`.
+  [Hyprland bindings](https://wiki.hypr.land/configuring/core/binds/)
+- **Paste.** Ibis asks Hyprland to send Ctrl+V by window address once focus
+  returns to that window. If focus does not return or Hyprland refuses the
+  request, Ibis copies the citation and says so. Known terminals get a copy.
 - **The app in front.** Hyprland tells Ibis which window is in front. This
   is how Ibis picks the right format for Obsidian, LibreOffice or a LaTeX
   editor.
-- **Start at login.** With no portal to ask, Ibis writes its own entry in
-  `~/.config/autostart`. Omarchy's session starts that entry at login.
+- **Start at Login.** Ibis writes its own entry in `~/.config/autostart`.
+  The session must run XDG autostart entries, as Omarchy or a Hyprland
+  session managed by UWSM can do.
+  [UWSM autostart](https://wiki.hypr.land/useful-utilities/uwsm/#autostart)
 - **Tray.** Omarchy's bar shows the Ibis tray icon. On other Hyprland
   setups, the bar needs a tray (StatusNotifier) module.
 
-GNOME's overview search and the GNOME shortcut prompt do not exist on
-Hyprland. Everything else works as on GNOME.
-
-With Nix on any of these, see [Nix and NixOS](nix.md).
+See [Linux desktops](linux-desktops.md) for the desktop test and
+[Nix and NixOS](nix.md) for installing with Nix.

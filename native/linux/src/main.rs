@@ -792,7 +792,9 @@ impl PickerApplication {
                 }
                 window.picker.editor.set(editor);
                 if editor.is_none() {
-                    window.picker.delivery.focus.capture(&window.window);
+                    let focus = &window.picker.delivery.focus;
+                    focus.watch(self.kwin.get().and_then(Option::as_ref));
+                    focus.capture(&window.window);
                 } else {
                     window.picker.applying_query.set(true);
                     window.picker.search.set_text("");
@@ -1493,7 +1495,6 @@ impl Picker {
             (id, button)
         });
         header.set_title_widget(Some(&search_line));
-        header.set_decoration_layout(Some(":close"));
         let keep_open = word(ibis_engine::keys::label_id(PickerActionId::KeepOpen));
         let pin = gtk::ToggleButton::builder()
             .icon_name("view-pin-symbolic")

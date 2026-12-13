@@ -4,6 +4,7 @@
   pkgs,
   name,
   desktop,
+  beforePicker ? "",
   session ? "",
   ready,
   tray ? null,
@@ -20,7 +21,7 @@ let
     export IBIS_TEST_PROFILE=1 GDK_BACKEND=wayland GSK_RENDERER=cairo
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
       if [ -S "$socket" ]; then
-        export WAYLAND_DISPLAY=$(basename "$socket")
+        export WAYLAND_DISPLAY="$(basename "$socket")"
         break
       fi
     done
@@ -77,6 +78,7 @@ pkgs.testers.runNixOSTest {
         assert "@Taylor2026" in cited, cited
 
     with subtest("Ibis starts and registers its own tray item"):
+        ${beforePicker}
         machine.succeed(alice("ibis-gtk ${./invented.bib} >&2 &"))
         machine.wait_until_succeeds(alice("busctl --user --no-auto-start call ${id} /org/ibiscite/Ibis/Development org.freedesktop.DBus.Peer Ping"))
         machine.wait_until_succeeds(alice("${checkItem}"))

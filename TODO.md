@@ -45,7 +45,7 @@ After the Nightly, the rest of the layers plan, each a small PR on all three sys
 
 The maintainer has brought forward the headless PDF preview engine. The reader UI still waits for the Nightly finish list.
 
-Deferred work (languages, signing, website, Google Docs, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
+Deferred work (languages, signing, website, Google Docs, Linux desktop search, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
 
 ## Pending at the wrap-up (2026-12-11)
 
@@ -64,7 +64,7 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
-- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
+- [ ] Qualify Plasma 6 and Hyprland on real Wayland sessions and run the NixOS GNOME, Plasma and Hyprland checks on KVM. Follow [Linux desktops](docs/linux-desktops.md). On Omarchy also try `makepkg -si` from `native/linux/arch`. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
 
 ## 0. Tooling (make every change faster and safer)
 
@@ -142,7 +142,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
-- System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
+- System search everywhere: per-result icons in GNOME, macOS Spotlight actions and App Intents, a Windows Command Palette extension, KRunner on Plasma and Walker on Hyprland.
 - A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
 - Writing apps: check the editor recipes in docs/compatibility.md and LyX's server pipe by hand (Mac, Windows named pipe, Flathub LyX); Linux app IDs are from Flathub and common packages, unchecked on a real desktop.
 - Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
