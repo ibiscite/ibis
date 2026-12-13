@@ -296,7 +296,7 @@ internal sealed class PickerEngine : IDisposable
         greeted = true;
     }
 
-    private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+    internal async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
         CancellationToken cancellation)
     {
         await GreetAsync(cancellation);

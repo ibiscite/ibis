@@ -1106,6 +1106,15 @@ pub fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("preview")
+                .about("Open a PDF or library reference in the desktop Preview window")
+                .arg(Arg::new("target").required(true).value_name("TARGET").help("PDF path, citation key, or DOI"))
+                .arg(Arg::new("page").long("page").value_name("LABEL").help("Go to a printed page"))
+                .arg(Arg::new("find").long("find").value_name("QUERY").help("Find text or a caption in the PDF"))
+                .arg(Arg::new("app").long("app").value_name("PATH")
+                    .value_parser(clap::value_parser!(PathBuf)).help("Use a specific Ibis app")),
+        )
+        .subcommand(
             Command::new("toggle").about("Show or hide the desktop picker").arg(
                 Arg::new("app")
                     .long("app")
@@ -1945,6 +1954,54 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             DispatchResult {
                 data: Response::Local(json!({"shell":shell, "script":script})),
                 text: Some(script),
+                source_findings: false,
+                exit_code: ibis_core::contract::ExitCode::Ok,
+            },
+            None,
+        ));
+    }
+    if name == "preview" {
+        let target = args
+            .get_one::<String>("target")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let path = Path::new(target);
+        let is_file = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) || path.is_file();
+        let target = if is_file {
+            std::path::absolute(path)
+                .map_err(|_| EngineError::new(ErrorCode::BadInput))?
+                .into_os_string()
+                .into_string()
+                .map_err(|_| EngineError::new(ErrorCode::BadInput))?
+        } else {
+            target.clone()
+        };
+        let printed = args.get_one::<String>("page");
+        let find = args.get_one::<String>("find");
+        let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
+        #[cfg(target_os = "macos")]
+        toggle::preview(
+            app,
+            &json!({
+                "target":if is_file { json!({"kind":"file","path":target}) } else { json!({"kind":"key","key":target}) },
+                "printed":printed, "find":find,
+                "library_file":matches.get_many::<PathBuf>("file").and_then(|mut files| files.next()).and_then(|file| std::path::absolute(file).ok())
+            }),
+        )?;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut arguments = vec!["--preview", target.as_str()];
+            if let Some(printed) = printed {
+                arguments.extend(["--page", printed]);
+            }
+            if let Some(find) = find {
+                arguments.extend(["--find", find]);
+            }
+            toggle::launch_with(app, &arguments)?;
+        }
+        return Ok(Execution::Result(
+            DispatchResult {
+                data: Response::Local(json!({"opened":true})),
+                text: None,
                 source_findings: false,
                 exit_code: ibis_core::contract::ExitCode::Ok,
             },

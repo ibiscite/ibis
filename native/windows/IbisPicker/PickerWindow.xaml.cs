@@ -96,6 +96,8 @@ public sealed partial class PickerWindow : Window
         Closed += (_, _) =>
         {
             closing.Cancel();
+            foreach (var preview in previewWindows.ToArray())
+                preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
             if (layoutRoot is not null)
@@ -109,6 +111,7 @@ public sealed partial class PickerWindow : Window
         {
             StartPollingSettings();
             _ = WaitForEditors();
+            _ = LoadPreviewKeys();
         }
     }
 
@@ -599,6 +602,9 @@ public sealed partial class PickerWindow : Window
                 break;
             case PickerEffectQuickLook preview:
                 await QuickLookPdfAsync(preview.Uris);
+                break;
+            case PickerEffectPreview preview:
+                OpenPreviewFor(preview.Item, preview.Printed);
                 break;
             case PickerEffectReveal reveal:
                 if (!Reveal(reveal.Uri))

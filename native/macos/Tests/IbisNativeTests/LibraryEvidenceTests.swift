@@ -21,7 +21,7 @@ final class LibraryEvidenceTests: XCTestCase {
         let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: {
             delivery = $0
             return 0
-        })
+        }, legacyPeekPDF: true)
         picker.present(app: nil)
         try await eventually { picker.libraryReady }
         picker.type("Invented Atlas")

@@ -9,6 +9,7 @@ import runpy
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -17,7 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
-NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
+NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "pdfium.dll", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
 
 def check(folder):
@@ -43,6 +44,8 @@ def check(folder):
     runtime = json.loads((folder / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
     if not list((folder / "notices/nuget/microsoft.windowsappsdk").glob("*/*.nuspec")):
         raise ValueError("Missing Windows App SDK package notices")
+    if not (folder / "notices/pdfium/combined.txt").is_file():
+        raise ValueError("Missing PDFium notices")
     if not (folder / "notices/native-licences.json").is_file():
         raise ValueError("Missing native licence inventory")
     if not any(f["name"] == "Microsoft.NETCore.App" for f in runtime.get("includedFrameworks", [])):
@@ -172,6 +175,12 @@ def build(engine, notices, output):
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
         copy_nuget_notices(stage)
+        pdfium = scratch / "pdfium"
+        subprocess.run([sys.executable, str(ROOT / "scripts/pdfium.py"), "win-x64",
+                        "--output", str(pdfium)], check=True)
+        shutil.copyfile(pdfium / "pdfium.dll", stage / "pdfium.dll")
+        subprocess.run([sys.executable, str(ROOT / "scripts/native-licences.py"), "pdfium",
+                        str(stage / "notices"), str(pdfium)], check=True)
         check(stage)
         archive = scratch / "picker.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as bundle:

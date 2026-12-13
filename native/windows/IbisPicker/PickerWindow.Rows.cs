@@ -92,7 +92,10 @@ public sealed partial class PickerWindow
             BringForward(open, true);
             return open;
         }
-        var window = new IbisWindow();
+        var window = new IbisWindow
+        {
+            OpenCitedPreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
+        };
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();
         ibisWindow = window;

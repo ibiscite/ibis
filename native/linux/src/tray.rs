@@ -37,6 +37,8 @@ pub enum Action {
     PauseAi(bool),
     /// Copy one of the recent citations again.
     CopyRecent(usize),
+    OpenPreview,
+    OpenRecentPreview(usize),
     ReviewAiAdditions,
     /// The Ibis window's Paste to Add.
     AddReference,
@@ -55,6 +57,7 @@ struct State {
     paused: Option<bool>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<(String, String)>,
+    preview: Vec<(String, serde_json::Value, Option<String>)>,
     ai_additions: Option<String>,
     /// The engine's words for the newer version that waits, if one does.
     update: Option<String>,
@@ -124,6 +127,16 @@ impl State {
                 vec![Entry::Run(Action::SearchFromScreen, word("picker-native-search-from-screen"))]
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
+            StatusCommand::OpenPreview => {
+                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open-window"))];
+                entries.extend(self.preview.iter().enumerate().map(|(index, (title, _, _))| {
+                    Entry::Run(
+                        Action::OpenRecentPreview(index),
+                        title.chars().take(RECENT_WIDTH).collect(),
+                    )
+                }));
+                entries
+            }
             StatusCommand::AddReference => vec![Entry::Run(Action::AddReference, word("picker-add-reference"))],
             StatusCommand::RecentCitations if !self.recent.is_empty() => {
                 let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
@@ -230,6 +243,25 @@ pub fn recent(index: usize) -> Option<String> {
     let (_, state) = SHOWN.get()?;
     let state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     state.recent.get(index).map(|(_, text)| text.clone())
+}
+
+pub fn remember_preview(title: String, target: serde_json::Value, library: Option<String>) {
+    change(|state| {
+        state
+            .preview
+            .retain(|(_, old, file)| old != &target || file != &library);
+        state.preview.insert(0, (title, target, library));
+        state.preview.truncate(5);
+    });
+}
+
+pub fn recent_preview(index: usize) -> Option<(serde_json::Value, Option<String>)> {
+    let (_, state) = SHOWN.get()?;
+    let state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    state
+        .preview
+        .get(index)
+        .map(|(_, target, library)| (target.clone(), library.clone()))
 }
 
 const RECENT_WIDTH: usize = 60;

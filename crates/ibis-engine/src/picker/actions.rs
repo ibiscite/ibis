@@ -471,6 +471,17 @@ impl ScreenInput<'_> {
                         }),
                     }),
             )
+            .chain(
+                (!self.practice && !self.presentation.word_pane)
+                    .then(crate::keys::preview_shortcuts)
+                    .into_iter()
+                    .flatten()
+                    .map(|shortcut| PickerKey {
+                        label: shortcut.title,
+                        keys: vec![shortcut.key],
+                        group: Some(w("preview-shortcuts")),
+                    }),
+            )
             .collect();
         PickerScreen {
             actions,

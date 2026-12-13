@@ -13,16 +13,21 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let (path, expected, source) = match target {
+        let (path, expected, mut source) = match target {
             PreviewTarget::File(path) => {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
                 let title = path.file_name().and_then(|s| s.to_str()).map(String::from);
                 let identity = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
                 (
-                    path,
+                    path.clone(),
                     None,
                     PreviewSource {
                         title,
+                        cite: None,
+                        authors: None,
+                        year: None,
+                        path,
+                        stamp: None,
                         selected: None,
                         reference: None,
                         attachments: vec![],
@@ -33,7 +38,16 @@ impl Engine {
             }
             PreviewTarget::Item { item, attachment } => {
                 let state = self.state()?;
-                let parent = select(state.index.snapshot(), &state.libraries, &item)?;
+                let snapshot = state.index.snapshot();
+                let parent = select(snapshot, &state.libraries, &item).or_else(|error| {
+                    let ItemSelector::Key(key) = &item else { return Err(error); };
+                    let mut dois = ibis_core::identifier::dois_in(key);
+                    let Some(doi) = dois.pop().filter(|_| dois.is_empty()) else { return Err(error); };
+                    snapshot.objects().iter().find(|object| {
+                        matches!(&object.object, LibraryObject::Record(record)
+                            if ibis_core::identifier::record_doi(record).is_some_and(|value| value.eq_ignore_ascii_case(&doi)))
+                    }).map(Arc::as_ref).ok_or(error)
+                })?;
                 let LibraryObject::Record(record) = &parent.object else {
                     return Err(PreviewError::NoPdf);
                 };
@@ -112,11 +126,44 @@ impl Engine {
                     .get("title")
                     .and_then(Value::as_str)
                     .and_then(attachment_title);
+                let authors = record
+                    .csl
+                    .get("author")
+                    .and_then(Value::as_array)
+                    .map(|authors| {
+                        authors
+                            .iter()
+                            .filter_map(|name| {
+                                let word = |key| name.get(key).and_then(Value::as_str);
+                                word("literal").map(str::to_owned).or_else(|| {
+                                    let name = [word("given"), word("family")]
+                                        .into_iter()
+                                        .flatten()
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                    (!name.is_empty()).then_some(name)
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .filter(|name| !name.is_empty());
+                let year = record
+                    .csl
+                    .get("issued")
+                    .and_then(|date| date.pointer("/date-parts/0/0"))
+                    .and_then(Value::as_i64)
+                    .map(|year| year.to_string());
                 (
-                    path,
+                    path.clone(),
                     Some(stamp),
                     PreviewSource {
                         title,
+                        cite: Some(parent.fingerprints.cite.clone()),
+                        authors,
+                        year,
+                        path,
+                        stamp: None,
                         reference: Some(record.id.clone()),
                         attachments,
                         identity,
@@ -138,6 +185,7 @@ impl Engine {
             return Err(PreviewError::Stale);
         }
         cancel.check()?;
+        source.stamp = Some(stamp);
         Ok((source, bytes))
     }
 }

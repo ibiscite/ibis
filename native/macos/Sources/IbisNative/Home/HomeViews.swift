@@ -637,6 +637,7 @@ private struct HomeCitedView: View {
                 Button(words.recopy) { store.copy([item], app: app) }.disabled(store.busy)
                 Menu {
                     Button(words.openReference) { store.openReference(item) }
+                    Button(PickerWords.text(.previewOpen)) { store.openPreview?(item) }
                     exportButtons([item])
                 } label: {
                     Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")

@@ -891,6 +891,7 @@ pub enum PickerRowAction {
     OpenLink,
     /// The local PDF in the system's PDF app.
     OpenPdf,
+    OpenPreview,
     /// The PDF in Zotero's reader.
     OpenPdfInZotero,
     OpenAtPage,
@@ -932,6 +933,10 @@ pub enum PickerEffect {
         /// own page and leaves this empty.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page: Option<std::num::NonZeroU32>,
+    },
+    Preview {
+        item: ItemRef,
+        printed: Option<String>,
     },
     QuickLook {
         uris: Vec<String>,

@@ -21,6 +21,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case searchFromScreen
         case addReference
         case openHome
+        case openPreview
+        case recentPreview(UUID)
         case verifyCitations
         case reviewAiAdditions
         case resetPosition
@@ -42,6 +44,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case update(SettingsAction?)
         case quit
     }
+
+    var recentPreviews: [(id: UUID, title: String)] = []
 
     enum Library {
         case unconfirmed
@@ -317,6 +321,20 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             add(word(.searchFromScreen), action: .searchFromScreen)
         case .ibisWindow:
             add(word(.openIbisWindow), action: .openHome)
+        case .openPreview:
+            if recentPreviews.isEmpty {
+                add(word(.previewOpen), action: .openPreview)
+            } else {
+                let list = NSMenu()
+                add(word(.previewChooseFile), action: .openPreview, to: list)
+                list.addItem(.separator())
+                for preview in recentPreviews {
+                    add(preview.title, action: .recentPreview(preview.id), to: list)
+                }
+                let group = NSMenuItem(title: word(.previewRecent), action: nil, keyEquivalent: "")
+                group.submenu = list
+                menu.addItem(group)
+            }
         case .addReference:
             add(word(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
         case .recentCitations:

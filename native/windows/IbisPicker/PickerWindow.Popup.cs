@@ -324,7 +324,7 @@ public sealed partial class PickerWindow
             return;
 
         nint foreground = GetForegroundWindow();
-        if (foreground == Handle)
+        if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
         if (settingsWindow is not null)
@@ -535,6 +535,9 @@ public sealed partial class PickerWindow
                         settings.ChooseLibraryWhenReady();
                 }
                 break;
+            case NotificationArea.Command.ChoosePreviewFile:
+                ChoosePreviewFile();
+                break;
             case NotificationArea.Command.OpenLibrary:
                 OpenSource();
                 break;
@@ -570,7 +573,12 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Quit:
                 Close();
                 break;
-            case >= NotificationArea.Command.Recent
+            case >= NotificationArea.Command.Preview when
+                command - NotificationArea.Command.Preview < (uint)recentPreviews.Count:
+                var preview = recentPreviews[(int)(command - NotificationArea.Command.Preview)];
+                OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
+                break;
+            case >= NotificationArea.Command.Recent and < NotificationArea.Command.Preview
                 when savedSettings?.RecentPickerCitations is { } recent && command - NotificationArea.Command.Recent < (uint)recent.Length:
                 // Copied again, as the Mac's and GNOME's menus do; the person pastes it.
                 var data = new Windows.ApplicationModel.DataTransfer.DataPackage();

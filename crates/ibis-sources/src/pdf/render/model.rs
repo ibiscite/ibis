@@ -1,6 +1,7 @@
 //! Physical pages are one-based. Coordinates are thousandths of a point from
 //! the top left of the visible, cropped and rotated page, with y increasing down.
 use super::{Deserialize, RenderError, Serialize};
+use schemars::JsonSchema;
 
 pub const MAX_CHARS: usize = 50_000;
 pub const MAX_OBJECTS: usize = 20_000;
@@ -8,15 +9,17 @@ pub const MAX_OUTLINE: usize = 4096;
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: u32 = 4 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewPlace")]
 pub struct PreviewPlace {
     pub page: u32,
     pub y: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewRect")]
 pub struct PreviewRect {
     pub left: i32,
     pub top: i32,
@@ -44,8 +47,9 @@ impl PreviewRect {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPageInfo")]
 pub struct PageInfo {
     pub page: u32,
     pub width: i32,
@@ -67,16 +71,18 @@ impl PageInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderBookmark")]
 pub struct Bookmark {
     pub title: String,
     pub level: u32,
     pub place: PreviewPlace,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPageText")]
 pub struct PageText {
     pub text: String,
     /// Same order as Unicode scalars in text. Generated whitespace and
@@ -85,15 +91,17 @@ pub struct PageText {
     pub runs: Vec<PreviewRun>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewChar")]
 pub struct PreviewChar {
     pub rect: Option<PreviewRect>,
     pub font_size: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewRun")]
 pub struct PreviewRun {
     /// Half-open Unicode scalar offsets into PageText, never byte offsets.
     pub start: u32,
@@ -101,13 +109,13 @@ pub struct PreviewRun {
     pub rect: PreviewRect,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum ObjectKind {
     Image,
     Path,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectBounds {
     pub kind: ObjectKind,
@@ -115,8 +123,9 @@ pub struct ObjectBounds {
 }
 
 /// The clip is already in device pixels, so adjacent tiles share exact edges.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPixelRect")]
 pub struct PixelRect {
     pub x: u32,
     pub y: u32,
@@ -132,7 +141,7 @@ impl PixelRect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Tile {
     pub page: u32,

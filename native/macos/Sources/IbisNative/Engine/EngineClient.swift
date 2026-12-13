@@ -330,6 +330,32 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerPdfPlaceMethod.self, request)
     }
 
+    /// Preview document and job IDs belong to one link. Only opening a new
+    /// document is allowed to establish a connection.
+    func previewTurn<M: PickerRPC>(
+        _: M.Type, _ params: M.Parameters, opening: Bool = false, cleanup: Bool = false
+    ) async throws -> M.Reply {
+        try await onQueue(cancellable: !cleanup) {
+            let socket: any EngineLink
+            if let active = self.socket {
+                socket = active
+            } else if opening {
+                socket = try self.connect(restoring: false)
+            } else {
+                throw LinkError.changed
+            }
+            do {
+                return try self.exchange(M.self, params, on: socket)
+            } catch let rejection as Rejected {
+                throw rejection
+            } catch {
+                self.socket = nil
+                self.lastConnectionError = Diagnostics.connectionCode(error)
+                throw error
+            }
+        }
+    }
+
     private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }

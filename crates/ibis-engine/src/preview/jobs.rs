@@ -81,6 +81,10 @@ impl PreviewSession {
         }
     }
 
+    pub(crate) fn use_engine(&mut self, engine: &Engine) {
+        self.engine = engine.clone();
+    }
+
     pub fn view(&mut self) -> Result<PreviewView, PreviewError> {
         if self.views.len() >= MAX_VIEWS {
             return Err(RenderError::Busy.into());
@@ -103,7 +107,7 @@ impl PreviewSession {
     /// belong to exactly one successful open. A late poll can never repoint it.
     pub fn start(&mut self, view: PreviewView, generation: u64, work: PreviewWork) -> Result<PreviewJob, PreviewError> {
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
-        let opening = matches!(work, PreviewWork::Open(_));
+        let opening = matches!(work, PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. });
         if opening {
             if generation <= current.generation {
                 return Err(PreviewError::Stale);
@@ -158,9 +162,24 @@ impl PreviewSession {
                     return;
                 }
                 let completion = match work {
-                    PreviewWork::Open(target) => {
-                        shared
-                            .open(&engine, target, &cancel, deadline)
+                    PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
+                        let (target, printed, library, profile) = match work {
+                            PreviewWork::Open(target) => (target, None, None, None),
+                            PreviewWork::OpenConfigured {
+                                target,
+                                printed,
+                                library,
+                                profile,
+                            } => (target, printed, library, profile),
+                            _ => unreachable!(),
+                        };
+                        library
+                            .as_ref()
+                            .map_or(Ok(()), |library| {
+                                crate::picker::open_library(&engine, library, false, profile.as_deref(), &cancel)
+                            })
+                            .map_err(PreviewError::from)
+                            .and_then(|()| shared.open(&engine, target, printed.as_deref(), &cancel, deadline))
                             .map(|(document, opened)| {
                                 Completion::Opened(Installed {
                                     document,

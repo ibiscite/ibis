@@ -172,7 +172,15 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const statusMenu = (platform) => settings[platform]["en-US"].status_menu;
   const settingsWords = (platform) => Object.fromEntries(Object.entries(settings[platform]).map(([language, settings]) =>
     [language, settings.words]));
+  const gtkWords = JSON.parse(made("gtk-words.json"));
+  const previewWords = (language) => Object.fromEntries(Object.entries(gtkWords[language])
+    .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-") || id === "open-preview"));
   const macWords = settingsWords("macos");
+  for (const [language, words] of Object.entries(macWords)) {
+    Object.assign(words, Object.fromEntries(Object.entries(previewWords(language))
+      .filter(([id, value]) => id.startsWith("preview-") && !/\{\s*\$/.test(value))));
+    words["settings-detail-select"] = gtkWords[language]["settings-detail-select"];
+  }
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
   for (const [language, words] of Object.entries(macWords)) {
@@ -189,6 +197,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
+    Object.assign(words, previewWords(language));
     for (const id of WINDOWS_PICKER_WORDS) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
@@ -198,7 +207,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     }
   }
   const languages = JSON.parse(made("languages.json"));
-  checkNativeLookups(read, Object.keys(languages), macWords, windowsWords, JSON.parse(made("gtk-words.json")));
+  checkNativeLookups(read, Object.keys(languages), macWords, windowsWords, gtkWords);
   const pickerSchema = JSON.parse(made("picker-schema.json"));
   // Settings declarations share a module with the contract, so they leave out
   // the types it already declares, such as the preference keys.

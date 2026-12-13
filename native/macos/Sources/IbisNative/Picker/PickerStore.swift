@@ -186,6 +186,19 @@ final class PickerStore: ObservableObject {
     }
 
     private let engine: EngineClient
+    let legacyPeekPDF: Bool
+    var needsLegacyPeekPDF: Bool { legacyPeekPDF || peekDestination != nil }
+
+    var previewClient: PreviewClient { PreviewClient(engine: engine) }
+
+    func refreshAfterPreviewCitation() {
+        guard let opening else { return }
+        Task { [weak self, engine] in
+            guard let next = try? await engine.readFormat(for: opening),
+                  let self, self.opening == opening else { return }
+            self.apply(next)
+        }
+    }
     private let openPicker: (PickerOpenRequest) async throws -> PickerOpenResult
     private let libraryChange: (UInt64) async throws -> PickerOpenResult
     private let loginOffer: LoginOffer?
@@ -238,8 +251,10 @@ final class PickerStore: ObservableObject {
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
-         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
+         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision,
+         legacyPeekPDF: Bool = ProcessInfo.processInfo.environment["IBIS_PREVIEW_PDFKIT"] == "1") {
         self.engine = engine
+        self.legacyPeekPDF = legacyPeekPDF
         self.openPicker = openPicker ?? engine.open
         self.libraryChange = libraryChange ?? { try await engine.libraryChange(revision: $0) }
         self.loginOffer = loginOffer
@@ -2034,9 +2049,12 @@ final class PickerStore: ObservableObject {
         if let item { highlight(item) }
         peekOverride = true
         refreshPeek()
+        guard peekRow != nil else { _ = openExternal(url); return }
         peekDestination = (url, page)
-        if peekRow == nil || (renderedPeek != nil && renderedPeek?.pdf?.uri != url.absoluteString) {
+        if let pdf = renderedPeek?.pdf, pdf.uri != url.absoluteString {
             finishPeek(.external)
+        } else {
+            refreshPeek()
         }
     }
 
@@ -2081,7 +2099,7 @@ final class PickerStore: ObservableObject {
         let selected = state?.palette == nil ? requestedHighlight : citation.last?.row.id
         setPeek(selected)
         guard settled, let item = peekRow?.id, let revision = state?.revision else { return }
-        let request = PickerPeekRequest(includePdf: true, item: item, revision: revision)
+        let request = PickerPeekRequest(includePdf: needsLegacyPeekPDF, item: item, revision: revision)
         guard request != peekRequest else { return }
         peekTask?.cancel()
         peekRequest = request

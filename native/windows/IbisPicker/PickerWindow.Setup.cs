@@ -130,6 +130,7 @@ public sealed partial class PickerWindow
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
         var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile,
             CopyDiagnostics, saved => ConfirmSettings(saved));
+        window.ShowPreviewKeys(previewKeys);
         window.Rows.Quit = Close;
         settingsWindow = window;
         ApplyAppearance(window);

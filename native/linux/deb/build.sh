@@ -46,6 +46,9 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$work/debian"
 
 install -D -m 755 "$binaries/ibis-gtk" "$libexec/ibis-gtk"
 install -D -m 755 "$binaries/ibis" "$libexec/ibis"
+pdfium="$work/pdfium"
+python3 "$root/scripts/pdfium.py" --output "$pdfium" >/dev/null
+install -D -m 755 "$pdfium/libpdfium.so" "$libexec/libpdfium.so"
 # Draws and reads scanned PDF pages with Poppler and Tesseract when installed.
 install -D -m 755 "$binaries/IbisOCR" "$libexec/IbisOCR"
 ln -s "../lib/$package/ibis-gtk" "$stage/usr/bin/$launcher"
@@ -88,6 +91,7 @@ for name in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
   install -D -m 644 "$notices/$name" "$documents/$name"
 done
 python3 "$root/scripts/native-licences.py" gtk "$libexec/notices"
+python3 "$root/scripts/native-licences.py" pdfium "$libexec/notices" "$pdfium"
 cat > "$documents/copyright" <<'COPYRIGHT'
 Ibis is licensed under the GNU Affero General Public License, version 3 or later.
 Source: https://github.com/ibiscite/ibis

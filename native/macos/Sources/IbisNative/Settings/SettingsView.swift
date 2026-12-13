@@ -222,6 +222,7 @@ private struct SettingsPaneView: View {
     @State private var confirmingPageReset = false
     /// Closed groups the person opened, or a search opened, on this page.
     @State private var openGroups: Set<String> = []
+    @State private var previewKeys: [PreviewClient.Shortcut] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageChanged: Bool {
@@ -302,6 +303,13 @@ private struct SettingsPaneView: View {
                 if group.id == "writing" { ObsidianSettings(pane: .shared) }
                 if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
             }
+            if pane == .shortcuts, !previewKeys.isEmpty {
+                Section(PickerWords.text(.previewShortcuts)) {
+                    ForEach(previewKeys, id: \.id) { shortcut in
+                        LabeledContent(shortcut.title, value: shortcut.label)
+                    }
+                }
+            }
             if pageChanged {
                 Section {
                     Button(SettingsDeclaration.text(pane.page.reset)) { confirmingPageReset = true }
@@ -313,6 +321,11 @@ private struct SettingsPaneView: View {
         .environment(\.backgroundMaterial, nil)
         // Obsidian's vaults are read only where they show, so no other pane makes macOS ask for a folder.
         .onAppear { if pane == .citing { ObsidianPane.shared.refresh() } }
+        .task(id: pane) {
+            if pane == .shortcuts {
+                previewKeys = (try? await PreviewClient(engine: model.engine).shortcuts()) ?? []
+            }
+        }
         .alert(model.maintenance?.title ?? "", isPresented: Binding(
             get: { model.maintenance != nil },
             set: { if !$0 { model.maintenance = nil } }

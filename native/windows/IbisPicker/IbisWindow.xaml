@@ -187,11 +187,14 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                                    VerticalAlignment="Center" />
                                                         <Button Grid.Column="1" Content="{x:Bind CopyLabel}" VerticalAlignment="Center"
                                                                 AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
+                                                        <Button Grid.Column="2" Content="{x:Bind PreviewLabel}" VerticalAlignment="Center"
+                                                                AutomationProperties.HelpText="{x:Bind Title}" Click="CitedPreviewClicked" />
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>

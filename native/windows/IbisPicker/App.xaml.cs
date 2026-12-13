@@ -8,11 +8,15 @@ public partial class App : Application
 {
     private readonly bool startup;
     private readonly EventWaitHandle summon;
+    private readonly string? previewPipe;
+    private readonly PreviewLaunch? preview;
 
-    private App(bool startup, EventWaitHandle summon)
+    private App(bool startup, EventWaitHandle summon, string? previewPipe = null, PreviewLaunch? preview = null)
     {
         this.startup = startup;
         this.summon = summon;
+        this.previewPipe = previewPipe;
+        this.preview = preview;
         InitializeComponent();
     }
 
@@ -97,8 +101,10 @@ public partial class App : Application
                 // It has already quit.
             }
         }
+        var preview = PreviewLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
+        string previewPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Preview";
         // Create the event first so a second launch can signal during window construction.
         using var summon = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Summon");
         using var instance = new Mutex(false, name);
@@ -110,7 +116,10 @@ public partial class App : Application
                 {
                     // This launch came from the person, so it may hand the foreground on.
                     AllowSetForegroundWindow(AnyProcess);
-                    summon.Set();
+                    if (preview is null)
+                        summon.Set();
+                    else if (!preview.Forward(previewPipe))
+                        Environment.ExitCode = 1;
                 }
                 return;
             }
@@ -127,7 +136,7 @@ public partial class App : Application
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(startup, summon);
+                new App(startup, summon, previewPipe, preview);
             });
         }
         finally
@@ -174,7 +183,16 @@ public partial class App : Application
         var listener = ThreadPool.RegisterWaitForSingleObject(summon,
             (_, _) => dispatcher.TryEnqueue(() => window.Summon()), null, Timeout.Infinite, executeOnlyOnce: false);
         window.Closed += (_, _) => listener.Unregister(null);
-        if (!startup)
+        if (previewPipe is not null)
+        {
+            var listening = new CancellationTokenSource();
+            _ = PreviewLaunch.Listen(previewPipe,
+                request => dispatcher.TryEnqueue(() => window.OpenPreviewArgument(request)), listening.Token);
+            window.Closed += (_, _) => listening.Cancel();
+        }
+        if (preview is not null)
+            window.OpenPreviewArgument(preview);
+        else if (!startup)
             window.Summon();
     }
 }

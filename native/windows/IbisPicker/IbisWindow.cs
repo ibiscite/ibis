@@ -19,6 +19,8 @@ public sealed partial class IbisWindow : Window
     private HomeModel? model;
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
+    internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
+    private string? citedLibraryFile;
     private bool showSinceOpening;
     private HomeDocument? document;
     private string? citedBibFile;
@@ -143,7 +145,7 @@ public sealed partial class IbisWindow : Window
         {
             var words = model.Words;
             CitedList.ItemsSource = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
-                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy))
+                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy, SettingsDeclaration.Text("reader-show")))
                 .ToArray(), words)).ToArray();
             CitedMessage.Text = cited.Message;
             CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -157,12 +159,19 @@ public sealed partial class IbisWindow : Window
         await ReadCitedLibraryAsync(client);
     });
 
+    private void CitedPreviewClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: CitedReference reference })
+            OpenCitedPreview?.Invoke(reference.Item, citedLibraryFile);
+    }
+
     private async Task ReadCitedLibraryAsync(PickerEngine client)
     {
         var settings = await client.ReadSettingsAsync(closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         string? file = settings.Libraries.FirstOrDefault()?.File;
         string? bib = string.Equals(Path.GetExtension(file), ".bib", StringComparison.OrdinalIgnoreCase) ? file : null;
+        citedLibraryFile = bib;
         if (bib != citedBibFile)
             ClearLibraryReport();
         citedBibFile = bib;
@@ -702,4 +711,4 @@ public sealed record CitedGroup(string Title, CitedReference[] References, HomeW
     public ItemRef[] Items { get; } = References.Select(reference => reference.Item).ToArray();
 }
 
-public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel);
+public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel, string PreviewLabel);

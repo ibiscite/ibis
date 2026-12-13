@@ -34,6 +34,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openCited: (() -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([HomeReference]) -> Void)?
+    var openPreview: ((ItemRef, String?) -> Void)?
     var checkDocument: ((URL) -> Void)?
     var checkClipboardCitations: (() -> Void)?
     private(set) var pickingReferences = false
@@ -42,7 +43,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     var pickerIsOpen: Bool { shown || opening != nil }
     var searchField: NSTextField? { store.searchField }
-    var peekHasPDF: Bool { peek.reader != nil }
+    var peekHasPDF: Bool { peek.hasReader }
 
     func showQuickLook(_ uris: [String]) -> Bool {
         guard quickLook.setFiles(uris), let panel = QLPreviewPanel.shared() else { return false }
@@ -100,12 +101,20 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         delegate = self
         peek.returnToSearch = { [weak self] in self?.focusSearch() }
         peek.readerLostFocus = { [weak self] in self?.dismissIfUnfocused() }
+        peek.previewChanged = { [weak self] in self?.placePeek() }
+        peek.expandPreview = { [weak self] in
+            guard let self, let item = store.peekRow?.id else { return }
+            openPreview?(item, nil)
+        }
         peek.runReaderShortcut = { [weak self] event in
             guard let self else { return false }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
             case .peek: focusSearch(); store.togglePeek(); return true
-            case .quickLookPdf: peek.reader?.quickLook(); return true
+            case .quickLookPdf:
+                if let reader = peek.reader { reader.quickLook() }
+                else if let item = store.peekRow?.id { openPreview?(item, nil) }
+                return true
             case let action? where [.actions, .keyboardHelp, .format, .citationDetails].contains(action):
                 focusSearch()
                 return store.run(action, repeating: event.isARepeat)
@@ -171,10 +180,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.show(store.formatMenuOpen ? nil : store.peekRow, rendered: store.renderedPeek, beside: frame,
                   textSize: store.textSize, visibleFrame: visibleFrame, store: store)
         if store.peek == nil { focusReaderWhenReady = false }
-        if focusReaderWhenReady, peek.reader != nil, isKeyWindow {
+        if focusReaderWhenReady, peek.hasReader, isKeyWindow {
             focusReaderWhenReady = false
             peek.makeKeyAndOrderFront(nil)
-        } else if store.renderedPeek != nil {
+        } else if store.renderedPeek != nil, !peek.loadingPreview {
             focusReaderWhenReady = false
         }
     }
@@ -423,8 +432,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         commandHold?.cancel()
         commandHold = nil
         store.showNumbers(false)
-        if peek.reader == nil { dismissUnlessCompanion() }
-        else { dismissIfUnfocused() }
+        dismissIfUnfocused()
     }
 
     private func dismissIfUnfocused() {
@@ -436,7 +444,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func dismissUnlessCompanion() {
-        guard shown, !store.keepOpen, !peek.isKeyWindow, quickLookPanel?.isVisible != true,
+        guard shown, !store.keepOpen, !peek.isKeyWindow, !(NSApp.keyWindow is PreviewNativeWindow),
+              quickLookPanel?.isVisible != true,
               !choosingLibrary, attachedSheet == nil, !store.isCapturingScreen, store.editing == nil,
               store.explainingFormat == nil, !store.formatMenuOpen, !store.citationDetailsOpen else { return }
         dismiss()

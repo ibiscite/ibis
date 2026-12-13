@@ -1,0 +1,781 @@
+import AppKit
+import CIbisNative
+import SwiftUI
+
+@MainActor
+final class PreviewReader: ObservableObject {
+    enum Sidebar: String, CaseIterable { case contents, pages, matches }
+
+    @Published private(set) var document: PreviewDocumentInfo?
+    @Published private(set) var error: String?
+    @Published private(set) var words: [String: String] = [:]
+    @Published private(set) var outline: [PreviewOutline.Entry] = []
+    @Published private(set) var outlineInferred = false
+    @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:]
+    @Published private(set) var current = PreviewPlace(page: 1)
+    @Published private(set) var jump: PreviewCanvasJump?
+    @Published private(set) var matches: [PreviewMatches.Hit] = []
+    @Published private(set) var currentMatch: Int?
+    @Published private(set) var searching = false
+    @Published private(set) var selection: PreviewSelection?
+    @Published private(set) var askedPage: Int?
+    @Published private(set) var status: String?
+    @Published private(set) var back: [PreviewPlace] = []
+    @Published private(set) var forward: [PreviewPlace] = []
+    @Published var sidebar: Sidebar = .contents
+    @Published var columns: NavigationSplitViewVisibility = .all
+    @Published var zoom: PreviewCanvasZoom = .fitWidth
+    @Published var query = ""
+    @Published var showFind = false
+    @Published var showGo = false
+    @Published var printed = ""
+    @Published private(set) var missedGo: String?
+    @Published private(set) var goChoices: [PreviewPlace] = []
+    private(set) var goLabel: String?
+
+    let client: PreviewClient
+    let request: PreviewOpenRequest
+    let initialQuery: String?
+    let titleHint: String
+    private let connectedPicker: () -> Bool
+    private let citeAdded: () -> Void
+    private var openTask: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+    private var outlineTask: Task<Void, Never>?
+    private var placeTask: Task<Void, Never>?
+    private var selectTask: Task<Void, Never>?
+    private var actTask: Task<Void, Never>?
+    private var retryAction: (PreviewAction, Bool, Int?)?
+    private var keys: [PreviewClient.Shortcut] = []
+    private var nextJump = 0
+    private var citeAnchor: Int?
+    private var compactOpening = false
+    private var queuedLocation: (printed: String?, find: String?)?
+    var didOpen: ((PreviewDocumentInfo) -> Void)?
+    weak var window: NSWindow?
+
+    init(client: PreviewClient, request: PreviewOpenRequest, title: String = "", find: String? = nil,
+         connectedPicker: @escaping () -> Bool = { false }, citeAdded: @escaping () -> Void = {}) {
+        self.client = client
+        self.request = request
+        titleHint = title
+        initialQuery = find
+        self.connectedPicker = connectedPicker
+        self.citeAdded = citeAdded
+    }
+
+    var title: String {
+        let name = document?.title ?? titleHint
+        return name.isEmpty ? word("window") : name
+    }
+
+    func word(_ key: String, _ values: [(String, String)] = []) -> String {
+        let id = "preview-" + key
+        let template = words[id] ?? SettingsDeclaration.text(id)
+        return values.reduce(template) { text, value in
+            text.replacingOccurrences(of: "{" + value.0 + "}", with: value.1)
+        }
+    }
+
+    var isReady: Bool { document?.doc != nil && document?.doc != 0 }
+    var canCite: Bool { document?.reference != nil }
+    var canRetry: Bool { error == "preview-error-slow" || error == "preview-error-unavailable" }
+    var marks: [Int: [CGRect]] {
+        Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
+    }
+    var selectionMarks: [Int: [CGRect]] {
+        var result = Dictionary(grouping: selection?.rectsByPage ?? [], by: { Int($0.page) })
+            .mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
+        if let currentMatch, matches.indices.contains(currentMatch) {
+            let hit = matches[currentMatch]
+            result[Int(hit.place.page), default: []].append(contentsOf: hit.rects.map(\.canvas))
+        }
+        return result
+    }
+
+    func open(compact: Bool = false) {
+        guard openTask == nil, !isReady else { return }
+        compactOpening = compact
+        error = nil
+        status = nil
+        openTask = Task { [weak self, client, request] in
+            async let opening = client.open(request)
+            let loadedWords = (try? await client.words()) ?? [:]
+            if !Task.isCancelled { self?.words = loadedWords }
+            do {
+                let document = try await opening
+                guard let self, !Task.isCancelled else {
+                    if document.doc != 0 { await client.close(document.doc) }
+                    return
+                }
+                self.openTask = nil
+                self.document = document
+                self.error = document.error
+                self.current = compact && (request.printed == nil || document.requestedMissing != nil)
+                    ? PreviewPlace(page: 1) : document.openAt
+                if let first = document.first { self.pageInfo[first.page] = first }
+                if !compact { self.move(to: document.openAt, rememberFrom: false) }
+                if let missing = document.requestedMissing {
+                    self.status = self.word("no-printed-page", [("page", missing)])
+                }
+                if !compact { self.loadOutline() }
+                if let query = self.initialQuery, !query.isEmpty {
+                    self.query = query
+                    self.showFind = true
+                    self.find(query, moveToFirst: true)
+                }
+                if let location = self.queuedLocation {
+                    self.queuedLocation = nil
+                    self.applyOpen(printed: location.printed, find: location.find)
+                }
+                if document.doc != 0 { self.didOpen?(document) }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.openTask = nil
+                self.error = "preview-error-unavailable"
+                self.status = pickerError(error)
+            }
+        }
+        Task { [weak self, client] in self?.keys = (try? await client.shortcuts()) ?? [] }
+    }
+
+    func close() {
+        openTask?.cancel()
+        searchTask?.cancel()
+        outlineTask?.cancel()
+        placeTask?.cancel()
+        selectTask?.cancel()
+        actTask?.cancel()
+        if let document, document.doc != 0 {
+            let place = current
+            let remember = !compactOpening
+            Task { [client] in
+                if remember { try? await client.remember(place, in: document.doc) }
+                await client.close(document.doc)
+            }
+        }
+        document = nil
+    }
+
+    func applyOpen(printed: String?, find: String?) {
+        guard printed != nil || find != nil else { return }
+        guard isReady else {
+            queuedLocation = (printed, find)
+            return
+        }
+        if let find, !find.isEmpty {
+            query = find
+            showFind = true
+            self.find(find, moveToFirst: true)
+        } else if let printed {
+            self.printed = printed
+            showGo = true
+            goToPrinted()
+        }
+    }
+
+    private func loadOutline() {
+        guard let document, document.doc != 0 else { return }
+        outlineTask = Task { [weak self, client] in
+            guard let outline = try? await client.outline(document.doc), !Task.isCancelled,
+                  let self, self.document?.doc == document.doc else { return }
+            self.outline = outline.entries
+            self.outlineInferred = outline.inferred
+            if outline.entries.isEmpty, self.sidebar == .contents { self.sidebar = .pages }
+        }
+    }
+
+    func page(_ number: Int, in doc: UInt64) async throws -> PreviewCanvasPage {
+        let value = try await client.page(number, in: doc)
+        try Task.checkCancellation()
+        if document?.doc == doc, pageInfo[number]?.indicator != value.indicator {
+            pageInfo[number] = value
+        }
+        return value.canvas
+    }
+
+    func thumbnail(_ number: Int, in doc: UInt64, backingScale: CGFloat, edge: CGFloat = 78,
+                   prefetch: Bool = true) async throws -> CGImage {
+        let page: PreviewCanvasPage
+        if let known = pageInfo[number] {
+            page = known.canvas
+        } else {
+            page = try await self.page(number, in: doc)
+        }
+        let longestSide = max(page.size.width, page.size.height)
+        let scale = max(1, min(16000, Int(edge * min(2, backingScale) * 1000 / max(1, longestSide))))
+        let width = max(1, Int((page.size.width * CGFloat(scale) / 1000).rounded()))
+        let height = max(1, Int((page.size.height * CGFloat(scale) / 1000).rounded()))
+        return try await client.tile(PreviewCanvasTileRequest(page: number, scale: scale, x: 0, y: 0,
+            width: width, height: height, prefetch: prefetch), in: doc)
+    }
+
+    func remember(_ point: PreviewCanvasPoint) {
+        let place = PreviewPlace(point)
+        guard let document, document.doc != 0, current != place else { return }
+        current = place
+        placeTask?.cancel()
+        placeTask = Task { [weak self, client] in
+            if self?.pageInfo[place.page] == nil {
+                _ = try? await self?.page(place.page, in: document.doc)
+            }
+            try? await client.remember(place, in: document.doc)
+        }
+    }
+
+    func move(to place: PreviewPlace, rememberFrom: Bool = true) {
+        guard let document, (1...max(1, document.pages)).contains(place.page) else { return }
+        if rememberFrom, current != place {
+            back.append(current)
+            if back.count > 100 { back.removeFirst() }
+            forward.removeAll()
+        }
+        nextJump += 1
+        jump = PreviewCanvasJump(place: place.canvas, revision: nextJump)
+        remember(place.canvas)
+    }
+
+    func history(next: Bool) {
+        if next {
+            guard let place = forward.popLast() else { return }
+            back.append(current)
+            move(to: place, rememberFrom: false)
+        } else {
+            guard let place = back.popLast() else { return }
+            forward.append(current)
+            move(to: place, rememberFrom: false)
+        }
+    }
+
+    func find(_ value: String, printedPage: String? = nil, moveToFirst: Bool = false) {
+        searchTask?.cancel()
+        matches = []
+        currentMatch = nil
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let document, document.doc != 0, !value.isEmpty else { searching = false; return }
+        searching = true
+        searchTask = Task { [weak self, client] in
+            do {
+                if printedPage == nil { try await Task.sleep(for: .milliseconds(150)) }
+                var from = 0
+                repeat {
+                    let result = try await client.find(value, from: from, in: document.doc)
+                    try Task.checkCancellation()
+                    guard let self, self.document?.doc == document.doc else { return }
+                    self.matches.append(contentsOf: result.hits)
+                    if moveToFirst, self.currentMatch == nil, !self.matches.isEmpty { self.chooseMatch(0) }
+                    if result.done || result.searchedPages <= from { break }
+                    from = result.searchedPages
+                } while !Task.isCancelled
+                if !Task.isCancelled, let self {
+                    self.searching = false
+                    if let printedPage {
+                        switch self.matches.count {
+                        case 0: self.missedGo = printedPage
+                        case 1:
+                            self.chooseMatch(0)
+                            self.showGo = false
+                        default:
+                            self.goChoices = self.matches.map { PreviewPlace($0.place) }
+                        }
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { self?.searching = false }
+            }
+        }
+    }
+
+    func goToPrinted() {
+        let label = printed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty else { return }
+        missedGo = nil
+        goChoices = []
+        goLabel = label
+        find("page " + label, printedPage: label)
+    }
+
+    func chooseMatch(_ index: Int) {
+        guard matches.indices.contains(index) else { return }
+        currentMatch = index
+        move(to: PreviewPlace(matches[index].place))
+        if let window {
+            let count = word("find-count", [("index", String(index + 1)), ("count", String(matches.count))])
+            NSAccessibility.post(element: window, notification: .announcementRequested,
+                userInfo: [.announcement: count, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+    }
+
+    func stepMatch(_ direction: Int) {
+        guard !matches.isEmpty else { return }
+        let index = currentMatch ?? (direction > 0 ? -1 : 0)
+        chooseMatch((index + matches.count + direction) % matches.count)
+    }
+
+    func setSelection(_ drag: PreviewCanvasDrag?) {
+        selectTask?.cancel()
+        selection = nil
+        guard let drag, let document, document.doc != 0 else { return }
+        selectTask = Task { [weak self, client] in
+            let reply = try? await client.select(drag, in: document.doc)
+            guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+            self.selection = reply
+        }
+    }
+
+    func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil) {
+        guard let document, document.doc != 0, actTask == nil else { return }
+        let selected = withSelection ? selection?.id : nil
+        let page = current.page
+        actTask = Task { [weak self, client] in
+            do {
+                let effect = try await client.act(action, page: page, fromPage: fromPage,
+                                                  selection: selected, in: document.doc)
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+                self.actTask = nil
+                if effect.kind == .ask {
+                    self.retryAction = (action, withSelection, fromPage)
+                    self.printed = ""
+                    self.askedPage = effect.page
+                } else {
+                    await self.perform(effect)
+                    if action == .cite, fromPage == nil { self.citeAnchor = page }
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.actTask = nil
+                self.status = pickerError(error)
+            }
+        }
+    }
+
+    func confirmPage() {
+        let value = printed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, let page = askedPage, let document, document.doc != 0 else { return }
+        askedPage = nil
+        Task { [weak self, client] in
+            do {
+                try await client.remember(PreviewPlace(page: page), printed: value, in: document.doc)
+                guard let self, self.document?.doc == document.doc else { return }
+                _ = try await self.page(page, in: document.doc)
+                if let (action, selection, from) = self.retryAction, self.pageInfo[page]?.label != nil {
+                    self.retryAction = nil
+                    self.act(action, withSelection: selection, fromPage: from)
+                }
+            } catch { self?.status = pickerError(error) }
+        }
+    }
+
+    func cancelPage() { askedPage = nil; retryAction = nil }
+
+    func savePlace() async {
+        if let document, document.doc != 0 {
+            try? await client.remember(current, in: document.doc)
+        }
+    }
+
+    func opensFullPreview(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
+        let character = event.keyCode == 76 ? "\r" : event.charactersIgnoringModifiers
+        guard let open = keys.first(where: { $0.id == "open-preview" }) else { return false }
+        return PickerActionKey(open.key)?.matches(character, modifiers: modifiers) == true
+    }
+
+    private func perform(_ effect: PreviewEffect) async {
+        switch effect.kind {
+        case .copy:
+            guard let text = effect.text else { return }
+            let content = NSPasteboardItem()
+            content.setString(text, forType: .string)
+            if let html = effect.html { content.setString(html, forType: .html) }
+            if let rtf = effect.rtf { content.setData(Data(rtf.utf8), forType: .rtf) }
+            NSPasteboard.general.clearContents()
+            if NSPasteboard.general.writeObjects([content]) { status = word("copied") }
+        case .added:
+            if connectedPicker() { citeAdded() }
+        case .uri:
+            if let uri = effect.uri, let url = URL(string: uri) { NSWorkspace.shared.open(url) }
+        case .file:
+            if let path = effect.path, let view = window?.contentView {
+                let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
+                picker.show(relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
+                            of: view, preferredEdge: .minY)
+            }
+        case .ask, .none: break
+        }
+    }
+
+    func handle(_ event: NSEvent) -> Bool {
+        if (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
+        let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
+        if showFind, !showGo, (event.keyCode == 36 || event.keyCode == 76),
+           (window?.firstResponder as? NSTextView)?.isFieldEditor == true,
+           modifiers.isEmpty || modifiers == .shift {
+            stepMatch(modifiers == .shift ? -1 : 1)
+            return true
+        }
+        if event.keyCode == 53, modifiers.isEmpty {
+            if showFind {
+                showFind = false
+                find("")
+                return true
+            }
+            if showGo { showGo = false; return true }
+            return false
+        }
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
+           (window?.firstResponder as? NSTextView)?.isFieldEditor != true,
+           selection?.text.isEmpty == false {
+            act(.copy, withSelection: true)
+            return true
+        }
+        let character = event.keyCode == 76 ? "\r" : event.charactersIgnoringModifiers
+        guard let key = keys.first(where: {
+            $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
+        }) else { return false }
+        switch key.id {
+        case "find": showFind = true
+        case "next-match": stepMatch(1)
+        case "previous-match": stepMatch(-1)
+        case "go-to-page": printed = ""; showGo = true
+        case "zoom-in": changeZoom(1.2)
+        case "zoom-out": changeZoom(1 / 1.2)
+        case "zoom-reset": zoom = .fitWidth
+        case "cite-page": act(.cite)
+        case "cite-through-page": act(.cite, fromPage: citeAnchor)
+        case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
+        case "back": history(next: false)
+        case "forward": history(next: true)
+        case "open-preview": return false
+        default: return false
+        }
+        return true
+    }
+
+    private func changeZoom(_ factor: CGFloat) {
+        let fit = window?.contentView?.bounds.width ?? 700
+        let pageWidth = CGFloat(pageInfo[current.page]?.width ?? 612_000) / 1000
+        let value: CGFloat
+        switch zoom {
+        case .actualSize: value = 1
+        case .fitWidth: value = (fit - (columns == .detailOnly ? 32 : 240)) / max(pageWidth, 1)
+        case let .scale(scale): value = scale
+        }
+        zoom = .scale(max(0.5, min(4, value * factor)))
+    }
+}
+
+@MainActor
+final class PreviewNativeWindow: NSWindow {
+    weak var reader: PreviewReader?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, attachedSheet == nil {
+            if reader?.handle(event) == true { return }
+            if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+               (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
+                performClose(nil)
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
+@MainActor
+final class PreviewWindow: NSWindowController, NSWindowDelegate {
+    let reader: PreviewReader
+    private let closed: () -> Void
+
+    init(reader: PreviewReader, closed: @escaping () -> Void) {
+        self.reader = reader
+        self.closed = closed
+        let content = NSHostingController(rootView: PreviewRoot(reader: reader))
+        content.sizingOptions = []
+        content.sceneBridgingOptions = [.title, .toolbars]
+        let window = PreviewNativeWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false)
+        window.reader = reader
+        window.contentViewController = content
+        window.toolbarStyle = .unified
+        window.contentMinSize = NSSize(width: 580, height: 400)
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        reader.window = window
+        window.delegate = self
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        window?.makeKeyAndOrderFront(sender)
+        reader.open()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        reader.close()
+        closed()
+    }
+}
+
+private struct PreviewRoot: View {
+    @ObservedObject var reader: PreviewReader
+    @FocusState private var finding: Bool
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $reader.columns) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 150, ideal: 210, max: 350)
+        } detail: {
+            VStack(spacing: 0) {
+                if reader.showFind { findBar }
+                detail
+                if reader.isReady { footer }
+            }
+            .navigationTitle(reader.title)
+            .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button(reader.word("back"), systemImage: "chevron.backward") { reader.history(next: false) }
+                    .disabled(reader.back.isEmpty)
+                Button(reader.word("forward"), systemImage: "chevron.forward") { reader.history(next: true) }
+                    .disabled(reader.forward.isEmpty)
+            }
+            if reader.isReady {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(reader.word("find"), systemImage: "magnifyingglass") { reader.showFind.toggle() }
+                    Menu {
+                        Button(reader.word("fit-width")) { reader.zoom = .fitWidth }
+                        Button(reader.word("actual-size")) { reader.zoom = .actualSize }
+                        ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
+                            Button((Double(percent) / 100).formatted(.percent)) { reader.zoom = .scale(CGFloat(percent) / 100) }
+                        }
+                    } label: {
+                        Label(reader.word("zoom"), systemImage: "plus.magnifyingglass")
+                    }
+                    Menu {
+                        Button(reader.word("copy")) { reader.act(.copy, withSelection: true) }
+                            .disabled(reader.selection?.text.isEmpty != false)
+                        Button(reader.word("copy-with-citation")) { reader.act(.copyWithCitation, withSelection: true) }
+                            .disabled(reader.selection?.text.isEmpty != false || !reader.canCite)
+                        Button(reader.word("cite-selection")) { reader.act(.citeSelection, withSelection: true) }
+                            .disabled(reader.selection == nil || !reader.canCite)
+                        Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
+                        Divider()
+                        Button(reader.word("open-in")) { reader.act(.open) }
+                        if reader.canCite { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                    } label: {
+                        Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
+                    }
+                }
+            }
+        }
+        .onChange(of: reader.showFind) { _, showing in
+            finding = showing
+            if !showing { reader.find("") }
+        }
+        .alert(reader.word("print-page", [("page", String(reader.askedPage ?? reader.current.page))]), isPresented: Binding(
+            get: { reader.askedPage != nil }, set: { if !$0 { reader.cancelPage() } }
+        )) {
+            TextField(reader.word("go-to-page"), text: $reader.printed)
+            Button(reader.word("use-page"), action: reader.confirmPage)
+            Button(PickerWords.text(.cancel), role: .cancel, action: reader.cancelPage)
+        }
+        .popover(isPresented: $reader.showGo) {
+            VStack(alignment: .leading) {
+                TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.goToPrinted)
+                Button(reader.word("go-to-page"), action: reader.goToPrinted)
+                if !reader.goChoices.isEmpty, reader.goLabel == reader.printed.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    ForEach(reader.goChoices, id: \.page) { place in
+                        Button(reader.word("go-to-pdf-page", [("page", String(place.page))])) {
+                            reader.move(to: place)
+                            reader.showGo = false
+                        }
+                    }
+                }
+                if let missed = reader.missedGo, missed == reader.printed.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    Text(reader.word("no-printed-page", [("page", missed)])).foregroundStyle(.secondary)
+                    if let page = Int(missed), let document = reader.document, (1...max(1, document.pages)).contains(page) {
+                        Button(reader.word("go-to-pdf-page", [("page", String(page))])) {
+                            reader.move(to: PreviewPlace(page: page))
+                            reader.showGo = false
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(minWidth: 250)
+        }
+    }
+
+    @ViewBuilder private var sidebar: some View {
+        if let document = reader.document, document.doc != 0 {
+            VStack(spacing: 0) {
+                Picker("", selection: $reader.sidebar) {
+                    ForEach(PreviewReader.Sidebar.allCases, id: \.self) { section in
+                        Text(reader.word(section.rawValue)).tag(section)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .padding(8)
+                List {
+                    switch reader.sidebar {
+                    case .contents:
+                        if reader.outlineInferred {
+                            Text(reader.word("inferred")).foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(reader.outline.enumerated()), id: \.offset) { _, entry in
+                            sidebarButton(entry.title, current: Int(entry.place.page) == reader.current.page) {
+                                reader.move(to: PreviewPlace(entry.place))
+                            }
+                            .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
+                        }
+                    case .pages:
+                        ForEach(1...max(1, document.pages), id: \.self) { number in
+                            PreviewThumbnail(reader: reader, document: document.doc, number: number)
+                        }
+                    case .matches:
+                        ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
+                            sidebarButton(hit.snippet, current: reader.currentMatch == index) { reader.chooseMatch(index) }
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+            }
+        }
+    }
+
+    private func sidebarButton(_ title: String, current: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let document = reader.document, document.doc != 0 {
+            PreviewCanvas(pageCount: document.pages, initialPage: document.first?.canvas, jump: reader.jump,
+                zoom: reader.zoom, highlights: reader.marks, selection: reader.selectionMarks,
+                pageLabels: reader.pageInfo.mapValues(\.indicator),
+                title: reader.title, drawFailure: reader.word("error-page"),
+                noText: reader.word("no-text"), selectLabel: SettingsDeclaration.text("settings-detail-select"),
+                loadPage: { try await reader.page($0, in: document.doc) },
+                loadTile: { try await reader.client.tile($0, in: document.doc) },
+                loadText: { try await reader.client.text($0, in: document.doc) },
+                onPlace: reader.remember, onSelection: reader.setSelection, onZoom: { reader.zoom = $0 })
+                .id(document.doc)
+        } else if let error = reader.error {
+            VStack(spacing: 12) {
+                Text(reader.words[error] ?? reader.status ?? "").multilineTextAlignment(.center)
+                if reader.canRetry { Button(reader.word("try-again")) { reader.open() } }
+                if let uri = reader.document?.recoveryUri, let url = URL(string: uri) {
+                    Button(reader.word(url.isFileURL ? "open-in" : "open-zotero")) { NSWorkspace.shared.open(url) }
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var findBar: some View {
+        HStack {
+            TextField(reader.word("find"), text: $reader.query)
+                .focused($finding)
+                .onSubmit { reader.stepMatch(1) }
+                .onChange(of: reader.query) { _, query in reader.find(query) }
+            if reader.searching { ProgressView().controlSize(.small) }
+            Text(count).monospacedDigit()
+            Button(reader.word("previous-match"), systemImage: "chevron.up") { reader.stepMatch(-1) }
+                .labelStyle(.iconOnly)
+            Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
+                .labelStyle(.iconOnly)
+            Button(PickerWords.text(.closeWindow), systemImage: "xmark") { reader.showFind = false }
+                .labelStyle(.iconOnly)
+        }
+        .padding(8)
+    }
+
+    private var count: String {
+        if reader.matches.isEmpty { return reader.searching || reader.query.isEmpty ? "" : reader.word("no-matches") }
+        return reader.word("find-count", [
+            ("index", String((reader.currentMatch ?? -1) + 1)), ("count", String(reader.matches.count))
+        ])
+    }
+
+    private var footer: some View {
+        HStack {
+            if let page = reader.pageInfo[reader.current.page] {
+                Button(page.indicator) { reader.printed = ""; reader.showGo = true }
+                    .monospacedDigit()
+                    .help(page.description)
+            }
+            if let status = reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
+            Spacer()
+            Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
+        }
+        .padding(8)
+        .background(.regularMaterial)
+    }
+
+}
+
+private struct PreviewThumbnail: View {
+    @ObservedObject var reader: PreviewReader
+    let document: UInt64
+    let number: Int
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: CGImage?
+
+    private var label: String {
+        reader.pageInfo[number]?.label ?? reader.word("pdf-page", [("page", String(number))])
+    }
+
+    var body: some View {
+        Button {
+            reader.move(to: PreviewPlace(page: number))
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    if let image {
+                        Image(decorative: image, scale: displayScale)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        RoundedRectangle(cornerRadius: 2).fill(.white)
+                            .frame(width: 56, height: 74)
+                    }
+                }
+                .frame(width: 78, height: 78)
+                .accessibilityHidden(true)
+                Text(label).monospacedDigit().lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(4)
+            .background {
+                if reader.current.page == number {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(reader.current.page == number ? .isSelected : [])
+        .task(id: document) {
+            image = try? await reader.thumbnail(number, in: document, backingScale: displayScale)
+        }
+    }
+}
+
+private extension Int {
+    func clamped(to range: ClosedRange<Int>) -> Int {
+        Swift.min(range.upperBound, Swift.max(range.lowerBound, self))
+    }
+}

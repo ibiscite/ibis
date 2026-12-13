@@ -2256,6 +2256,51 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
+    let missing = home.0.path().join("invented-missing.pdf");
+    let open = shell_turn(engine, "preview/open", json!({"target":{"kind":"file","path":missing}}));
+    let job = reply(&open)["result"]["pending"].as_u64().unwrap();
+    transcripts.push(("preview-open", open));
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    let mut polling = Vec::new();
+    let doc = loop {
+        assert!(std::time::Instant::now() < until, "a missing PDF resolves promptly");
+        let turn = shell_turn(engine, "preview/poll", json!({"job":job}));
+        let result = reply(&turn)["result"].clone();
+        polling.extend(turn);
+        if result.get("pending").is_none() {
+            assert_eq!(result["error"], "preview-error-missing");
+            break result["doc"].clone();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    transcripts.push(("preview-poll", polling));
+    for (name, method, params) in [
+        ("preview-keys", "preview/keys", json!({})),
+        ("preview-words", "preview/words", json!({})),
+        ("preview-close", "preview/close", json!({"doc":doc})),
+        ("preview-cancel", "preview/cancel", json!({"job":job})),
+        ("preview-page", "preview/page", json!({"doc":doc,"page":1})),
+        ("preview-outline", "preview/outline", json!({"doc":doc})),
+        ("preview-tile", "preview/tile", json!({"doc":doc,"page":1,"scale":1000})),
+        ("preview-release", "preview/release", json!({"doc":doc,"lease":1})),
+        ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
+        ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
+        (
+            "preview-select",
+            "preview/select",
+            json!({"doc":doc,"from":{"page":1,"x":0,"y":0},
+            "to":{"page":1,"x":300,"y":300},"mode":"text"}),
+        ),
+        (
+            "preview-act",
+            "preview/act",
+            json!({"doc":doc,"action":"cite","page":1}),
+        ),
+        ("preview-place", "preview/place", json!({"doc":doc,"page":1})),
+    ] {
+        transcripts.push((name, shell_turn(engine, method, params)));
+    }
+
     let complete = json!({"action":"complete"});
     transcripts.push((
         "picker-practice.refused",
