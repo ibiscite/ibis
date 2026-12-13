@@ -230,10 +230,7 @@ impl PickerSession {
         let Ok(snapshot) = engine.snapshot() else {
             return Vec::new();
         };
-        let zotero = self.zotero_rows();
-        let bibdesk = self.bibdesk_rows();
-        let online = self.offered_online(engine);
-        let pdfs: std::collections::HashSet<_> = if zotero {
+        let pdfs: std::collections::HashSet<_> = if self.zotero_rows() {
             Default::default()
         } else {
             snapshot
@@ -242,6 +239,19 @@ impl PickerSession {
                 .filter_map(|object| pdf_parent(&object.object))
                 .collect()
         };
+        self.row_menus_with_pdfs(engine, &snapshot, sections, |item| pdfs.contains(item))
+    }
+
+    fn row_menus_with_pdfs(
+        &self,
+        engine: &Engine,
+        snapshot: &Snapshot,
+        sections: &[PickerSection],
+        has_pdf: impl Fn(&ItemRef) -> bool,
+    ) -> Vec<PickerRowMenu> {
+        let zotero = self.zotero_rows();
+        let bibdesk = self.bibdesk_rows();
+        let online = self.offered_online(engine);
         let mut menus: Vec<PickerRowMenu> = Vec::new();
         let rows = sections.iter().flat_map(|section| &section.rows).filter_map(|row| {
             let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));
@@ -252,7 +262,7 @@ impl PickerSession {
                 .local_pdfs
                 .as_ref()
                 .is_some_and(|pdfs| pdfs.available && pdfs.item == row.id && self.highlight.as_ref() == Some(&row.id));
-            let pdf = lookup.is_none() && (zotero || pdfs.contains(&row.id));
+            let pdf = lookup.is_none() && (zotero || has_pdf(&row.id));
             let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
                 .into_iter()
                 .filter_map(|id| {
@@ -518,9 +528,4 @@ fn pdf_parent(object: &LibraryObject) -> Option<&ItemRef> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn bibdesk_links_percent_encode_the_key() {
-        assert_eq!(super::bibdesk_link("vale:2024/b"), "x-bdsk://vale%3A2024%2Fb");
-    }
-}
+mod tests;

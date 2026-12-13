@@ -113,8 +113,7 @@ public sealed partial class PickerWindow
     private void ShowSearchTools()
     {
         bool shown = !formatOpen && palette is null && Search.Text.Length == 0;
-        SearchTools.Opacity = shown ? 1 : 0;
-        SearchTools.IsHitTestVisible = shown;
+        SearchTools.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {
             var action = Action(id);

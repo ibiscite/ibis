@@ -19,12 +19,17 @@
         </Grid.RowDefinitions>
         <!-- The query is the picker's headline, as in the Windows 11 Command Palette: large text on the window's own
              material with no field box, the Ibis mark leading it, and a divider under the header. -->
-        <Grid x:Name="SearchArea" Height="56" Padding="16,0" BorderThickness="0,0,0,1"
+        <Grid x:Name="SearchArea" Padding="16,4" BorderThickness="0,0,0,1"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-            <TextBox x:Name="Search"
-                     Height="{StaticResource SearchHeight}" FontSize="{StaticResource SearchText}"
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="Search" Grid.Column="1"
+                     FontSize="{StaticResource SearchText}"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
-                     Padding="40,4,8,4"
+                     Padding="8,4"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
@@ -48,26 +53,23 @@
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"
                         Width="24" Height="24"
-                        Margin="8,0,0,0"
+                        Margin="8,0"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
                         AutomationProperties.AccessibilityView="Raw" />
             <TextBlock x:Name="FormatMark" Visibility="Collapsed" Width="30" FontSize="20" TextAlignment="Center"
-                       Margin="8,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       Margin="4,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                        IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-            <!-- Small tools at the end of the empty search; they fade once typing starts, where Clear appears. -->
-            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="0,0,4,0"
+            <!-- The tools give their space back to the field as soon as typing starts. -->
+            <StackPanel x:Name="SearchTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="0,0,4,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
-                <StackPanel.OpacityTransition>
-                    <ScalarTransition Duration="0:0:0.15" />
-                </StackPanel.OpacityTransition>
                 <!-- Drawn at the field's text size, 36 epx so a finger finds them too. -->
-                <Button x:Name="ScreenSearchTool" Width="36" Height="36" Padding="0"
+                <Button x:Name="ScreenSearchTool" MinWidth="36" MinHeight="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
                     <FontIcon Glyph="&#xEE6F;" FontSize="18" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
-                <Button x:Name="LibraryTool" Width="36" Height="36" Padding="0"
+                <Button x:Name="LibraryTool" MinWidth="36" MinHeight="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
                     <FontIcon Glyph="&#xE8F1;" FontSize="18" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
@@ -201,7 +203,7 @@
                                       Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
                                       AutomationProperties.Name="{x:Bind AddedLabel}" />
                             <!-- Add or Remove, shown while the pointer is over the row or it has focus. -->
-                            <Button x:Name="RowToggle" Grid.Column="1" Width="36" Height="36" Padding="0"
+                            <Button x:Name="RowToggle" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
                                     VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
                                     Style="{StaticResource SubtleButtonStyle}"
                                     AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"
@@ -210,7 +212,7 @@
                                 <FontIcon Glyph="{x:Bind ToggleGlyph, Mode=OneWay}" FontSize="14" />
                             </Button>
                             <!-- Peek, beside Add, as the Mac's eye: details and the PDF beside the picker. -->
-                            <Button Grid.Column="2" Width="36" Height="36" Padding="0"
+                            <Button Grid.Column="2" MinWidth="36" MinHeight="36" Padding="0"
                                     VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
                                     Style="{StaticResource SubtleButtonStyle}"
                                     AutomationProperties.Name="{x:Bind PeekLabel}"
@@ -300,7 +302,7 @@
                                    MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                         <!-- How many references the citation holds, a round badge for one digit. -->
                         <Border x:Name="ReferencesBadge" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
-                                MinWidth="24" Height="24" Padding="7,0" CornerRadius="12"
+                                MinWidth="24" MinHeight="24" Padding="7,0" CornerRadius="12"
                                 Background="{ThemeResource ControlFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                                 AutomationProperties.AccessibilityView="Raw">
@@ -327,33 +329,38 @@
             </Grid>
         </Border>
         <!-- One footer. The open card and the format chooser replace the reference controls. -->
-        <Grid x:Name="CitationFooter" Grid.Row="4" Height="48" Padding="12,0,16,0" ColumnSpacing="{StaticResource GapRelated}"
-              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center" HorizontalAlignment="Left"
-                            IsEnabled="False" MaxWidth="200">
-                <TextBlock x:Name="FormatLabel" TextTrimming="CharacterEllipsis" />
-            </DropDownButton>
-            <Button x:Name="ActionsButton" Grid.Column="1" VerticalAlignment="Center"
-                    AutomationProperties.AcceleratorKey="Ctrl+K" Click="ActionsClicked" />
-            <Button x:Name="DetailsAdd" Visibility="Collapsed" VerticalAlignment="Center" />
-            <Button x:Name="DetailsCopy" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center" />
-            <Button x:Name="CopyCitation" Grid.Column="2" VerticalAlignment="Center" MaxWidth="280"
-                    Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked" />
-            <StackPanel x:Name="FormatControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" Visibility="Collapsed"
-                        VerticalAlignment="Center">
-                <Button x:Name="FormatBack" />
-                <DropDownButton x:Name="FormatOptions" />
-            </StackPanel>
-            <Button x:Name="FormatRemember" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
-                    MaxWidth="220" />
-            <Button x:Name="FormatOnce" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
-                    Style="{StaticResource AccentButtonStyle}" />
-        </Grid>
+        <Border x:Name="CitationFooter" Grid.Row="4" Padding="12,4,16,4"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <local:PickerFooter>
+                <local:PickerFooter.Resources>
+                    <DataTemplate x:Key="FooterLabel">
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </local:PickerFooter.Resources>
+                <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                IsEnabled="False" MaxWidth="200">
+                    <TextBlock x:Name="FormatLabel" TextTrimming="CharacterEllipsis" />
+                </DropDownButton>
+                <Button x:Name="ActionsButton" Grid.Column="1" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}"
+                        AutomationProperties.AcceleratorKey="Ctrl+K" Click="ActionsClicked" />
+                <Button x:Name="DetailsAdd" Visibility="Collapsed" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}" />
+                <Button x:Name="DetailsCopy" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}" />
+                <Button x:Name="CopyCitation" Grid.Column="2" VerticalAlignment="Center" MaxWidth="280"
+                        ContentTemplate="{StaticResource FooterLabel}"
+                        Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked" />
+                <Button x:Name="FormatBack" Visibility="Collapsed" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}" />
+                <DropDownButton x:Name="FormatOptions" Visibility="Collapsed" VerticalAlignment="Center"
+                                ContentTemplate="{StaticResource FooterLabel}" />
+                <Button x:Name="FormatRemember" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}" MaxWidth="220" />
+                <Button x:Name="FormatOnce" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
+                        ContentTemplate="{StaticResource FooterLabel}" Style="{StaticResource AccentButtonStyle}" />
+            </local:PickerFooter>
+        </Border>
         <InfoBar x:Name="NoticeBar" Grid.Row="5" Margin="16,0,16,12" Visibility="Collapsed"
                  AutomationProperties.AutomationId="PickerNotice"
                  IsClosable="False" IsTabStop="False" />

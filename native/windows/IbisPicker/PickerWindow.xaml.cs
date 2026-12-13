@@ -52,7 +52,9 @@ public sealed partial class PickerWindow : Window
         public long Input = input;
     }
 
-    public PickerWindow()
+    public PickerWindow() : this(connectServices: true) { }
+
+    private PickerWindow(bool connectServices)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
@@ -69,7 +71,7 @@ public sealed partial class PickerWindow : Window
         Hint(ActionsButton, null, "Ctrl+K");
         CopyCitation.Content = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
-        ConfigurePopup();
+        ConfigurePopup(connectServices);
         ConfigureCommands();
         ConfigureRows();
         ConfigureCitation();
@@ -103,8 +105,11 @@ public sealed partial class PickerWindow : Window
             engine?.Dispose();
             practiceEngine?.Dispose();
         };
-        StartPollingSettings();
-        _ = WaitForEditors();
+        if (connectServices)
+        {
+            StartPollingSettings();
+            _ = WaitForEditors();
+        }
     }
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
@@ -1022,7 +1027,7 @@ public sealed partial class PickerWindow : Window
         DetailsAdd.Visibility = Show(detailsOpen);
         DetailsCopy.Visibility = Show(detailsOpen && screen?.DeliveryPlan.Action != DeliveryAction.Copy);
         DetailsCopy.IsEnabled = CanRun(PickerActionId.Copy);
-        FormatControls.Visibility = FormatOnce.Visibility = Show(formatOpen);
+        FormatBack.Visibility = FormatOptions.Visibility = FormatOnce.Visibility = Show(formatOpen);
         if (!formatOpen)
             FormatRemember.Visibility = Visibility.Collapsed;
         if (!Practicing)

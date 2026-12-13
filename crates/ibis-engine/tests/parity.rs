@@ -1,7 +1,7 @@
 //! Every system offers the same things. What one system lacks is written down
 //! in `fixtures/parity-gaps.txt`, one line per gap, and this test keeps that
 //! list exact: a new gap fails it, and so does a closed gap still listed. The
-//! list may only shrink.
+//! list may only shrink against the ledger at the PR base.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -64,28 +64,68 @@ fn gaps() -> BTreeSet<String> {
     gaps
 }
 
-#[test]
-fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
-    let listed: BTreeSet<String> = std::fs::read_to_string(path)
-        .unwrap()
+fn ledger(source: &str) -> BTreeSet<String> {
+    source
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
+        .collect()
+}
+
+fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Option<&BTreeSet<String>>) -> Vec<String> {
+    let mut errors: Vec<_> = found
+        .difference(listed)
+        .map(|gap| format!("New gap between systems: {gap}"))
+        .chain(
+            listed
+                .difference(found)
+                .map(|gap| format!("Delete the closed gap: {gap}")),
+        )
         .collect();
-    let found = gaps();
-    let new: Vec<_> = found.difference(&listed).collect();
-    let closed: Vec<_> = listed.difference(&found).collect();
-    assert!(
-        new.is_empty(),
-        "New gaps between systems. Build the feature on every system in the same change, \
-         rather than adding it here: {new:#?}"
+    if let Some(base) = base {
+        errors.extend(
+            listed
+                .difference(base)
+                .map(|gap| format!("Gap added since the PR base: {gap}")),
+        );
+    }
+    errors
+}
+
+#[test]
+fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
+    let listed = ledger(&std::fs::read_to_string(path).unwrap());
+    let base = std::env::var_os("IBIS_PARITY_BASE_LEDGER")
+        .map(|path| ledger(&std::fs::read_to_string(path).expect("CI must provide the PR base parity ledger")));
+    let errors = ledger_errors(&gaps(), &listed, base.as_ref());
+    assert!(errors.is_empty(), "{path}:\n{}", errors.join("\n"));
+}
+
+#[test]
+fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
+    let base = ledger("gnome picker quick-look-pdf");
+    let proposed = ledger("gnome picker quick-look-pdf\nwindows picker verify-citations");
+    assert_eq!(
+        ledger_errors(&proposed, &proposed, Some(&base)),
+        ["Gap added since the PR base: windows picker verify-citations"]
     );
-    assert!(
-        closed.is_empty(),
-        "These gaps are closed. Delete their lines from {path}: {closed:#?}"
+    assert_eq!(
+        ledger_errors(&proposed, &base, Some(&base)),
+        ["New gap between systems: windows picker verify-citations"]
     );
+}
+
+#[test]
+fn the_last_exemption_must_be_removed_when_the_gap_closes() {
+    let base = ledger("gnome picker quick-look-pdf");
+    let empty = ledger("# No exemptions\n\n");
+    assert_eq!(
+        ledger_errors(&empty, &base, Some(&base)),
+        ["Delete the closed gap: gnome picker quick-look-pdf"]
+    );
+    assert!(ledger_errors(&empty, &empty, Some(&base)).is_empty());
 }
 
 /// The native apps' own source, without generated files.
@@ -127,7 +167,9 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
-        let generated_or_test = name.contains(".test.") || path.components().any(|part| part.as_os_str() == "vendor");
+        let generated_or_test = name.contains(".test.")
+            || name.ends_with(".Tests.cs")
+            || path.components().any(|part| part.as_os_str() == "vendor");
         !(generated_or_test
             || name.ends_with(".g.cs")
             || [
@@ -380,36 +422,58 @@ fn windows_runs_every_available_picker_command() {
     // The last Windows gap closed. Check the runners directly instead of requiring
     // an empty "not built" arm. Row menus and notices have their own controls.
     let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+    let missing = missing_windows_runners(source);
+    assert!(missing.is_empty(), "Windows needs picker runners for {missing:?}");
+}
+
+fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
+    let (_, source) = source
+        .split_once("private void Execute(")
+        .expect("Windows dispatches picker commands");
+    let (source, _) = source
+        .split_once("\n    }")
+        .expect("the picker dispatcher has a closing brace");
     let cases = regex::Regex::new(r"case PickerActionId\.([A-Za-z]+)\b").unwrap();
     let runners: BTreeSet<_> = cases.captures_iter(source).map(|case| case[1].to_owned()).collect();
-    for command in keys::COMMANDS {
-        if keys::available(command, System::Windows)
-            && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
-        {
-            assert!(
-                runners.contains(&format!("{command:?}")),
-                "Windows needs a runner for {command:?}"
-            );
-        }
-    }
+    keys::COMMANDS
+        .into_iter()
+        .filter(|&command| {
+            keys::available(command, System::Windows)
+                && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
+                && !runners.contains(&format!("{command:?}"))
+        })
+        .collect()
+}
+
+#[test]
+fn an_available_command_needs_a_handler_in_the_dispatcher() {
+    let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+    let missing_handler = source.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
+    assert_eq!(missing_windows_runners(&missing_handler), [PickerActionId::KeepOpen]);
 }
 
 #[test]
 fn gnome_does_not_offer_a_command_it_cannot_run() {
     let source = include_str!("../../../native/linux/src/main.rs");
-    let (_, rest) = source.split_once(NOT_BUILT).expect("GNOME names its missing commands");
-    let (arm, _) = rest.split_once("=> {}").expect("GNOME has one empty match arm");
+    let arm = source.split_once(NOT_BUILT).map_or("", |(_, rest)| {
+        rest.split_once("=> {}").expect("GNOME has one empty match arm").0
+    });
     let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
-    assert!(word.is_match(arm));
+    let mut placeholders = BTreeSet::new();
     for capture in word.captures_iter(arm) {
-        let name = &capture[1];
+        let variant = &capture[1];
         let command = keys::COMMANDS
             .into_iter()
-            .find(|command| format!("{command:?}") == name)
-            .unwrap_or_else(|| panic!("GNOME: {name} is not a picker command with a key"));
-        assert!(
-            !keys::available(command, System::Linux),
-            "GNOME needs a runner for {name}"
-        );
+            .find(|command| format!("{command:?}") == variant)
+            .unwrap_or_else(|| panic!("GNOME: {variant} is not a picker command with a key"));
+        placeholders.insert(format!("gnome picker {}", name(command)));
     }
+    let expected: BTreeSet<_> = gaps()
+        .into_iter()
+        .filter(|gap| gap.starts_with("gnome picker "))
+        .collect();
+    assert_eq!(
+        placeholders, expected,
+        "GNOME's empty dispatch arms must match its picker gaps"
+    );
 }

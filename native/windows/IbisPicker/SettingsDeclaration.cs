@@ -23,7 +23,9 @@ internal static partial class SettingsDeclaration
             root.FlowDirection = Flow;
     }
 
-    internal static string Text(string id) => NativeLanguage.Pseudo(Words[LanguageConverter.Wire(Language)][id]);
+    internal static string Text(string id) => Text(id, Language);
+
+    internal static string Text(string id, Language language) => NativeLanguage.Pseudo(Words[LanguageConverter.Wire(language)][id]);
 
     internal static string Text(string id, string value) => Text(id).Replace("{IBIS_VALUE}", value);
 }

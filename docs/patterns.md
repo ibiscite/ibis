@@ -400,15 +400,15 @@ case fails to build until all three show it.
 
 | What | Declared in | Kept honest by |
 | --- | --- | --- |
-| Words, in every language | `locales/*.ftl` | Catalogue tests; apps read generated word lists, never literals |
+| Words, in every language | `locales/*.ftl` | Catalogue tests and generation checks for literal native lookups |
 | Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
 | Welcome's pages, parts, row budgets and keys | `declaration::onboarding` | Same |
-| Help (and where feedback goes) | `declaration::help` | Order test in the engine; exhaustive `HelpCommand` handling; the Mac status-menu test |
+| Help (and where feedback goes) | `declaration::help` | Order test in the engine, exhaustive `HelpCommand` handling and five-language native menu tests |
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
-| Sizes shared across systems | `picker::layout` tokens | Generated layout constants |
+| Sizes shared across systems | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
-| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs`: a new gap fails, a closed gap still listed fails |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
 
 When a second app needs something the first app built by hand, move it into
 a declaration before copying it.
@@ -420,9 +420,9 @@ a declaration before copying it.
   click does. Each app draws it with a few native building blocks (a list of
   rows, a finding with its buttons, a before/after view, a settings row, a
   menu item) and forwards the click.
-- If one system truly cannot do it yet, the change adds a line to
-  `fixtures/parity-gaps.txt` saying so. That list only shrinks; closing a gap
-  deletes its line.
+- `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
+  deletes its line. CI rejects additions, including when both a declaration
+  and the ledger change in the same PR.
 - An app never offers a command it does nothing with. The commands it cannot
   run yet sit in one arm under the line `// Not built on this system yet`, and
   `tests/parity.rs` checks that `keys::available` keeps each of them off that
