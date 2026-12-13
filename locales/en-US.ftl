@@ -103,6 +103,7 @@ reason-no-library-chosen = No library is chosen in Ibis on this computer.
     .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
     .agent = Ask the person to open Ibis and choose their Zotero library or a reference file.
     .app = Choose a library.
+reason-zotero-update-needed = Update to Zotero 10 to use your library in Ibis.
 reason-zotero-sharing-off = Zotero is open but isn’t sharing your library with other apps.
     .cli = In Zotero, open Settings, Advanced, and turn on Allow other applications on this computer to communicate with Zotero.
     .agent = Ask the person to turn on Allow other applications in Zotero’s Advanced settings.
@@ -176,7 +177,7 @@ reason-source-permission = The operating system didn’t let Ibis ask the refere
 reason-zotero-web-key-needed = Add your zotero.org API key in Settings › Libraries.
 reason-zotero-web-key-refused = zotero.org didn’t accept your API key. It may be mistyped, deleted, or no longer allowed to read this library. Add a new key in Settings › Libraries.
 reason-zotero-web-key-store = Ibis couldn’t get your zotero.org key from this computer's password store. Unlock it, or add the key again in Settings › Libraries.
-reason-zotero-web-unfinished = zotero.org is still sending your library. Ibis carries on where it stopped next time.
+reason-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync.
 reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
@@ -257,7 +258,6 @@ cause-tex-command = it uses a TeX command Ibis doesn’t understand, kept as wri
 cause-unknown-field = a field isn’t one the format has, so it is left out
     .field = { $field } isn’t a field the format has, so it is left out
 cause-value = a value can’t be read as written
-cause-keys-not-moved = Better BibTeX hasn’t yet moved its keys into Zotero; open Zotero once so it can finish
     .field = { $field } can’t be read as written
 
 ## The command line’s own sentences about a refusal.
@@ -275,7 +275,7 @@ cli-feedback-link = Open this page to write it. It fills in only the Ibis versio
     { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
-cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
+cli-no-references = No open library holds any references. Add references to it, or open another library with --file, --zotero or --zotero-web. A file must be { -library-formats }. For CSV, use Ibis’s template.
 cli-file-help = Open a { -library-formats } file, or a folder of PDFs Ibis has kept; repeat for several libraries
 cli-folder-kept = { $folder }: kept { $kept ->
         [one] 1 PDF
@@ -590,7 +590,7 @@ app-library-zotero-try-again = Zotero couldn’t be read just now; try again
 app-library-zotero-web-key-needed = Add your zotero.org API key in Settings › Libraries
 app-library-zotero-web-key-refused = zotero.org didn’t accept your API key; it may be mistyped, deleted, or no longer allowed to read this library
 app-library-zotero-web-key-store = Ibis couldn’t get your zotero.org key from this computer's password store; unlock it or add the key again
-app-library-zotero-web-unfinished = zotero.org is still sending your library; Ibis carries on where it stopped
+app-library-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync
 app-library-zotero-web-offline = zotero.org couldn’t be reached; check your connection
 app-library-zotero-web-busy = zotero.org asked Ibis to wait before syncing again
 app-library-zotero-web-not-found = zotero.org has no such library, or your key can’t see it
@@ -1572,6 +1572,7 @@ key-move-left = Move Left
 key-move-right = Move Right
 key-edit-citation = Show Citation Details
 key-go-to-citation = Go to Citation
+picker-order-style = Sorted by style
 picker-order-kept = Keeping your order
 picker-your-order = your order
 citation-details-prefix = Text before
@@ -2450,7 +2451,8 @@ verify-fix = Fix
 verify-fixed = Fixed
 verify-add = Add
 verify-added = Added
-verify-copy-corrected = Copy Corrected Text
+verify-copy-original = Copy Original Text
+verify-copy-corrected = Copy Corrected Text ({ $count })
 verify-copied = Copied
 verify-ambiguous = Several references match
 verify-year = Year differs
@@ -2548,6 +2550,13 @@ home-copy-hint-files = Return copies the pack as one file. Paste it into Mail, M
 home-recopy = Copy Citation
 home-open-reference = Open Reference
 home-refresh = Refresh
+home-pack-summary = { $references ->
+    [one] 1 reference
+   *[other] { $references } references
+    } · { $attachments ->
+    [one] 1 attachment
+   *[other] { $attachments } attachments
+    }
 home-current-draft = Current Draft
 home-chosen-references = Chosen References
 home-choose-references = Choose in Picker
@@ -3644,7 +3653,8 @@ picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
-picker-key-next-control = Next Control
+picker-key-next-control = Add the highlighted search result, otherwise move to the next control
+picker-key-previous-control = Previous Control
 picker-key-close = Close or Clear
 picker-key-remove-last = Remove Last Reference
 picker-key-deliver-by-number = Deliver by Number
@@ -3766,6 +3776,13 @@ settings-zotero-web-unreachable = Couldn’t list your libraries
 settings-zotero-web-sync = Last sync
 settings-zotero-web-sync-line = Ibis asks zotero.org for changes every few minutes and fetches only what changed. Edit your references in Zotero or on zotero.org.
 settings-zotero-web-sync-button = Sync now
+settings-zotero-web-syncing = Syncing with zotero.org…
+settings-zotero-web-never = Not synced yet
+settings-zotero-web-row-line = Use your library on zotero.org, without the Zotero app.
+settings-zotero-web-set-up = Set Up…
+settings-zotero-web-welcome = Use zotero.org…
+settings-zotero-web-welcome-line = Your Zotero library online, without the Zotero app
+choice-use-zotero-web = Use zotero.org…
 picker-native-untitled = Untitled
 picker-native-cited = In citation
 picker-native-journal-article = Journal article

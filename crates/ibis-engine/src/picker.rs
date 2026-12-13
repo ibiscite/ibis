@@ -16,6 +16,7 @@ mod actions;
 pub mod assistant;
 pub mod connection;
 mod delivery;
+pub mod design;
 mod draft;
 pub mod editors;
 mod format_scope;
@@ -202,6 +203,15 @@ fn open_result(
                     "picker-native-library-missing",
                     PickerFix::LocateLibrary,
                 ),
+                PickerLibraryCondition::Unreadable
+                    if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroUpdateNeeded)) =>
+                {
+                    (
+                        PickerProblemKind::LibraryUnreadable,
+                        "reason-zotero-update-needed",
+                        PickerFix::OpenZotero,
+                    )
+                }
                 // Zotero runs without sharing, or must run to be read: the fix is
                 // in Zotero itself.
                 PickerLibraryCondition::Unreadable
@@ -250,6 +260,9 @@ fn open_result(
         if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
             return None;
         }
+        if error.reason == Some(ErrorReason::ZoteroUpdateNeeded) {
+            return None;
+        }
         // Zotero runs without sharing: name the one setting that lets Ibis read it.
         if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
             return Some(crate::catalogue::say(language, "picker-native-zotero-sharing-off", &[]));
@@ -289,6 +302,7 @@ fn open_result(
     );
     let status = problem.into_iter().collect();
     PickerOpenResult {
+        revision: state.revision,
         libraries: library.into_iter().collect(),
         status,
         format_scope,
@@ -448,6 +462,16 @@ impl Default for RowDetails {
 }
 
 impl PickerOpening {
+    fn searchable(&self) -> bool {
+        self.ready() || self.loading()
+    }
+
+    fn loading(&self) -> bool {
+        self.library
+            .as_ref()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
+    }
+
     pub fn ready(&self) -> bool {
         self.library
             .as_ref()
@@ -464,6 +488,11 @@ fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStat
             PickerProblemKind::LibraryMissing,
             "picker-library-gone",
             PickerFix::LocateLibrary,
+        ),
+        Some(ErrorReason::ZoteroUpdateNeeded) => (
+            PickerProblemKind::LibraryRefreshFailed,
+            "reason-zotero-update-needed",
+            PickerFix::OpenZotero,
         ),
         Some(ErrorReason::ZoteroNeedsOpening) => (
             PickerProblemKind::LibraryRefreshFailed,
@@ -922,12 +951,20 @@ fn match_reasons(
 }
 
 fn source_status(health: health::SourceHealth, language: Language) -> Vec<PickerStatus> {
+    // One Zotero installation serves the personal library and every group.
+    let mut update_shown = false;
     health
         .findings
         .into_iter()
         .filter_map(|finding| {
             let (cause, text, fix) = match finding {
                 health::SourceFinding::RefreshFailed { reason, .. } => {
+                    if reason == Some(ErrorReason::ZoteroUpdateNeeded) {
+                        if update_shown {
+                            return None;
+                        }
+                        update_shown = true;
+                    }
                     let status = refresh_failed(language, reason);
                     (status.cause, status.text, status.fix)
                 }

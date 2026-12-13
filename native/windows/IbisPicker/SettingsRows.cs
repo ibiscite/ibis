@@ -31,13 +31,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
     private Button? libraryAction;
-    private MenuFlyoutItem? chooseZotero;
-    private MenuFlyoutItem? restoreZotero;
     private MenuFlyoutItem? reload;
+    // The engine's Choose Library choices, the same on every system, after a discovery read.
+    private SettingsLibrarySources? sources;
+    private readonly List<MenuFlyoutItem> sourceItems = [];
     private StackPanel? foundPanel;
     private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
     private ZoteroPresence? zotero;
-    private bool previousZotero;
     private bool editable;
     private bool connected;
     private bool checkedSources;
@@ -76,6 +76,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal Action? OnSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
+    /// <summary>Opens the zotero.org page, where the key and libraries are chosen.</summary>
+    internal Action? ZoteroWeb { get; set; }
     /// <summary>Quits Ibis, as the tray's Quit does; Remove Ibis ends with it.</summary>
     internal Action? Quit { get; set; }
 
@@ -499,7 +501,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             if (done is { Action: MaintenanceAction.Uninstall, Applied: true }
                 && !done.Steps.Any(step => step.Outcome == MaintenanceOutcome.Failed))
             {
-                await WindowsLoginItem.SetAsync(false);
+                await WindowsLoginItem.UpdateAsync(false);
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
                 Quit?.Invoke();
             }
@@ -774,7 +776,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
         var recommended = new Border
         {
-            CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 2, 8, 2),
+            CornerRadius = new CornerRadius(DesignTokens.RadiusCard),
+            Padding = new Thickness(DesignTokens.GapRelated, DesignTokens.GapTight,
+                DesignTokens.GapRelated, DesignTokens.GapTight),
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
             Child = new TextBlock { Text = Text("settings-welcome-recommended"),
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
@@ -800,6 +804,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             use.Visibility = zoteroSaved || ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
             recommended.Visibility = zoteroSaved ? Visibility.Collapsed : Visibility.Visible;
             file.Description = fileChosen ? source!.Name : Text("settings-welcome-file-line");
+            bool previousZotero = sources?.Sources.Any(offered => offered.Id == SettingsLibrarySourceId.PreviousZotero) == true;
             restore.Visibility = previousZotero && source is null ? Visibility.Visible : Visibility.Collapsed;
             retry.Visibility = !connected || source?.Fix?.Id == PickerFix.ReloadLibrary ? Visibility.Visible : Visibility.Collapsed;
             retry.IsEnabled = !choosing;
@@ -810,7 +815,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 card.ActionIcon = new FontIcon { Glyph = selected ? "\uE73E" : "\uE76C", FontSize = 14 };
                 AutomationProperties.SetItemStatus(card, selected ? Text("settings-welcome-done") : "");
             }
-            OnSaved?.Invoke();
         };
 
         SettingsCard Choice(string title, string glyph, string? line, Action choose)
@@ -846,10 +850,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         card.HeaderIcon = new SymbolIcon(Symbol.Library);
         libraryAction = new Button { IsEnabled = false };
         libraryAction.Click += (_, _) => ChooseLibrary();
-        reload = AddChoice("tryAgain", reloadLibrary);
-        restoreZotero = AddChoice("usePreviousZotero", () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()));
-        chooseZotero = AddChoice("useZotero", () => SubmitLibrary(new SettingsChangeRequestChooseZotero()));
-        AddChoice("chooseLibraryFile", () => chooseFileAfterMenu = true);
+        reload = AddChoice(Text("tryAgain"), reloadLibrary);
         libraryChoices.Closed += (_, _) =>
         {
             if (!chooseFileAfterMenu)
@@ -909,13 +910,33 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         panel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private MenuFlyoutItem AddChoice(string word, Action choose)
+    private MenuFlyoutItem AddChoice(string label, Action choose)
     {
-        var item = new MenuFlyoutItem { Text = Text(word) };
+        var item = new MenuFlyoutItem { Text = label };
         AutomationProperties.SetName(item, item.Text);
         item.Click += (_, _) => choose();
         libraryChoices.Items.Add(item);
         return item;
+    }
+
+    /// <summary>One menu item per way the engine offers, in its order and words.</summary>
+    private void ShowSources(SettingsLibrarySources declared)
+    {
+        sources = declared;
+        foreach (var item in sourceItems)
+            libraryChoices.Items.Remove(item);
+        sourceItems.Clear();
+        foreach (var source in declared.Sources)
+        {
+            Action choose = source.Id switch
+            {
+                SettingsLibrarySourceId.PreviousZotero => () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()),
+                SettingsLibrarySourceId.Zotero => () => SubmitLibrary(new SettingsChangeRequestChooseZotero()),
+                SettingsLibrarySourceId.ZoteroWeb => () => ZoteroWeb?.Invoke(),
+                SettingsLibrarySourceId.File => () => chooseFileAfterMenu = true,
+            };
+            sourceItems.Add(AddChoice(source.Label, choose));
+        }
     }
 
     private void ChooseLibrary()
@@ -924,7 +945,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             reloadLibrary();
         else if (saved?.Libraries.FirstOrDefault() is { Fix.Id: PickerFix.LocateLibrary, File: { } missing })
             chooseFile(window, this, missing);
-        else if (zotero == ZoteroPresence.Absent && !previousZotero && reload?.Visibility != Visibility.Visible)
+        else if (sources is null && reload?.Visibility != Visibility.Visible)
             chooseFile(window, this, null);
         else if (libraryAction is { } action)
             libraryChoices.ShowAt(action);
@@ -1010,16 +1031,25 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             checkedSources = true;
             zotero = state?.ZoteroPresence;
-            previousZotero = state?.PreviousNightlyZotero == PreviousNightlyZotero.Available;
+            if (state?.LibrarySources is { } declared)
+                ShowSources(declared);
         }
-        else if (state?.Libraries.Length > 0)
-            previousZotero = false;
+        // The previous Nightly's Zotero is offered only until a library is chosen.
+        else if (state?.Libraries.Length > 0 && sources is { } offered &&
+            offered.Sources.Any(source => source.Id == SettingsLibrarySourceId.PreviousZotero))
+        {
+            ShowSources(offered with
+            {
+                Sources = offered.Sources.Where(source => source.Id != SettingsLibrarySourceId.PreviousZotero).ToArray(),
+            });
+        }
 
         UpdatePreferences();
         UpdateRowStates();
         UpdateKeys();
         UpdateOpening();
         UpdateLibrary();
+        OnSaved?.Invoke();
         foreach (var button in fileActions)
             button.IsEnabled = connected;
         OfferRequestedChoice();
@@ -1042,8 +1072,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         action.Content = label;
         AutomationProperties.SetName(action, label);
         action.IsEnabled = !choosing && (!connected || (editable && saved is { LibraryExtensions.Length: > 0 }));
-        chooseZotero!.Visibility = zotero == ZoteroPresence.Absent ? Visibility.Collapsed : Visibility.Visible;
-        restoreZotero!.Visibility = previousZotero ? Visibility.Visible : Visibility.Collapsed;
         reload!.Visibility = source?.Fix is { Id: PickerFix.ReloadLibrary } ? Visibility.Visible : Visibility.Collapsed;
         if (source?.Fix is { Id: PickerFix.ReloadLibrary } fix)
         {
@@ -1187,37 +1215,31 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         AutomationProperties.SetName(toggle, label);
         bool updating = false;
 
-        async Task RefreshAsync(bool? requested = null)
+        void ShowLogin(WindowsLoginItem.State state)
+        {
+            if (closed)
+                return;
+            updating = true;
+            toggle.IsOn = state.IsOn == true;
+            card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
+            toggle.IsEnabled = state.CanToggle;
+            updating = false;
+        }
+
+        WindowsLoginItem.Changed += ShowLogin;
+        window.Closed += (_, _) => WindowsLoginItem.Changed -= ShowLogin;
+        toggle.Loaded += async (_, _) => await WindowsLoginItem.UpdateAsync();
+        toggle.Toggled += async (_, _) =>
         {
             if (closed || updating)
                 return;
-
-            updating = true;
-            try
-            {
-                var update = requested is { } enabled ? WindowsLoginItem.SetAsync(enabled) : WindowsLoginItem.ReadAsync();
-                if (!update.IsCompleted)
-                    toggle.IsEnabled = false;
-                var state = await update;
-                if (closed)
-                    return;
-
-                toggle.IsOn = state.IsOn == true;
-                card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
-                toggle.IsEnabled = state.IsOn.HasValue;
-            }
-            finally
-            {
-                updating = false;
-            }
-        }
-
-        toggle.Loaded += async (_, _) => await RefreshAsync();
-        toggle.Toggled += async (_, _) => await RefreshAsync(toggle.IsOn);
+            toggle.IsEnabled = false;
+            await WindowsLoginItem.UpdateAsync(toggle.IsOn);
+        };
         window.Activated += async (_, args) =>
         {
             if (toggle.IsLoaded && args.WindowActivationState != WindowActivationState.Deactivated)
-                await RefreshAsync();
+                await WindowsLoginItem.UpdateAsync();
         };
         return toggle;
     }

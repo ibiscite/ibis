@@ -19,12 +19,12 @@
         </Grid.RowDefinitions>
         <!-- The query is the picker's headline, as in the Windows 11 Command Palette: large text on the window's own
              material with no field box, the Ibis mark leading it, and a divider under the header. -->
-        <Grid x:Name="SearchArea" Height="64" Padding="16,0" BorderThickness="0,0,0,1"
+        <Grid x:Name="SearchArea" Height="56" Padding="16,0" BorderThickness="0,0,0,1"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <TextBox x:Name="Search"
-                     Height="48" FontSize="20"
+                     Height="{StaticResource SearchHeight}" FontSize="{StaticResource SearchText}"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
-                     Padding="46,8,8,0"
+                     Padding="40,4,8,4"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
@@ -47,17 +47,17 @@
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"
-                        Width="30" Height="30"
-                        Margin="6,0,0,0"
+                        Width="24" Height="24"
+                        Margin="8,0,0,0"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
                         AutomationProperties.AccessibilityView="Raw" />
             <TextBlock x:Name="FormatMark" Visibility="Collapsed" Width="30" FontSize="20" TextAlignment="Center"
-                       Margin="6,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       Margin="8,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                        IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
             <!-- Small tools at the end of the empty search; they fade once typing starts, where Clear appears. -->
-            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="2" Margin="0,0,4,0"
+            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="0,0,4,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <StackPanel.OpacityTransition>
                     <ScalarTransition Duration="0:0:0.15" />
@@ -74,16 +74,16 @@
             </StackPanel>
         </Grid>
         <StackPanel x:Name="SuggestionArea" Grid.Row="1">
-            <TextBlock x:Name="ReadsAs" Margin="58,0,16,8" Visibility="Collapsed"
+            <TextBlock x:Name="ReadsAs" Margin="56,0,16,8" Visibility="Collapsed"
                        MaxLines="1" TextTrimming="CharacterEllipsis"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Style="{StaticResource CaptionTextBlockStyle}" />
             <!-- The latest Zotero PDF highlight, as on the Mac: its words, page and citation, and one button to cite it. -->
             <Border x:Name="HighlightCard" Visibility="Collapsed"
-                    Margin="16,0,16,8" Padding="12,8" CornerRadius="6"
+                    Margin="16,0,16,8" Padding="12,8" CornerRadius="{StaticResource RadiusCard}"
                     Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                     AutomationProperties.AutomationId="ZoteroHighlight">
-                <Grid ColumnSpacing="12" RowSpacing="4">
+                <Grid ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapTight}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -138,7 +138,7 @@
                     </GroupStyle.HeaderContainerStyle>
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate x:DataType="local:PickerResultGroup">
-                            <TextBlock Text="{x:Bind Label}" Margin="15,6,12,2"
+                            <TextBlock Text="{x:Bind Label}" Margin="16,8,12,4"
                                        Visibility="{x:Bind HeadingVisibility}"
                                        AutomationProperties.HeadingLevel="Level2"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -152,12 +152,12 @@
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="VerticalContentAlignment" Value="Stretch" />
                     <Setter Property="Padding" Value="8,0,16,0" />
-                    <Setter Property="CornerRadius" Value="4" />
+                    <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:PickerResult">
-                    <Grid ColumnSpacing="8" ToolTipService.ToolTip="{x:Bind Refusal}">
+                    <Grid ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="3" />
                             <ColumnDefinition Width="*" />
@@ -173,13 +173,13 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" Margin="0,0,12,0" VerticalAlignment="Center"
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource IconControl}" Margin="0,0,12,0" VerticalAlignment="Center"
                                       Visibility="{x:Bind GlyphVisibility}"
                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                       AutomationProperties.AccessibilityView="Raw" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Row.Title}"
-                                           MaxLines="1" FontSize="14"
+                                           MaxLines="1" FontSize="{StaticResource RowTitleText}"
                                            TextTrimming="CharacterEllipsis"
                                            Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <!-- The longest byline that fits whole, then why the row matched, as on the Mac. -->
@@ -190,7 +190,7 @@
                         </Grid>
                         <TextBlock Grid.Column="2" Text="{x:Bind Shortcut}" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Grid Grid.Column="2" ColumnSpacing="8" Visibility="{x:Bind ReferenceVisibility}">
+                        <Grid Grid.Column="2" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="20" />
                                 <ColumnDefinition Width="Auto" />
@@ -221,7 +221,7 @@
                         </Grid>
                         <!-- Alt+number replaces the buttons without moving the byline. -->
                         <Border Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                Padding="6,1" CornerRadius="4" BorderThickness="1"
+                                Padding="4,0" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1"
                                 Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                 Visibility="{x:Bind NumberVisibility, Mode=OneWay}"
@@ -235,23 +235,23 @@
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <Grid x:Name="EmptyLibrary" Grid.Row="2" Margin="12,8" Padding="16,12" ColumnSpacing="12"
-              VerticalAlignment="Top" Visibility="Collapsed" CornerRadius="{ThemeResource OverlayCornerRadius}"
+        <Grid x:Name="EmptyLibrary" Grid.Row="2" Margin="12,8" Padding="16,12" ColumnSpacing="{StaticResource GapGroup}"
+              VerticalAlignment="Top" Visibility="Collapsed" CornerRadius="{StaticResource RadiusCard}"
               Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <FontIcon x:Name="EmptySymbol" FontSize="16" VerticalAlignment="Top" Margin="0,3,0,0"
+            <FontIcon x:Name="EmptySymbol" FontSize="{StaticResource IconControl}" VerticalAlignment="Top" Margin="0,4,0,0"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
-            <StackPanel Grid.Column="1" Spacing="4">
+            <StackPanel Grid.Column="1" Spacing="{StaticResource GapTight}">
                 <TextBlock x:Name="EmptyTitle" Style="{StaticResource BodyStrongTextBlockStyle}"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.HeadingLevel="Level1"
                            MaxLines="1" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="EmptyDetail" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            MaxLines="1" TextTrimming="CharacterEllipsis" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource GapRelated}">
                     <Button x:Name="EmptyPrimary" Click="EmptyActionClicked" />
                     <Button x:Name="EmptySecondary" Click="EmptyActionClicked" />
                 </StackPanel>
@@ -265,7 +265,7 @@
              it, where the results were, as on the Mac and GNOME. -->
         <ScrollViewer x:Name="CitationDetailsArea" Grid.Row="2" Padding="12,0,12,8" Visibility="Collapsed"
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="CitationDetailsContent" Spacing="4" />
+            <StackPanel x:Name="CitationDetailsContent" Spacing="{StaticResource GapTight}" />
         </ScrollViewer>
         <!-- The format chooser, inline over the results and the citation: the list, then the preview page. -->
         <InfoBar x:Name="FormatError" Grid.Row="1" Margin="16,0" Severity="Warning" />
@@ -276,13 +276,13 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,6,8,6"
+                <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,8,8,8"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                        CornerRadius="{ThemeResource OverlayCornerRadius}"
+                        CornerRadius="{StaticResource RadiusCard}"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         Click="CitationPreviewClicked">
-                    <Grid ColumnSpacing="12">
+                    <Grid ColumnSpacing="{StaticResource GapGroup}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -319,7 +319,7 @@
                     <FontIcon Glyph="&#xE712;" FontSize="16" />
                 </Button>
                 <TextBlock x:Name="Status"
-                           Margin="4,6,0,2" VerticalAlignment="Center"
+                           Margin="4,0,0,0" VerticalAlignment="Center"
                            Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
@@ -327,7 +327,7 @@
             </Grid>
         </Border>
         <!-- One footer. The open card and the format chooser replace the reference controls. -->
-        <Grid x:Name="CitationFooter" Grid.Row="4" Height="48" Padding="12,0,16,0" ColumnSpacing="8"
+        <Grid x:Name="CitationFooter" Grid.Row="4" Height="48" Padding="12,0,16,0" ColumnSpacing="{StaticResource GapRelated}"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -344,7 +344,7 @@
             <Button x:Name="DetailsCopy" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center" />
             <Button x:Name="CopyCitation" Grid.Column="2" VerticalAlignment="Center" MaxWidth="280"
                     Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked" />
-            <StackPanel x:Name="FormatControls" Orientation="Horizontal" Spacing="8" Visibility="Collapsed"
+            <StackPanel x:Name="FormatControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" Visibility="Collapsed"
                         VerticalAlignment="Center">
                 <Button x:Name="FormatBack" />
                 <DropDownButton x:Name="FormatOptions" />

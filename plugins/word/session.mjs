@@ -5,10 +5,13 @@
  * theirs: the pane sends what the person does, one turn at a time and in
  * order, and draws the state each turn returns.
  */
-export function pickerSession(opening, call, unavailable, { waitFor = 120_000, now = Date.now } = {}) {
+export function pickerSession(opening, call, unavailable) {
   const session = crypto.randomUUID();
   let frames = 0;
   let opened = null;
+  let changed = () => {};
+  let failed = () => {};
+  let latestState = 0;
   let queue = Promise.resolve();
   let waiting = 0;
   let typed = null;
@@ -16,18 +19,28 @@ export function pickerSession(opening, call, unavailable, { waitFor = 120_000, n
   async function send(method, params) {
     const reply = await call("picker", { session, frame: { jsonrpc: "2.0", id: ++frames, method, params } });
     if (reply?.error) throw new Error(reply.error.message || unavailable);
+    if (method === "picker/act") latestState = reply.result.revision;
     return reply.result;
   }
-  // A large library's first read answers "loading": ask again until it is
-  // read or names its problem, as the desktop pickers do. A read that stalls
-  // stops holding the pane's turns after `waitFor` ms; the pane shows it loading.
+  // The HTTP bridge holds one subscription, independently of ordered turns.
+  // A keystroke answered after the change already includes the new rows.
   async function open(params) {
-    let opening = await send("picker/open", params);
-    const until = now() + waitFor;
-    while (opening?.libraries?.[0]?.condition === "loading" && now() < until) {
-      opening = await send("picker/wait-library", { revision: opening.state.revision });
+    const first = await send("library/open", params);
+    latestState = first.state.revision;
+    if (first.libraries[0]?.condition === "loading") {
+      void call("picker", { session, libraryChanged: first.revision }).then(async (frame) => {
+        await queue;
+        if (opened !== first) return;
+        const next = frame?.params;
+        if (!next) throw new Error(unavailable);
+        if (frame.method !== "ibis/libraryChanged" || next.revision !== first.revision) return;
+        opened = next;
+        if (next.state.revision > latestState) changed(next.state);
+      }).catch((error) => {
+        if (opened === first) failed(error);
+      });
     }
-    return opening;
+    return first;
   }
   // The server lets a quiet pane's engine go: the pane opens again and repeats the turn once.
   async function opens(work) {
@@ -50,6 +63,10 @@ export function pickerSession(opening, call, unavailable, { waitFor = 120_000, n
     return turn;
   }
   return {
+    onLibraryChange(render, error) {
+      changed = render;
+      failed = error;
+    },
     open: () => enqueue(() => opened.state),
     // Opening again, keeping the citation, reads what changed in the library
     // and what was just highlighted in Zotero.

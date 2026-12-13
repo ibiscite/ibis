@@ -4,7 +4,7 @@
 
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
-Mac needs Xcode 26 or later, Windows needs .NET 8 and the Visual Studio C++
+Mac needs Xcode 27 or later, Windows needs .NET 8 and the Visual Studio C++
 tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`. With Nix, `nix develop`
 gives the Linux tools.
 

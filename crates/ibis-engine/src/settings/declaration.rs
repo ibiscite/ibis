@@ -1160,6 +1160,14 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-connection-open",
                         A::OpenPage,
                     ),
+                    // Found here, not under Library details: people without the Zotero app look for it first.
+                    action(
+                        R::ZoteroWeb,
+                        "settings-zotero-web",
+                        "settings-zotero-web-row-line",
+                        "settings-zotero-web-set-up",
+                        A::OpenPage,
+                    ),
                     row(Preference::SearchLibrary),
                 ],
             ),
@@ -2359,19 +2367,18 @@ pub enum StatusCommand {
 /// one list rather than hidden in a shell.
 pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
     use StatusCommand::*;
-    let mac = matches!(platform, Platform::MacOS);
     let linux = matches!(platform, Platform::Linux);
     let groups: [&[(StatusCommand, bool)]; 8] = [
         &[
             (Open, true),
             (SearchFromScreen, true),
             (IbisWindow, true),
-            (AddReference, mac || linux),
+            (AddReference, true),
         ],
         &[(RecentCitations, true)],
         &[(Library, true)],
-        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
-        &[(PasteAccess, mac), (AiAccess, mac || linux)],
+        &[(ReviewAiAdditions, true), (UndoProjectAppend, !linux)],
+        &[(PasteAccess, !linux), (AiAccess, true)],
         &[(Settings, true), (Update, true)],
         &[(Help, true)],
         &[(Quit, true)],
@@ -2399,6 +2406,9 @@ pub struct Onboarding {
     pub library: Row,
     pub shortcut: Row,
     pub zotero: &'static str,
+    /// zotero.org without the Zotero app: opens Settings at its page.
+    pub zotero_web: &'static str,
+    pub zotero_web_line: &'static str,
     pub file: &'static str,
     pub sample: &'static str,
     pub create: &'static str,
@@ -2542,6 +2552,8 @@ fn onboarding(platform: Platform) -> Onboarding {
         library: library_row(),
         shortcut: shortcut_row(platform),
         zotero: "picker-use-zotero",
+        zotero_web: "settings-zotero-web-welcome",
+        zotero_web_line: "settings-zotero-web-welcome-line",
         file: "settings-welcome-file",
         sample: "setup-samples",
         create: "settings-welcome-create",
@@ -3109,8 +3121,8 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
 /// The panes a system shows: the rows it can offer, in groups and panes that are not empty.
 pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
     let mut order = PageId::ALL;
-    if matches!(platform, Platform::MacOS) {
-        // The Mac's sidebar order; About is pinned below the rest.
+    // One sidebar order on every system; About is pinned below the rest.
+    {
         let rank = |id: PageId| {
             [
                 PageId::General,
@@ -3128,85 +3140,84 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
     order
         .into_iter()
         .filter_map(|id| {
-            let groups: Vec<_> = if matches!(platform, Platform::MacOS) {
-                mac_groups(id)
-            } else {
-                groups(id, platform)
-            }
-            .into_iter()
-            .filter_map(|mut group| {
-                group.rows.retain(|row| platform.supports(row.capability));
-                // Everyday settings stay open; the rest wait under More options.
-                group.collapsed = matches!(group.id, "more" | "row-fields");
-                for row in &mut group.rows {
-                    row.settings_key = settings_key(row, platform);
-                    // One control per kind of choice: a look is shown, two or three words sit
-                    // side by side, more wait in a menu.
-                    if let Control::Choice { options, style, .. } = &mut row.control {
-                        *style = match row.id {
-                            RowId::Accent => ChoiceStyle::Swatches,
-                            RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
-                            RowId::TextSize => ChoiceStyle::Samples,
-                            _ if options.len() <= 3 => ChoiceStyle::Segmented,
-                            _ => ChoiceStyle::Menu,
+            let groups: Vec<_> = folded_groups(id, platform)
+                .into_iter()
+                .filter_map(|mut group| {
+                    group.rows.retain(|row| platform.supports(row.capability));
+                    // Everyday settings stay open; the rest wait under More options.
+                    group.collapsed = matches!(group.id, "more" | "row-fields");
+                    for row in &mut group.rows {
+                        row.settings_key = settings_key(row, platform);
+                        // One control per kind of choice: a look is shown, two or three words sit
+                        // side by side, more wait in a menu.
+                        if let Control::Choice { options, style, .. } = &mut row.control {
+                            *style = match row.id {
+                                RowId::Accent => ChoiceStyle::Swatches,
+                                RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
+                                RowId::TextSize => ChoiceStyle::Samples,
+                                _ if options.len() <= 3 => ChoiceStyle::Segmented,
+                                _ => ChoiceStyle::Menu,
+                            };
+                        }
+                        let target = match row.id {
+                            RowId::LibraryDetails => Detail::Library {},
+                            RowId::ZoteroWeb => Detail::ZoteroWeb {},
+                            RowId::ImportPreflight => Detail::ImportPreflight { file: None },
+                            RowId::KeptBib => Detail::KeptBib {},
+                            RowId::ZoteroProfile => Detail::ZoteroProfile {},
+                            RowId::DefaultFormat => Detail::DefaultFormat {},
+                            RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
+                            RowId::CitationLocale => Detail::CitationLocale {},
+                            RowId::PinnedStyles => Detail::PinnedStyles {},
+                            RowId::CustomStyles => Detail::CustomStyles {},
+                            RowId::Projects => Detail::Projects {},
+                            RowId::AppFormats => Detail::Remembered {},
+                            RowId::AiPermission => Detail::AssistantGrants {},
+                            RowId::ImportSettings => Detail::Import {},
+                            RowId::ExportSettings => Detail::Export {},
+                            RowId::BackupFolder => Detail::BackupFolder {},
+                            RowId::InstallCli => Detail::InstallCli {},
+                            RowId::AboutLicence => Detail::ProjectLicence {},
+                            RowId::OpenSourceLicences => Detail::Licences {},
+                            RowId::AboutLinks => Detail::AboutLinks {},
+                            RowId::AboutVersion => Detail::AboutVersion {},
+                            RowId::CopyDiagnostics | RowId::AboutDiagnostics => Detail::Diagnostics {},
+                            RowId::PauseAi => Detail::PauseAi {},
+                            RowId::ClearHistory => Detail::ClearHistory {},
+                            RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
+                            RowId::ResetPickerKeys => Detail::ResetPickerKeys {},
+                            RowId::OnlinePermission => Detail::OnlineGrant {},
+                            RowId::EditorPermission if matches!(id, PageId::Permissions | PageId::Editors) => {
+                                Detail::EditorGrant {}
+                            }
+                            _ => continue,
                         };
+                        let button = match (row.id, &row.control) {
+                            (
+                                RowId::AboutVersion
+                                | RowId::CopyDiagnostics
+                                | RowId::AboutDiagnostics
+                                | RowId::PauseAi
+                                | RowId::BackupFolder
+                                | RowId::ClearHistory
+                                | RowId::ClearSearchHistory
+                                | RowId::ResetPickerKeys,
+                                _,
+                            ) => None,
+                            (_, Control::Action { button }) => Some(*button),
+                            _ => None,
+                        };
+                        row.control = Control::Detail { button, target };
                     }
-                    let target = match row.id {
-                        RowId::LibraryDetails => Detail::Library {},
-                        RowId::ImportPreflight => Detail::ImportPreflight { file: None },
-                        RowId::KeptBib => Detail::KeptBib {},
-                        RowId::ZoteroProfile => Detail::ZoteroProfile {},
-                        RowId::DefaultFormat => Detail::DefaultFormat {},
-                        RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
-                        RowId::CitationLocale => Detail::CitationLocale {},
-                        RowId::PinnedStyles => Detail::PinnedStyles {},
-                        RowId::CustomStyles => Detail::CustomStyles {},
-                        RowId::Projects => Detail::Projects {},
-                        RowId::AppFormats => Detail::Remembered {},
-                        RowId::AiPermission => Detail::AssistantGrants {},
-                        RowId::ImportSettings => Detail::Import {},
-                        RowId::ExportSettings => Detail::Export {},
-                        RowId::BackupFolder => Detail::BackupFolder {},
-                        RowId::InstallCli => Detail::InstallCli {},
-                        RowId::AboutLicence => Detail::ProjectLicence {},
-                        RowId::OpenSourceLicences => Detail::Licences {},
-                        RowId::AboutLinks => Detail::AboutLinks {},
-                        RowId::AboutVersion => Detail::AboutVersion {},
-                        RowId::CopyDiagnostics | RowId::AboutDiagnostics => Detail::Diagnostics {},
-                        RowId::PauseAi => Detail::PauseAi {},
-                        RowId::ClearHistory => Detail::ClearHistory {},
-                        RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
-                        RowId::ResetPickerKeys => Detail::ResetPickerKeys {},
-                        RowId::OnlinePermission => Detail::OnlineGrant {},
-                        RowId::EditorPermission if id == PageId::Permissions => Detail::EditorGrant {},
-                        _ => continue,
-                    };
-                    let button = match (row.id, &row.control) {
-                        (
-                            RowId::AboutVersion
-                            | RowId::CopyDiagnostics
-                            | RowId::AboutDiagnostics
-                            | RowId::PauseAi
-                            | RowId::BackupFolder
-                            | RowId::ClearHistory
-                            | RowId::ClearSearchHistory
-                            | RowId::ResetPickerKeys,
-                            _,
-                        ) => None,
-                        (_, Control::Action { button }) => Some(*button),
-                        _ => None,
-                    };
-                    row.control = Control::Detail { button, target };
-                }
-                (!group.rows.is_empty()).then_some(group)
-            })
-            .collect();
+                    (!group.rows.is_empty()).then_some(group)
+                })
+                .collect();
             (!groups.is_empty()).then(|| Page {
                 id,
                 title: page_title(id),
                 parent: match (platform, id) {
-                    (Platform::MacOS, PageId::Shortcuts | PageId::Ai) => None,
-                    (Platform::MacOS, PageId::Word | PageId::Editors) => Some(PageId::Citing),
+                    (_, PageId::Shortcuts | PageId::Ai) => None,
+                    (_, PageId::Word | PageId::Editors) => Some(PageId::Citing),
                     _ => parent(id),
                 },
                 reset: "settings-reset-page",
@@ -3218,15 +3229,22 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
         .collect()
 }
 
-/// The Mac's panes, like System Settings: General, Libraries, Citing,
-/// Shortcuts, AI Apps and About. Picker, Connections, Permissions and
-/// Advanced fold into them.
-fn mac_groups(page: PageId) -> Vec<Group> {
+/// Six panes on every system, like the Mac's System Settings: General,
+/// Libraries, Citing, Shortcuts, AI Apps and About. Picker, Connections,
+/// Permissions and Advanced fold into them; Word and Editors open from Citing.
+fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
     use PageId::*;
     use RowId as R;
-    const MAC: Platform = Platform::MacOS;
-    let mut visible = groups(page, MAC);
-    let picker = |id: &str| groups(Picker, MAC).into_iter().find(|group| group.id == id);
+    let mac = matches!(platform, Platform::MacOS);
+    let mut visible = groups(page, platform);
+    let picker = |id: &str| groups(Picker, platform).into_iter().find(|group| group.id == id);
+    // A grant lives beside what it grants: AI apps, online lookups, editors.
+    let permission = |id: RowId| {
+        groups(Permissions, platform)
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.id == id)
+    };
     match page {
         General => {
             let automatic = visible
@@ -3239,7 +3257,14 @@ fn mac_groups(page: PageId) -> Vec<Group> {
             }
             visible.retain(|group| !group.rows.is_empty());
             visible.splice(1..1, picker("appearance"));
-            let privacy = groups(Permissions, MAC)
+            // GNOME's shortcut portal sits under the shortcut it lets work.
+            if let (Some(startup), Some(portal)) = (
+                visible.iter_mut().find(|group| group.id == "startup"),
+                permission(R::ShortcutPortal),
+            ) {
+                startup.rows.insert(1, portal);
+            }
+            let privacy = groups(Permissions, platform)
                 .into_iter()
                 .flat_map(|group| group.rows)
                 .filter(|row| {
@@ -3250,23 +3275,38 @@ fn mac_groups(page: PageId) -> Vec<Group> {
                 })
                 .collect();
             visible.push(group("privacy", Some("settings-privacy"), privacy));
-            visible.extend(groups(Advanced, MAC).into_iter().filter(|group| group.id != "more"));
+            // Backup and sync stays open; the settings file, the command line and
+            // troubleshooting are rare, so they wait under More options.
+            let (backup, rare): (Vec<_>, Vec<_>) = groups(Advanced, platform)
+                .into_iter()
+                .filter(|group| matches!(group.id, "backup" | "file" | "troubleshooting"))
+                .partition(|group| group.id == "backup");
+            visible.extend(backup);
+            let rare = rare.into_iter().flat_map(|group| group.rows).collect();
+            visible.push(group("more", Some("settings-more"), rare));
         }
+        // General's own shortcut row opens Ibis; Shortcuts keeps the picker's keys.
         Shortcuts => visible.retain(|group| group.id != "opening"),
         Libraries => {
-            for group in &mut visible {
-                group.rows.retain(|row| row.id != R::SearchLibrary);
+            // The Mac offers Spotlight per library elsewhere; Windows and GNOME keep system search here.
+            if mac {
+                for group in &mut visible {
+                    group.rows.retain(|row| row.id != R::SearchLibrary);
+                }
             }
             visible.insert(
                 1,
                 group(
                     "online",
                     Some("settings-online-services"),
-                    vec![
+                    [
                         row(Preference::OnlineActions),
                         online_services_row(),
                         unpaywall_email_row(),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(permission(R::OnlinePermission))
+                    .collect(),
                 ),
             );
         }
@@ -3277,7 +3317,7 @@ fn mac_groups(page: PageId) -> Vec<Group> {
             if let Some(behaviour) = &mut behaviour {
                 behaviour.rows.extend(peek);
             }
-            let writing = groups(Connections, MAC)
+            let writing = groups(Connections, platform)
                 .into_iter()
                 .filter(|group| group.id == "writing");
             let at = visible
@@ -3289,17 +3329,27 @@ fn mac_groups(page: PageId) -> Vec<Group> {
                 group.rows.extend(more);
             }
         }
-        Ai => visible.push(group(
-            "pause",
-            None,
-            vec![action(
-                R::PauseAi,
-                "settings-pause-ai",
-                "settings-pause-ai-line",
-                "settings-pause-ai",
-                Action::PauseAi,
-            )],
-        )),
+        Editors => {
+            if let Some(editor) = visible.first_mut() {
+                editor.rows.extend(permission(R::EditorPermission));
+            }
+        }
+        Ai => {
+            if let Some(apps) = visible.first_mut() {
+                apps.rows.extend(permission(R::AiPermission));
+            }
+            visible.push(group(
+                "pause",
+                None,
+                vec![action(
+                    R::PauseAi,
+                    "settings-pause-ai",
+                    "settings-pause-ai-line",
+                    "settings-pause-ai",
+                    Action::PauseAi,
+                )],
+            ));
+        }
         About => {
             for group in &mut visible {
                 group
@@ -3347,6 +3397,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [
         onboarding.title,
         onboarding.zotero,
+        onboarding.zotero_web,
+        onboarding.zotero_web_line,
         onboarding.file,
         onboarding.sample,
         onboarding.create,
@@ -3367,7 +3419,9 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-licence-no-text",
         "settings-copy-key",
         "settings-resume-ai",
+        "app-tray-help",
         "settings-pause-paste",
+        "app-tray-help",
         "settings-resume-paste",
         "settings-tool-installed",
         "settings-app-remembered-format",
@@ -3557,16 +3611,7 @@ mod tests {
     fn only_systems_that_cannot_record_the_shortcut_say_why_it_is_refused() {
         let shortcut = |platform| {
             let declaration = compile(platform, Language::English).unwrap();
-            let row = rows(&declaration)
-                .find(|row| {
-                    row.id
-                        == if matches!(platform, Platform::MacOS) {
-                            RowId::GeneralShortcut
-                        } else {
-                            RowId::Shortcut
-                        }
-                })
-                .unwrap();
+            let row = rows(&declaration).find(|row| row.id == RowId::GeneralShortcut).unwrap();
             assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
             let Control::Shortcut {
                 recordable,
@@ -3715,30 +3760,24 @@ mod tests {
                     .filter(|page| page.parent.is_none())
                     .map(|page| page.id)
                     .collect::<Vec<_>>(),
-                if matches!(platform, Platform::MacOS) {
-                    [
-                        PageId::General,
-                        PageId::Libraries,
-                        PageId::Citing,
-                        PageId::Shortcuts,
-                        PageId::Ai,
-                        PageId::About,
-                    ]
-                    .as_slice()
-                } else {
-                    &PageId::ALL[..9]
-                }
+                [
+                    PageId::General,
+                    PageId::Libraries,
+                    PageId::Citing,
+                    PageId::Shortcuts,
+                    PageId::Ai,
+                    PageId::About,
+                ]
             );
             let row_ids: Vec<_> = rows(&declaration).map(|row| row.id).collect();
-            if matches!(platform, Platform::MacOS) {
-                assert_eq!(
+            {
+                // Word (where the system has it) and Editors open from Citing.
+                assert!(
                     declaration
                         .pages
                         .iter()
-                        .find(|page| page.id == PageId::Word)
-                        .unwrap()
-                        .parent,
-                    Some(PageId::Citing)
+                        .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
+                        .all(|page| page.parent == Some(PageId::Citing))
                 );
                 assert_eq!(
                     rows(&declaration)
@@ -3773,12 +3812,7 @@ mod tests {
                 .filter(|&command| crate::keys::rebindable(command, system))
                 .collect::<HashSet<_>>();
             assert_eq!(picker_keys, rebindable, "{platform:?}");
-            let picker = if matches!(platform, Platform::MacOS) {
-                PageId::Citing
-            } else {
-                PageId::Picker
-            };
-            assert_eq!(declaration.search("greater-than")[0].page, picker);
+            assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
             let welcome = &declaration.onboarding;
             assert_eq!(welcome.library.id, RowId::Library);
             assert_eq!(welcome.shortcut.id, RowId::Shortcut);
@@ -3925,6 +3959,8 @@ mod tests {
             IbisWindow,
             RecentCitations,
             Library,
+            ReviewAiAdditions,
+            AiAccess,
             Settings,
             Help,
             Quit,

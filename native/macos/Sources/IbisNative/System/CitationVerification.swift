@@ -31,6 +31,17 @@ final class CitationVerification: ObservableObject {
 
     func fix(_ index: Int) { fixed.insert(index) }
 
+    private var corrections: Set<CitationCorrection> {
+        guard let review else { return [] }
+        return Set(fixed.flatMap { review.rows[$0].fix })
+    }
+
+    var copyTitle: String {
+        let count = corrections.count
+        return count == 0 ? PickerWords.text(.verifyCopyOriginal)
+            : PickerWords.text(.verifyCopyCorrected, count.formatted(.number.locale(PickerWords.locale)))
+    }
+
     func add(_ identifier: String) {
         guard let library = review?.library, !adding else { return }
         adding = true
@@ -45,8 +56,7 @@ final class CitationVerification: ObservableObject {
     }
 
     func copy() -> Bool {
-        guard let review else { return false }
-        let corrections = fixed.flatMap { review.rows[$0].fix }
+        guard review != nil else { return false }
         let copied = Self.corrected(text, using: corrections).map { corrected in
             withUtf8(corrected) { ibis_native_copy_text($0) }
         } ?? false
@@ -55,10 +65,10 @@ final class CitationVerification: ObservableObject {
     }
 
     /// The engine uses UTF-8 spans. Apply them from the end so earlier spans stay valid.
-    static func corrected(_ text: String, using corrections: [CitationCorrection]) -> String? {
+    static func corrected(_ text: String, using corrections: Set<CitationCorrection>) -> String? {
         var bytes = Array(text.utf8)
         var limit = bytes.count
-        for edit in Set(corrections).sorted(by: { $0.start > $1.start }) {
+        for edit in corrections.sorted(by: { $0.start > $1.start }) {
             guard edit.start <= edit.end, edit.end <= limit else { return nil }
             bytes.replaceSubrange(Int(edit.start)..<Int(edit.end), with: edit.text.utf8)
             limit = Int(edit.start)
@@ -102,7 +112,7 @@ struct CitationVerificationView: View {
                 if !review.rows.isEmpty {
                     HStack {
                         Spacer()
-                        Button(PickerWords.text(copied ? .verifyCopied : .verifyCopyCorrected)) {
+                        Button(copied ? PickerWords.text(.verifyCopied) : model.copyTitle) {
                             copied = model.copy()
                         }
                         .buttonStyle(.borderedProminent)

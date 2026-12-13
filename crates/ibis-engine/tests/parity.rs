@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ibis_core::contract::Language;
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::destination::System;
 use ibis_engine::keys;
 use ibis_engine::settings::declaration::{self, Platform};
@@ -96,6 +97,12 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                // WinUI copies Windows App SDK assets into its build output.
+                if dir.ends_with("native/windows/IbisPicker")
+                    && matches!(entry.file_name().to_str(), Some("obj" | "bin"))
+                {
+                    continue;
+                }
                 walk(&path, out);
             } else if path.extension().is_some_and(|ext| {
                 ["swift", "cs", "rs", "xaml", "mjs", "js", "html", "py"].contains(&&*ext.to_string_lossy())
@@ -142,6 +149,8 @@ fn named_non_copy(path: &str, text: &str) -> bool {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
+        "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
         "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
         _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
             Some("App/ReviewState.swift") => &[
@@ -271,51 +280,41 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
 /// command the engine offers is never a button that does nothing.
 const NOT_BUILT: &str = "// Not built on this system yet: fixtures/parity-gaps.txt lists each.";
 
-/// The commands named in the arm under `NOT_BUILT` in one app file, up to the
-/// arm's end (`=> false` in a C# switch, `=> {}` in a Rust match).
-fn not_built(file: &str, arm_end: &str) -> Vec<String> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = std::fs::read_to_string(root.join(file)).unwrap();
-    let start = source
-        .find(NOT_BUILT)
-        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it can’t run"));
-    let arm = &source[start + NOT_BUILT.len()..];
-    let arm = &arm[..arm
-        .find(arm_end)
-        .unwrap_or_else(|| panic!("{file}: the arm under `{NOT_BUILT}` has no `{arm_end}`"))];
-    let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
-    word.captures_iter(arm)
-        .map(|capture| capture[1].to_owned())
-        .filter(|word| word != "PickerActionId")
-        .collect()
+#[test]
+fn windows_runs_every_available_picker_command() {
+    // The last Windows gap closed. Check the runners directly instead of requiring
+    // an empty "not built" arm. Row menus and notices have their own controls.
+    let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+    let cases = regex::Regex::new(r"case PickerActionId\.([A-Za-z]+)\b").unwrap();
+    let runners: BTreeSet<_> = cases.captures_iter(source).map(|case| case[1].to_owned()).collect();
+    for command in keys::COMMANDS {
+        if keys::available(command, System::Windows)
+            && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
+        {
+            assert!(
+                runners.contains(&format!("{command:?}")),
+                "Windows needs a runner for {command:?}"
+            );
+        }
+    }
 }
 
 #[test]
-fn no_app_offers_a_command_it_does_not_run() {
-    let shells = [
-        (
-            System::Windows,
-            "native/windows/IbisPicker/PickerWindow.Commands.cs",
-            "=> false",
-        ),
-        (System::Linux, "native/linux/src/main.rs", "=> {}"),
-    ];
-    for (system, file, arm_end) in shells {
-        let names = not_built(file, arm_end);
+fn gnome_does_not_offer_a_command_it_cannot_run() {
+    let source = include_str!("../../../native/linux/src/main.rs");
+    let (_, rest) = source.split_once(NOT_BUILT).expect("GNOME names its missing commands");
+    let (arm, _) = rest.split_once("=> {}").expect("GNOME has one empty match arm");
+    let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
+    assert!(word.is_match(arm));
+    for capture in word.captures_iter(arm) {
+        let name = &capture[1];
+        let command = keys::COMMANDS
+            .into_iter()
+            .find(|command| format!("{command:?}") == name)
+            .unwrap_or_else(|| panic!("GNOME: {name} is not a picker command with a key"));
         assert!(
-            !names.is_empty(),
-            "{file}: the arm under `{NOT_BUILT}` names no command"
+            !keys::available(command, System::Linux),
+            "GNOME needs a runner for {name}"
         );
-        for word in names {
-            let command = keys::COMMANDS
-                .into_iter()
-                .find(|command| format!("{command:?}") == word)
-                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` isn’t a picker command with a key"));
-            assert!(
-                !keys::available(command, system),
-                "{file} cannot run {word}, but the engine offers it there. Build it, or keep it off \
-                 {system:?} in keys::available and list it in fixtures/parity-gaps.txt"
-            );
-        }
     }
 }

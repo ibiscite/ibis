@@ -109,8 +109,18 @@ pub fn serve<R: BufRead, W: Write + Send>(engine: Engine, reader: R, writer: W) 
     serve_refreshing(engine, reader, writer, || None)
 }
 
-pub(crate) fn serve_reading(engine: Engine, reader: impl BufRead, writer: impl Write + Send) -> Result<(), FrameError> {
+pub(crate) fn serve_reading(
+    engine: Engine,
+    reader: impl BufRead,
+    mut writer: impl Write + Send,
+) -> Result<(), FrameError> {
     let (target, changes) = Target::open(engine, None, &[])?;
+    // A read-only stream has one immutable selection. Subscribe before
+    // announcing it, so a file change cannot slip through during startup.
+    protocol::write_frame(
+        &mut writer,
+        &library_changed(json!({"revision":1, "condition":"ready"})),
+    )?;
     run_with_changes(target, Some(changes), reader, writer, &mut || None, Access::Reading)
 }
 
@@ -144,11 +154,22 @@ fn forward<'scope>(
     scope: &'scope thread::Scope<'scope, '_>,
     changes: LibrarySubscription,
     output: mpsc::SyncSender<Value>,
+    access: Access,
 ) -> (LibrarySubscriptionClose, thread::ScopedJoinHandle<'scope, ()>) {
     let close = changes.close_handle();
     let forwarding = scope.spawn(move || {
+        // Reading streams start at the opening's revision and never switch
+        // selections. Public RPC retains its existing invalidation message.
+        let mut revision = 1_u64;
         while changes.recv().is_ok() {
-            if output.send(library_changed()).is_err() {
+            let params = match access {
+                Access::Reading => {
+                    revision += 1;
+                    json!({"revision": revision})
+                }
+                Access::Public => json!({}),
+            };
+            if output.send(library_changed(params)).is_err() {
                 break;
             }
         }
@@ -156,8 +177,8 @@ fn forward<'scope>(
     (close, forwarding)
 }
 
-fn library_changed() -> Value {
-    json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":{}})
+pub(crate) fn library_changed(params: Value) -> Value {
+    json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":params})
 }
 
 fn run_with_changes<R: BufRead, W: Write + Send>(
@@ -180,7 +201,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
         let mut listening = None;
         let mut forwarding = vec![];
         if let Some(changes) = changes {
-            let (close, thread) = forward(scope, changes, output.clone());
+            let (close, thread) = forward(scope, changes, output.clone(), access);
             listening = Some(close);
             forwarding.push(thread);
         }
@@ -275,10 +296,10 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                             let (next, changes) = Target::open(engine, problem, &opened)?;
                             retired.push(std::mem::replace(&mut target, next));
                             // Closing the old subscription ends its forwarder.
-                            let (close, thread) = forward(scope, changes, output.clone());
+                            let (close, thread) = forward(scope, changes, output.clone(), access);
                             listening = Some(close);
                             forwarding.push(thread);
-                            output.send(library_changed()).map_err(|_| FrameError::Io)?;
+                            output.send(library_changed(json!({}))).map_err(|_| FrameError::Io)?;
                         }
                         if request.id.as_ref().is_some_and(|id| active.contains_key(id)) {
                             Some(rpc::invalid_request(None))

@@ -136,6 +136,8 @@ enum PickerWord {
     case openLibraryFile
     case openSource
     case openSystemSettings
+    case orderKept
+    case orderStyle
     case ownLibrary
     case packNumbered
     case page
@@ -186,6 +188,7 @@ enum PickerWord {
     case recordShortcut
     case references
     case reload
+    case reloading
     case rememberedFormat
     case remove
     case removeFilter
@@ -268,6 +271,7 @@ enum PickerWord {
     case verifyCitations
     case verifyCopied
     case verifyCopyCorrected
+    case verifyCopyOriginal
     case verifyFix
     case verifyFixed
     case versionCopied
@@ -305,6 +309,7 @@ enum PickerWord {
     case aiAppsDescription
     case aiAppsGroup
     case aiAppsWords
+    case appTrayHelp
     case appTrayIdea
     case appTrayProblem
     case appTraySettings
@@ -707,10 +712,13 @@ enum PickerWord {
     case settingsPauseAi
     case settingsPauseAiLine
     case settingsPausePaste
+    case settingsPermissionAiLine
     case settingsPermissionCiting
+    case settingsPermissionEditorLine
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
     case settingsPermissionOn
+    case settingsPermissionOnlineLine
     case settingsPermissionReview
     case settingsPermissionScreenOpen
     case settingsPermissionWords
@@ -790,7 +798,6 @@ enum PickerWord {
     case settingsSearchIconMagnifier
     case settingsSearchIconNone
     case settingsSearchIconWords
-    case settingsSettingsFiles
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
@@ -801,7 +808,6 @@ enum PickerWord {
     case settingsTipsWords
     case settingsToolInstalled
     case settingsToolPathInstalled
-    case settingsTroubleshooting
     case settingsUnpaywallEmail
     case settingsUnpaywallEmailLine
     case settingsUnpaywallEmailPlaceholder
@@ -924,6 +930,11 @@ enum PickerWord {
     case settingsZoteroProfile
     case settingsZoteroProfileDefault
     case settingsZoteroProfileLine
+    case settingsZoteroWeb
+    case settingsZoteroWebRowLine
+    case settingsZoteroWebSetUp
+    case settingsZoteroWebWelcome
+    case settingsZoteroWebWelcomeLine
     case setupOpenWithoutShortcut
     case setupSampleTitle
     case setupSamples
@@ -1130,6 +1141,8 @@ enum PickerWords {
             .openLibraryFile: "افتح \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
+            .orderKept: "يُحافَظ على ترتيبك",
+            .orderStyle: "الترتيب حسب النمط",
             .ownLibrary: "استخدم مكتبتك",
             .packNumbered: "Numbered",
             .page: "صفحة",
@@ -1180,6 +1193,7 @@ enum PickerWords {
             .recordShortcut: "اكتب اختصارًا…",
             .references: "المراجع",
             .reload: "أعد تحميل المكتبة",
+            .reloading: "يُعاد تحميل المكتبة…",
             .rememberedFormat: "محفوظ لهذا التطبيق: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "أزل من الاستشهاد",
             .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
@@ -1261,7 +1275,8 @@ enum PickerWords {
             .verifyAdded: "أُضيف",
             .verifyCitations: "تحقّق من الاستشهادات",
             .verifyCopied: "نُسخ",
-            .verifyCopyCorrected: "انسخ النص المصحّح",
+            .verifyCopyCorrected: "انسخ النص المصحّح (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "انسخ النص الأصلي",
             .verifyFix: "أصلح",
             .verifyFixed: "أُصلح",
             .versionCopied: "نُسخ الإصدار.",
@@ -1299,6 +1314,7 @@ enum PickerWords {
             .aiAppsDescription: "اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.",
             .aiAppsGroup: "التطبيقات على هذا الحاسوب",
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
@@ -1701,10 +1717,13 @@ enum PickerWords {
             .settingsPauseAi: "أوقف كل وصول الذكاء الاصطناعي مؤقتًا",
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
+            .settingsPermissionAiLine: "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
             .settingsPermissionCiting: "راجع اللصق",
+            .settingsPermissionEditorLine: "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
             .settingsPermissionOn: "مسموح",
+            .settingsPermissionOnlineLine: "يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.",
             .settingsPermissionReview: "راجع الوصول",
             .settingsPermissionScreenOpen: "افتح إعدادات تسجيل الشاشة",
             .settingsPermissionWords: "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
@@ -1784,7 +1803,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "عدسة مكبرة",
             .settingsSearchIconNone: "بلا",
             .settingsSearchIconWords: "طائر عدسة مكبرة شعار بلا ترويسة bird magnifier logo none",
-            .settingsSettingsFiles: "ملفات الإعدادات",
             .settingsShortcutLine: "يفتح Ibis من أي تطبيق.",
             .settingsShortcutWords: "لوحة المفاتيح اختصار ربط المفاتيح keyboard hotkey keybinding",
             .settingsShortcuts: "الاختصارات",
@@ -1795,7 +1813,6 @@ enum PickerWords {
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
             .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
             .settingsToolPathInstalled: "ثُبّتت أداة سطر الأوامر. افتح طرفية جديدة لاستخدامها.",
-            .settingsTroubleshooting: "استكشاف الأخطاء وإصلاحها",
             .settingsUnpaywallEmail: "البريد الإلكتروني لـ Unpaywall",
             .settingsUnpaywallEmailLine: "يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -1918,6 +1935,11 @@ enum PickerWords {
             .settingsZoteroProfile: "ملف Zotero الشخصي",
             .settingsZoteroProfileDefault: "اسأل عند الحاجة",
             .settingsZoteroProfileLine: "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "استخدم مكتبتك على zotero.org من دون تطبيق Zotero.",
+            .settingsZoteroWebSetUp: "إعداد…",
+            .settingsZoteroWebWelcome: "استخدم zotero.org…",
+            .settingsZoteroWebWelcomeLine: "مكتبة Zotero على الإنترنت، من دون تطبيق Zotero",
             .setupOpenWithoutShortcut: "افتح Ibis من شريط القوائم أو علبة النظام.",
             .setupSampleTitle: "مراجع نموذجية",
             .setupSamples: "جرّب مراجع نموذجية",
@@ -2060,6 +2082,8 @@ enum PickerWords {
             .openLibraryFile: "Open \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
+            .orderKept: "Keeping your order",
+            .orderStyle: "Sorted by style",
             .ownLibrary: "Use Your Own Library",
             .packNumbered: "Numbered",
             .page: "Page",
@@ -2110,6 +2134,7 @@ enum PickerWords {
             .recordShortcut: "Type a shortcut…",
             .references: "References",
             .reload: "Reload Library",
+            .reloading: "Reloading library…",
             .rememberedFormat: "Remembered for this app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Remove from Citation",
             .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2191,7 +2216,8 @@ enum PickerWords {
             .verifyAdded: "Added",
             .verifyCitations: "Check Citations",
             .verifyCopied: "Copied",
-            .verifyCopyCorrected: "Copy Corrected Text",
+            .verifyCopyCorrected: "Copy Corrected Text (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "Copy Original Text",
             .verifyFix: "Fix",
             .verifyFixed: "Fixed",
             .versionCopied: "Version copied.",
@@ -2229,6 +2255,7 @@ enum PickerWords {
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
@@ -2631,10 +2658,13 @@ enum PickerWords {
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
+            .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
             .settingsPermissionCiting: "Review Pasting",
+            .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
             .settingsPermissionOn: "Allowed",
+            .settingsPermissionOnlineLine: "Allows selected lookups to send an identifier or your search phrase.",
             .settingsPermissionReview: "Review Access",
             .settingsPermissionScreenOpen: "Open Screen Recording Settings",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
@@ -2714,7 +2744,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "Magnifier",
             .settingsSearchIconNone: "None",
             .settingsSearchIconWords: "bird magnifier logo none header",
-            .settingsSettingsFiles: "Settings files",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
@@ -2725,7 +2754,6 @@ enum PickerWords {
             .settingsTipsWords: "did you know hint help learn",
             .settingsToolInstalled: "Command-line tool installed.",
             .settingsToolPathInstalled: "Command-line tool installed. Open a new terminal to use it.",
-            .settingsTroubleshooting: "Troubleshooting",
             .settingsUnpaywallEmail: "Email for Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall needs an email address, sent only to Unpaywall with each check.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -2848,6 +2876,11 @@ enum PickerWords {
             .settingsZoteroProfile: "Zotero profile",
             .settingsZoteroProfileDefault: "Ask when needed",
             .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Use your library on zotero.org, without the Zotero app.",
+            .settingsZoteroWebSetUp: "Set Up…",
+            .settingsZoteroWebWelcome: "Use zotero.org…",
+            .settingsZoteroWebWelcomeLine: "Your Zotero library online, without the Zotero app",
             .setupOpenWithoutShortcut: "Open Ibis from the menu bar or tray.",
             .setupSampleTitle: "Sample references",
             .setupSamples: "Try Sample References",
@@ -2990,6 +3023,8 @@ enum PickerWords {
             .openLibraryFile: "Abrir \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
+            .orderKept: "Se conserva tu orden",
+            .orderStyle: "Orden según el estilo",
             .ownLibrary: "Usar tu propia biblioteca",
             .packNumbered: "Numbered",
             .page: "Página",
@@ -3040,6 +3075,7 @@ enum PickerWords {
             .recordShortcut: "Pulsa las teclas del atajo…",
             .references: "Referencias",
             .reload: "Volver a cargar la biblioteca",
+            .reloading: "Volviendo a cargar la biblioteca…",
             .rememberedFormat: "Formato guardado para esta app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Eliminar de la cita",
             .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
@@ -3121,7 +3157,8 @@ enum PickerWords {
             .verifyAdded: "Añadido",
             .verifyCitations: "Comprobar citas",
             .verifyCopied: "Copiado",
-            .verifyCopyCorrected: "Copiar texto corregido",
+            .verifyCopyCorrected: "Copiar texto corregido (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "Copiar texto original",
             .verifyFix: "Corregir",
             .verifyFixed: "Corregido",
             .versionCopied: "Versión copiada.",
@@ -3159,6 +3196,7 @@ enum PickerWords {
             .aiAppsDescription: "Conecta Ibis a las apps de IA de este equipo.",
             .aiAppsGroup: "Apps en este equipo",
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT apps IA conectar desconectar quitar configuración manual",
+            .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
@@ -3561,10 +3599,13 @@ enum PickerWords {
             .settingsPauseAi: "Pausar todo el acceso de las apps de IA a Ibis",
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
+            .settingsPermissionAiLine: "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
             .settingsPermissionCiting: "Revisar permisos para pegar",
+            .settingsPermissionEditorLine: "Permite a los editores locales solicitar una cita a través de Ibis.",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
             .settingsPermissionOn: "Permitido",
+            .settingsPermissionOnlineLine: "Permite enviar un identificador o las palabras que buscas cuando haces determinadas consultas.",
             .settingsPermissionReview: "Revisar acceso",
             .settingsPermissionScreenOpen: "Abrir ajustes de grabación de pantalla",
             .settingsPermissionWords: "permiso accesibilidad privacidad seguridad permitir acceso",
@@ -3644,7 +3685,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "Lupa",
             .settingsSearchIconNone: "Ninguno",
             .settingsSearchIconWords: "icono símbolo ibis lupa ninguno cabecera",
-            .settingsSettingsFiles: "Archivos de ajustes",
             .settingsShortcutLine: "Abre Ibis desde cualquier app.",
             .settingsShortcutWords: "atajo teclado teclas combinación",
             .settingsShortcuts: "Atajos",
@@ -3655,7 +3695,6 @@ enum PickerWords {
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
             .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
             .settingsToolPathInstalled: "Se ha instalado la herramienta de línea de comandos. Abre otra ventana de la terminal para usarla.",
-            .settingsTroubleshooting: "Solución de problemas",
             .settingsUnpaywallEmail: "Correo electrónico para Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall necesita una dirección de correo electrónico. Con cada consulta, Ibis solo envía esta dirección a Unpaywall.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -3778,6 +3817,11 @@ enum PickerWords {
             .settingsZoteroProfile: "Perfil de Zotero",
             .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
             .settingsZoteroProfileLine: "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Usa tu biblioteca de zotero.org sin la app de Zotero.",
+            .settingsZoteroWebSetUp: "Configurar…",
+            .settingsZoteroWebWelcome: "Usar zotero.org…",
+            .settingsZoteroWebWelcomeLine: "Tu biblioteca de Zotero en línea, sin la app de Zotero",
             .setupOpenWithoutShortcut: "Abre Ibis desde la barra de menús o la bandeja del sistema.",
             .setupSampleTitle: "Referencias de muestra",
             .setupSamples: "Probar con referencias de muestra",
@@ -3920,6 +3964,8 @@ enum PickerWords {
             .openLibraryFile: "\u{2068}{IBIS_VALUE}\u{2069}を開く",
             .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
+            .orderKept: "指定した順序を保持",
+            .orderStyle: "スタイルに従って並べ替え",
             .ownLibrary: "自分のライブラリを使う",
             .packNumbered: "Numbered",
             .page: "ページ",
@@ -3970,6 +4016,7 @@ enum PickerWords {
             .recordShortcut: "ショートカットを入力…",
             .references: "参考文献",
             .reload: "ライブラリを再読み込み",
+            .reloading: "ライブラリを再読み込み中…",
             .rememberedFormat: "このアプリ用に記憶した形式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "引用から削除",
             .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
@@ -4051,7 +4098,8 @@ enum PickerWords {
             .verifyAdded: "追加済み",
             .verifyCitations: "引用を確認",
             .verifyCopied: "コピー済み",
-            .verifyCopyCorrected: "修正したテキストをコピー",
+            .verifyCopyCorrected: "修正したテキストをコピー (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "元のテキストをコピー",
             .verifyFix: "修正",
             .verifyFixed: "修正済み",
             .versionCopied: "バージョンをコピーしました。",
@@ -4089,6 +4137,7 @@ enum PickerWords {
             .aiAppsDescription: "このコンピュータのAIアプリにIbisを接続します。",
             .aiAppsGroup: "このコンピュータ上のアプリ",
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定",
+            .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
@@ -4491,10 +4540,13 @@ enum PickerWords {
             .settingsPauseAi: "すべてのAIアクセスを一時停止",
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
+            .settingsPermissionAiLine: "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
             .settingsPermissionCiting: "ペーストの許可を確認",
+            .settingsPermissionEditorLine: "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
             .settingsPermissionOn: "許可済み",
+            .settingsPermissionOnlineLine: "指定したオンライン照会で、識別子や検索語を送信できるようにします。",
             .settingsPermissionReview: "アクセス権を確認",
             .settingsPermissionScreenOpen: "「画面収録とシステムオーディオ録音」設定を開く",
             .settingsPermissionWords: "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
@@ -4574,7 +4626,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "虫眼鏡",
             .settingsSearchIconNone: "なし",
             .settingsSearchIconWords: "鳥 虫眼鏡 ロゴ なし ヘッダー",
-            .settingsSettingsFiles: "設定ファイル",
             .settingsShortcutLine: "どのアプリからでも、このショートカットでIbisを開けます。",
             .settingsShortcutWords: "キーボード ホットキー キー割り当て",
             .settingsShortcuts: "ショートカット",
@@ -4585,7 +4636,6 @@ enum PickerWords {
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
             .settingsToolInstalled: "コマンドラインツールをインストールしました。",
             .settingsToolPathInstalled: "コマンドラインツールをインストールしました。使用するには、新しいターミナルを開いてください。",
-            .settingsTroubleshooting: "トラブルシューティング",
             .settingsUnpaywallEmail: "Unpaywall用のメールアドレス",
             .settingsUnpaywallEmailLine: "Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -4708,6 +4758,11 @@ enum PickerWords {
             .settingsZoteroProfile: "Zoteroプロファイル",
             .settingsZoteroProfileDefault: "必要なときに確認",
             .settingsZoteroProfileLine: "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Zotero アプリなしで zotero.org のライブラリを使います。",
+            .settingsZoteroWebSetUp: "設定…",
+            .settingsZoteroWebWelcome: "zotero.org を使う…",
+            .settingsZoteroWebWelcomeLine: "Zotero アプリなしで使うオンラインの Zotero ライブラリ",
             .setupOpenWithoutShortcut: "メニューバーまたはシステムトレイからIbisを開いてください。",
             .setupSampleTitle: "サンプル参考文献",
             .setupSamples: "サンプル参考文献を試す",
@@ -4850,6 +4905,8 @@ enum PickerWords {
             .openLibraryFile: "打开 \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
+            .orderKept: "保持你的顺序",
+            .orderStyle: "按样式排序",
             .ownLibrary: "使用你自己的文献库",
             .packNumbered: "Numbered",
             .page: "页",
@@ -4900,6 +4957,7 @@ enum PickerWords {
             .recordShortcut: "输入快捷键…",
             .references: "参考文献",
             .reload: "重新载入文献库",
+            .reloading: "正在重新载入文献库…",
             .rememberedFormat: "为此应用记住的格式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "从引用中移除",
             .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4981,7 +5039,8 @@ enum PickerWords {
             .verifyAdded: "已添加",
             .verifyCitations: "检查引用",
             .verifyCopied: "已拷贝",
-            .verifyCopyCorrected: "拷贝更正后的文本",
+            .verifyCopyCorrected: "拷贝更正后的文本 (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "拷贝原文",
             .verifyFix: "修复",
             .verifyFixed: "已修复",
             .versionCopied: "已拷贝版本。",
@@ -5019,6 +5078,7 @@ enum PickerWords {
             .aiAppsDescription: "将 Ibis 连接到这台电脑上的 AI 应用。",
             .aiAppsGroup: "这台电脑上的应用",
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
@@ -5421,10 +5481,13 @@ enum PickerWords {
             .settingsPauseAi: "暂停所有 AI 访问",
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
+            .settingsPermissionAiLine: "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
             .settingsPermissionCiting: "检查粘贴设置",
+            .settingsPermissionEditorLine: "允许本地编辑器通过 Ibis 请求引用。",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",
             .settingsPermissionOn: "已允许",
+            .settingsPermissionOnlineLine: "允许所选的查询发送标识符或你的搜索短语。",
             .settingsPermissionReview: "检查权限",
             .settingsPermissionScreenOpen: "打开屏幕录制设置",
             .settingsPermissionWords: "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
@@ -5504,7 +5567,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "放大镜",
             .settingsSearchIconNone: "无",
             .settingsSearchIconWords: "鸟 放大镜 标志 无 标题栏 bird magnifier logo none header",
-            .settingsSettingsFiles: "设置文件",
             .settingsShortcutLine: "从任意应用打开 Ibis。",
             .settingsShortcutWords: "键盘 热键 按键绑定 keyboard hotkey keybinding",
             .settingsShortcuts: "快捷键",
@@ -5515,7 +5577,6 @@ enum PickerWords {
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
             .settingsToolInstalled: "命令行工具已安装。",
             .settingsToolPathInstalled: "命令行工具已安装。请打开新的终端来使用它。",
-            .settingsTroubleshooting: "故障排除",
             .settingsUnpaywallEmail: "用于 Unpaywall 的电子邮件",
             .settingsUnpaywallEmailLine: "Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -5638,6 +5699,11 @@ enum PickerWords {
             .settingsZoteroProfile: "Zotero 配置文件",
             .settingsZoteroProfileDefault: "需要时询问",
             .settingsZoteroProfileLine: "选择 Zotero 关闭时 Ibis 读取的文献库。",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "无需 Zotero 应用，直接使用你在 zotero.org 上的文献库。",
+            .settingsZoteroWebSetUp: "设置…",
+            .settingsZoteroWebWelcome: "使用 zotero.org…",
+            .settingsZoteroWebWelcomeLine: "在线 Zotero 文献库，无需 Zotero 应用",
             .setupOpenWithoutShortcut: "请从菜单栏或托盘打开 Ibis。",
             .setupSampleTitle: "示例参考文献",
             .setupSamples: "试用示例参考文献",

@@ -2,7 +2,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.System;
 
@@ -21,6 +20,7 @@ public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
     private readonly Action tryPractice;
+    private readonly Action zoteroWeb;
     private readonly Action<WritingPlace[]> choosePlaces;
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
     private readonly Dictionary<OnboardingStepId, (UIElement Teach, UIElement Rows)> pages = [];
@@ -39,19 +39,18 @@ public sealed partial class WelcomeWindow : Window
     private string? landed;
     internal SettingsRows Rows { get; }
     private readonly Action<SettingsRows, SettingsChangeRequest> submit;
-    /// <summary>The recommended settings' one switch, its card, and Open at Login's switch, which it flips too.</summary>
+    /// <summary>The recommended settings' one switch and its card.</summary>
     private readonly ToggleSwitch recommended = new() { IsOn = true, OnContent = "", OffContent = "" };
     private CommunityToolkit.WinUI.Controls.SettingsCard? recommendedCard;
-    private ToggleSwitch? login;
     private bool confirming;
     private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
-    private FontIcon? zoteroCheck, fileCheck, sampleCheck;
+    private FontIcon? zoteroCheck, fileCheck, zoteroWebCheck, sampleCheck;
     private Border? zoteroPill;
     private ProgressRing? zoteroOpening;
     private bool sampling, openingZotero;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
+        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice, Action zoteroWeb)
     {
         InitializeComponent();
         found.Style = S("WelcomeFound");
@@ -59,11 +58,9 @@ public sealed partial class WelcomeWindow : Window
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
         this.submit = submit;
+        this.zoteroWeb = zoteroWeb;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
-        Title = SettingsDeclaration.Text(Words.Title);
-        SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
+        WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text(Words.Title));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMaximizable = false;
@@ -207,14 +204,14 @@ public sealed partial class WelcomeWindow : Window
                 // then what most people never need, named and left off.
                 var bundle = Words.Recommended;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recommended, SettingsDeclaration.Text(bundle.Title));
-                recommended.Toggled += (_, _) =>
+                recommended.Toggled += async (_, _) =>
                 {
                     if (confirming)
                         return;
-                    submit(Rows, new SettingsChangeRequestUseRecommended(recommended.IsOn));
-                    // Open at Login is the system's, so the app flips it with the rest.
-                    if (login is { IsEnabled: true } item)
-                        item.IsOn = recommended.IsOn;
+                    bool enabled = recommended.IsOn;
+                    submit(Rows, new SettingsChangeRequestUseRecommended(enabled));
+                    if (bundle.Rows.Any(row => row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem }))
+                        await WindowsLoginItem.UpdateAsync(enabled);
                 };
                 recommendedCard = new CommunityToolkit.WinUI.Controls.SettingsCard
                 {
@@ -224,11 +221,7 @@ public sealed partial class WelcomeWindow : Window
                 };
                 panel.Children.Add(recommendedCard);
                 foreach (var row in bundle.Rows)
-                {
-                    var shown = Rows.Add(row, panel);
-                    if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem })
-                        login = shown?.Card.Content as ToggleSwitch;
-                }
+                    Rows.Add(row, panel);
                 panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
                 {
                     Header = SettingsDeclaration.Text(bundle.ExtrasTitle),
@@ -252,7 +245,7 @@ public sealed partial class WelcomeWindow : Window
     }
 
     /// <summary>The library choices, as on the Mac: Use Zotero (when found), Open a Library File,
-    /// Start Fresh and Try Sample References, each a clickable card, the active one checked.</summary>
+    /// Use zotero.org, Start Fresh and Try Sample References, with the active choice checked.</summary>
     private void LibraryChoices(StackPanel panel)
     {
         CommunityToolkit.WinUI.Controls.SettingsCard Choice(string title, string line, string glyph, out FontIcon check, Action click, bool opens)
@@ -295,6 +288,7 @@ public sealed partial class WelcomeWindow : Window
             sampling = false;
             Rows.ChooseLibraryFile();
         }, true);
+        var online = Choice(Words.ZoteroWeb, Words.ZoteroWebLine, "\uE774", out zoteroWebCheck, zoteroWeb, true);
         var create = Choice(Words.Create, "settings-welcome-create-line", "\uE8A5", out _, () =>
         {
             if (LibraryFilePicker.SaveNew(this, "bib", SettingsDeclaration.Text(Words.Create),
@@ -309,7 +303,7 @@ public sealed partial class WelcomeWindow : Window
             sampling = true;
             ShowLibraryChoices();
         }, false);
-        foreach (var card in new[] { zoteroChoice, fileChoice, create, sample })
+        foreach (var card in new[] { zoteroChoice, fileChoice, online, create, sample })
             panel.Children.Add(card);
         panel.Children.Add(Secondary(SettingsDeclaration.Text("settings-welcome-library-footer")));
         ShowLibraryChoices();
@@ -321,7 +315,7 @@ public sealed partial class WelcomeWindow : Window
         if (zoteroChoice is null || fileChoice is null)
             return;
         var saved = Rows.Saved?.Libraries.FirstOrDefault();
-        bool zoteroSaved = saved is not null && saved.File is null;
+        bool zoteroSaved = Rows.Saved?.ZoteroSelection is not null;
         openingZotero &= Rows.ChoosingLibrary;
         zoteroChoice.Visibility = zoteroSaved || Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
         zoteroChoice.Description = SettingsDeclaration.Text(openingZotero ? Words.ZoteroOpening : Words.ZoteroFound);
@@ -331,6 +325,8 @@ public sealed partial class WelcomeWindow : Window
         bool fileSaved = saved?.File is not null && !sampling;
         fileCheck!.Visibility = fileSaved ? Visibility.Visible : Visibility.Collapsed;
         fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
+        zoteroWebCheck!.Visibility = Rows.Saved is { ZoteroWeb.Length: > 0 } && !sampling
+            ? Visibility.Visible : Visibility.Collapsed;
         sampleCheck!.Visibility = sampling ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -527,7 +523,7 @@ public sealed partial class WelcomeWindow : Window
             return;
         double scale = root.RasterizationScale;
         Layout.Measure(new global::Windows.Foundation.Size(LayoutTokens.WelcomeWidth, double.PositiveInfinity));
-        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowChrome.Height(tall: false), Layout.DesiredSize.Height);
+        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowTitleBar.DesiredSize.Height, Layout.DesiredSize.Height);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         int client = Math.Min((int)Math.Ceiling(height * scale), work.Height);
         if (!center && client <= AppWindow.ClientSize.Height)

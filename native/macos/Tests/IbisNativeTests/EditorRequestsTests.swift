@@ -51,7 +51,7 @@ final class EditorRequestsTests: XCTestCase {
         await fulfillment(of: [opened], timeout: 6)
 
         let id = try XCTUnwrap(request)
-        let picker = try await engine.open(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
+        let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
                                                            historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
                                                            resume: false, rowsFirst: nil, site: nil, summoned: true))
         XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)

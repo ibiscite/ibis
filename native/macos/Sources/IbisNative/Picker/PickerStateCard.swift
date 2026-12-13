@@ -17,6 +17,7 @@ struct PickerStateCard: View {
     var line: String?
     var primary: Action?
     var link: Action?
+    var prominent = false
     var showsKeys = false
     /// The keyboard can move to the primary action from search.
     var focus: FocusState<PickerControl?>.Binding?
@@ -44,7 +45,6 @@ struct PickerStateCard: View {
                             .pickerKeyHint(primary.key, shown: showsKeys && primary.enabled)
                     }
                     if let link {
-                        // With two actions, the second is a bordered secondary beside the default.
                         Button(link.title, action: link.perform)
                             .buttonStyle(.bordered)
                             .disabled(!link.enabled)
@@ -58,12 +58,12 @@ struct PickerStateCard: View {
         }
     }
 
-    /// The default when a secondary action stands beside it.
     @ViewBuilder private func primaryButton(_ primary: Action) -> some View {
-        if link == nil {
-            focusable(Button(primary.title, action: primary.perform).buttonStyle(.bordered), primary)
+        let button = Button(primary.title, action: primary.perform)
+        if prominent {
+            focusable(button.buttonStyle(.borderedProminent), primary)
         } else {
-            focusable(Button(primary.title, action: primary.perform).buttonStyle(.borderedProminent), primary)
+            focusable(button.buttonStyle(.bordered), primary)
         }
     }
 

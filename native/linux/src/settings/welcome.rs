@@ -342,7 +342,6 @@ impl Welcome {
                 }
                 OnboardingStepId::Library => {
                     teach.append(&dim(&text(onboarding.hello_note)));
-                    // The four choices, as on the Mac; other libraries found follow when there is room.
                     content.append(&library.choices(&window, words, onboarding).group);
                     content.append(&library.found);
                     symbol("accessories-dictionary-symbolic")

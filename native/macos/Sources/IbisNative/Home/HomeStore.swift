@@ -28,7 +28,12 @@ final class HomeStore: ObservableObject {
         didSet { if style?.id != oldValue?.id { renderShownBibliography() } }
     }
     @Published var sharing = false {
-        didSet { if !sharing { includeZenodoAttachments = false } }
+        didSet {
+            if !sharing {
+                includeZenodoAttachments = false
+                clearShareReport()
+            }
+        }
     }
     @Published var reviewing: ChangeReview?
     @Published private(set) var receipt: ChangeReceipt?
@@ -113,6 +118,7 @@ final class HomeStore: ObservableObject {
     private let lookup: (String) -> Void
     private var submittedReference: String?
     private var libraryFile: URL?
+    @Published private(set) var referenceRevision: UInt64 = 0
     private var referenceSearch: LibraryEngine?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
@@ -528,7 +534,11 @@ final class HomeStore: ObservableObject {
     }
 
     func searchReferences(_ query: String) async throws -> [LibraryReferenceMatch] {
-        if referenceSearch == nil { referenceSearch = engine.libraryReader(file: libraryFile) }
+        if referenceSearch == nil {
+            referenceSearch = engine.libraryReader(file: libraryFile) { [weak self] in
+                Task { @MainActor in self?.referenceRevision &+= 1 }
+            }
+        }
         guard let referenceSearch else { return [] }
         return try await referenceSearch.search(query, language: PickerWords.language)
     }
@@ -558,6 +568,12 @@ final class HomeStore: ObservableObject {
 
     func lookUpSubmittedReference() {
         if let text = submittedReference.take() { lookup(text) }
+    }
+
+    @Published private(set) var packSummary: String?
+
+    var needsPackPreview: Bool {
+        sharing && !busy && packSource != nil && packSummary == nil && messages[.share] == nil
     }
 
     var packSource: HomePackSource? {
@@ -630,7 +646,8 @@ final class HomeStore: ObservableObject {
                 openZenodoSettings()
                 return
             }
-            clearShareReport()
+            // Upload has its own attachment switch. Keep the local pack preview intact.
+            reports[.share] = nil
             run(.upload(numbered: numbered, pdfs: includeZenodoAttachments, referenceFiles: includeReferenceFiles,
                         source: source, style: packStyle?.id, title: nil, to: .zenodo(sandbox: nil, token: token)),
                 in: .share)
@@ -762,11 +779,12 @@ final class HomeStore: ObservableObject {
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, path: undo.path, undo: undo.token, manuscript: true)
             }
-            if case let .share(nil, folder, numbered, pdfs, files, source, style) = work,
-                      source != packSource || pdfs != includeAttachments || files != includeReferenceFiles
-                        || folder != packFolder || numbered != self.numbered || style != packStyle?.id {
-                break
-            } else if let copy = pendingCopy, report.saved == copy.url.path {
+            if case let .share(nil, folder, numbered, pdfs, files, source, style) = work {
+                guard sharing, source == packSource, pdfs == includeAttachments, files == includeReferenceFiles,
+                      folder == packFolder, numbered == self.numbered, style == packStyle?.id else { break }
+                packSummary = report.note
+            }
+            if let copy = pendingCopy, report.saved == copy.url.path {
                 pendingCopy = nil
                 reports[destination] = report
                 finishCopy(copy)
@@ -863,6 +881,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func clearShareReport() {
+        packSummary = nil
         reports[.share] = nil
         messages[.share] = nil
     }

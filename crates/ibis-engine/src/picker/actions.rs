@@ -61,10 +61,14 @@ impl ScreenInput<'_> {
         let ready = self
             .library
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
+        let searchable = ready
+            || self
+                .library
+                .is_some_and(|library| library.condition == PickerLibraryCondition::Loading);
         let search_prompt = if self.palette {
             Some(w("palette-search-actions"))
         } else {
-            (self.practice || ready).then(|| w("picker-search-label"))
+            (self.practice || searchable).then(|| w("picker-search-label"))
         };
         let format_name = self
             .format
@@ -278,7 +282,7 @@ impl ScreenInput<'_> {
             plan: plan.clone(),
         });
         let empty = if (self.has_rows || reference_list.as_ref().is_some_and(|list| list.detail.is_some()))
-            && (ready || self.practice)
+            && (searchable || self.practice)
         {
             None
         } else {
@@ -319,7 +323,7 @@ impl ScreenInput<'_> {
                     Some(ChooseLibrary),
                     None,
                 ),
-                // A large library's first read: the picker waits for it, with nothing to do yet.
+                // With no matching rows, show the source that is still opening.
                 Some(library) if library.condition == PickerLibraryCondition::Loading => (
                     E::Loading,
                     crate::catalogue::say(
@@ -353,10 +357,9 @@ impl ScreenInput<'_> {
                                 &[("name", &display_name(library))],
                             )
                         }),
-                    Some(
-                        self.library_problem_detail
-                            .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
-                    ),
+                    self.library_problem_detail
+                        .map(str::to_owned)
+                        .or_else(|| (!opens_zotero).then(|| w("picker-native-library-unreadable-hint"))),
                     Some(if opens_zotero {
                         OpenSource
                     } else if allows_files {

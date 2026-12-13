@@ -1,16 +1,9 @@
 //! Better BibTeX citation keys that Zotero's own citation key field does not
 //! hold.
 //!
-//! Better BibTeX 8 keeps its keys in Zotero's `citationKey` field, which both
-//! Zotero readers already map. Two stores remain outside that field:
-//!
-//! - `better-bibtex.sqlite` (table `citationkey`), where Better BibTeX 7 (for
-//!   Zotero 7) keeps every key. Better BibTeX 8 only migrates this file and
-//!   never serves keys from it, so it applies to Zotero 7 alone;
-//! - `better-bibtex/read-only.json`, the keys Better BibTeX gives items in
-//!   read-only group libraries, which it cannot write into Zotero.
-//!
-//! Both are read only from private copies while Zotero is closed. While Zotero
+//! Better BibTeX keeps keys in Zotero's `citationKey` field, which both
+//! readers map. For read-only groups it keeps keys in `better-bibtex/read-only.json`.
+//! Ibis reads a private copy of that file while Zotero is closed. While Zotero
 //! runs, Better BibTeX's JSON-RPC endpoint on Zotero's own loopback port gives
 //! the keys it serves for any library. Only the read-only methods
 //! `user.groups` and `item.citationkey` are called, with no proxy and no
@@ -72,34 +65,6 @@ pub struct StoredKey {
     pub library_id: i64,
     pub item_key: String,
     pub citation_key: String,
-}
-
-/// Reads the `citationkey` table of a private copy of `better-bibtex.sqlite`.
-/// Only Better BibTeX 7, for Zotero 7, serves these keys; a store without that
-/// table is an older layout Ibis does not read.
-pub fn read_store(copy: &rusqlite::Connection) -> Result<Vec<StoredKey>, BbtError> {
-    let has_table: bool = copy
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'citationkey')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|_| BbtError::Malformed)?;
-    if !has_table {
-        return Err(BbtError::Unavailable);
-    }
-    let mut statement = copy
-        .prepare("SELECT libraryID, itemKey, citationKey FROM citationkey")
-        .map_err(|_| BbtError::Malformed)?;
-    let mut rows = statement.query([]).map_err(|_| BbtError::Malformed)?;
-    let mut keys = Vec::new();
-    while let Some(row) = rows.next().map_err(|_| BbtError::Malformed)? {
-        let library_id: i64 = row.get(0).map_err(|_| BbtError::Malformed)?;
-        let item_key: String = row.get(1).map_err(|_| BbtError::Malformed)?;
-        let citation_key: Option<String> = row.get(2).map_err(|_| BbtError::Malformed)?;
-        push(&mut keys, library_id, item_key, citation_key)?;
-    }
-    Ok(keys)
 }
 
 /// Parses `better-bibtex/read-only.json`: an array of `{itemID, libraryID, itemKey,
@@ -195,15 +160,7 @@ impl LiveBbt {
 
     /// Every library Better BibTeX knows (`user.groups`).
     pub fn libraries(&self) -> Result<Vec<BbtLibrary>, BbtError> {
-        // Zotero answers 404 without Better BibTeX: no library has its keys.
-        // An older Better BibTeX without this method holds group keys that
-        // cannot be placed, so that is not "no keys".
-        let result = self.call_until(
-            "user.groups",
-            json!([false]),
-            Instant::now() + DEADLINE,
-            BbtError::Malformed,
-        )?;
+        let result = self.call_until("user.groups", json!([false]), Instant::now() + DEADLINE)?;
         let list = result.as_array().ok_or(BbtError::Malformed)?;
         list.iter()
             .map(|library| {
@@ -221,7 +178,7 @@ impl LiveBbt {
 
     /// The keys Better BibTeX serves for `item_keys` (`item.citationkey`), by
     /// item key. `None` is the personal library. Pass only items whose own
-    /// Zotero key is empty: Better BibTeX 8 serves that key for every other
+    /// Zotero key is empty: Better BibTeX serves that key for every other
     /// item. Items without a key are left out; malformed item keys are never
     /// sent.
     pub fn keys(&self, library_id: Option<i64>, item_keys: &[&str]) -> Result<BTreeMap<String, String>, BbtError> {
@@ -242,7 +199,7 @@ impl LiveBbt {
                     None => (*key).to_owned(),
                 })
                 .collect();
-            let result = self.call_until("item.citationkey", json!([names]), until, BbtError::Unavailable)?;
+            let result = self.call_until("item.citationkey", json!([names]), until)?;
             let map = result.as_object().ok_or(BbtError::Malformed)?;
             for (name, key) in batch.iter().zip(&names) {
                 match map.get(key) {
@@ -283,13 +240,8 @@ impl LiveBbt {
             None => json!([citekeys, translator]),
         };
         let until = Instant::now() + KEYS_DEADLINE;
-        match self.call_until("item.export", params, until, BbtError::Unavailable)? {
+        match self.call_until("item.export", params, until)? {
             Value::String(text) => Ok(text),
-            // Better BibTeX before 6 answered [status, content type, text].
-            Value::Array(mut parts) if parts.len() == 3 && parts[0] == 200 => match parts.pop() {
-                Some(Value::String(text)) => Ok(text),
-                _ => Err(BbtError::Malformed),
-            },
             _ => Err(BbtError::Malformed),
         }
     }
@@ -348,8 +300,7 @@ impl LiveBbt {
         })?)
     }
 
-    /// `missing` is the error for a Better BibTeX that lacks `method`.
-    fn call_until(&self, method: &str, params: Value, until: Instant, missing: BbtError) -> Result<Value, BbtError> {
+    fn call_until(&self, method: &str, params: Value, until: Instant) -> Result<Value, BbtError> {
         let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
         let request = format!(
             "POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\
@@ -368,13 +319,8 @@ impl LiveBbt {
             _ => return Err(BbtError::Malformed),
         }
         let mut answer: Value = serde_json::from_slice(&response.body).map_err(|_| BbtError::Malformed)?;
-        if let Some(error) = answer.get("error") {
-            // An older Better BibTeX without this method.
-            return Err(if error.get("code").and_then(Value::as_i64) == Some(-32601) {
-                missing
-            } else {
-                BbtError::Malformed
-            });
+        if answer.get("error").is_some() {
+            return Err(BbtError::Malformed);
         }
         answer.get_mut("result").map(Value::take).ok_or(BbtError::Malformed)
     }

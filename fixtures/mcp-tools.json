@@ -681,6 +681,10 @@
                   "type": "string"
                 },
                 {
+                  "const": "zotero-update-needed",
+                  "type": "string"
+                },
+                {
                   "const": "zotero-profile-needed",
                   "type": "string"
                 },
@@ -1715,10 +1719,6 @@
                 {
                   "const": "value",
                   "type": "string"
-                },
-                {
-                  "const": "keys-not-moved",
-                  "type": "string"
                 }
               ]
             },
@@ -2493,6 +2493,10 @@
                 },
                 {
                   "const": "zotero-sharing-off",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-update-needed",
                   "type": "string"
                 },
                 {

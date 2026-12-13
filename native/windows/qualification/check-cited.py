@@ -47,10 +47,15 @@ def seed_history(cli, environment, app, query, key):
                 raise AssertionError(f"The history fixture timed out in {method}") from None
             if not reply or reply.get("id") != turn or "result" not in reply:
                 raise AssertionError(f"The engine refused the history fixture in {method}")
-            return reply["result"]
+            result = reply["result"]
+            if method == "library/open" and result["libraries"][0]["condition"] == "loading":
+                change = replies.get(timeout=20)
+                assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                return change["params"]
+            return result
 
         try:
-            call(1, "picker/open", language="en-US", app=app)
+            call(1, "library/open", language="en-US", app=app)
             state = call(2, "picker/act", intent="type", query=query)
             if (state.get("highlight") or {}).get("key") != f"record:{key}":
                 raise AssertionError("The engine did not select the invented history reference")

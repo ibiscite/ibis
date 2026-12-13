@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Threading.Channels;
 
 namespace IbisPicker;
 
@@ -64,6 +65,9 @@ internal sealed class PickerEngine : IDisposable
     }
     private readonly Stream input;
     private readonly BufferedStream output;
+    private readonly Channel<byte[]> replies = Channel.CreateBounded<byte[]>(2);
+    private TaskCompletionSource<PickerOpenResult>? loading;
+    public Task<PickerOpenResult>? LibraryChange => loading?.Task;
     private readonly Language interfaceLanguage;
     private int nextId;
     private Language language = Language.EnUS;
@@ -84,6 +88,7 @@ internal sealed class PickerEngine : IDisposable
         process = Process.Start(start) ?? throw new IOException(SettingsDeclaration.Text("noEngine"));
         input = process.StandardInput.BaseStream;
         output = new BufferedStream(process.StandardOutput.BaseStream);
+        _ = Task.Run(ReadFramesAsync);
     }
 
     /// <summary>This run of the picker app, so the engine keeps what was cited since it started (Reference List).</summary>
@@ -95,13 +100,9 @@ internal sealed class PickerEngine : IDisposable
         ulong? editor = null, PickerPresentation? presentation = null)
     {
         this.language = language;
-        return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
+        return CallAsync(EngineMethods.LibraryOpen, new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
-
-    /// <summary>The opening again once its library is read, or still loading after a few seconds, inside the call deadline.</summary>
-    public Task<PickerOpenResult> WaitLibraryAsync(ulong revision, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerWaitLibrary, new PickerWaitLibraryRequest(revision), cancellation);
 
     public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
@@ -181,6 +182,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<FeedbackLink> FeedbackAsync(FeedbackRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.AppFeedback, request, cancellation);
 
+    public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
+        CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, interfaceLanguage, file), cancellation);
+
+    public Task<SystemReferenceChanged> ChangeReferenceAsync(SystemReferenceChange change, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SystemReferenceChange, change, cancellation);
+
+    public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerProjectUndo, new ProjectUndoRequest(interfaceLanguage, append.Project, append.Token), cancellation);
+
     public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
 
@@ -240,7 +250,7 @@ internal sealed class PickerEngine : IDisposable
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             using var abort = deadline.Token.Register(Stop);
-            using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
+            using var response = JsonDocument.Parse(await ReadReplyAsync(deadline.Token));
             if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
                 throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
             return null;
@@ -266,12 +276,12 @@ internal sealed class PickerEngine : IDisposable
             greeted = true;
             int hello = ++nextId;
             await WriteFrameAsync(Request(EngineMethods.PickerHello, hello, new PickerHelloRequest(interfaceLanguage)), deadline.Token);
-            Reply(EngineMethods.PickerHello, hello, await ReadFrameAsync(deadline.Token));
+            Reply(EngineMethods.PickerHello, hello, await ReadReplyAsync(deadline.Token));
         }
 
         int id = ++nextId;
         await WriteFrameAsync(Request(method, id, parameters), deadline.Token);
-        return Reply(method, id, await ReadFrameAsync(deadline.Token));
+        return Reply(method, id, await ReadReplyAsync(deadline.Token));
     }
 
     internal static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, int id, TParams parameters)
@@ -295,48 +305,50 @@ internal sealed class PickerEngine : IDisposable
     {
         using var response = JsonDocument.Parse(frame);
         var result = ReplyResult(response.RootElement, id);
-        bool usesOutcome = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState);
-        return (usesOutcome || typeof(TReply) == typeof(SettingsDetailResult)
-            ? ReadDiscriminated(result, method.Reply, usesOutcome)
-            : result.Deserialize(method.Reply))
+        string? tag = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
+            || typeof(TReply) == typeof(SystemActionResult) ? "outcome"
+            : typeof(TReply) == typeof(SettingsDetailResult) ? "kind"
+            : typeof(TReply) == typeof(PickerState) && result.TryGetProperty("effect", out _) ? "effect"
+            : null;
+        return (tag is null ? result.Deserialize(method.Reply) : ReadDiscriminated(result, method.Reply, tag))
             ?? throw InvalidResponse("empty-result");
     }
 
     // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
-    // keys alphabetically. Bibliography replies and the result inside a Home job use outcome.
+    // keys alphabetically, so a palette run can have action before effect.
     // Detail rows contain controls tagged with kind and nested Settings edits tagged with operation.
-    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, bool usesOutcome)
+    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, string tag)
     {
         var bytes = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(bytes))
-            WriteDiscriminated(writer, result, usesOutcome);
+            WriteDiscriminated(writer, result, tag);
         return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
     }
 
-    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, bool usesOutcome)
+    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, string tag)
     {
         if (value.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in value.EnumerateArray())
-                WriteDiscriminated(writer, item, usesOutcome);
+                WriteDiscriminated(writer, item, tag);
             writer.WriteEndArray();
         }
         else if (value.ValueKind == JsonValueKind.Object)
         {
             writer.WriteStartObject();
-            string tag = usesOutcome ? "outcome" : value.TryGetProperty("kind", out _) ? "kind" : "operation";
-            if (value.TryGetProperty(tag, out var discriminator))
+            string first = tag == "kind" && !value.TryGetProperty("kind", out _) ? "operation" : tag;
+            if (value.TryGetProperty(first, out var discriminator))
             {
-                writer.WritePropertyName(tag);
-                discriminator.WriteTo(writer);
+                writer.WritePropertyName(first);
+                WriteDiscriminated(writer, discriminator, tag);
             }
             foreach (var property in value.EnumerateObject())
             {
-                if (property.NameEquals(tag))
+                if (property.NameEquals(first))
                     continue;
                 writer.WritePropertyName(property.Name);
-                WriteDiscriminated(writer, property.Value, usesOutcome);
+                WriteDiscriminated(writer, property.Value, tag);
             }
             writer.WriteEndObject();
         }
@@ -375,6 +387,50 @@ internal sealed class PickerEngine : IDisposable
         await input.WriteAsync(header, cancellation);
         await input.WriteAsync(body, cancellation);
         await input.FlushAsync(cancellation);
+    }
+
+    // One pipe reader, including between requests. Publish the subscription before
+    // the opening reply, so even a completion in the same pipe buffer is retained.
+    private async Task ReadFramesAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                byte[] frame = await ReadFrameAsync(CancellationToken.None);
+                using var document = JsonDocument.Parse(frame);
+                var root = document.RootElement;
+                if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var method)
+                    && method.GetString() == "ibis/libraryChanged")
+                {
+                    var opened = root.GetProperty("params").Deserialize(EngineMethods.LibraryOpen.Reply)
+                        ?? throw InvalidResponse("library-change");
+                    loading?.TrySetResult(opened);
+                    continue;
+                }
+                if (root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
+                    && result.TryGetProperty("libraries", out var libraries) && result.TryGetProperty("revision", out _))
+                {
+                    loading?.TrySetCanceled();
+                    loading = libraries.GetArrayLength() > 0 && libraries[0].GetProperty("condition").GetString() == "loading"
+                        ? new TaskCompletionSource<PickerOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously)
+                        : null;
+                }
+                if (!replies.Writer.TryWrite(frame))
+                    throw InvalidResponse("unexpected-reply");
+            }
+        }
+        catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            loading?.TrySetException(new IOException(SettingsDeclaration.Text("disconnected"), error));
+            replies.Writer.TryComplete(error);
+        }
+    }
+
+    private async Task<byte[]> ReadReplyAsync(CancellationToken cancellation)
+    {
+        try { return await replies.Reader.ReadAsync(cancellation); }
+        catch (ChannelClosedException error) { throw new IOException(SettingsDeclaration.Text("disconnected"), error); }
     }
 
     private async Task<byte[]> ReadFrameAsync(CancellationToken cancellation)

@@ -70,6 +70,7 @@ reason-online-bib = Ibis no pudo modificar ese archivo BibTeX. Elige un archivo 
 reason-settings-read-timeout = Se agotó el tiempo de espera al leer los ajustes de la biblioteca en Ibis.
 reason-no-library-chosen = Aún no has elegido una biblioteca en Ibis en este equipo.
     .app = Elige una biblioteca.
+reason-zotero-update-needed = Actualiza a Zotero 10 para usar tu biblioteca en Ibis.
 reason-zotero-sharing-off = Zotero está abierto pero no comparte tu biblioteca con otras apps.
 reason-zotero-profile-needed = Zotero está cerrado e Ibis necesita saber cuál de sus perfiles leer.
     .app = Abre Zotero o elige un perfil.
@@ -182,7 +183,6 @@ cause-tex-command = usa un comando TeX que Ibis no reconoce y conserva tal como 
 cause-unknown-field = el formato no admite uno de los campos y se ha omitido
     .field = el formato no admite { $field } y se ha omitido
 cause-value = un valor no se puede leer tal como está escrito
-cause-keys-not-moved = Better BibTeX aún no ha trasladado las claves de cita a Zotero. Abre Zotero una vez para completar el traslado
     .field = { $field } no se puede leer como está escrito
 
 ## The command line’s own sentences about a refusal.
@@ -1323,6 +1323,7 @@ key-move-left = Mover a la izquierda
 key-move-right = Mover a la derecha
 key-edit-citation = Mostrar detalles de la cita
 key-go-to-citation = Ir a la cita
+picker-order-style = Orden según el estilo
 picker-order-kept = Se conserva tu orden
 picker-your-order = tu orden
 citation-details-prefix = Texto anterior a la cita
@@ -2094,7 +2095,8 @@ verify-fix = Corregir
 verify-fixed = Corregido
 verify-add = Añadir
 verify-added = Añadido
-verify-copy-corrected = Copiar texto corregido
+verify-copy-original = Copiar texto original
+verify-copy-corrected = Copiar texto corregido ({ $count })
 verify-copied = Copiado
 verify-ambiguous = Varias referencias coinciden.
 verify-year = El año no coincide
@@ -2163,6 +2165,13 @@ home-copy-hint-files = Retorno copia el paquete como un solo archivo. Pégalo en
 home-recopy = Copiar cita
 home-open-reference = Abrir referencia
 home-refresh = Actualizar
+home-pack-summary = { $references ->
+    [one] 1 referencia
+   *[other] { $references } referencias
+    } · { $attachments ->
+    [one] 1 archivo adjunto
+   *[other] { $attachments } archivos adjuntos
+    }
 home-current-draft = Borrador actual
 home-chosen-references = Referencias elegidas
 home-choose-references = Elegir en el selector
@@ -2752,7 +2761,8 @@ picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
 picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
-picker-key-next-control = Siguiente control
+picker-key-next-control = Añadir el resultado resaltado de la búsqueda o, si no lo hay, pasar al siguiente control
+picker-key-previous-control = Control anterior
 picker-key-close = Cerrar o borrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número
@@ -3485,3 +3495,10 @@ settings-zotero-web-unreachable = No se pudieron listar tus bibliotecas
 settings-zotero-web-sync = Última sincronización
 settings-zotero-web-sync-line = Ibis pregunta a zotero.org por cambios cada pocos minutos y solo descarga lo que cambió. Edita tus referencias en Zotero o en zotero.org.
 settings-zotero-web-sync-button = Sincronizar ahora
+settings-zotero-web-syncing = Sincronizando con zotero.org…
+settings-zotero-web-never = Aún no sincronizado
+settings-zotero-web-row-line = Usa tu biblioteca de zotero.org sin la app de Zotero.
+settings-zotero-web-set-up = Configurar…
+settings-zotero-web-welcome = Usar zotero.org…
+settings-zotero-web-welcome-line = Tu biblioteca de Zotero en línea, sin la app de Zotero
+choice-use-zotero-web = Usar zotero.org…

@@ -79,18 +79,18 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>Opens the Ibis window, or brings it forward, at This Document.</summary>
-    private void OpenIbisWindow(bool citedSinceOpening = false)
+    private IbisWindow? OpenIbisWindow(bool citedSinceOpening = false)
     {
         if (closing.IsCancellationRequested)
-            return;
+            return null;
         if (AppWindow.IsVisible)
             HidePopup();
         if (ibisWindow is { } open)
         {
             if (citedSinceOpening)
                 open.ShowCitedSinceOpening();
-            open.Activate();
-            return;
+            BringForward(open, true);
+            return open;
         }
         var window = new IbisWindow();
         if (citedSinceOpening)
@@ -98,6 +98,17 @@ public sealed partial class PickerWindow
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;
-        window.Activate();
+        window.DidAppendProject = RememberAppend;
+        BringForward(window, true);
+        return window;
     }
+
+    private void OpenAddReference() => OpenIbisWindow()?.AddReference(text =>
+    {
+        // Open for the saved library before asking the picker to look up the submitted text.
+        ShowPopup(forceForeground: true);
+        Enqueue(client => AppWindow.IsVisible && !opening && !Practicing
+            ? Act(client, new PickerIntentLookupText(text), libraryRevision, BeginInput())
+            : Task.CompletedTask);
+    });
 }

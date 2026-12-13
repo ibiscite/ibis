@@ -7,13 +7,12 @@
 //!
 //! Zotero's PDF worker (`getFulltext` in zotero/pdf-worker `src/pdf/index.js`)
 //! ends every page with a blank line and puts a form feed between pages, then
-//! trims the whole text. Older Zotero, through pdftotext, ended each page with
-//! a form feed. Neither is proof on its own: a trimmed empty first or last page
+//! trims the whole text. A trimmed empty first or last page
 //! moves every break. So page breaks are trusted only when they separate exactly
 //! the number of pages Zotero recorded; otherwise the text has no pages.
 
-use super::valid_key;
-use crate::zotero_local::api::{Transport, TransportError};
+use super::{api, valid_key};
+use crate::zotero_local::api::{LiveError, Transport};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
 use serde_json::Value;
@@ -63,7 +62,7 @@ impl std::fmt::Debug for Attachment {
 /// Fixed reasons only: no text, key or path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextError {
-    Transport(TransportError),
+    Live(LiveError),
     /// Zotero answered, but not as its local API does.
     Malformed,
     TooLarge,
@@ -73,8 +72,6 @@ pub enum TextError {
 /// the `indexed` pages Zotero recorded.
 pub fn pages(text: &str, indexed: Option<u32>) -> Option<Vec<&str>> {
     let indexed = usize::try_from(indexed?).ok().filter(|count| *count > 0)?;
-    // pdftotext ended the last page with a form feed too.
-    let text = text.strip_suffix('\u{c}').unwrap_or(text);
     let pages: Vec<&str> = text.split('\u{c}').collect();
     (pages.len() == indexed).then_some(pages)
 }
@@ -100,8 +97,7 @@ pub(crate) struct SearchChildren {
     pub notes: BTreeSet<String>,
     pub note_text: Vec<(String, String)>,
     pub attachments: Vec<(String, String, u64)>,
-    /// Each parent's newest reader time among its attachments (Zotero 9 and
-    /// later), in seconds since 1970.
+    /// Each parent's newest reader time among its attachments, in seconds since 1970.
     pub read: BTreeMap<String, i64>,
 }
 
@@ -163,8 +159,7 @@ fn visit_children(
     kind: ChildKind,
     cancelled: &dyn Fn() -> bool,
     mut visit: impl FnMut(&str, &Value),
-) -> Result<(), super::live::LiveError> {
-    use super::live::LiveError;
+) -> Result<(), LiveError> {
     let item_type = match kind {
         ChildKind::Pdf => "attachment",
         ChildKind::Note => "note",
@@ -180,15 +175,14 @@ fn visit_children(
         if start >= 100_000 || bytes > 32 * 1024 * 1024 || Instant::now() >= deadline {
             return Err(LiveError::Limit);
         }
-        let response = transport
-            .get(&format!(
+        let response = api::request(
+            transport,
+            library,
+            &format!(
                 "{}/items?itemType={item_type}&format=json&include=data&limit=100&start={start}",
                 prefix(library)
-            ))
-            .map_err(LiveError::Transport)?;
-        if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-            return Err(LiveError::Status(response.status));
-        }
+            ),
+        )?;
         bytes += response.body.len();
         if bytes > 32 * 1024 * 1024 {
             return Err(LiveError::Limit);
@@ -237,15 +231,15 @@ pub fn attachments(
     if !valid_key(parent) {
         return Err(TextError::Malformed);
     }
-    let response = transport
-        .get(&format!(
+    let response = api::request(
+        transport,
+        library,
+        &format!(
             "{}/items/{parent}/children?itemType=attachment&limit={MAX_ATTACHMENTS}",
             prefix(library)
-        ))
-        .map_err(TextError::Transport)?;
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-        return Err(TextError::Malformed);
-    }
+        ),
+    )
+    .map_err(TextError::Live)?;
     let rows: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| TextError::Malformed)?;
     Ok(rows
         .iter()
@@ -294,10 +288,13 @@ pub(crate) fn attachment_file(
     library: Library,
     key: &str,
 ) -> Option<std::path::PathBuf> {
-    let response = transport
-        .get(&format!("{}/items/{key}/file/view/url", prefix(library)))
-        .ok()?;
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") || response.body.len() > 8192 {
+    let response = api::request(
+        transport,
+        library,
+        &format!("{}/items/{key}/file/view/url", prefix(library)),
+    )
+    .ok()?;
+    if response.body.len() > 8192 {
         return None;
     }
     let location = std::str::from_utf8(&response.body).ok()?.trim();
@@ -309,20 +306,15 @@ pub(crate) fn attachment_file(
 }
 
 /// What Zotero indexed for the attachment `key`, or `None` when it holds no
-/// text for it. Zotero releases without this endpoint also answer 404.
+/// text for it. Zotero answers 404 for missing text.
 pub fn indexed(transport: &mut impl Transport, library: Library, key: &str) -> Result<Option<Indexed>, TextError> {
     if !valid_key(key) {
         return Err(TextError::Malformed);
     }
-    let response = transport
-        .get(&format!("{}/items/{key}/fulltext", prefix(library)))
-        .map_err(TextError::Transport)?;
-    if response.status == 404 {
-        return Ok(None);
-    }
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-        return Err(TextError::Malformed);
-    }
+    let response = match api::request(transport, library, &format!("{}/items/{key}/fulltext", prefix(library))) {
+        Err(LiveError::Status(404) | LiveError::GroupNotFound) => return Ok(None),
+        result => result.map_err(TextError::Live)?,
+    };
     let answer: Value = serde_json::from_slice(&response.body).map_err(|_| TextError::Malformed)?;
     let text = answer
         .get("content")
@@ -350,7 +342,7 @@ pub fn indexed(transport: &mut impl Transport, library: Library, key: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zotero_local::api::Response;
+    use crate::zotero_local::api::{Response, TransportError};
 
     struct Fake(Vec<(&'static str, u16, String)>);
     impl Transport for Fake {
@@ -359,7 +351,10 @@ mod tests {
             assert_eq!(path, wanted);
             Ok(Response {
                 status,
-                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                headers: vec![
+                    ("Zotero-API-Version".into(), "3".into()),
+                    ("X-Zotero-Version".into(), "10.0".into()),
+                ],
                 body: body.into_bytes(),
             })
         }

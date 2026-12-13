@@ -1,0 +1,38 @@
+# Gaps and corners a Windows or GNOME shell types off its system's scale:
+# file, kind, value, how many times. Move each onto the scale (a role from
+# DesignTokens.g.xaml or tokens.css, or the nearest step), then delete its line.
+# crates/ibis-engine/tests/design_scale.rs keeps this list exact; it may only shrink.
+native/linux/src/settings/welcome.rs gap 10 2
+native/linux/src/settings/welcome.rs gap 2 1
+native/linux/src/settings/welcome.rs gap 4 1
+native/linux/src/settings/welcome.rs gap 8 2
+native/linux/src/suggestion.rs gap 2 1
+native/windows/IbisPicker/AboutDialog.cs gap 2 2
+native/windows/IbisPicker/IbisWindow.xaml gap 6 1
+native/windows/IbisPicker/PickerWindow.Citation.cs gap 2 1
+native/windows/IbisPicker/PickerWindow.Formats.cs gap 2 1
+native/windows/IbisPicker/PickerWindow.Peek.cs gap 2 1
+native/windows/IbisPicker/PickerWindow.Peek.cs gap 6 1
+native/windows/IbisPicker/PickerWindow.xaml corner 12 1
+native/windows/IbisPicker/PickerWindow.xaml corner fraction 1
+native/windows/IbisPicker/PickerWindow.xaml gap 56 1
+native/windows/IbisPicker/PickerWindow.xaml gap 7 1
+native/windows/IbisPicker/SettingsDetails.cs gap 6 2
+native/windows/IbisPicker/SettingsRows.cs corner 2 1
+native/windows/IbisPicker/SettingsRows.cs corner 3 1
+native/windows/IbisPicker/SettingsRows.cs corner fraction 2
+native/windows/IbisPicker/SettingsRows.cs gap 2 3
+native/windows/IbisPicker/SettingsRows.cs gap 3 2
+native/windows/IbisPicker/SettingsRows.cs gap 7 1
+native/windows/IbisPicker/SettingsWindow.xaml gap 2 1
+native/windows/IbisPicker/WelcomeWindow.xaml gap 10 1
+native/windows/IbisPicker/WelcomeWindow.xaml gap 14 1
+native/windows/IbisPicker/WelcomeWindow.xaml gap 36 1
+native/windows/IbisPicker/WelcomeWindow.xaml gap 6 2
+native/windows/IbisPicker/WelcomeWindow.xaml.cs corner 12 1
+native/windows/IbisPicker/WelcomeWindow.xaml.cs corner 3 1
+native/windows/IbisPicker/WelcomeWindow.xaml.cs gap 10 2
+native/windows/IbisPicker/WelcomeWindow.xaml.cs gap 14 2
+native/windows/IbisPicker/WelcomeWindow.xaml.cs gap 18 2
+native/windows/IbisPicker/WelcomeWindow.xaml.cs gap 2 1
+native/windows/IbisPicker/WelcomeWindow.xaml.cs gap 6 5

@@ -163,7 +163,7 @@ private struct CopyReceiptView: View {
                 }
             }
         }
-        .hudCapsule()
+        .hudCapsule(darken: scheme == .dark)
         .scaleEffect(arrived || !animate || reduceMotion ? 1 : 0.96)
         .onAppear {
             if animate && !reduceMotion { withAnimation(.easeOut(duration: 0.22)) { arrived = true } }
@@ -197,10 +197,12 @@ private struct CopyReceiptView: View {
 private extension View {
     /// The HUD's one shape: glass in a capsule, as the system's own HUDs draw it. The ends
     /// are as deep as half the height, so the line starts where the curve ends.
-    func hudCapsule() -> some View {
+    func hudCapsule(darken: Bool = false) -> some View {
         padding(.horizontal, MacLayout.inset + MacLayout.tightSpacing)
             .padding(.vertical, MacLayout.spacing + MacLayout.tightSpacing)
             .fixedSize(horizontal: false, vertical: true)
+            // Keep white text legible even when the glass samples a bright wallpaper.
+            .background(Color(nsColor: .windowBackgroundColor).opacity(darken ? 0.72 : 0), in: Capsule())
             .glassEffect(.regular, in: .capsule)
             .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
     }

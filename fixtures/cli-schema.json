@@ -486,6 +486,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -1609,11 +1614,6 @@
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
                 "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
-                "type": "string"
               }
             ]
           },
@@ -2346,6 +2346,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -4260,6 +4265,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -5658,6 +5668,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -7579,6 +7594,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -11841,6 +11861,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -13315,6 +13340,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -16245,6 +16275,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -17772,6 +17807,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -19029,11 +19069,6 @@
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
                 "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
-                "type": "string"
               }
             ]
           }
@@ -20251,6 +20286,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -21378,6 +21418,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -22465,6 +22510,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -23511,6 +23561,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -24830,6 +24885,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -25909,6 +25969,11 @@
                 "type": "string"
               },
               {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-profile-needed",
                 "description": "Zotero is closed and which profile to read is not settled; name one.",
                 "type": "string"
@@ -26985,6 +27050,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -28130,6 +28200,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -29353,6 +29428,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -34604,6 +34684,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -39909,11 +39994,6 @@
               {
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
-                "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
                 "type": "string"
               }
             ]

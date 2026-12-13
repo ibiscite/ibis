@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The saved library as the engine describes it: its name and one status line.
-struct SettingsLibrarySources: View {
+struct SavedLibrarySummary: View {
     @ObservedObject var libraries: LibrarySources
 
     var body: some View {

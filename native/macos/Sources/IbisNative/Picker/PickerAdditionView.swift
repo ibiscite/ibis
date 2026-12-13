@@ -25,7 +25,8 @@ struct PickerAdditionView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(scale.tightSpacing)
                 }
-                .frame(height: MacLayout.codePreviewHeight)
+                // Leave the provenance heading and its result together below the card.
+                .frame(height: MacLayout.codePreviewHeight - 2 * MacLayout.spacing)
                 // Concentric with the card around it.
                 .background(Color(nsColor: .textBackgroundColor),
                             in: scale.innerCardShape)
@@ -37,7 +38,9 @@ struct PickerAdditionView: View {
                 HStack {
                     Spacer()
                     button(review.cancelLabel, .cancel) { store.send(.cancelLookupPreview) }
-                    button(review.saveLabel, .save, prominent: true) { store.send(.confirmLookup(confirm: review.confirm)) }
+                    button(review.saveLabel, .save, prominent: store.screen?.enterAction == .confirmAddition) {
+                        store.send(.confirmLookup(confirm: review.confirm))
+                    }
                 }
                 .padding(.top, scale.tightSpacing)
             } else {

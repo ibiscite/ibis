@@ -18,6 +18,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, chooseLibrary: @escaping (NSWindow, URL?) -> Void,
+         zoteroWeb: @escaping () -> Void,
          tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let setup = WelcomeSetup()
@@ -37,6 +38,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         window.contentViewController = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             choose: { [weak window] in if let window { chooseLibrary(window, nil) } },
+            zoteroWeb: zoteroWeb,
             create: { [weak window, setup] in
                 guard let window else { return }
                 let panel = NSSavePanel()
@@ -197,6 +199,7 @@ private struct WelcomeView: View {
     @ObservedObject private var word = WordPane.shared
     @ObservedObject private var obsidian = ObsidianPane.shared
     let choose: () -> Void
+    let zoteroWeb: () -> Void
     let create: () -> Void
     let practice: () -> Void
     let finish: () -> Void
@@ -542,6 +545,9 @@ private struct WelcomeView: View {
             let file = !setup.sample && libraries.saved?.file != nil ? libraries.saved : nil
             choice(declaration.file, icon: Image(systemName: "doc.text").imageScale(.large), selected: file != nil,
                    subtitle: file?.name ?? text("settings-welcome-file-line"), action: choose)
+            let online = !setup.sample && !(model.saved?.zoteroWeb ?? []).isEmpty
+            choice(declaration.zoteroWeb, icon: Image(systemName: "globe").imageScale(.large), selected: online,
+                   subtitle: text(declaration.zoteroWebLine), action: zoteroWeb)
             choice(declaration.create, icon: Image(systemName: "doc.badge.plus").imageScale(.large),
                    subtitle: text("settings-welcome-create-line"), action: create)
             choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large), selected: setup.sample,
@@ -677,7 +683,7 @@ private struct WelcomeView: View {
     private static let zoteroIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }
 
-    private var savedZotero: Bool { libraries.saved != nil && libraries.saved?.file == nil }
+    private var savedZotero: Bool { model.saved?.zoteroSelection != nil }
 
     /// A library choice: its icon, title and one line saying what it is,
     /// then an optional trailing note and its check or chevron.

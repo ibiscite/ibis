@@ -153,7 +153,9 @@ public sealed partial class PickerWindow
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
     {
         pendingScreenLines = screenLines;
-        targetWindow = foreground;
+        // NativePaste retains the previous capture when the picker itself is in front.
+        if (foreground != Handle)
+            targetWindow = foreground;
         // A fresh open starts at the empty height, or the full one when a draft is still waiting.
         expanded = shownState?.Citation.Any(entry => entry.Added) == true;
         Resize();
@@ -354,11 +356,51 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>Word's COM commands use the active document and selection. Foreground activation
+    /// crosses input queues, so hiding the picker alone does not mean Word is ready.</summary>
+    private async Task<bool> ReturnToWordAsync()
+    {
+        var showing = capture;
+        nint word = targetWindow;
+        if (showing?.Target is null || showing != openedFor || word == 0 || word == Handle || !AppWindow.IsVisible)
+            return false;
+
+        HidePopup(returnFocus: true);
+        // Let WinUI finish handling Return and the hide. Retry only while the invisible
+        // picker itself still has the keyboard. Never reclaim it from another window.
+        long deadline = Environment.TickCount64 + 1000;
+        bool retried = false;
+        while (true)
+        {
+            await Task.Delay(20);
+            if (closing.IsCancellationRequested || capture != showing || AppWindow.IsVisible)
+                return false;
+            nint foreground = GetForegroundWindow();
+            if (foreground == word)
+                return true;
+            if (foreground != 0 && foreground != Handle)
+                return false;
+            if (Environment.TickCount64 >= deadline)
+            {
+                // If Windows refused the handoff, never leave an invisible input owner.
+                if (foreground == Handle)
+                    ShowPopup();
+                return false;
+            }
+            if (foreground == Handle && !retried)
+            {
+                retried = true;
+                NativePaste.ReturnFocus();
+            }
+        }
+    }
+
     private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
         ClearCopyConfirmation();
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
+        pickerDialog?.Hide();
         openFlyout?.Hide();
         ClosePeek();
         EndPractice();
@@ -424,6 +466,45 @@ public sealed partial class PickerWindow
         return DefSubclassProc(hwnd, message, key, data);
     }
 
+    private void RememberAppend(ProjectAppendUndo? append)
+    {
+        if (append is not null && notificationArea is { } tray)
+            tray.ProjectAppend = append;
+    }
+
+    private async Task RefreshTrayAsync(PickerEngine client, NotificationArea tray)
+    {
+        var token = closing.Token;
+        if (await client.SystemActionAsync(new SystemActionAiAdditions(), token) is SystemActionResultAiAdditions additions)
+        {
+            var state = additions.State;
+            tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
+        }
+        tray.AiStatus = await client.SystemActionAsync(new SystemActionAiStatus(), token) as SystemActionResultAiStatus;
+        tray.AiConnected = (await client.AiSettingsAsync(null, token)).Apps.Any(app => app.Connected);
+    }
+
+    private void RunTrayChange(Func<PickerEngine, Task<string?>> change)
+    {
+        if (!EnsureEngine())
+        {
+            notificationArea?.Notify(SettingsDeclaration.Text("noEngine"));
+            return;
+        }
+        Enqueue(async client =>
+        {
+            try
+            {
+                if (await change(client) is { } message)
+                    notificationArea?.Notify(message);
+            }
+            catch (PickerRequestException refusal)
+            {
+                notificationArea?.Notify(refusal.Error.Text);
+            }
+        });
+    }
+
     private void RunNotificationCommand(NotificationArea.Command command, nint previous)
     {
         if (closing.IsCancellationRequested)
@@ -456,8 +537,32 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.IbisWindow:
                 OpenIbisWindow();
-                if (ibisWindow is { } ibis)
-                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(ibis));
+                break;
+            case NotificationArea.Command.AddReference:
+                OpenAddReference();
+                break;
+            case NotificationArea.Command.ReviewAiAdditions:
+                OpenIbisWindow()?.ReviewAiAdditions();
+                break;
+            case NotificationArea.Command.UndoProjectAppend:
+                if (notificationArea?.ProjectAppend is { } append)
+                    RunTrayChange(async client =>
+                    {
+                        var result = await client.UndoProjectAppendAsync(append, closing.Token);
+                        if (result.Undone && notificationArea?.ProjectAppend?.Token == append.Token)
+                            notificationArea.ProjectAppend = null;
+                        return result.Message;
+                    });
+                break;
+            case NotificationArea.Command.PausePaste:
+            case NotificationArea.Command.ResumePaste:
+                RunTrayChange(client => ApplySettingsChange(client, new SettingsChangeRequestSet(SettingsPreference.Paste,
+                    new PreferenceValueBoolean(command == NotificationArea.Command.ResumePaste))));
+                break;
+            case NotificationArea.Command.PauseAi:
+            case NotificationArea.Command.ResumeAi:
+                RunTrayChange(client => ApplySettingsChange(client,
+                    new SettingsChangeRequestPauseAi(command == NotificationArea.Command.PauseAi)));
                 break;
             case NotificationArea.Command.Quit:
                 Close();

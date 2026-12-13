@@ -9,9 +9,11 @@ struct PickerResultsLayout {
     let visibleRows: [ItemRef]
     let numberedRows: [ItemRef]
     private let rows: [ItemRef: CGRect]
+    private let first: ItemRef?
 
     init(order: [ItemRef], rows: [ItemRef: CGRect], contentHeight: CGFloat, viewport: CGRect, offset: CGFloat) {
         self.rows = rows
+        first = order.first
         self.viewport = viewport
         let height = viewport.height
         maximumOffset = max(0, contentHeight - height)
@@ -33,8 +35,10 @@ struct PickerResultsLayout {
 
     /// The shortest scroll that shows the entire selected row.
     func revealOffset(for item: ItemRef) -> CGFloat? {
-        guard viewport.height > 0, !visibleRows.contains(item),
-              let band = rows[item] else { return nil }
+        guard viewport.height > 0, let band = rows[item] else { return nil }
+        // When the first row and its heading fit, reveal both even if only the heading is clipped.
+        if item == first, band.maxY <= viewport.height + Self.rounding, offset > Self.rounding { return 0 }
+        guard !visibleRows.contains(item) else { return nil }
         let target = band.minY < offset ? band.minY : band.maxY - viewport.height
         return min(max(0, target), maximumOffset)
     }

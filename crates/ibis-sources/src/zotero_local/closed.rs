@@ -51,7 +51,7 @@ pub enum ClosedError {
     Changing,
     #[error("Zotero's database is damaged; open Zotero to repair it")]
     Damaged,
-    #[error("this Zotero database is too old; update Zotero or open it")]
+    #[error("Ibis requires Zotero 10")]
     TooOld,
     #[error("this Zotero database is newer than Ibis knows; update Ibis or open Zotero")]
     TooNew { table: ZoteroTable },
@@ -146,13 +146,8 @@ pub struct ClosedSnapshot {
     pub schema_version: i64,
     pub libraries: Vec<ClosedLibrary>,
     pub warnings: Vec<ClosedWarning>,
-    /// Better BibTeX keeps keys this read could not get (an unreadable or
-    /// older store, or no record of which Zotero last ran). Citation keys are
-    /// then unknown: refuse key output rather than publish "no key".
+    /// An unreadable Better BibTeX key file makes key output uncertain.
     pub better_bibtex_unknown: bool,
-    /// Better BibTeX 8 has not yet moved its old store's keys into Zotero's
-    /// own field, which it does when Zotero next runs.
-    pub better_bibtex_unmoved: bool,
     /// The personal library's owner as Zotero's local API names it: the
     /// account's user ID, or 0 when none is signed in or when the personal
     /// library holds no top-level item (the API reads it from the first one).
@@ -192,8 +187,7 @@ pub struct ClosedAttachment {
     /// Where Zotero keeps the file: `storage:NAME` in the attachment's
     /// storage folder, or the path of a linked file. Empty when unknown.
     pub path: String,
-    /// When Zotero 9 or later last showed it in its reader, in seconds since
-    /// 1970.
+    /// When Zotero last showed it in its reader, in seconds since 1970.
     pub last_read: Option<i64>,
 }
 
@@ -240,6 +234,7 @@ private_debug!(
 /// Reads through a private copy root under `cache`, held only while a read runs.
 pub struct ClosedReader {
     cache: PathBuf,
+    check_closed: fn(&Control) -> Result<(), ClosedError>,
 }
 
 /// The snapshot from a committed private copy and when it was last checked
@@ -255,6 +250,7 @@ impl ClosedReader {
     pub fn new(cache: &Path) -> Self {
         Self {
             cache: cache.to_owned(),
+            check_closed: platform::closed,
         }
     }
 
@@ -293,7 +289,12 @@ impl ClosedReader {
         let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::newest_highlight(&cache, &data, &libraries, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
+                database::newest_highlight(copy, &libraries, control)
+            })
+        })
     }
 
     /// The reader annotations on item `parent`'s attachments, from the last
@@ -309,7 +310,12 @@ impl ClosedReader {
         let cache = self.cache.clone();
         let data = data.to_owned();
         let parent = parent.to_owned();
-        control.io(move |control| private_copy::Store::annotations(&cache, &data, library, &parent, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
+                database::annotations(copy, library, &parent, control)
+            })
+        })
     }
 
     pub(crate) fn committed_profiles(
@@ -326,7 +332,11 @@ impl ClosedReader {
         control.check()?;
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::open(&cache, control)?.read(&data, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            let store = private_copy::Store::open(&cache, control)?;
+            store.read_with(&data, control, &mut || Ok(()), &mut || check_closed(control))
+        })
     }
 }
 

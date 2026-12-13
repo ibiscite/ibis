@@ -24,8 +24,8 @@ enum PickerCapturePolicyMethod: ReconnectableRPC {
 }
 
 /// Open the picker for a destination, or open it again after a reconnect.
-enum PickerOpenMethod: ReconnectableRPC {
-    static let name = "picker/open"
+enum LibraryOpenMethod: ReconnectableRPC {
+    static let name = "library/open"
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
 }
@@ -35,13 +35,6 @@ enum PickerEditorWaitMethod: ReconnectableRPC {
     static let name = "picker/editor-wait"
     typealias Parameters = PickerEditorWaitRequest
     typealias Reply = PickerEditorWaitResult
-}
-
-/// The opening again once its library is read, or still loading after a few seconds.
-enum PickerWaitLibraryMethod: ReconnectableRPC {
-    static let name = "picker/wait-library"
-    typealias Parameters = PickerWaitLibraryRequest
-    typealias Reply = PickerOpenResult
 }
 
 /// Open the practice, apart from any library.
@@ -321,9 +314,8 @@ enum HomeCancelMethod: PickerRPC {
 let pickerMethods: [any PickerRPC.Type] = [
     PickerHelloMethod.self,
     PickerCapturePolicyMethod.self,
-    PickerOpenMethod.self,
+    LibraryOpenMethod.self,
     PickerEditorWaitMethod.self,
-    PickerWaitLibraryMethod.self,
     PickerPracticeOpenMethod.self,
     PickerPracticeMethod.self,
     PickerActMethod.self,
@@ -1140,6 +1132,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
+    case zoteroUpdateNeeded = "zotero-update-needed"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"
     case zoteroNotFound = "zotero-not-found"
@@ -2574,6 +2567,7 @@ enum PickerEnterAction: String, Codable, Hashable, Sendable {
     case deliver = "deliver"
     case recovery = "recovery"
     case runPalette = "run-palette"
+    case confirmAddition = "confirm-addition"
 }
 
 struct PickerEnterPage: Codable, Hashable, Sendable {
@@ -3111,6 +3105,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
     let previewPanel: Bool
+    let revision: UInt64
     let searchIcon: SearchIcon
     let showItemType: Bool
     let state: PickerState
@@ -3132,6 +3127,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
         case previewPanel = "preview_panel"
+        case revision = "revision"
         case searchIcon = "search_icon"
         case showItemType = "show_item_type"
         case state = "state"
@@ -3653,10 +3649,6 @@ struct PickerUseOnce: Codable, Hashable, Sendable {
     let id: String?
 }
 
-struct PickerWaitLibraryRequest: Codable, Hashable, Sendable {
-    let revision: UInt64
-}
-
 struct PickerWarning: Codable, Hashable, Sendable {
     let item: UInt64?
     let text: String
@@ -4046,6 +4038,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroLibrary(group: UInt64?, include: Bool)
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetZoteroWebKey
+    case syncZoteroWeb
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -4137,6 +4130,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-library": self = .setZoteroLibrary(group: try container.decodeIfPresent(UInt64.self, forKey: .group), include: try container.decode(Bool.self, forKey: .include))
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-zotero-web-key": self = .forgetZoteroWebKey
+        case "sync-zotero-web": self = .syncZoteroWeb
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -4289,6 +4283,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(library, forKey: .library)
         case .forgetZoteroWebKey:
             try container.encode("forget-zotero-web-key", forKey: .operation)
+        case .syncZoteroWeb:
+            try container.encode("sync-zotero-web", forKey: .operation)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)
@@ -4758,6 +4754,25 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let status: String
 }
 
+struct SettingsLibrarySource: Codable, Hashable, Sendable {
+    let id: SettingsLibrarySourceId
+    let label: String
+}
+
+enum SettingsLibrarySourceId: String, Codable, Hashable, Sendable {
+    case previousZotero = "previous-zotero"
+    case zotero = "zotero"
+    case zoteroWeb = "zotero-web"
+    case file = "file"
+}
+
+struct SettingsLibrarySources: Codable, Hashable, Sendable {
+    let cancel: String
+    let hint: String
+    let sources: [SettingsLibrarySource]
+    let title: String
+}
+
 struct SettingsLicence: Codable, Hashable, Sendable {
     let expression: String
     let id: String
@@ -4978,6 +4993,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
+    let librarySources: SettingsLibrarySources?
     let licence: String
     let notice: String?
     let onlineServices: [OnlineService]
@@ -5021,6 +5037,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case keys = "keys"
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
+        case librarySources = "library_sources"
         case licence = "licence"
         case notice = "notice"
         case onlineServices = "online_services"
@@ -5189,6 +5206,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordBibliography = "key-word-bibliography"
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
+    case zoteroWeb = "zotero-web"
 }
 
 struct SettingsRowState: Codable, Hashable, Sendable {

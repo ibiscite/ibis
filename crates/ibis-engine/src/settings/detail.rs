@@ -727,28 +727,32 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .collect(),
         });
         if !chosen.is_empty() {
-            let synced = engine
-                .libraries()
-                .ok()
-                .and_then(|listed| {
-                    listed
-                        .libraries
-                        .iter()
-                        .filter(|info| info.zotero_web.is_some())
-                        .map(|info| info.updated_at_ms)
-                        .min()
-                })
-                .map(|ms| ms / 1000);
             let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
                 .help(say("settings-zotero-web-sync-line"))
-                .button(
-                    "settings-zotero-web-sync-button",
-                    Effect::Library {
-                        fix: PickerFix::ReloadLibrary,
-                        file: None,
-                    },
-                );
-            sync.timestamp = synced;
+                .button("settings-zotero-web-sync-button", change(Change::SyncZoteroWeb {}));
+            match engine.zotero_web_sync(chosen) {
+                crate::service::zotero_web::WebSync::Running => {
+                    sync = sync.value(say("settings-zotero-web-syncing"));
+                    sync.controls.clear();
+                }
+                crate::service::zotero_web::WebSync::Done { synced_at_ms, failure } => {
+                    // The time is the row's value. A separate timestamp would show it twice.
+                    let time = synced_at_ms
+                        .and_then(|ms| i64::try_from(ms).ok())
+                        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                        .map(|at| {
+                            at.to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%Y-%m-%d %H:%M")
+                                .to_string()
+                        });
+                    let problem = failure.map(|error| say(crate::library::LoadError::ZoteroWeb(error).message_id()));
+                    sync = sync.value(match (time, problem) {
+                        (Some(time), Some(problem)) => format!("{time}\n{problem}"),
+                        (Some(value), None) | (None, Some(value)) => value,
+                        (None, None) => say("settings-zotero-web-never"),
+                    });
+                }
+            }
             groups.push(Group {
                 title: None,
                 rows: vec![sync],

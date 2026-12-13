@@ -95,9 +95,14 @@ final class SystemActionsTests: XCTestCase {
         try fixture.identifyDaemon()
         let actions = MacSystemActions(engine: fixture.client(), libraryFile: { fixture.library }, open: { _ in false })
         let text = "A café uses [@vale2024lanterns].\nVale, M. (2020). Invented lanterns of North Quay."
-        let review = try await actions.verification(text)
+        let model = CitationVerification(text: text, file: fixture.library.path, actions: actions)
+        await model.load()
+        let review = try XCTUnwrap(model.review)
         XCTAssertEqual(review.rows.map(\.status), [.inLibrary, .mismatch])
-        XCTAssertEqual(CitationVerification.corrected(text, using: review.rows.flatMap(\.fix)),
+        XCTAssertEqual(model.copyTitle, PickerWords.text(.verifyCopyOriginal))
+        model.fix(1)
+        XCTAssertEqual(model.copyTitle, PickerWords.text(.verifyCopyCorrected, "1"))
+        XCTAssertEqual(CitationVerification.corrected(text, using: Set(review.rows.flatMap(\.fix))),
                        "A café uses [@vale2024lanterns].\nVale, M. (2024). Invented lanterns of North Quay.")
     }
 

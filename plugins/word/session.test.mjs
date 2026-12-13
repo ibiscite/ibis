@@ -1,42 +1,43 @@
-// The pane's picker session against a scripted engine: invented replies only.
+// The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pickerSession } from "./session.mjs";
 
-const opening = (condition, revision) => ({ state: { revision }, libraries: [{ condition }] });
+const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
 
-test("a large library's first read waits until it is read", async () => {
-  const replies = [opening("loading", 1), opening("loading", 2), opening("ready", 3)];
+test("typing continues while a single subscription carries the opening", async () => {
   const sent = [];
-  const call = async (_, { frame }) => {
-    sent.push([frame.method, frame.params]);
-    return { result: replies.shift() };
+  const change = Promise.withResolvers();
+  const rendered = Promise.withResolvers();
+  const call = async (_, { frame, libraryChanged }) => {
+    if (libraryChanged) {
+      sent.push(libraryChanged);
+      return change.promise;
+    }
+    sent.push(frame.method);
+    return { result: frame.method === "picker/act" ? { query: "vale", revision: 2 } : opening("loading", 1) };
   };
-  const state = await pickerSession(() => ({ app: "invented" }), call, "unavailable").open();
-  assert.deepEqual(state, { revision: 3 });
-  assert.deepEqual(sent, [
-    ["picker/open", { app: "invented" }],
-    ["picker/wait-library", { revision: 1 }],
-    ["picker/wait-library", { revision: 2 }],
-  ]);
+  const session = pickerSession(() => ({}), call, "unavailable");
+  session.onLibraryChange(rendered.resolve, rendered.reject);
+  assert.deepEqual(await session.open(), { revision: 1 });
+  assert.deepEqual(await session.type("vale"), { query: "vale", revision: 2 });
+  change.resolve({ method: "ibis/libraryChanged", params: opening("ready", 1, { query: "vale", revision: 3 }) });
+  assert.deepEqual(await rendered.promise, { query: "vale", revision: 3 });
+  assert.deepEqual(sent, ["library/open", 1, "picker/act"]);
 });
 
-test("a library that names its problem stops the wait", async () => {
-  const replies = [opening("loading", 1), opening("unreadable", 2)];
-  const call = async () => ({ result: replies.shift() });
-  const state = await pickerSession(() => ({}), call, "unavailable").open();
-  assert.deepEqual(state, { revision: 2 });
-  assert.equal(replies.length, 0);
-});
-
-test("a read that stalls stops holding the pane's turns", async () => {
-  let clock = 0;
-  let revision = 0;
-  const call = async (_, { frame }) => {
-    clock += 50;
-    return { result: frame.method === "picker/act" ? { acted: true } : opening("loading", ++revision) };
+test("a superseded subscription cannot redraw over the new library", async () => {
+  const first = Promise.withResolvers();
+  const shown = [];
+  const call = async (_, { frame, libraryChanged }) => {
+    if (libraryChanged) return first.promise;
+    return { result: frame.id === 1 ? opening("loading", 1) : opening("missing", 2) };
   };
-  const session = pickerSession(() => ({}), call, "unavailable", { waitFor: 200, now: () => clock });
-  assert.deepEqual(await session.open(), { revision: 5 });
-  assert.deepEqual(await session.act({ intent: "type", query: "vale" }), { acted: true });
+  const session = pickerSession(() => ({}), call, "unavailable");
+  session.onLibraryChange((state) => shown.push(state), assert.fail);
+  await session.open();
+  assert.deepEqual(await session.reopen(), { revision: 2 });
+  first.resolve({ method: "ibis/libraryChanged", params: opening("ready", 1) });
+  await new Promise(setImmediate);
+  assert.deepEqual(shown, []);
 });

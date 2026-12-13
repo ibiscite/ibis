@@ -1493,6 +1493,23 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn return_delivers_the_chosen_citation_when_the_next_search_has_no_matches() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
+    assert_eq!(empty.primary.unwrap().id, PickerActionId::LookupOnline);
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)));
+
+    let entered = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+    assert!(entered.deliver && entered.effect.is_none());
+    assert_eq!(entered.screen.preview.unwrap().text, "(Vale, 2024)");
+}
+
+#[test]
 fn text_size_actions_follow_the_saved_size() {
     use PickerActionId::{LargerText, ResetTextSize, SmallerText};
     use ibis_core::contract::settings::TextSize;
@@ -1684,6 +1701,69 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let empty = closed.state.screen.empty.unwrap();
     assert_eq!(empty.primary.unwrap().label, "Open Zotero");
     assert!(empty.detail.unwrap().contains("can’t be read while it is closed"));
+}
+
+#[test]
+fn an_older_zotero_gives_one_localized_update_message_on_open_and_refresh() {
+    use ibis_sources::zotero_local::api::{Response, Transport, TransportError};
+    use ibis_sources::zotero_source::ZoteroSource;
+
+    struct OldZotero;
+    impl Transport for OldZotero {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            assert!(path.ends_with("format=versions"));
+            Ok(Response {
+                status: 200,
+                headers: vec![("X-Zotero-Version".into(), "9.0".into())],
+                body: Vec::new(),
+            })
+        }
+    }
+
+    let Err(failure) = ZoteroSource::default().refresh(&mut OldZotero, false, &|| false) else {
+        panic!("an older server cannot supply a library")
+    };
+    let reason = failure.reason().unwrap();
+    assert_eq!(reason, ErrorReason::ZoteroUpdateNeeded);
+    let error = EngineError::because(ErrorCode::SourceUnavailable, reason);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new().unwrap();
+    let source = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
+    for language in Language::ALL {
+        let opened = open_result(
+            &dir.path().join("settings.json"),
+            Destination::App { app: None, site: None },
+            Some(&source),
+            LibraryRead::Read(Some(error)),
+            language,
+            |scope, opening| PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), language, None),
+        );
+        let [problem] = opened.status.as_slice() else {
+            panic!("one update message")
+        };
+        let empty = opened.state.screen.empty.unwrap();
+        assert_eq!(empty.title, problem.text);
+        assert!(empty.detail.is_none());
+        let health = health::SourceHealth {
+            status: health::HealthStatus::Findings,
+            findings: ["personal", "group"]
+                .map(|id| health::SourceFinding::RefreshFailed {
+                    library: ibis_core::contract::LibraryId::new(id).unwrap(),
+                    error: error.code,
+                    reason: error.reason,
+                    info: error.recovery_info(),
+                    last_successful_read_ms: 1,
+                })
+                .into(),
+        };
+        let notices = source_status(health, language);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].text, problem.text);
+        assert_eq!(
+            problem.text == "Update to Zotero 10 to use your library in Ibis.",
+            language == Language::English
+        );
+    }
 }
 
 #[test]
@@ -2230,13 +2310,12 @@ fn keep_open_is_available_in_every_picker_command_list() {
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
 
     for state in [search, palette] {
-        assert_eq!(
+        assert!(
             state
                 .screen
                 .actions
                 .iter()
-                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled),
-            true
+                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled)
         );
     }
 }
@@ -2290,6 +2369,18 @@ fn tab_adds_only_in_a_typed_search_with_a_highlight() {
     assert!(empty.screen.typed_add.is_none(), "with nothing typed, Tab moves focus");
     let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(typed.highlight.is_some());
+    let tab = typed
+        .screen
+        .keys
+        .iter()
+        .find(|key| {
+            key.keys
+                .iter()
+                .any(|chord| chord.key == "Tab" && chord.modifiers.is_empty())
+        })
+        .expect("Tab is in keyboard help");
+    assert!(tab.label.contains("search result") && tab.label.contains("next control"));
+    assert_eq!(tab.keys.len(), 1, "Shift-Tab never adds a reference");
     assert_eq!(
         typed.screen.typed_add.map(|chord| chord.key).as_deref(),
         Some(crate::keys::TYPED_ADD)
@@ -2470,6 +2561,44 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
+fn quick_look_offers_and_returns_the_highlighted_references_local_pdfs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invented.bib");
+    std::fs::write(dir.path().join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
+    std::fs::write(&path, "@book{atlas,title={Invented atlas},file={atlas.pdf}}").unwrap();
+    let engine = Engine::new().unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
+    let offered = matches!(crate::SYSTEM, System::Windows | System::Macos);
+    assert_eq!(
+        state
+            .screen
+            .actions
+            .iter()
+            .any(|action| action.id == PickerActionId::QuickLookPdf && action.enabled),
+        offered
+    );
+    assert_eq!(
+        state.screen.row_menus[0]
+            .commands
+            .iter()
+            .any(|command| command.id == PickerRowAction::QuickLookPdf),
+        offered
+    );
+    if offered {
+        let intent = PickerIntent::RowAction {
+            action: PickerRowAction::QuickLookPdf,
+            item: state.highlight.unwrap(),
+        };
+        let effect = picker.act(&engine, intent).unwrap().effect;
+        assert!(
+            matches!(effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
+        );
+    }
+}
+
+#[test]
 fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let (_dir, engine) = library(vec![
         json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns",
@@ -2489,6 +2618,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     }
     // No PDF, no Zotero, and the library is not a .bib file BibDesk opens.
     for action in [
+        PickerRowAction::QuickLookPdf,
         PickerRowAction::OpenPdfInZotero,
         PickerRowAction::RevealPdf,
         PickerRowAction::ShowInBibdesk,

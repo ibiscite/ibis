@@ -9,6 +9,7 @@ internal sealed class NotificationArea : IDisposable
     internal enum Command : uint
     {
         Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, IbisWindow,
+        AddReference, ReviewAiAdditions, UndoProjectAppend, PausePaste, ResumePaste, PauseAi, ResumeAi,
         /// <summary>The Help submenu's items count from here, in the order of <see cref="SettingsDeclaration.Help"/>.</summary>
         Help = 100,
         /// <summary>The recent citations count from here, newest first, as <see cref="RecentLabels"/> lists them.</summary>
@@ -33,6 +34,12 @@ internal sealed class NotificationArea : IDisposable
     /// <summary>The engine's words for the newer version that waits, such as "Update to Ibis 0.5.0…".</summary>
     internal string? UpdateLabel { get; set; }
     internal string? FindLibraryLabel { get; set; }
+    internal bool? PasteEnabled { get; set; }
+    internal bool AiPaused { get; set; }
+    internal bool AiConnected { get; set; }
+    internal SystemActionResultAiStatus? AiStatus { get; set; }
+    internal string? PendingAdditions { get; set; }
+    internal ProjectAppendUndo? ProjectAppend { get; set; }
     internal bool CanOpenLibrary { get; set; }
     /// <summary>The last citations, newest first, each copied again with one click.</summary>
     internal IReadOnlyList<string> RecentLabels { get; set; } = [];
@@ -121,8 +128,11 @@ internal sealed class NotificationArea : IDisposable
     {
         StatusCommand.RecentCitations => RecentLabels.Count > 0,
         StatusCommand.Update => UpdateLabel is not null,
-        StatusCommand.AddReference or StatusCommand.ReviewAiAdditions or StatusCommand.UndoProjectAppend
-            or StatusCommand.PasteAccess or StatusCommand.AiAccess => false,
+        StatusCommand.ReviewAiAdditions => PendingAdditions is not null,
+        StatusCommand.UndoProjectAppend => ProjectAppend is not null,
+        StatusCommand.PasteAccess => PasteEnabled.HasValue,
+        StatusCommand.AiAccess => AiPaused || AiConnected || AiStatus?.LastRequestMs is not null || AiStatus?.PdfIndex is not null,
+        StatusCommand.AddReference => true,
         StatusCommand.Open or StatusCommand.SearchFromScreen or StatusCommand.IbisWindow or StatusCommand.Library
             or StatusCommand.Settings or StatusCommand.Help or StatusCommand.Quit => true,
     };
@@ -147,13 +157,24 @@ internal sealed class NotificationArea : IDisposable
                 any = true;
                 separated = false;
             }
+            void Summary(string label)
+            {
+                AppendMenu(menu, 0x0001, 0, label.Replace("&", "&&")); // MF_GRAYED
+                any = true;
+                separated = false;
+            }
+            bool groupStart = false;
             foreach (StatusItem item in SettingsDeclaration.StatusMenu)
             {
-                if (item.GroupStart && any && !separated && Shows(item.Command))
+                groupStart |= item.GroupStart;
+                if (!Shows(item.Command))
+                    continue;
+                if (groupStart && any && !separated)
                 {
                     AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
                     separated = true;
                 }
+                groupStart = false;
                 switch (item.Command)
                 {
                     case StatusCommand.Open:
@@ -203,12 +224,35 @@ internal sealed class NotificationArea : IDisposable
                     case StatusCommand.Quit:
                         Item(Command.Quit, SettingsDeclaration.Text("quit"));
                         break;
-                    // Not on Windows yet: fixtures/parity-gaps.txt lists each.
                     case StatusCommand.AddReference:
+                        Item(Command.AddReference, SettingsDeclaration.Text("addReferenceMenu"));
+                        break;
                     case StatusCommand.ReviewAiAdditions:
+                        Summary(PendingAdditions!);
+                        Item(Command.ReviewAiAdditions, SettingsDeclaration.Text("reviewAdditions"));
+                        break;
                     case StatusCommand.UndoProjectAppend:
+                        Item(Command.UndoProjectAppend, ProjectAppend!.Title);
+                        break;
                     case StatusCommand.PasteAccess:
+                        if (PasteEnabled == true)
+                            Item(Command.PausePaste, SettingsDeclaration.Text("settings-pause-paste"));
+                        else
+                            Item(Command.ResumePaste, SettingsDeclaration.Text("settings-resume-paste"));
+                        break;
                     case StatusCommand.AiAccess:
+                        if (AiPaused)
+                            Item(Command.ResumeAi, SettingsDeclaration.Text("settings-resume-ai"));
+                        else if (AiConnected)
+                            Item(Command.PauseAi, SettingsDeclaration.Text("settings-pause-ai"));
+                        if (!AiPaused && AiStatus?.LastRequestMs is { } ms)
+                        {
+                            var time = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).ToLocalTime();
+                            Summary(SettingsDeclaration.Text("lastAiRequest", time.ToString("g", SettingsDeclaration.Culture)));
+                        }
+                        if (AiStatus?.PdfIndex is { } progress)
+                            foreach (string line in progress.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                                Summary(line);
                         break;
                 }
             }

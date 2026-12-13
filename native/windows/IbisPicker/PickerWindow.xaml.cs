@@ -190,18 +190,8 @@ public sealed partial class PickerWindow : Window
                 presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
-            // A large library's first read: its loading card shows, and the opening asks again until the
-            // library is read or names its problem. A newer opening takes over from this one.
-            while (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading && captured == capture)
-            {
-                if (source != libraryRevision)
-                    return;
-                ShowLoading(opened, source, input);
-                opened = await client.WaitLibraryAsync(opened.State.Revision, closing.Token);
-                if (closing.IsCancellationRequested)
-                    return;
-            }
-
+            if (source != libraryRevision)
+                return;
             state = editor is null && opened.Libraries.Length == 0
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
@@ -237,8 +227,10 @@ public sealed partial class PickerWindow : Window
             if (summoned || shownState is null)
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
-            Search.IsEnabled = ready;
-            ApplyReply(state, libraryRevision, input);
+            Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
+            ApplyReply(state, source, input);
+            if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
+                _ = ShowLibraryChange(client, change, source, opened.Revision);
             if (summoned)
                 ShowKeptReceipt();
         }
@@ -266,13 +258,30 @@ public sealed partial class PickerWindow : Window
             await ReadSetupSettings(client);
     }
 
-    /// <summary>The library still being read: its loading card, with search off until it is.</summary>
-    private void ShowLoading(PickerOpenResult opened, long source, long input)
+    // Outside the turn queue, so typing and a replacement open remain live.
+    private async Task ShowLibraryChange(PickerEngine client, Task<PickerOpenResult> change, long source, ulong revision)
     {
-        catalog = opened;
-        openedLibrary = opened.Libraries.FirstOrDefault();
-        Search.IsEnabled = false;
-        ApplyReply(opened.State, source, input);
+        try
+        {
+            var opened = await change;
+            if (closing.IsCancellationRequested || client != engine || source != libraryRevision
+                || opened.Revision != revision || catalog?.Revision != revision || Practicing)
+                return;
+            catalog = opened;
+            openedLibrary = opened.Libraries.FirstOrDefault();
+            Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
+            if ((shownState is null || opened.State.Revision > shownState.Revision) && opened.State.Query == inputQuery)
+                ApplyReply(opened.State, source, inputRevision);
+            UpdateSettingsRows();
+            if (welcomeWindow is not null || settingsWindow is not null)
+                Enqueue(current => ReadSetupSettings(current));
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException)
+        {
+            if (!closing.IsCancellationRequested && client == engine && source == libraryRevision)
+                ShowFailure();
+        }
     }
 
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
@@ -460,9 +469,9 @@ public sealed partial class PickerWindow : Window
         focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
-    /// <summary>A library screen stands alone: no library yet, a practice offer, one still loading, a missing or unreadable file.</summary>
+    /// <summary>Keep Search visible while a library is loading.</summary>
     private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
-        or PickerEmptyKind.Loading or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
+        or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
 
     /// <summary>
     /// The engine's empty state where the results go, with its own actions, as on the Mac. A search with
@@ -489,6 +498,9 @@ public sealed partial class PickerWindow : Window
         ToolTipService.SetToolTip(EmptyDetail, empty.Detail);
         EmptyDetail.Text = empty.Detail ?? "";
         EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
+        EmptyPrimary.Style = (Style)Application.Current.Resources[
+            screen?.EnterAction == PickerEnterAction.Recovery && empty.Primary is not null
+                ? "AccentButtonStyle" : "DefaultButtonStyle"];
         ShowEmptyAction(EmptyPrimary, empty.Primary ?? empty.Secondary);
         ShowEmptyAction(EmptySecondary, empty.Primary is null ? null : empty.Secondary);
         // A search's empty state is read out where it appears; a library screen's title goes to the status.
@@ -579,6 +591,9 @@ public sealed partial class PickerWindow : Window
             case PickerEffectOpen open:
                 if (!await LaunchAsync(open.Uri, open.Page))
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
+            case PickerEffectQuickLook preview:
+                await QuickLookPdfAsync(preview.Uris);
                 break;
             case PickerEffectReveal reveal:
                 if (!Reveal(reveal.Uri))
@@ -680,13 +695,17 @@ public sealed partial class PickerWindow : Window
                 {
                     editorDelivering = true;
                     uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
-                    return grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                    uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                    if (accepted != 0)
+                        RememberAppend(grant.ProjectAppend);
+                    return accepted;
                 }
                 // Word may take it as a live citation: the clipboard waits.
                 uint receipt = pasting && grant.Word is not null ? WordPane.Held : NativePaste.Write(request, grant, pasting);
                 if (receipt == 0)
                     return 0;
 
+                RememberAppend(grant.ProjectAppend);
                 // The acknowledgement resets the engine's search. Reset the field
                 // in this same UI turn so later keys belong to the new search.
                 input = BeginInput();
@@ -863,6 +882,8 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
 
+        if (!Practicing && shownState is { } shown && state.Revision < shown.Revision)
+            return;
         if (IsCurrent(source, input))
         {
             shownState = state;
@@ -1003,11 +1024,8 @@ public sealed partial class PickerWindow : Window
         if (!formatOpen)
             FormatRemember.Visibility = Visibility.Collapsed;
         if (!Practicing)
-            CopyCitation.Visibility = Show(!formatOpen && (preview is not null || PreviewPending));
-        // Recovery owns the accent only when there is no delivery button.
-        if (libraryEmpty?.Primary is not null || libraryEmpty?.Secondary is not null)
-            EmptyPrimary.Style = (Style)Application.Current.Resources[
-                CopyCitation.Visibility == Visibility.Visible ? "DefaultButtonStyle" : "AccentButtonStyle"];
+            CopyCitation.Visibility = Show(!formatOpen && screen?.EnterAction == PickerEnterAction.Deliver &&
+                (preview is not null || PreviewPending));
     }
 
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
@@ -1072,8 +1090,7 @@ public sealed partial class PickerWindow : Window
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
-        NoticeBar.IsClosable = notice is { Dismissible: true }
-            && (notice.Prompt is not null || notice.AssistantOutput is not null || notice.Kind == PickerNoticeKind.OnlineResult);
+        NoticeBar.IsClosable = notice?.Dismissible == true;
     }
 
     /// <summary>A copy's receipt, which names the paste key, stays 3 seconds.</summary>

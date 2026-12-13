@@ -198,7 +198,9 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
         .iter()
         .filter_map(|action| {
             use PickerActionId::*;
-            if action.id == Actions || (cfg!(target_os = "macos") && action.id == LookupOnline) {
+            if action.id == Actions
+                || (action.id == LookupOnline && crate::keys::available(AddReference, crate::SYSTEM))
+            {
                 return None;
             }
             if action.id == Copy && deliver.is_some_and(|deliver| deliver.label == action.label) {

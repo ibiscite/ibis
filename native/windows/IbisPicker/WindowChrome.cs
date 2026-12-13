@@ -1,25 +1,42 @@
+using Microsoft.UI;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace IbisPicker;
 
 /// <summary>
-/// Ibis windows draw their own title bar, as Windows 11 Settings, Photos and Dev Home do: Mica runs under the
-/// caption, and the window's TitleBar carries the icon, the name and, where the window has them, the back and
-/// sidebar buttons. The system keeps the caption buttons and the drag area.
+/// The three long-lived windows share a backdrop and a WinUI title bar.
+/// WinUI manages the drag region, caption insets and inactive appearance.
 /// </summary>
 internal static class WindowChrome
 {
-    /// <summary>The caption's height in epx, now inside the client area, which window sizes add on top.</summary>
-    internal static double Height(bool tall = true) => tall ? 48 : 32;
-
-    internal static void Extend(Window window, TitleBar bar, string title, bool tall = true)
+    internal static void Extend(Window window, TitleBar bar, string title, bool tall = false)
     {
+        window.Title = title;
         bar.Title = title;
+        AutomationProperties.SetName(bar, title);
+        window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
+
+        // Keep the themed solid base on Windows 10. Only uncover the backdrop once it's in place.
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && MicaController.IsSupported()
+            && window.Content is Panel root)
+        {
+            window.SystemBackdrop = new MicaBackdrop();
+            root.ClearValue(Panel.BackgroundProperty);
+        }
+
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
-        // Tall (48) where the bar holds a back or sidebar button, so the caption buttons line up with them.
-        window.AppWindow.TitleBar.PreferredHeightOption = tall ? TitleBarHeightOption.Tall : TitleBarHeightOption.Standard;
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            var caption = window.AppWindow.TitleBar;
+            caption.PreferredHeightOption = tall ? TitleBarHeightOption.Tall : TitleBarHeightOption.Standard;
+            caption.ButtonBackgroundColor = Colors.Transparent;
+            caption.ButtonInactiveBackgroundColor = Colors.Transparent;
+        }
     }
 }

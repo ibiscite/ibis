@@ -43,7 +43,9 @@ new scope. Work top down; device lanes test one Nightly, not main.
 
 After the Nightly, the rest of the layers plan, each a small PR on all three systems. Done in #2993: one test-profile switch (`IBIS_TEST_PROFILE`), one effect type for row menus and the palette, Tab-to-add decided in the core. Left: Welcome as declared pages (with the design thread), the Word placement decision in the core, library opening that never blocks (revision-tagged).
 
-Deferred work (languages, signing, website, Google Docs, PDF reader, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
+The maintainer has brought forward the headless PDF preview engine. The reader UI still waits for the Nightly finish list.
+
+Deferred work (languages, signing, website, Google Docs, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
 
 ## Pending at the wrap-up (2026-12-11)
 

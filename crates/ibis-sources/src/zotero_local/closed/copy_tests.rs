@@ -8,7 +8,7 @@ fn scratch() -> tempfile::TempDir {
 
 #[test]
 fn an_interrupted_refresh_keeps_the_previous_committed_set() {
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
@@ -31,7 +31,7 @@ fn an_interrupted_refresh_keeps_the_previous_committed_set() {
 
 #[test]
 fn cache_without_a_committed_stamp_is_never_read() {
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     let root = cache.path().join(ROOT);
@@ -63,8 +63,8 @@ fn cache_without_a_committed_stamp_is_never_read() {
 
 #[test]
 fn committed_reads_validate_the_profile_stamp_and_private_files() {
-    let source = fixture(10);
-    let other = fixture(10);
+    let source = fixture();
+    let other = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
@@ -101,7 +101,7 @@ fn committed_reads_validate_the_profile_stamp_and_private_files() {
 fn profile_choices_only_offer_the_valid_committed_copy() {
     use crate::zotero_local::discovery::{DiscoveryRoots, Platform, discover};
 
-    let source = fixture(10);
+    let source = fixture();
     let other = scratch();
     let home = scratch();
     let cache = scratch();
@@ -144,7 +144,7 @@ fn profile_choices_only_offer_the_valid_committed_copy() {
 
 #[test]
 fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
-    let source = fixture(10);
+    let source = fixture();
     for name in [FILES[0], ".lock"] {
         let cache = scratch();
         let store = Store::open(cache.path(), &control()).unwrap();
@@ -171,7 +171,7 @@ fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
 #[test]
 fn cache_files_and_stamp_are_owner_only() {
     use std::os::unix::fs::MetadataExt;
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
@@ -196,7 +196,7 @@ fn temporary_files(parent: &Path) -> usize {
 
 #[test]
 fn process_starting_during_copy_refuses_and_does_not_block_source_writes() {
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
     let mut checks = 0;
@@ -222,7 +222,7 @@ fn process_starting_during_copy_refuses_and_does_not_block_source_writes() {
 
 #[test]
 fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -254,7 +254,7 @@ fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
 #[test]
 fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
     use std::os::unix::fs::symlink;
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let alias = scratch.path().join(ROOT);
     symlink(source.path(), &alias).unwrap_or_else(|_| panic!("symlink root"));
@@ -291,7 +291,7 @@ fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
 
 #[test]
 fn oversized_sources_refuse_before_copying() {
-    let source = fixture(10);
+    let source = fixture();
     let f = OpenOptions::new()
         .write(true)
         .open(source.path().join("zotero.sqlite"))
@@ -314,7 +314,7 @@ fn oversized_sources_refuse_before_copying() {
 
 #[test]
 fn reads_committed_wal_only_rows_without_touching_source_database() {
-    let source = fixture(10);
+    let source = fixture();
     // Preserve bytes while a synthetic connection owns the WAL, then close it
     // and restore those bytes as a crash fixture; production never opens source.
     let db =
@@ -376,7 +376,7 @@ fn reads_committed_wal_only_rows_without_touching_source_database() {
 #[test]
 fn source_replacement_and_restored_mtime_changes_are_detected() {
     for replace in [true, false] {
-        let source = fixture(10);
+        let source = fixture();
         let scratch = scratch();
         let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
         let mut attempts = 0;

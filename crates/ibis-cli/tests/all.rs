@@ -28,6 +28,7 @@ mod pdf_attachments;
 mod pdf_details;
 mod pdf_folder;
 mod people;
+mod preview;
 mod project;
 mod proposals;
 mod receipts;

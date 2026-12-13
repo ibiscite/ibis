@@ -38,6 +38,13 @@ const SOURCES_FILE: &str = "Sources.csv";
 const RIS_OMISSION: &str = "Not included in RIS.";
 /// The folder the attached files go in.
 pub const PDF_FOLDER: &str = "Attachments";
+
+/// Counts from the plan, after deduplication and attachment checks.
+pub(crate) struct PackCounts {
+    pub references: usize,
+    pub attachments: usize,
+}
+
 /// The most bytes one pack holds, well within what any zip reader opens
 /// without the 64-bit extensions.
 pub const MAX_PACK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -179,8 +186,9 @@ impl Engine {
                 _ => error(ErrorCode::SourceUnavailable),
             })?
             .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        // Saving over the PDF itself leaves it as it is.
-        if std::fs::canonicalize(&destination).is_ok_and(|existing| existing == source) {
+        // Compare both in the form used for opening attachments. On Windows
+        // canonicalize alone would leave a verbatim prefix on just one side.
+        if ibis_sources::openable_file(&destination).is_some_and(|existing| existing == source) {
             return Ok(());
         }
         let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
@@ -257,6 +265,14 @@ impl Engine {
         request: &ShareRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ShareResult>, EngineError> {
+        self.share_with_counts(request, cancel).map(|(pack, _)| pack)
+    }
+
+    pub(crate) fn share_with_counts(
+        &self,
+        request: &ShareRequest,
+        cancel: &Cancellation,
+    ) -> Result<(health::Checked<ShareResult>, PackCounts), EngineError> {
         cancel.check()?;
         if request.document.is_some() != request.items.is_empty() {
             return Err(error(ErrorCode::BadInput));
@@ -472,6 +488,10 @@ impl Engine {
         if kept.is_some() {
             files.push((SOURCES_FILE.to_owned(), Content::Bytes(sources.into_bytes())));
         }
+        let counts = PackCounts {
+            references: picks.len(),
+            attachments: pdf_files.len(),
+        };
         files.extend(pdf_files);
         let place = |rendered: &[usize]| -> Vec<usize> {
             picks
@@ -518,10 +538,13 @@ impl Engine {
             }
             result.written = true;
         }
-        Ok(health::Checked {
-            source_health,
-            value: result,
-        })
+        Ok((
+            health::Checked {
+                source_health,
+                value: result,
+            },
+            counts,
+        ))
     }
 
     /// For each pick, where its PDFs are and their sizes: only files its
@@ -1530,13 +1553,17 @@ mod tests {
         engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
-        engine
-            .save_pdf_copy(&item, &directory.path().join("x1.pdf"), &Cancellation::default())
+        let source = directory.path().join("x1.pdf");
+        std::fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
-        assert_eq!(
-            std::fs::read(directory.path().join("x1.pdf")).unwrap(),
-            b"%PDF-1.7\ninvented\n"
-        );
+        let before = std::fs::metadata(&source).unwrap().modified().unwrap();
+        engine.save_pdf_copy(&item, &source, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
+        assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
     }
 

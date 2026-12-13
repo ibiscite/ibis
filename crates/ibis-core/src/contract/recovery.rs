@@ -276,7 +276,7 @@ impl EngineError {
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,
                 ErrorReason::ZoteroProfileNeeded | ErrorReason::ZoteroNotFound => R::ChooseLibrary,
-                ErrorReason::ZoteroNeedsOpening => R::OpenZotero,
+                ErrorReason::ZoteroNeedsOpening | ErrorReason::ZoteroUpdateNeeded => R::OpenZotero,
                 ErrorReason::ZoteroNoSpace => R::FreeDiskSpace,
                 ErrorReason::ZoteroReferenceNeeded => R::SearchReferences,
                 ErrorReason::ZoteroPdfMissing => R::ReviewLibrary,

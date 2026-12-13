@@ -66,15 +66,6 @@ pub struct PickerEditorWaitRequest {
     pub after: u64,
 }
 
-/// Wait briefly for the library an opening is still loading.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerWaitLibraryRequest {
-    /// The revision of the loading state the shell shows. A wait from an
-    /// earlier opening answers at once.
-    pub revision: u64,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorWaitResult {
     /// An unchanged generation is a timeout. Keep any editor already open.
@@ -85,6 +76,9 @@ pub struct PickerEditorWaitResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
+    /// Stable from library/open to its ibis/libraryChanged completion. The
+    /// picker state's own revision continues advancing as the person types.
+    pub revision: u64,
     /// The libraries this opening searches: one today, or none before one is chosen.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
@@ -121,8 +115,7 @@ pub struct PickerLibrary {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerLibraryCondition {
     Ready,
-    /// Still being read beside the picker. `picker/wait-library` answers
-    /// with the opening once it is read, or still loading after a few seconds.
+    /// Still being read. A matching snapshot stays searchable until completion.
     Loading,
     Missing,
     Unreadable,
@@ -805,6 +798,10 @@ pub struct PickerScreen {
     pub row_menus: Vec<PickerRowMenu>,
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
+    /// Return's action determines the picker's only accented button. Show the
+    /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
+    /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
+    /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
     /// The key that adds the highlighted row and clears the search, present
     /// only while it would: a typed search with a highlight, no palette and
@@ -958,6 +955,7 @@ pub enum PickerEnterAction {
     Deliver,
     Recovery,
     RunPalette,
+    ConfirmAddition,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1206,8 +1204,8 @@ pub enum PickerIntent {
         clicked: Option<ItemRef>,
         /// A Peek page delivers only while its reference carries this locator.
         page: Option<PickerEnterPage>,
-        /// Return does what the footer offers: run the highlighted command or
-        /// fix the library (a `run` effect) instead of delivering.
+        /// True for Return, which follows `PickerScreen.enter_action`. Explicit
+        /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.

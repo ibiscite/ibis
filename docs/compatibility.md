@@ -20,7 +20,7 @@ style’s language, and text in any script or direction displays as written.
 A passing build does not establish keyboard, display or accessibility
 behaviour on another desktop.
 
-The native builds target macOS 26 and 27, Windows 10 22H2 and Windows 11,
+The native builds target macOS 27, Windows 10 22H2 and Windows 11,
 and GNOME 50 on Ubuntu 26.04 LTS. Other Linux distributions with GTK 4.22,
 libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the support policy.
 
@@ -111,6 +111,14 @@ On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.
 Non-English layout coverage is incomplete. Avoid Ctrl+Alt on Windows layouts
 where it acts as AltGr.
+
+## Local Zotero libraries
+
+Ibis supports Zotero 10 only, open or closed, for personal and group libraries.
+If you have an older version, update to Zotero 10 and open your library in
+Zotero once before reloading it in Ibis. Better BibTeX is optional. Ibis
+reads Zotero’s citation key field and can use Better BibTeX keys for read-only
+groups.
 
 ## Library files
 

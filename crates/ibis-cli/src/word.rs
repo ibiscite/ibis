@@ -734,7 +734,9 @@ fn serve(
                 libraries.release_idle();
             }
         });
-        for _ in 0..4 {
+        // Each active pane may have one library change request outstanding.
+        // Keep the ordinary request workers available even when all do.
+        for _ in 0..(4 + picker::MOST) {
             scope.spawn(|| listen(&listener, &libraries, &tls));
         }
         if with_app {

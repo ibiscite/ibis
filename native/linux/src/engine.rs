@@ -11,7 +11,7 @@ use ibis_core::contract::picker::{
     PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest,
     PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek,
     PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation,
-    PickerRow, PickerScreen, PickerState, PickerWaitLibraryRequest, PickerWhyFormat, PickerWhyFormatRequest,
+    PickerRow, PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest,
     ShellError,
 };
 use ibis_core::contract::settings::{
@@ -29,7 +29,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::{self, BufReader};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc;
+use tokio::sync::mpsc as events;
 
 pub struct Process(Child);
 
@@ -44,10 +46,23 @@ impl Process {
             .stderr(Stdio::null());
         let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
+        let mut reader = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
+        let (replies, output) = mpsc::sync_channel(1);
+        let (changed, changes) = events::unbounded_channel();
+        std::thread::Builder::new().name("ibis-picker-reader".into()).spawn(move || {
+            while let Ok(Some(mut frame)) = protocol::read_response_frame(&mut reader) {
+                if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
+                    let Ok(opened) = serde_json::from_value(frame["params"].take()) else { break };
+                    if changed.send(opened).is_err() { break; }
+                } else if replies.send(frame).is_err() {
+                    break;
+                }
+            }
+        })?;
         let mut stream = Stream {
             input,
             output,
+            changes: Some(changes),
             id: 0,
             editor: None,
             zotero: None,
@@ -102,7 +117,8 @@ pub fn terminate(id: u32) {
 
 pub struct Stream {
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    output: mpsc::Receiver<Value>,
+    pub changes: Option<events::UnboundedReceiver<Box<PickerOpenResult>>>,
     id: u64,
     editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
@@ -123,8 +139,6 @@ pub enum Turn {
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
-    /// The opening again once its library is read, or still loading after a few seconds.
-    WaitLibrary(u64),
     ReadSettings,
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
@@ -144,6 +158,7 @@ pub enum Turn {
     ChooseLibrary(String),
     CreateLibrary(String),
     ChooseZotero,
+    RestoreNightly,
     Discover,
     Edit(PickerIntent),
     /// Ask whether the suggestion the opening started reading is ready.
@@ -251,9 +266,6 @@ impl Stream {
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
-            Turn::WaitLibrary(revision) => self
-                .call::<shell_methods::WaitLibrary>(&PickerWaitLibraryRequest { revision })
-                .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -314,11 +326,13 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero => {
+            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::CreateLibrary(file) => SettingsChangeRequest::CreateFile { file },
-                    _ => SettingsChangeRequest::ChooseZotero {},
+                    Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
+                    Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
+                    _ => unreachable!(),
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
                 self.open(self.editor, None, false, false, false)
@@ -486,9 +500,7 @@ impl Stream {
     }
 
     fn read_reply<T: serde::de::DeserializeOwned>(&mut self) -> io::Result<T> {
-        let reply = protocol::read_response_frame(&mut self.output)
-            .map_err(io::Error::other)?
-            .ok_or(io::ErrorKind::UnexpectedEof)?;
+        let reply = self.output.recv().map_err(|_| io::ErrorKind::UnexpectedEof)?;
         decode(reply, self.id)
     }
 
@@ -666,7 +678,7 @@ mod tests {
                 "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
                 "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
                 "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
-                "picker/open" | "picker/wait-library" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
+                "library/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),

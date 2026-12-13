@@ -5,13 +5,3 @@ gnome menu paste-access
 gnome menu undo-project-append
 gnome picker quick-look-pdf
 gnome picker verify-citations
-windows menu add-reference
-windows menu ai-access
-windows menu paste-access
-windows menu review-ai-additions
-windows menu undo-project-append
-windows picker add-reference
-windows picker quick-look-pdf
-windows picker reset-position
-windows picker share-references
-windows picker verify-citations

@@ -560,7 +560,6 @@ struct ResultRow: View {
     var showingPeek = false
     var actions = RowActions()
     @State private var hovered = false
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     // Holding Command shows the row's number in its icon column only. Keycaps beside the row's
     // buttons would take width from the title, wrap it and grow the panel; their keys stay in
@@ -641,11 +640,10 @@ struct ResultRow: View {
                     .anchor(.referenceTitle(row.id))
                     .measured("row.title \(row.id.key)")
                 if let flag = row.flag {
-                    // A small mark sized with the title; the card says what it means. Without
-                    // colour cues, the mark also says it in a word.
                     Label(flag.title, systemImage: flag.kind.symbol)
-                        .labelStyle(PickerFlagMarkStyle(named: differentiateWithoutColor))
+                        .labelStyle(.titleAndIcon)
                         .macTextStyle(.subheadline)
+                        .layoutPriority(1)
                         .anchor(.flagMark, if: ReviewState.requested != nil)
                 }
             }
@@ -834,7 +832,8 @@ private struct EmptyStateView: View {
                 if let tip = store.tipNotice { PickerTipCard(notice: tip, store: store) }
             } else {
                 PickerStateCard(symbol: symbol, title: state.title, line: state.detail,
-                                primary: state.primary.map(action), link: link, showsKeys: store.numbers,
+                                primary: state.primary.map(action), link: link,
+                                prominent: store.screen?.enterAction == .recovery, showsKeys: store.numbers,
                                 focus: state.kind == .noMatches ? focus : nil,
                                 primaryControl: state.primary.map { .noMatch($0.id) },
                                 controlSize: store.showsFooter ? nil : scale.footerControlSize)
@@ -1175,19 +1174,6 @@ extension View {
 extension Accent {
     var pickerColor: Color? {
         self == .ibis ? .ibisScarlet : nil
-    }
-}
-
-/// A flag's mark: its symbol, and its word too when colour cues are off.
-private struct PickerFlagMarkStyle: LabelStyle {
-    let named: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        if named {
-            HStack(spacing: 0) { configuration.icon; Text(verbatim: " "); configuration.title }
-        } else {
-            configuration.icon
-        }
     }
 }
 

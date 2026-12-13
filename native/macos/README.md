@@ -1,8 +1,8 @@
 # Ibis for macOS (native)
 
 The native Mac app: the picker, Settings and delivery.
-It targets macOS 26 and later with Liquid Glass. Building the app bundle uses the workspace
-Rust toolchain and Xcode 26 or later to extract App Intents metadata.
+It targets macOS 27 with Liquid Glass. Building the app bundle uses the workspace
+Rust toolchain and Xcode 27 or later to extract App Intents metadata.
 
 ```sh
 scripts/native-macos.sh install  # rebuild, replace /Applications/Ibis.app and open it
@@ -178,7 +178,7 @@ contract with `node scripts/gen.mjs --native` after changing picker methods.
 
 The [Nightly downloads](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
 for Apple silicon install the native app. The disk image contains
-Ibis.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Nightly and
+Ibis.app (`com.ibiscite.ibis.native`), for macOS 27. Nightly and
 numbered builds are the same app with the same bundle ID and settings profile;
 the channel only sets the version and the update feed. Quit any local native
 build before opening a downloaded one.

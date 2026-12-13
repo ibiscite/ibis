@@ -351,13 +351,11 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     use PickerActionId::*;
     let mac = matches!(system, System::Macos);
     let windows = matches!(system, System::Windows);
-    let linux = matches!(system, System::Linux);
     match command {
-        // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | QuickLookPdf => mac,
-        AddReference | ShareReferences => mac || linux,
+        // Not built on GNOME yet: fixtures/parity-gaps.txt lists each.
+        VerifyCitations | QuickLookPdf => mac || windows,
         // GTK 4 can't place a window, so GNOME keeps no position to reset.
-        ResetPosition => mac,
+        ResetPosition => mac || windows,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
@@ -589,7 +587,8 @@ pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static s
     } else {
         &[
             ("picker-key-move", UP_DOWN),
-            ("picker-key-next-control", &[(&[], "Tab"), (&[Modifier::Shift], "Tab")]),
+            ("picker-key-next-control", &[(&[], "Tab")]),
+            ("picker-key-previous-control", &[(&[Modifier::Shift], "Tab")]),
             ("picker-key-close", ESCAPE),
             ("picker-key-deliver-by-number", &[(&[Modifier::Alt], "1–9")]),
         ]

@@ -39,6 +39,8 @@ public sealed partial class PickerWindow
     private (double Width, double Height) FrameSize(double text)
     {
         double grow = 160 * (text - 1);
+        if (pickerDialog is not null)
+            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight + grow);
         double least = LayoutTokens.PickerEmptyHeight + grow;
         if (largerPicker || pickerSize == PickerSize.Large)
             return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));
@@ -107,8 +109,8 @@ public sealed partial class PickerWindow
         // Windows 11 draws the frame's edge and rounds the corners; Windows 10 gets a drawn 1 px edge.
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             Layout.BorderThickness = new Thickness(1);
-        // The query is the headline on Windows: 8 taller than the shared header for its 20 text and the larger mark.
-        SearchArea.Height = LayoutTokens.PickerHeader + 8;
+        // The shared header, holding Fluent's 40 epx search field at the 18 search text, as on every system.
+        SearchArea.Height = LayoutTokens.PickerHeader;
         CitationFooter.Height = LayoutTokens.PickerActionRow;
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Layout.LayoutUpdated += (_, _) => FollowContent();
