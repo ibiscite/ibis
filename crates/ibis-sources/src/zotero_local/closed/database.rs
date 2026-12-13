@@ -22,7 +22,7 @@ const MAX_CREATORS: usize = 4096;
 // Retained strings plus conservative container overhead. Separate from the
 // source-file cap: allow room for a 512MiB live payload's allocation overhead.
 const MAX_RETAINED_BYTES: usize = 1024 * 1024 * 1024;
-// Global work ceiling, including excluded item identities.
+// Global work ceiling for rows returned by the queries.
 const MAX_ROWS: usize = MAX_ITEMS * 64;
 
 enum Membership {
@@ -31,7 +31,11 @@ enum Membership {
     Invalid,
 }
 
-pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
+pub(super) fn read(
+    copy: &super::private_copy::Copy,
+    control: &Control,
+    selection: Option<&[Library]>,
+) -> Result<ClosedSnapshot, ClosedError> {
     let (db, version) = database(copy, control)?;
     for &(table, fields) in TABLES {
         validate_table(&db, table.name(), fields).map_err(|error| match error {
@@ -76,6 +80,27 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
         }
         Ok(())
     })?;
+    // Build the filter from validated SQLite integer IDs. Keep every library
+    // descriptor so the picker can still offer the other groups.
+    let library_ids = match selection {
+        Some(picked) => picked
+            .iter()
+            .filter_map(|picked| {
+                let group_id = match picked {
+                    Library::User => None,
+                    Library::Group(group) => Some(i64::try_from(*group).ok()?),
+                };
+                libraries.values().find_map(|membership| match membership {
+                    Membership::Included(library) if library.group_id == group_id => {
+                        Some(library.library_id.to_string())
+                    }
+                    _ => None,
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        None => "SELECT libraryID FROM libraries WHERE type IN ('user','group')".to_owned(),
+    };
     let mut items = BTreeMap::<i64, ClosedItem>::new();
     let mut warnings = if version > TESTED_SCHEMA {
         vec![ClosedWarning::NewerThanTested]
@@ -83,7 +108,11 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
         Vec::new()
     };
     let mut identities = IdentityClaims::default();
-    each(&db, READ_SQL[1], &budget, |r| {
+    let item_sql = match selection {
+        Some(_) => format!("{} WHERE I.libraryID IN ({library_ids})", READ_SQL[1]),
+        None => READ_SQL[1].to_owned(),
+    };
+    each(&db, &item_sql, &budget, |r| {
         let id: i64 = r.get(0)?;
         let library: i64 = r.get(1)?;
         match libraries.get(&library).unwrap_or(&Membership::Invalid) {
@@ -135,7 +164,7 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
         }
         Ok(())
     })?;
-    each(&db, READ_SQL[2], &budget, |r| {
+    each(&db, &READ_SQL[2].replace("{library_ids}", &library_ids), &budget, |r| {
         let id = r.get(0)?;
         if !items.contains_key(&id) || byte_len(r, 4)? > MAX_VALUE {
             budget.discard(r, &[1], &[4])?;
@@ -196,7 +225,7 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
         Ok(())
     })?;
     let mut creators = BTreeMap::<i64, BTreeMap<i64, RawCreator>>::new();
-    each(&db, READ_SQL[3], &budget, |r| {
+    each(&db, &READ_SQL[3].replace("{library_ids}", &library_ids), &budget, |r| {
         let id = r.get(0)?;
         if !items.contains_key(&id) {
             budget.discard(r, &[1], &[6, 7])?;
@@ -243,7 +272,9 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
     })?;
     each(
         &db,
-        "SELECT IT.itemID,T.name FROM itemTags IT JOIN tags T USING(tagID) ORDER BY IT.itemID,T.name",
+        &format!(
+            "SELECT IT.itemID,T.name FROM items I JOIN itemTags IT USING(itemID) JOIN tags T USING(tagID) WHERE I.libraryID IN ({library_ids}) ORDER BY IT.itemID,T.name"
+        ),
         &budget,
         |r| {
             if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
@@ -254,7 +285,8 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
             Ok(())
         },
     )?;
-    each(&db, COLLECTIONS_SQL, &budget, |r| {
+    let collections_sql = COLLECTIONS_SQL.replace("{library_ids}", &library_ids);
+    each(&db, &collections_sql, &budget, |r| {
         let Some(Membership::Included(library)) = libraries.get_mut(&r.get::<_, i64>(0)?) else {
             return Ok(());
         };
@@ -277,7 +309,9 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
     })?;
     each(
         &db,
-        "SELECT CI.itemID,C.libraryID,C.key FROM collectionItems CI JOIN collections C USING(collectionID) ORDER BY CI.itemID,C.key",
+        &format!(
+            "SELECT CI.itemID,C.libraryID,C.key FROM items I JOIN collectionItems CI USING(itemID) JOIN collections C ON C.collectionID=CI.collectionID AND C.libraryID=I.libraryID WHERE I.libraryID IN ({library_ids}) ORDER BY CI.itemID,C.key"
+        ),
         &budget,
         |r| {
             if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
@@ -309,9 +343,9 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
             _ => return Err(ClosedError::Damaged),
         }
     }
-    let attachments = attachments(&db, &budget)?;
-    let notes = notes(&db, &budget)?;
-    let retracted = retracted(&db, &budget)?;
+    let attachments = attachments(&db, &budget, &library_ids)?;
+    let notes = notes(&db, &budget, &library_ids)?;
+    let retracted = retracted(&db, &budget, &library_ids)?;
     control.check()?;
     Ok(ClosedSnapshot {
         schema_version: version,
@@ -333,12 +367,13 @@ pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Resul
 
 /// Items Zotero's retraction check (Retraction Watch data) marked. Optional
 /// like attachments: a layout Ibis cannot read gives none, never a failure.
-fn retracted(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, ClosedError> {
+fn retracted(db: &Connection, budget: &Budget, library_ids: &str) -> Result<Vec<(i64, String)>, ClosedError> {
     if validate_table(db, "retractedItems", &["itemID"]).is_err() {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
-    let read = each(db, RETRACTED_SQL, budget, |r| {
+    let sql = RETRACTED_SQL.replace("{library_ids}", library_ids);
+    let read = each(db, &sql, budget, |r| {
         if found.len() >= MAX_ITEMS {
             return budget.limit();
         }
@@ -353,10 +388,10 @@ fn retracted(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, Clo
     }
 }
 
-const RETRACTED_SQL: &str = "SELECT I.libraryID,I.key FROM retractedItems R JOIN items I USING(itemID) JOIN libraries L ON L.libraryID=I.libraryID WHERE L.type IN ('user','group') AND typeof(I.key)='text' AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)";
+const RETRACTED_SQL: &str = "SELECT I.libraryID,I.key FROM retractedItems R JOIN items I USING(itemID) WHERE I.libraryID IN ({library_ids}) AND typeof(I.key)='text' AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)";
 
 /// Keep note text in the private read's memory with the attachment inventory.
-fn notes(db: &Connection, budget: &Budget) -> Result<Vec<super::ClosedNote>, ClosedError> {
+fn notes(db: &Connection, budget: &Budget, library_ids: &str) -> Result<Vec<super::ClosedNote>, ClosedError> {
     if validate_table(db, "itemNotes", &["itemID", "parentItemID"]).is_err() {
         return Ok(Vec::new());
     }
@@ -366,7 +401,7 @@ fn notes(db: &Connection, budget: &Budget) -> Result<Vec<super::ClosedNote>, Clo
         "''"
     };
     let sql = format!(
-        "SELECT P.libraryID,P.key,{text} FROM itemNotes N JOIN items I USING(itemID) JOIN items P ON P.itemID=N.parentItemID AND P.libraryID=I.libraryID WHERE typeof(P.key)='text' AND octet_length(P.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=N.itemID OR X.itemID=P.itemID)"
+        "SELECT P.libraryID,P.key,{text} FROM itemNotes N JOIN items I USING(itemID) JOIN items P ON P.itemID=N.parentItemID AND P.libraryID=I.libraryID WHERE I.libraryID IN ({library_ids}) AND typeof(P.key)='text' AND octet_length(P.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=N.itemID OR X.itemID=P.itemID)"
     );
     let mut notes = Vec::new();
     each(db, &sql, budget, |row| {
@@ -592,7 +627,11 @@ pub(super) fn newest_highlight(
 
 /// Attachments and Zotero's record of what it indexed (decision 0055). They
 /// are optional: a layout Ibis cannot read gives `None`, never a failed read.
-fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAttachment>>, ClosedError> {
+fn attachments(
+    db: &Connection,
+    budget: &Budget,
+    library_ids: &str,
+) -> Result<Option<Vec<ClosedAttachment>>, ClosedError> {
     if validate_table(
         db,
         "itemAttachments",
@@ -616,7 +655,8 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
         return Ok(None);
     }
     let mut found = Vec::new();
-    let read = each(db, ATTACHMENTS_SQL, budget, |r| {
+    let sql = ATTACHMENTS_SQL.replace("{library_ids}", library_ids);
+    let read = each(db, &sql, budget, |r| {
         if found.len() >= MAX_ITEMS {
             return budget.limit();
         }
@@ -663,7 +703,7 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
     }
 }
 
-const ATTACHMENTS_SQL: &str = "SELECT I.libraryID,P.key,I.key,CASE WHEN typeof(A.contentType)='text' AND octet_length(A.contentType)<=255 THEN A.contentType ELSE '' END,A.linkMode,F.itemID IS NOT NULL,F.indexedPages,F.totalPages,(SELECT CASE WHEN typeof(V.value)='text' AND octet_length(V.value)<=1024 THEN V.value ELSE '' END FROM itemData D JOIN fieldsCombined C USING(fieldID) JOIN itemDataValues V USING(valueID) WHERE D.itemID=A.itemID AND C.fieldName='title' LIMIT 1),I.version,CASE WHEN typeof(I.dateModified)='text' AND octet_length(I.dateModified)<=64 THEN I.dateModified ELSE '' END,F.indexedChars,F.totalChars,F.version,CASE WHEN typeof(A.path)='text' AND octet_length(A.path)<=4096 THEN A.path ELSE '' END,A.lastRead FROM itemAttachments A JOIN items I USING(itemID) JOIN items P ON P.itemID=A.parentItemID JOIN libraries L ON L.libraryID=I.libraryID LEFT JOIN fulltextItems F ON F.itemID=A.itemID WHERE L.type IN ('user','group') AND typeof(P.key)='text' AND typeof(I.key)='text' AND octet_length(P.key)<=128 AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=A.itemID)";
+const ATTACHMENTS_SQL: &str = "SELECT I.libraryID,P.key,I.key,CASE WHEN typeof(A.contentType)='text' AND octet_length(A.contentType)<=255 THEN A.contentType ELSE '' END,A.linkMode,F.itemID IS NOT NULL,F.indexedPages,F.totalPages,(SELECT CASE WHEN typeof(V.value)='text' AND octet_length(V.value)<=1024 THEN V.value ELSE '' END FROM itemData D JOIN fieldsCombined C USING(fieldID) JOIN itemDataValues V USING(valueID) WHERE D.itemID=A.itemID AND C.fieldName='title' LIMIT 1),I.version,CASE WHEN typeof(I.dateModified)='text' AND octet_length(I.dateModified)<=64 THEN I.dateModified ELSE '' END,F.indexedChars,F.totalChars,F.version,CASE WHEN typeof(A.path)='text' AND octet_length(A.path)<=4096 THEN A.path ELSE '' END,A.lastRead FROM itemAttachments A JOIN items I USING(itemID) JOIN items P ON P.itemID=A.parentItemID AND P.libraryID=I.libraryID LEFT JOIN fulltextItems F ON F.itemID=A.itemID WHERE I.libraryID IN ({library_ids}) AND typeof(P.key)='text' AND typeof(I.key)='text' AND octet_length(P.key)<=128 AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=A.itemID)";
 
 /// Who the local API would say owns the personal library: it reads the owner
 /// from the first top-level item, which a trashed item, a child note or
@@ -739,8 +779,8 @@ fn configure(db: &mut Connection, control: &Control) -> Result<(), ClosedError> 
 const READ_SQL: [&str; 4] = [
     "SELECT L.libraryID,L.type,G.groupID,CASE WHEN typeof(G.name)='text' AND octet_length(G.name)<=1024 THEN G.name ELSE '' END FROM libraries L LEFT JOIN groups G USING(libraryID)",
     "SELECT I.itemID,I.libraryID,I.key,I.version,T.typeName,I.dateAdded,I.dateModified,EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID=I.itemID) FROM items I LEFT JOIN itemTypesCombined T USING(itemTypeID)",
-    "SELECT D.itemID,F.fieldName,CASE WHEN octet_length(V.value)>:max_value THEN NULL ELSE V.value END,V.valueID,octet_length(V.value) FROM itemData D LEFT JOIN fieldsCombined F USING(fieldID) LEFT JOIN itemDataValues V USING(valueID) WHERE EXISTS(SELECT 1 FROM items I JOIN libraries L USING(libraryID) JOIN itemTypesCombined T USING(itemTypeID) WHERE I.itemID=D.itemID AND L.type IN ('user','group') AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID))",
-    "SELECT IC.itemID,CT.creatorType,CASE WHEN octet_length(C.firstName)>:max_value THEN NULL ELSE C.firstName END,CASE WHEN octet_length(C.lastName)>:max_value THEN NULL ELSE C.lastName END,C.fieldMode,IC.orderIndex,octet_length(C.firstName),octet_length(C.lastName) FROM itemCreators IC LEFT JOIN creators C USING(creatorID) LEFT JOIN creatorTypes CT USING(creatorTypeID) WHERE EXISTS(SELECT 1 FROM items I JOIN libraries L USING(libraryID) JOIN itemTypesCombined T USING(itemTypeID) WHERE I.itemID=IC.itemID AND L.type IN ('user','group') AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID))",
+    "SELECT D.itemID,F.fieldName,CASE WHEN octet_length(V.value)>:max_value THEN NULL ELSE V.value END,V.valueID,octet_length(V.value) FROM items I JOIN itemTypesCombined T USING(itemTypeID) JOIN itemData D USING(itemID) LEFT JOIN fieldsCombined F USING(fieldID) LEFT JOIN itemDataValues V USING(valueID) WHERE I.libraryID IN ({library_ids}) AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)",
+    "SELECT IC.itemID,CT.creatorType,CASE WHEN octet_length(C.firstName)>:max_value THEN NULL ELSE C.firstName END,CASE WHEN octet_length(C.lastName)>:max_value THEN NULL ELSE C.lastName END,C.fieldMode,IC.orderIndex,octet_length(C.firstName),octet_length(C.lastName) FROM items I JOIN itemTypesCombined T USING(itemTypeID) JOIN itemCreators IC USING(itemID) LEFT JOIN creators C USING(creatorID) LEFT JOIN creatorTypes CT USING(creatorTypeID) WHERE I.libraryID IN ({library_ids}) AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)",
 ];
 
 const OWNER_SQL: &str = "SELECT EXISTS(SELECT 1 FROM items I JOIN libraries L USING(libraryID) LEFT JOIN itemTypesCombined T USING(itemTypeID) WHERE L.type='user' AND T.typeName IS NOT 'annotation' AND NOT EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID=I.itemID) AND NOT EXISTS(SELECT 1 FROM itemNotes N WHERE N.itemID=I.itemID AND N.parentItemID IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM itemAttachments A WHERE A.itemID=I.itemID AND A.parentItemID IS NOT NULL))";
@@ -750,7 +790,7 @@ const COLLECTIONS_SQL: &str = "
     WITH RECURSIVE visible(id,library,key,name,parent) AS (
         SELECT collectionID,libraryID,key,collectionName,NULL
         FROM collections C
-        WHERE parentCollectionID IS NULL
+        WHERE libraryID IN ({library_ids}) AND parentCollectionID IS NULL
           AND NOT EXISTS (SELECT 1 FROM deletedCollections D WHERE D.collectionID=C.collectionID)
         UNION ALL
         SELECT C.collectionID,C.libraryID,C.key,C.collectionName,P.key

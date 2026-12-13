@@ -16,6 +16,13 @@ const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
 
+test("the headless runner prints Writer catalogue errors without starting LibreOffice", async () => {
+  const english = await readFile(new URL("../../locales/en-US.ftl", import.meta.url), "utf8");
+  const result = spawnSync(process.execPath, [runner, "read"], { encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), /^libreoffice-addon-document = (.+)$/m.exec(english)[1]);
+});
+
 function citation(field) {
   const match = /^ZOTERO_ITEM CSL_CITATION (\{.*\}) RND[\da-zA-Z]+$/u.exec(field.code);
   assert.ok(match);

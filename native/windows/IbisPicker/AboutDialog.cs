@@ -60,7 +60,7 @@ internal static class AboutDialog
         };
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         var secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        var heading = new StackPanel { Spacing = 2 };
+        var heading = new StackPanel { Spacing = DesignTokens.GapTight };
         heading.Children.Add(new TextBlock { Text = Text("app"), Style = Style("SubtitleTextBlockStyle") });
         heading.Children.Add(new TextBlock { Text = Text("aboutMission"), TextWrapping = TextWrapping.Wrap });
         if (version is not null)
@@ -71,7 +71,7 @@ internal static class AboutDialog
                 IsTextSelectionEnabled = true,
                 Style = Style("CaptionTextBlockStyle"),
             });
-        var top = new Grid { ColumnSpacing = 16 };
+        var top = new Grid { ColumnSpacing = DesignTokens.GapSection };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition());
         top.Children.Add(icon);
@@ -88,11 +88,11 @@ internal static class AboutDialog
             (Text("whatsNew"), Releases),
             (Text("aboutProblem"), Problems),
         })
-            links.Children.Add(new HyperlinkButton { Content = label, NavigateUri = new Uri(address), Padding = new Thickness(0, 4, 0, 4) });
+            links.Children.Add(new HyperlinkButton { Content = label, NavigateUri = new Uri(address), Padding = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight) });
 
-        var body = new StackPanel { Spacing = 12, MinWidth = 360 };
+        var body = new StackPanel { Spacing = DesignTokens.GapGroup, MinWidth = 360 };
         body.Children.Add(top);
-        body.Children.Add(new StackPanel { Spacing = 2, Children = { linksHeading, links } });
+        body.Children.Add(new StackPanel { Spacing = DesignTokens.GapTight, Children = { linksHeading, links } });
         body.Children.Add(new TextBlock
         {
             Text = Text("aboutFree"),

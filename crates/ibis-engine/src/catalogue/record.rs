@@ -3,8 +3,7 @@
 //! `locales/<tag>.from.json` holds a fingerprint of the English for each
 //! message the translation has. When English changes, the fingerprints no
 //! longer match, and `node scripts/translations.mjs stale` lists the message
-//! for redrafting or review. A stale message is never an error: English
-//! changes freely, and a translation lags without breaking a screen.
+//! for redrafting or review. Registered machine previews must be current.
 //! Comments and the attributes only English carries do not count.
 use super::parity::ENGLISH_ONLY;
 use fluent_syntax::ast::{Entry, Resource};

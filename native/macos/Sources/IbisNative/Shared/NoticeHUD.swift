@@ -9,6 +9,11 @@ final class NoticeHUD {
     enum Kind { case info, confirmation, copy }
 
     static let shared = NoticeHUD()
+
+    static func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
     private var receipt = 0
@@ -40,9 +45,9 @@ final class NoticeHUD {
         let screen = display ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
         // As wide as the picker at most, and always inside the screen's edges.
-        let width = max(1, min(CGFloat(LayoutTokens.pickerMacWidth), area.width - 2 * MacLayout.inset))
+        let width = max(1, min(CGFloat(LayoutTokens.pickerMacWidth), area.width - 2 * DesignTokens.gapSection))
         // Room around the pill for the glass's own shadow, so it isn't clipped at the window edge.
-        let margin = MacLayout.inset
+        let margin = DesignTokens.gapSection
         let host = NSHostingController(rootView: notice
             .padding(margin)
             .environment(\.backgroundMaterial, .regular))
@@ -59,8 +64,7 @@ final class NoticeHUD {
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        Self.announce(text)
         hide?.cancel()
         receipt &+= 1
         let shown = receipt
@@ -109,7 +113,7 @@ private struct NoticeView: View {
     private var motion: Bool { animate && !reduceMotion && kind != .info }
 
     var body: some View {
-        HStack(spacing: MacLayout.spacing) {
+        HStack(spacing: DesignTokens.gapRelated) {
             if let mark = PickerArt.image("pickerQuote", in: scheme) {
                 Image(nsImage: mark).resizable().scaledToFit()
                     .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
@@ -144,7 +148,7 @@ private struct CopyReceiptView: View {
     @State private var arrived = false
 
     var body: some View {
-        HStack(spacing: MacLayout.spacing) {
+        HStack(spacing: DesignTokens.gapRelated) {
             // Green confirms on the mark: green text reads under 4.5:1 on light glass.
             Label {
                 Text(PickerWords.text(.copied))
@@ -154,7 +158,7 @@ private struct CopyReceiptView: View {
             .macTextStyle(.body)
             .fixedSize()
             if let copied {
-                HStack(spacing: MacLayout.tightSpacing) {
+                HStack(spacing: DesignTokens.gapTight) {
                     beak(0)
                     Self.start(of: copied.replacingOccurrences(of: "\n", with: " "))
                         .macTextStyle(.body).fontWeight(.medium)
@@ -198,8 +202,8 @@ private extension View {
     /// The HUD's one shape: glass in a capsule, as the system's own HUDs draw it. The ends
     /// are as deep as half the height, so the line starts where the curve ends.
     func hudCapsule(darken: Bool = false) -> some View {
-        padding(.horizontal, MacLayout.inset + MacLayout.tightSpacing)
-            .padding(.vertical, MacLayout.spacing + MacLayout.tightSpacing)
+        padding(.horizontal, DesignTokens.gapPage)
+            .padding(.vertical, DesignTokens.gapRelated + DesignTokens.gapTight)
             .fixedSize(horizontal: false, vertical: true)
             // Keep white text legible even when the glass samples a bright wallpaper.
             .background(Color(nsColor: .windowBackgroundColor).opacity(darken ? 0.72 : 0), in: Capsule())

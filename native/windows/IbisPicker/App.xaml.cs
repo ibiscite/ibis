@@ -60,6 +60,29 @@ public partial class App : Application
     [STAThread]
     private static void Main(string[] args)
     {
+#if DEBUG
+        if (args is ["--check-picker-commands"])
+        {
+            using var signal = new EventWaitHandle(false, EventResetMode.AutoReset);
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Start(_ => new App(false, signal) { checkPickerCommands = true });
+            return;
+        }
+        if (args is ["--check-tray-menu"])
+        {
+            try
+            {
+                WinRT.ComWrappersSupport.InitializeComWrappers();
+                NotificationArea.CheckMenu();
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
+#endif
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
         int after = Array.FindIndex(args, argument => argument == AfterArgument);
         if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int previous))
@@ -119,8 +142,31 @@ public partial class App : Application
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool AllowSetForegroundWindow(uint process);
 
+#if DEBUG
+    private bool checkPickerCommands;
+#endif
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+#if DEBUG
+        if (checkPickerCommands)
+        {
+            try
+            {
+                PickerWindow.CheckCommandHandlers();
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+                Environment.ExitCode = 1;
+            }
+            finally
+            {
+                Exit();
+            }
+            return;
+        }
+#endif
         UseAccent(Accent.System);
         WordPane.StartServer();
         var window = new PickerWindow();

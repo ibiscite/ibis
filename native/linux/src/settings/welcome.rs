@@ -176,7 +176,7 @@ impl Welcome {
             .build();
         let next = gtk::Button::builder().css_classes(["suggested-action"]).build();
         let found = gtk::Box::builder()
-            .spacing(6)
+            .spacing(design::GAP_RELATED)
             .halign(gtk::Align::Start)
             .css_classes(["ibis-found"])
             .visible(false)
@@ -202,17 +202,23 @@ impl Welcome {
 
         // The header: each part's name over one dot per page.
         let parts = onboarding.steps.iter().map(|step| step.part).collect::<Vec<_>>();
-        let strip = gtk::Box::builder().spacing(24).halign(gtk::Align::Center).build();
+        let strip = gtk::Box::builder()
+            .spacing(design::GAP_PAGE)
+            .halign(gtk::Align::Center)
+            .build();
         let header = onboarding
             .parts
             .iter()
             .map(|part| {
                 let column = gtk::Box::builder()
                     .orientation(gtk::Orientation::Vertical)
-                    .spacing(2)
+                    .spacing(design::GAP_TIGHT)
                     .build();
                 let label = gtk::Label::new(Some(&text(part.title)));
-                let dots_box = gtk::Box::builder().spacing(4).halign(gtk::Align::Center).build();
+                let dots_box = gtk::Box::builder()
+                    .spacing(design::GAP_TIGHT)
+                    .halign(gtk::Align::Center)
+                    .build();
                 let dots = parts
                     .iter()
                     .filter(|shown| **shown == part.id)
@@ -247,7 +253,7 @@ impl Welcome {
         let first_step = gtk::Label::builder().xalign(0.0).wrap(true).build();
         let page_card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(design::GAP_RELATED)
             .css_classes(["card", "ibis-practice-page"])
             .build();
         let pages = Rc::new(Pages {
@@ -279,7 +285,7 @@ impl Welcome {
         });
 
         let library = LibraryRow::new(&onboarding.library, words, &window, select);
-        let shortcut = action_row(&onboarding.shortcut, words);
+        let shortcut = opening_shortcut(&onboarding.shortcut, words);
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let choose_places: Rc<dyn Fn(Vec<WritingPlace>)> = Rc::new(choose_places);
@@ -313,11 +319,11 @@ impl Welcome {
             // The left column teaches; the right one is the page's own rows.
             let teach = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
+                .spacing(design::GAP_GROUP)
                 .build();
             let content = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
+                .spacing(design::GAP_GROUP)
                 .valign(gtk::Align::Center)
                 .build();
             let hero: gtk::Widget = match step.id {
@@ -348,7 +354,10 @@ impl Welcome {
                 }
                 OnboardingStepId::Practice => {
                     // Numbered steps that tick as they happen.
-                    let list = gtk::Grid::builder().row_spacing(10).column_spacing(10).build();
+                    let list = gtk::Grid::builder()
+                        .row_spacing(design::GAP_GROUP)
+                        .column_spacing(design::GAP_GROUP)
+                        .build();
                     for (row, (id, mark)) in onboarding.try_steps.iter().zip(&try_marks).enumerate() {
                         list.attach(mark, 0, row as i32, 1, 1);
                         let label = if row == 0 {
@@ -360,7 +369,7 @@ impl Welcome {
                     }
                     teach.append(&list);
                     // A page of a document: the citation lands at the caret.
-                    let sentence = gtk::Box::builder().spacing(6).build();
+                    let sentence = gtk::Box::builder().spacing(design::GAP_RELATED).build();
                     sentence.append(
                         &gtk::Label::builder()
                             .label(text(onboarding.try_sentence))
@@ -539,16 +548,16 @@ impl Welcome {
         ));
         pages.update();
 
-        let ends = gtk::Box::builder().spacing(8).build();
+        let ends = gtk::Box::builder().spacing(design::GAP_RELATED).build();
         ends.append(&skip);
         ends.append(&next);
         let bar = gtk::CenterBox::builder()
             .start_widget(&back)
             .end_widget(&ends)
-            .margin_top(12)
-            .margin_bottom(18)
-            .margin_start(24)
-            .margin_end(24)
+            .margin_top(design::GAP_GROUP)
+            .margin_bottom(design::GAP_SECTION)
+            .margin_start(design::GAP_PAGE)
+            .margin_end(design::GAP_PAGE)
             .build();
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&strip).build());
@@ -650,12 +659,12 @@ impl Welcome {
 fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: &gtk::Box) -> gtk::Widget {
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
+        .spacing(design::GAP_GROUP)
         .valign(gtk::Align::Center)
         .width_request(WELCOME_COLUMN as i32)
         .build();
     hero.set_halign(gtk::Align::Start);
-    hero.set_margin_bottom(6);
+    hero.set_margin_bottom(design::GAP_RELATED);
     left.append(hero);
     left.append(
         &gtk::Label::builder()
@@ -669,17 +678,17 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     let line = dim(line);
     line.add_css_class("body");
     left.append(&line);
-    teach.set_margin_top(6);
+    teach.set_margin_top(design::GAP_RELATED);
     left.append(teach);
     content.set_hexpand(true);
     // Two equal columns, so every page balances the same way.
     let columns = gtk::Box::builder()
         .homogeneous(true)
-        .spacing(36)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(36)
-        .margin_end(36)
+        .spacing(design::GAP_PAGE + design::GAP_GROUP)
+        .margin_top(design::GAP_GROUP)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_PAGE + design::GAP_GROUP)
+        .margin_end(design::GAP_PAGE + design::GAP_GROUP)
         .build();
     columns.append(&left);
     columns.append(content);

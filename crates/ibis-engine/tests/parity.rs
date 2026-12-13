@@ -1,7 +1,7 @@
 //! Every system offers the same things. What one system lacks is written down
 //! in `fixtures/parity-gaps.txt`, one line per gap, and this test keeps that
 //! list exact: a new gap fails it, and so does a closed gap still listed. The
-//! list may only shrink.
+//! list may only shrink against the ledger at the PR base.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -64,28 +64,68 @@ fn gaps() -> BTreeSet<String> {
     gaps
 }
 
-#[test]
-fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
-    let listed: BTreeSet<String> = std::fs::read_to_string(path)
-        .unwrap()
+fn ledger(source: &str) -> BTreeSet<String> {
+    source
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
+        .collect()
+}
+
+fn ledger_errors(found: &BTreeSet<String>, listed: &BTreeSet<String>, base: Option<&BTreeSet<String>>) -> Vec<String> {
+    let mut errors: Vec<_> = found
+        .difference(listed)
+        .map(|gap| format!("New gap between systems: {gap}"))
+        .chain(
+            listed
+                .difference(found)
+                .map(|gap| format!("Delete the closed gap: {gap}")),
+        )
         .collect();
-    let found = gaps();
-    let new: Vec<_> = found.difference(&listed).collect();
-    let closed: Vec<_> = listed.difference(&found).collect();
-    assert!(
-        new.is_empty(),
-        "New gaps between systems. Build the feature on every system in the same change, \
-         rather than adding it here: {new:#?}"
+    if let Some(base) = base {
+        errors.extend(
+            listed
+                .difference(base)
+                .map(|gap| format!("Gap added since the PR base: {gap}")),
+        );
+    }
+    errors
+}
+
+#[test]
+fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
+    let listed = ledger(&std::fs::read_to_string(path).unwrap());
+    let base = std::env::var_os("IBIS_PARITY_BASE_LEDGER")
+        .map(|path| ledger(&std::fs::read_to_string(path).expect("CI must provide the PR base parity ledger")));
+    let errors = ledger_errors(&gaps(), &listed, base.as_ref());
+    assert!(errors.is_empty(), "{path}:\n{}", errors.join("\n"));
+}
+
+#[test]
+fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
+    let base = ledger("gnome picker quick-look-pdf");
+    let proposed = ledger("gnome picker quick-look-pdf\nwindows picker verify-citations");
+    assert_eq!(
+        ledger_errors(&proposed, &proposed, Some(&base)),
+        ["Gap added since the PR base: windows picker verify-citations"]
     );
-    assert!(
-        closed.is_empty(),
-        "These gaps are closed. Delete their lines from {path}: {closed:#?}"
+    assert_eq!(
+        ledger_errors(&proposed, &base, Some(&base)),
+        ["New gap between systems: windows picker verify-citations"]
     );
+}
+
+#[test]
+fn the_last_exemption_must_be_removed_when_the_gap_closes() {
+    let base = ledger("gnome picker quick-look-pdf");
+    let empty = ledger("# No exemptions\n\n");
+    assert_eq!(
+        ledger_errors(&empty, &base, Some(&base)),
+        ["Delete the closed gap: gnome picker quick-look-pdf"]
+    );
+    assert!(ledger_errors(&empty, &empty, Some(&base)).is_empty());
 }
 
 /// The native apps' own source, without generated files.
@@ -127,7 +167,9 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
-        let generated_or_test = name.contains(".test.") || path.components().any(|part| part.as_os_str() == "vendor");
+        let generated_or_test = name.contains(".test.")
+            || name.ends_with(".Tests.cs")
+            || path.components().any(|part| part.as_os_str() == "vendor");
         !(generated_or_test
             || name.ends_with(".g.cs")
             || [
@@ -144,16 +186,34 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
 }
 
 /// Stable names, review harness inputs and invented records have no interface translation.
-fn named_non_copy(path: &str, text: &str) -> bool {
+fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
+    // In WinUI Text("key") looks up a generated word. Text = "Label" is visible copy.
+    if path.ends_with(".cs")
+        && before.trim_end().ends_with("Text(")
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return true;
+    }
     let names: &[&str] = match path {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
+        // PowerShell suppresses exception text and sends only the HRESULT to WordActionError.
+        "plugins/word/windows.mjs" => &[
+            "Place the selection in the main text.",
+            "Word did not keep the new field.",
+        ],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
         // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
         "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
+        // A protocol invariant in the copy-only path, never a UI label.
+        "native/windows/IbisPicker/PickerEngine.cs" => &["A copy cannot run a paste."],
+        // Font-size specimen, with the actual choice label underneath.
+        "native/windows/IbisPicker/SettingsRows.cs" => &["Aa"],
         "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
         _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
             Some("App/ReviewState.swift") => &[
+                r"\(count) results below the stationary search field",
                 "Check Library in Cited",
                 "Differentiate Without Colour is off",
                 "Each tide rewrote the edge of the harbour.",
@@ -176,7 +236,13 @@ fn named_non_copy(path: &str, text: &str) -> bool {
             Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
             Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
             Some("Engine/EngineClient.swift") => &["Ibis engine"],
-            Some("Home/HomeStore.swift") => &["Ibis Packs", "Ibis Share", "Reading list.html", "Reading list.txt"],
+            Some("Home/HomeStore.swift") => &[
+                r"\(name) \(suffix).zip",
+                "Ibis Packs",
+                "Ibis Share",
+                "Reading list.html",
+                "Reading list.txt",
+            ],
             Some("Library/LibraryEngine.swift") => &["Ibis Library engine"],
             Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
             Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
@@ -188,12 +254,72 @@ fn named_non_copy(path: &str, text: &str) -> bool {
     names.contains(&text)
 }
 
-/// English an app writes itself instead of reading it from `locales/`: a
-/// capitalised phrase of two or more words in a string literal, outside
-/// comments and tests.
+/// Check visible one-word labels as well as phrases. Keep the original spelling
+/// in reports, including the expression in an interpolated message.
+struct ShellCopy {
+    literal: regex::Regex,
+    phrase: regex::Regex,
+    label: regex::Regex,
+    word: regex::Regex,
+    error: regex::Regex,
+    interpolation: regex::Regex,
+}
+
+impl ShellCopy {
+    fn new() -> Self {
+        let re = |pattern| regex::Regex::new(pattern).unwrap();
+        Self {
+            literal: re(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`"#),
+            phrase: re(r"^[A-Z][a-z]*[,:]?(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$"),
+            label: re(r"\b(?:(?:Text|Content|Header|Label)\s*=|(?:Text|Label|Button|Toggle|Menu|say)\s*\()\s*$"),
+            error: re(r"\b(?:new Error|raise (?:ValueError|WriterError|RuntimeError|Exception))\(\s*f?$"),
+            word: re(r"^[A-Za-z]+[.…!?]?$"),
+            interpolation: re(r"\$?\{[^{}]+\}|\\\([^()]+\)"),
+        }
+    }
+
+    fn visible(&self, before: &str, text: &str) -> bool {
+        let plain = self.interpolation.replace_all(text, "Value");
+        (self.phrase.is_match(&plain)
+            && self
+                .interpolation
+                .replace_all(text, "")
+                .contains(|c: char| c.is_ascii_alphabetic()))
+            || (self.error.is_match(before) && text.contains(' '))
+            || (self.word.is_match(text) && self.label.is_match(before))
+    }
+}
+
+#[test]
+fn shell_copy_includes_short_labels_and_interpolated_phrases() {
+    let copy = ShellCopy::new();
+    for example in [
+        r#"Text="Help""#,
+        "Content = 'Cancel'",
+        "Header=\"Details\"",
+        "Label(\"Save\", systemImage: icon)",
+        "Button(\"Open\")",
+        "say('Retry')",
+        "throw new Error(`unknown command: ${command}`)",
+        "raise ValueError('Try again.')",
+        "throw Error(`Could not open ${file}.`)",
+        "alert(`Try again`)",
+        "alert(`Hello, ${name}!`)",
+        "say(f'Open {name}')",
+    ] {
+        let literal = copy.literal.captures(example).unwrap();
+        let text = literal.iter().skip(1).flatten().next().unwrap();
+        assert!(
+            copy.visible(&example[..literal.get(0).unwrap().start()], text.as_str()),
+            "{example}"
+        );
+    }
+}
+
+/// English an app writes itself instead of reading it from `locales/`.
 fn shell_literals() -> BTreeSet<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    let copy = ShellCopy::new();
     // Swift's static metadata needs its English fallback at the call site. The
     // bundle check in scripts/macos-system-words.mjs checks the compiled metadata.
     let intent_default =
@@ -201,7 +327,8 @@ fn shell_literals() -> BTreeSet<String> {
             .unwrap();
     let system_words = ibis_engine::picker::system_words(Language::English);
     let system_english = &system_words["Localizable"];
-    let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
+    // Shortcuts use \(.applicationName) and parameter summaries use \(\.$query).
+    let swift_parameter = regex::Regex::new(r"\\\(\\?\.\$?(\w+)\)").unwrap();
     let mut found = BTreeSet::new();
     for path in shell_sources() {
         let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
@@ -224,11 +351,12 @@ fn shell_literals() -> BTreeSet<String> {
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
             }
-            if code.starts_with("//") || code.starts_with('*') || code.starts_with("///") {
+            if code.starts_with("//") || code.starts_with('*') || (relative.ends_with(".py") && code.starts_with('#')) {
                 continue;
             }
-            for capture in literal.captures_iter(line) {
-                let value = capture.get(1).unwrap();
+            for capture in copy.literal.captures_iter(line) {
+                let before = &line[..capture.get(0).unwrap().start()];
+                let value = capture.iter().skip(1).flatten().next().unwrap();
                 let text = value.as_str();
                 let checked = relative.ends_with(".swift")
                     && intent_default.captures_iter(line).any(|intent| {
@@ -243,7 +371,16 @@ fn shell_literals() -> BTreeSet<String> {
                         );
                         true
                     });
-                if !checked && phrase.is_match(text) && !named_non_copy(&relative, text) {
+                // App Intents also require literal parameter summaries and shortcut phrases.
+                if relative.ends_with(".swift") && swift_parameter.is_match(text) {
+                    let key = swift_parameter.replace_all(text, "$${$1}");
+                    assert!(
+                        system_words.values().any(|table| table.contains_key(key.as_ref())),
+                        "{relative}: no catalogue entry for {key}"
+                    );
+                    continue;
+                }
+                if !checked && copy.visible(before, text) && !named_non_copy(&relative, before, text) {
                     found.insert(format!("{relative}: {text}"));
                 }
             }
@@ -285,36 +422,58 @@ fn windows_runs_every_available_picker_command() {
     // The last Windows gap closed. Check the runners directly instead of requiring
     // an empty "not built" arm. Row menus and notices have their own controls.
     let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+    let missing = missing_windows_runners(source);
+    assert!(missing.is_empty(), "Windows needs picker runners for {missing:?}");
+}
+
+fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
+    let (_, source) = source
+        .split_once("private void Execute(")
+        .expect("Windows dispatches picker commands");
+    let (source, _) = source
+        .split_once("\n    }")
+        .expect("the picker dispatcher has a closing brace");
     let cases = regex::Regex::new(r"case PickerActionId\.([A-Za-z]+)\b").unwrap();
     let runners: BTreeSet<_> = cases.captures_iter(source).map(|case| case[1].to_owned()).collect();
-    for command in keys::COMMANDS {
-        if keys::available(command, System::Windows)
-            && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
-        {
-            assert!(
-                runners.contains(&format!("{command:?}")),
-                "Windows needs a runner for {command:?}"
-            );
-        }
-    }
+    keys::COMMANDS
+        .into_iter()
+        .filter(|&command| {
+            keys::available(command, System::Windows)
+                && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
+                && !runners.contains(&format!("{command:?}"))
+        })
+        .collect()
+}
+
+#[test]
+fn an_available_command_needs_a_handler_in_the_dispatcher() {
+    let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+    let missing_handler = source.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
+    assert_eq!(missing_windows_runners(&missing_handler), [PickerActionId::KeepOpen]);
 }
 
 #[test]
 fn gnome_does_not_offer_a_command_it_cannot_run() {
     let source = include_str!("../../../native/linux/src/main.rs");
-    let (_, rest) = source.split_once(NOT_BUILT).expect("GNOME names its missing commands");
-    let (arm, _) = rest.split_once("=> {}").expect("GNOME has one empty match arm");
+    let arm = source.split_once(NOT_BUILT).map_or("", |(_, rest)| {
+        rest.split_once("=> {}").expect("GNOME has one empty match arm").0
+    });
     let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
-    assert!(word.is_match(arm));
+    let mut placeholders = BTreeSet::new();
     for capture in word.captures_iter(arm) {
-        let name = &capture[1];
+        let variant = &capture[1];
         let command = keys::COMMANDS
             .into_iter()
-            .find(|command| format!("{command:?}") == name)
-            .unwrap_or_else(|| panic!("GNOME: {name} is not a picker command with a key"));
-        assert!(
-            !keys::available(command, System::Linux),
-            "GNOME needs a runner for {name}"
-        );
+            .find(|command| format!("{command:?}") == variant)
+            .unwrap_or_else(|| panic!("GNOME: {variant} is not a picker command with a key"));
+        placeholders.insert(format!("gnome picker {}", name(command)));
     }
+    let expected: BTreeSet<_> = gaps()
+        .into_iter()
+        .filter(|gap| gap.starts_with("gnome picker "))
+        .collect();
+    assert_eq!(
+        placeholders, expected,
+        "GNOME's empty dispatch arms must match its picker gaps"
+    );
 }

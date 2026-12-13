@@ -123,6 +123,51 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testWordGrantWaitsForTheFieldBeforeFallingBackToPaste() async throws {
+        let word = "com.microsoft.Word"
+        let cases: [(String, WordPane.Insertion, DeliveryEffect, Int)] = [
+            (word, .written, .wordInserted, 0),
+            (word, .refused, .pasteSent, 1),
+            (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
+            ("com.apple.TextEdit", .written, .copied(reason: .targetChanged), 1),
+        ]
+        for (front, answer, expected, writes) in cases {
+            let fixture = try Fixture()
+            let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration,
+                                      nativePaste: { _, _, _ in front == word ? IbisPasted : IbisTargetChanged }, frontApp: { front },
+                                      insertWord: { citation, _ in
+                XCTAssertEqual(front, word)
+                XCTAssertEqual(citation.references.count, 1)
+                return answer
+            })
+            var pasted: [String] = []
+            let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { grant in
+                pasted.append(grant.text)
+                return 1
+            }, nativePasteDecision: { _, _, _ in IbisPasted })
+            var receipt: (String, DeliveryEffect)?
+            store.didReceiveDelivery = { text, effect, preview in
+                XCTAssertNil(preview)
+                receipt = (text, effect)
+            }
+            store.present(app: word, name: "Word", pid: 42)
+            defer { store.dismiss() }
+            try await eventually { store.libraryReady && store.settled }
+            store.useFormatOnce("apa")
+            store.type("north")
+            try await eventually { store.settled && store.canRun(.deliver) }
+            XCTAssertEqual(store.deliveryTitle, "Insert Editable Citation")
+            store.deliver()
+            try await eventually { receipt != nil }
+            XCTAssertEqual(receipt?.1, expected)
+            XCTAssertEqual(pasted.count, writes)
+            if writes == 1 {
+                XCTAssertEqual(receipt?.0, PickerWords.text(front == word ? .wordPastedText : .wordCopiedText))
+            }
+        }
+    }
+
+    @MainActor
     func testPickerShowsWhatReturnWillDoForTheCapturedTarget() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -1067,8 +1112,9 @@ final class PickerTests: XCTestCase {
                 let problem = PickerStatus(cause: .libraryRefreshFailed, fix: .reloadLibrary, item: nil,
                                            kind: .library, occurrence: nil, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
-                                               command: .reload, dismissible: false, kind: .problem,
-                                               opening: 0, placement: .banner, prompt: nil, status: problem, text: problem.text))
+                                               command: .reload, dismissible: false, id: 1, kind: .problem,
+                                               opening: 0, placement: .banner, prompt: nil, remainingMs: nil,
+                                               status: problem, text: problem.text))
             }),
         ]
         for (control, start) in reload {

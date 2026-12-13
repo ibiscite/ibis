@@ -109,6 +109,17 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     func searchForReview(_ query: String) { model.query = query }
 
+    func revealForReview(_ row: SettingsRowId) {
+        guard let match = model.matches.first(where: { $0.id == row }) else { return }
+        model.reveal(match)
+    }
+
+    func recordShortcutForReview(_ event: NSEvent) -> Bool {
+        shortcuts.beginRecording()
+        window?.sendEvent(event)
+        return shortcuts.issue == .shortcutInUse
+    }
+
     func showAboutLinksForReview() { model.details = [.aboutLinks] }
 
     var reviewMatches: [SettingsMatch] { model.matches }
@@ -304,6 +315,7 @@ final class SettingsModel: ObservableObject {
 
     func reveal(_ match: SettingsMatch) {
         choose(match.pane)
+        highlighted = match.id
         revealed = SettingsReveal(row: match.row.id, fromSearch: true)
     }
 
@@ -313,11 +325,6 @@ final class SettingsModel: ObservableObject {
     }
 
     func refreshPasteAccess() {
-        if ReviewState.requested == .settingsPermissions {
-            pasteGranted = false
-            screenGranted = false
-            return
-        }
         pasteGranted = pasteAccess()
         screenGranted = CGPreflightScreenCaptureAccess()
     }

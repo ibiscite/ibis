@@ -116,24 +116,23 @@ internal static class WordPane
     /// goes in as a live field after delivery.</summary>
     internal const uint Held = PickerEngine.WordHeld;
 
-    /// <summary>Put the picker's citation into the front Word document as a live field. True only when Word holds it
-    /// now; otherwise the picker pastes the text.</summary>
-    internal static async Task<bool> InsertAsync(PickerWordCitation citation)
+    /// <summary>Only an explicit refusal permits a text fallback.</summary>
+    internal static async Task<DeliveryEffect?> InsertAsync(PickerWordCitation citation, CancellationToken cancellation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var (status, output, _) = await RunAsync(input, deadline.Token, "word", "insert", "--with-app");
-        if (status != 0)
-            return false;
+        var (status, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app");
         try
         {
             using var outcome = JsonDocument.Parse(output);
-            return outcome.RootElement.TryGetProperty("outcome", out var value) && value.GetString() == "written";
+            if (outcome.RootElement.ValueKind == JsonValueKind.Object &&
+                outcome.RootElement.TryGetProperty("outcome", out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                if (status == 0 && value.GetString() == "written") return new DeliveryEffectWordInserted();
+                if (value.GetString() == "refused") return null;
+            }
         }
-        catch (JsonException)
-        {
-            return false;
-        }
+        catch (JsonException) { }
+        return new DeliveryEffectUnknown(PasteUncertainty.WordField);
     }
 
     /// <summary>A picker command on the front Word document. A bibliography in a document with no style yet, and a
@@ -203,8 +202,23 @@ internal static class WordPane
         return last is null ? null : last.StartsWith("ibis: ", StringComparison.Ordinal) ? last[6..] : last;
     }
 
-    private static Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments) =>
-        RunAsync("", CancellationToken.None, arguments);
+    private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
+    {
+        int milliseconds = arguments[1] switch
+        {
+            "setup" or "remove" => EngineMethods.SystemMaintenance.DeadlineMs,
+            "status" => EngineMethods.SettingsRead.DeadlineMs,
+            _ => EngineMethods.PickerDeliveryReceipt.DeadlineMs,
+        };
+        using var deadline = new CancellationTokenSource(milliseconds);
+        try
+        {
+            var result = await RunAsync("", deadline.Token, arguments);
+            if (!deadline.IsCancellationRequested) return result;
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        return (-1, "", SettingsDeclaration.Text("timedOut"));
+    }
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,
         params string[] arguments)
@@ -224,19 +238,16 @@ internal static class WordPane
             using var process = Process.Start(start);
             if (process is null)
                 return (-1, "", "");
-            await process.StandardInput.WriteAsync(input);
+            using var abort = cancellation.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            });
+            await process.StandardInput.WriteAsync(input.AsMemory(), cancellation);
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
-            try
-            {
-                await process.WaitForExitAsync(cancellation);
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill(entireProcessTree: true);
-                return (-1, "", "");
-            }
+            var output = process.StandardOutput.ReadToEndAsync(cancellation);
+            var errors = process.StandardError.ReadToEndAsync(cancellation);
+            await process.WaitForExitAsync(cancellation);
             return (process.ExitCode, await output, await errors);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)

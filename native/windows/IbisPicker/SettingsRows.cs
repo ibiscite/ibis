@@ -76,6 +76,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal Action? OnSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
+    internal Action? CopyDiagnostics { get; set; }
     /// <summary>Opens the zotero.org page, where the key and libraries are chosen.</summary>
     internal Action? ZoteroWeb { get; set; }
     /// <summary>Quits Ibis, as the tray's Quit does; Remove Ibis ends with it.</summary>
@@ -130,7 +131,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 if (key is not { } preference)
                 {
                     if (row.Binding is SettingsBinding.Native { Key: SettingsNative.UpdateChannel })
-                        focus = updates.Channel(card, label, choice.Options);
+                        focus = updates.Channel(card, label, choice);
                     return;
                 }
                 if (choice.Style is SettingsChoiceStyle.Segmented or SettingsChoiceStyle.Swatches
@@ -240,6 +241,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 Action? run = actionKey switch
                 {
                     SettingsAction.OpenPicker => openPicker,
+                    SettingsAction.CopyDiagnostics => CopyDiagnostics,
                     SettingsAction.OpenSettingsFile => () =>
                     {
                         ShowProblem(null);
@@ -274,7 +276,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         or SettingsAction.InstallCli or SettingsAction.ManagePinnedStyles
                         or SettingsAction.ManageCustomStyles or SettingsAction.ManageProjects
                         or SettingsAction.ResetPickerKeys or SettingsAction.ImportSettings
-                        or SettingsAction.ExportSettings or SettingsAction.CopyDiagnostics
+                        or SettingsAction.ExportSettings
                         or SettingsAction.CopyVersion or SettingsAction.ViewLicence
                         or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
                         or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
@@ -321,7 +323,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { dot, text } };
+            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { dot, text } };
         }
         if (style == SettingsChoiceStyle.Samples)
         {
@@ -335,9 +337,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 VerticalAlignment = VerticalAlignment.Bottom,
             };
             AutomationProperties.SetAccessibilityView(sample, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-            return new StackPanel { Spacing = 2, Margin = new Thickness(0, 4, 0, 4), Children = { sample, text } };
+            return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { sample, text } };
         }
-        var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(4) };
+        var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(DesignTokens.RadiusControl) };
         static Microsoft.UI.Xaml.Media.SolidColorBrush Shade(byte value, byte alpha = 255) =>
             new(Windows.UI.Color.FromArgb(alpha, value, value, value));
         var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
@@ -348,20 +350,35 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             picture.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
             picture.BorderThickness = new Thickness(1);
             bool compact = id == "compact";
-            var list = new StackPanel { Spacing = 1, Margin = new Thickness(3) };
+            var list = new Grid { Margin = new Thickness(DesignTokens.GapTight) };
             for (int row = 0; row < (compact ? 4 : 2); row++)
             {
-                var item = new StackPanel { Spacing = 3, Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(3) };
-                if (row == 0)
-                    item.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
-                        new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent)) { Opacity = 0.3 };
-                item.Children.Add(new Border { Width = 32, Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Background = Shade(0x80, 0xB0) });
+                list.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                var item = new StackPanel
+                {
+                    Spacing = DesignTokens.GapTight,
+                    Padding = new Thickness(DesignTokens.GapTight, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                item.Children.Add(SampleStroke(DesignTokens.Control, Shade(0x80, 0xB0)));
                 if (!compact)
-                    item.Children.Add(new Border { Width = 22, Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Background = Shade(0x80, 0x60) });
+                    item.Children.Add(SampleStroke(DesignTokens.GapPage, Shade(0x80, 0x60)));
+                if (row == 0)
+                {
+                    var selection = new Border
+                    {
+                        CornerRadius = new CornerRadius(DesignTokens.RadiusSmall),
+                        Background = accent,
+                        Opacity = 0.3,
+                    };
+                    Grid.SetRow(selection, row);
+                    list.Children.Add(selection);
+                }
+                Grid.SetRow(item, row);
                 list.Children.Add(item);
             }
             picture.Children.Add(list);
-            return new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 4), Children = { picture, text } };
+            return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { picture, text } };
         }
         picture.ColumnDefinitions.Add(new ColumnDefinition());
         picture.ColumnDefinitions.Add(new ColumnDefinition());
@@ -372,25 +389,26 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         Grid.SetColumn(halves[1], 1);
         picture.Children.Add(halves[0]);
         picture.Children.Add(halves[1]);
-        var lines = new StackPanel { Spacing = 4, Margin = new Thickness(7) };
+        var lines = new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(DesignTokens.GapRelated) };
         foreach (var (length, coloured) in new[] { (26.0, false), (32.0, true), (20.0, false) })
-            lines.Children.Add(new Border
-            {
-                Width = length,
-                Height = 4,
-                CornerRadius = new CornerRadius(2),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = coloured ? accent : Shade(0x80, 0x60),
-            });
+            lines.Children.Add(SampleStroke(length, coloured ? accent : Shade(0x80, 0x60)));
         Grid.SetColumnSpan(lines, 2);
         picture.Children.Add(lines);
-        return new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 4), Children = { picture, text } };
+        return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { picture, text } };
     }
+
+    private static Border SampleStroke(double width, Microsoft.UI.Xaml.Media.Brush brush) => new()
+    {
+        Width = width,
+        Height = DesignTokens.GapTight,
+        CornerRadius = Themed.FullRadius(DesignTokens.GapTight),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        Background = brush,
+    };
 
     /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
     private static readonly HashSet<SettingsRowId> LinkRows =
-        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi,
-            SettingsRowId.BackupFolder];
+        [SettingsRowId.AiPermission, SettingsRowId.BackupFolder];
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
@@ -458,7 +476,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         // Settings builds its pages once, so the state is read again each time the page shows: the pane
         // server may have stopped since, and a stopped one is restarted or offers Restart.
         card.Loaded += (_, _) => _ = WordPane.RefreshAsync();
-        card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
+        card.Description = new StackPanel { Spacing = DesignTokens.GapTight, Children = { help, state } };
         card.Content = action;
         return action;
     }
@@ -577,11 +595,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             toggle.IsEnabled = enabled;
             copy.Visibility = endpoint?.Address is null ? Visibility.Collapsed : Visibility.Visible;
             card.Description = endpoint?.Address is { } address
-                ? $"{Text("citations-editor-address")}\n{address}\n{Text("citations-editor-address-description")}"
-                : endpoint?.Note ?? helpLine;
+                ? string.Join("\n", helpLine, Text("citations-editor-address"), address,
+                    Text("citations-editor-address-description"))
+                : string.Join("\n", new[] { helpLine, endpoint?.Note }.OfType<string>()
+                    .Where(line => !string.IsNullOrEmpty(line)).Distinct());
         };
         focus = toggle;
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, toggle } };
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { copy, toggle } };
     }
 
     private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
@@ -603,7 +623,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 Record(null);
         };
         record.PreviewKeyDown += RecordKey;
-        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { reset, record } };
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { reset, record } };
         return record;
     }
 
@@ -626,7 +646,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 RecordOpening(false);
         };
         record.PreviewKeyDown += RecordOpeningKey;
-        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { reset, record } };
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { reset, record } };
         UpdateOpening();
         return record;
     }
@@ -875,10 +895,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             Text = Text("settings-found-title"),
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            Margin = new Thickness(1, 12, 0, 4),
+            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
         };
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        return foundPanel = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed, Children = { heading } };
+        return foundPanel = new StackPanel { Spacing = DesignTokens.GapTight, Visibility = Visibility.Collapsed, Children = { heading } };
     }
 
     /// <summary>One row per found library with Use; the chosen one leaves the list.</summary>
@@ -1117,14 +1137,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             FinishLibraryChoice(problem);
     }
 
-    internal void ShowProblem(string? problem)
+    internal void ShowProblem(string? problem, InfoBarSeverity severity = InfoBarSeverity.Warning)
     {
         if (closed || (status.ActionButton is null && status.Message == (problem ?? "")))
             return;
 
         undoTimer?.Stop();
         status.ActionButton = null;
-        status.Severity = InfoBarSeverity.Warning;
+        status.Severity = severity;
         status.IsOpen = false;
         status.Message = problem ?? "";
         status.IsOpen = !string.IsNullOrEmpty(problem);

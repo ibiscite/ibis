@@ -11,7 +11,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private const double PeekWidth = 300;
-    private const double PeekGap = 8;
+    private const double PeekGap = DesignTokens.GapRelated;
 
     // Peek, as the Mac's Quick Look shows a file: a panel beside the picker that
     // never takes the keyboard, so typing goes on.
@@ -132,14 +132,14 @@ public sealed partial class PickerWindow
 
     private const string PeekMarkup = """
         <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                Padding="16" CornerRadius="8" BorderThickness="1"
+                BorderThickness="1"
                 BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
                 Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" />
         """;
 
     private static Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
-        var stack = new StackPanel { Spacing = 6 };
+        var stack = new StackPanel { Spacing = DesignTokens.GapRelated };
         if (rendered?.Entry is null)
             AddPeekMetadata(stack, row);
         if (rendered is not null)
@@ -166,6 +166,8 @@ public sealed partial class PickerWindow
         // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
         var panel = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(PeekMarkup);
         panel.Width = PeekWidth;
+        panel.Padding = new Thickness(DesignTokens.GapSection);
+        panel.CornerRadius = new CornerRadius(DesignTokens.RadiusCard);
         panel.Child = new ScrollViewer { Content = stack, MaxHeight = 360 };
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -220,7 +222,6 @@ public sealed partial class PickerWindow
                 FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                 IsTextSelectionEnabled = true,
                 Opacity = SecondaryOpacity,
-                Margin = new Thickness(0, 2, 0, 0),
             });
 
     }

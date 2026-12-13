@@ -1,7 +1,7 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_engine::settings::declaration::Platform;
-use ibis_engine::{ShellMethod, picker, settings::declaration};
+use ibis_engine::{ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[test]
@@ -32,6 +32,33 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
+    let public: BTreeMap<_, _> = ibis_engine::Method::ALL
+        .into_iter()
+        .map(|method| (method.as_str(), method.deadline().millis()))
+        .collect();
+    fs::write(directory.join("public-deadlines.json"), serde_json::to_vec(&public)?)?;
+    // GTK reads Fluent directly. Export the lookup results with the same
+    // per-message English fallback GTK uses at runtime.
+    let source = fluent_bundle::FluentResource::try_new(catalogue::SOURCE.to_owned())
+        .map_err(|_| "the English catalogue must parse")?;
+    let ids: Vec<_> = source
+        .entries()
+        .filter_map(|entry| match entry {
+            fluent_syntax::ast::Entry::Message(message) => Some(message.id.name),
+            _ => None,
+        })
+        .collect();
+    let gtk_words: BTreeMap<_, _> = Language::ALL
+        .into_iter()
+        .map(|language| {
+            let words: BTreeMap<_, _> = ids
+                .iter()
+                .filter_map(|&id| catalogue::text_in(language, id, None, &[]).map(|text| (id, text)))
+                .collect();
+            (language.tag(), words)
+        })
+        .collect();
+    fs::write(directory.join("gtk-words.json"), serde_json::to_vec(&gtk_words)?)?;
     let directions: BTreeMap<_, _> = Language::ALL
         .into_iter()
         .map(|language| (language.tag(), language.direction()))
@@ -42,7 +69,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .map(|language| (language.tag(), picker::system_words(language)))
         .collect();
     fs::write(directory.join("system-words.json"), serde_json::to_vec(&system_words)?)?;
-    let word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
+    let mut word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
         .words
         .into_iter()
         .filter_map(|(id, word)| match word {
@@ -52,6 +79,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
+    word_errors.extend(ibis_engine::libreoffice::writer_errors());
     fs::write(directory.join("word-errors.json"), serde_json::to_vec(&word_errors)?)?;
     let obsidian_words: BTreeMap<_, _> = Language::ALL
         .into_iter()

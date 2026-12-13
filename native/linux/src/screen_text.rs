@@ -3,7 +3,8 @@
 //! snip does, and Tesseract reads its words on this computer. The engine
 //! turns the lines into a search, as it does for the Mac's and Windows'
 //! readers. The screenshot file the portal leaves is removed at once.
-use crate::{desktop_focus, portal, shortcut::Parent};
+use crate::layout_tokens::design;
+use crate::{Compositor, portal, shortcut::Parent};
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 use std::cell::{Cell, RefCell};
@@ -28,7 +29,7 @@ const MIN_AREA: f64 = 8.0;
 
 /// Let the person choose an area of the screen and read its lines.
 pub async fn read(window: &gtk::Window, app: &gtk::Application, language: &str) -> Result<Vec<String>, Failure> {
-    if desktop_focus::is_wayland(&WidgetExt::display(window)) && !portal::screenshot_granted().await {
+    if Compositor::current() != Compositor::X11 && !portal::screenshot_granted().await {
         // GNOME needs a visible parent for its access question. Its first
         // capture can include the picker, so discard it before hiding.
         window.present();
@@ -110,7 +111,7 @@ async fn choose_area(app: &gtk::Application, screen: &gdk_pixbuf::Pixbuf) -> Opt
         .label(crate::word("picker-native-screen-area"))
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Start)
-        .margin_top(24)
+        .margin_top(design::GAP_PAGE)
         .css_classes(["osd", "toolbar"])
         .can_target(false)
         .build();

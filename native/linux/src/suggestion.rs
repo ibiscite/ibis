@@ -2,6 +2,7 @@
 //! in front gives a clue (a recent Zotero highlight, the references selected
 //! in Zotero), one row above the results offers it. Typing hides it; the
 //! engine decides what it offers and words it.
+use crate::layout_tokens::design;
 use gtk::glib;
 use gtk::prelude::*;
 use ibis_core::contract::picker::PickerSuggestion;
@@ -44,7 +45,7 @@ impl SuggestionRow {
             .build();
         let text = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
+            .spacing(design::GAP_TIGHT)
             .hexpand(true)
             .valign(gtk::Align::Center)
             .build();
@@ -56,11 +57,11 @@ impl SuggestionRow {
             .css_classes(["pill"])
             .build();
         let row = gtk::Box::builder()
-            .spacing(12)
+            .spacing(design::GAP_GROUP)
             .margin_start(crate::layout_tokens::PICKER_INSET as i32)
             .margin_end(crate::layout_tokens::PICKER_INSET as i32)
-            .margin_top(6)
-            .margin_bottom(6)
+            .margin_top(design::GAP_RELATED)
+            .margin_bottom(design::GAP_RELATED)
             .visible(false)
             .css_classes(["ibis-suggestion"])
             .build();

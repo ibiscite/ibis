@@ -1,6 +1,9 @@
 //! Ordered JSON-RPC execution. The reader can cancel running or queued requests.
 #![forbid(unsafe_code)]
-use crate::rpc::{self, Message, RequestId};
+use crate::{
+    app_libraries,
+    rpc::{self, Message, RequestId},
+};
 use ibis_core::contract::{EngineError, ErrorCode};
 use ibis_engine::{
     Cancellation, DispatchResult, Engine, LibrarySubscription, LibrarySubscriptionClose, Method,
@@ -51,6 +54,7 @@ struct Job {
     params: Value,
     cancel: Cancellation,
     dispatch: Arc<Dispatch>,
+    revision: u64,
     citation: Option<ibis_engine::citations::ReservedCitation>,
 }
 
@@ -64,15 +68,7 @@ struct Target {
 }
 
 impl Target {
-    fn open(
-        engine: Engine,
-        problem: Option<EngineError>,
-        opened: &[Value],
-    ) -> Result<(Self, LibrarySubscription), FrameError> {
-        // Libraries this connection opened itself stay open on the new engine.
-        for params in opened {
-            let _ = engine.dispatch(Method::Libraries, params, &Cancellation::default());
-        }
+    fn open(engine: Engine, problem: Option<EngineError>) -> Result<(Self, LibrarySubscription), FrameError> {
         let changes = engine.subscribe().map_err(|_| FrameError::Io)?;
         let session = engine.citations().open().map_err(|_| FrameError::Io)?;
         let dispatching = engine.clone();
@@ -114,7 +110,7 @@ pub(crate) fn serve_reading(
     reader: impl BufRead,
     mut writer: impl Write + Send,
 ) -> Result<(), FrameError> {
-    let (target, changes) = Target::open(engine, None, &[])?;
+    let (target, changes) = Target::open(engine, None)?;
     // A read-only stream has one immutable selection. Subscribe before
     // announcing it, so a file change cannot slip through during startup.
     protocol::write_frame(
@@ -136,7 +132,7 @@ pub fn serve_refreshing<R: BufRead, W: Write + Send>(
     writer: W,
     mut refresh: impl FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
-    let (target, changes) = Target::open(engine, None, &[])?;
+    let (target, changes) = Target::open(engine, None)?;
     run_with_changes(target, Some(changes), reader, writer, &mut refresh, Access::Public)
 }
 
@@ -181,6 +177,17 @@ pub(crate) fn library_changed(params: Value) -> Value {
     json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":params})
 }
 
+fn replaces_open(previous: &LibrariesRequest, next: &LibrariesRequest) -> bool {
+    matches!(
+        (previous, next),
+        (LibrariesRequest::OpenZotero { .. }, LibrariesRequest::OpenZotero { .. })
+            | (
+                LibrariesRequest::OpenZoteroWeb { .. },
+                LibrariesRequest::OpenZoteroWeb { .. }
+            )
+    ) || previous == next
+}
+
 fn run_with_changes<R: BufRead, W: Write + Send>(
     mut target: Target,
     changes: Option<LibrarySubscription>,
@@ -206,14 +213,32 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
             forwarding.push(thread);
         }
         let mut retired = vec![];
-        let mut opened = Vec::<Value>::new();
+        let mut revision = 0;
         let (requests, jobs) = mpsc::sync_channel::<Job>(8);
         let (completed, finished) = mpsc::channel::<RequestId>();
         let worker_output = output.clone();
         let working = scope.spawn(ibis_engine::catalogue::carried(move || {
+            let mut opened = Vec::<LibrariesRequest>::new();
+            let mut replayed = 0;
             for job in jobs {
                 let result = ibis_os::sync::attempt(|| {
                     job.cancel.check()?;
+                    let explicit = (job.method == Method::Libraries)
+                        .then(|| app_libraries::explicit_open(&job.params))
+                        .flatten();
+                    let replaying = job.revision != replayed && job.method.reads_app();
+                    if replaying {
+                        // Earlier queued opens have now finished. A replacement
+                        // can resolve an explicit choice that has gone missing.
+                        for open in opened
+                            .iter()
+                            .filter(|open| explicit.as_ref().is_none_or(|next| !replaces_open(open, next)))
+                        {
+                            let params =
+                                serde_json::to_value(open).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                            (job.dispatch)(Method::Libraries, &params, &job.cancel)?;
+                        }
+                    }
                     let result = if let Some(citation) = job.citation {
                         let request: ibis_core::contract::CitationRequest = serde_json::from_value(job.params.clone())
                             .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
@@ -230,6 +255,13 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     } else {
                         (job.dispatch)(job.method, &job.params, &job.cancel)?
                     };
+                    if replaying {
+                        replayed = job.revision;
+                    }
+                    if let Some(open) = explicit {
+                        opened.retain(|previous| !replaces_open(previous, &open));
+                        opened.push(open);
+                    }
                     job.cancel.check()?;
                     Ok(result)
                 })
@@ -279,21 +311,9 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     // The Library sends reads with IDs and cancels them by ID.
                     Message::Request(request) if access == Access::Reading && request.id.is_none() => None,
                     Message::Request(request) => {
-                        if request.method == Method::Libraries
-                            && serde_json::from_value::<LibrariesRequest>(request.params.clone()).is_ok_and(|asked| {
-                                matches!(
-                                    asked,
-                                    LibrariesRequest::OpenFile { .. }
-                                        | LibrariesRequest::OpenSource { .. }
-                                        | LibrariesRequest::OpenZotero { .. }
-                                )
-                            })
-                            && !opened.contains(request.params)
-                        {
-                            opened.push(request.params.to_owned());
-                        }
                         if let Some((engine, problem)) = refresh() {
-                            let (next, changes) = Target::open(engine, problem, &opened)?;
+                            let (next, changes) = Target::open(engine, problem)?;
+                            revision += 1;
                             retired.push(std::mem::replace(&mut target, next));
                             // Closing the old subscription ends its forwarder.
                             let (close, thread) = forward(scope, changes, output.clone(), access);
@@ -311,6 +331,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                                 method: request.method,
                                 params: request.params.clone(),
                                 dispatch: target.dispatch.clone(),
+                                revision,
                                 citation: if request.method == Method::Cite && target.problem.is_none() {
                                     target
                                         .citations

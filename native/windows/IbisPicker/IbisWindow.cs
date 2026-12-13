@@ -255,7 +255,7 @@ public sealed partial class IbisWindow : Window
         if (recheck is not null && model is { Words: var words })
         {
             // A finding belongs to the document page. Keep its review here, separate from Cited's report.
-            var rows = new StackPanel { Spacing = 4 };
+            var rows = new StackPanel { Spacing = DesignTokens.GapTight };
             rows.Children.Add(ReviewText(preview.Changes.File));
             DrawChanges(rows, preview.Changes);
             var review = new ContentDialog

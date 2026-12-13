@@ -66,11 +66,10 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 5] = [
+pub const LINK_ROWS: [RowId; 4] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
-    RowId::PauseAi,
     RowId::BackupFolder,
 ];
 
@@ -848,7 +847,7 @@ fn row(preference: Preference) -> Row {
         Preference::OnlineActions => (
             RowId::OnlineActions,
             "settings-online-actions",
-            "settings-online-actions-help",
+            "settings-permission-online-line",
             "settings-online-actions-help",
             &["settings-online-actions-words"] as &[_],
             Control::Toggle {
@@ -1363,7 +1362,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         ],
         PageId::Word => {
             let mut rows = vec![word_pane_row()];
-            if matches!(platform, Platform::Windows) {
+            if matches!(platform, Platform::MacOS | Platform::Windows) {
                 rows.push(row(Preference::WordFields));
             }
             vec![group("word", None, rows)]
@@ -1428,7 +1427,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     },
                     access_row(
                         R::AiPermission,
-                        "ai-apps-group",
+                        "settings-permissions-access",
                         "settings-permission-ai-line",
                         Native::AiPermission,
                         AI_ACCESS,
@@ -2055,7 +2054,7 @@ fn editor_row() -> Row {
     Row {
         id: RowId::EditorEndpoint,
         label: "citations-editor",
-        help_line: "citations-editor-line",
+        help_line: "settings-permission-editor-line",
         help: "citations-editor-description",
         search_words: &["citations-editor-words"],
         control: Control::EditorEndpoint,
@@ -2884,6 +2883,17 @@ impl Platform {
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
     fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+        if let Some(choice) = id
+            .strip_prefix(catalogue::parity::OWN_NAME)
+            .and_then(Language::from_tag)
+            && choice.review() == ibis_core::contract::Review::Machine
+        {
+            return Ok(catalogue::say(
+                language,
+                "language-preview-name",
+                &[("name", choice.name())],
+            ));
+        }
         catalogue::text_in(
             language,
             id,
@@ -3196,7 +3206,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             RowId::OpenSourceLicences => Detail::Licences {},
                             RowId::AboutLinks => Detail::AboutLinks {},
                             RowId::AboutVersion => Detail::AboutVersion {},
-                            RowId::CopyDiagnostics | RowId::AboutDiagnostics => Detail::Diagnostics {},
                             RowId::PauseAi => Detail::PauseAi {},
                             RowId::ClearHistory => Detail::ClearHistory {},
                             RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
@@ -3210,8 +3219,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         let button = match (row.id, &row.control) {
                             (
                                 RowId::AboutVersion
-                                | RowId::CopyDiagnostics
-                                | RowId::AboutDiagnostics
                                 | RowId::PauseAi
                                 | RowId::BackupFolder
                                 | RowId::ClearHistory
@@ -3309,19 +3316,15 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     group.rows.retain(|row| row.id != R::SearchLibrary);
                 }
             }
+            if let Some(source) = visible.first_mut() {
+                source.rows.push(row(Preference::OnlineActions));
+            }
             visible.insert(
                 1,
                 group(
                     "online",
                     Some("settings-online-services"),
-                    [
-                        row(Preference::OnlineActions),
-                        online_services_row(),
-                        unpaywall_email_row(),
-                    ]
-                    .into_iter()
-                    .chain(permission(R::OnlinePermission))
-                    .collect(),
+                    vec![online_services_row(), unpaywall_email_row()],
                 ),
             );
         }
@@ -3344,32 +3347,27 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group.rows.extend(more);
             }
         }
-        Editors => {
-            if let Some(editor) = visible.first_mut() {
-                editor.rows.extend(permission(R::EditorPermission));
-            }
-        }
         Ai => {
             if let Some(apps) = visible.first_mut() {
+                apps.rows.insert(
+                    0,
+                    Row {
+                        help: "settings-pause-ai-line",
+                        ..action(
+                            R::PauseAi,
+                            "settings-pause-ai",
+                            "settings-permission-ai-line",
+                            "settings-pause-ai",
+                            Action::PauseAi,
+                        )
+                    },
+                );
                 apps.rows.extend(permission(R::AiPermission));
             }
-            visible.push(group(
-                "pause",
-                None,
-                vec![action(
-                    R::PauseAi,
-                    "settings-pause-ai",
-                    "settings-pause-ai-line",
-                    "settings-pause-ai",
-                    Action::PauseAi,
-                )],
-            ));
         }
         About => {
             for group in &mut visible {
-                group
-                    .rows
-                    .retain(|row| !matches!(row.id, R::AboutUpdates | R::AboutDiagnostics));
+                group.rows.retain(|row| row.id != R::AboutUpdates);
             }
         }
         Picker | Connections | Advanced | Permissions | Online | Doi | Retractions | Links => {
@@ -3682,6 +3680,33 @@ mod tests {
     }
 
     #[test]
+    fn language_choices_mark_only_machine_previews() {
+        for platform in Platform::ALL {
+            for language in Language::ALL {
+                let line = if matches!(platform, Platform::MacOS) {
+                    "settings-interface-language-system-line"
+                } else {
+                    "settings-interface-language-line"
+                };
+                let help = platform.text(language, line).unwrap();
+                let preview = catalogue::say(language, "language-preview", &[]);
+                assert_eq!(
+                    help.contains(&preview),
+                    language.review() == ibis_core::contract::Review::Machine
+                );
+                for (option, choice) in InterfaceLanguage::OPTIONS[1..].iter().zip(Language::ALL) {
+                    let label = platform.text(language, option.label).unwrap();
+                    assert!(label.contains(choice.name()));
+                    assert_eq!(
+                        label == choice.name(),
+                        choice.review() == ibis_core::contract::Review::Reviewed
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
@@ -3692,7 +3717,7 @@ mod tests {
         for platform in Platform::ALL {
             let expected: Vec<_> = expected
                 .iter()
-                .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .filter(|key| !matches!(platform, Platform::Linux) || *key != &word_fields)
                 .filter(|key| !matches!(platform, Platform::MacOS) || *key != &language)
                 .cloned()
                 .collect();
@@ -3852,6 +3877,50 @@ mod tests {
                 row_ids.contains(&RowId::ShortcutPortal),
                 matches!(platform, Platform::Linux)
             );
+        }
+    }
+
+    #[test]
+    fn settings_put_grants_and_diagnostics_with_their_pages() {
+        for platform in Platform::ALL {
+            let pages = platform_pages(platform);
+            let page = |id| pages.iter().find(|page| page.id == id).unwrap();
+            for (id, group_id) in [(PageId::General, "more"), (PageId::About, "links")] {
+                let diagnostics = page(id)
+                    .groups
+                    .iter()
+                    .flat_map(|group| group.rows.iter().map(move |row| (group, row)))
+                    .filter(|(_, row)| {
+                        matches!(
+                            row.binding,
+                            Binding::Action {
+                                key: Action::CopyDiagnostics
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(diagnostics.len(), 1, "{platform:?} {id:?}");
+                let (group, row) = diagnostics[0];
+                assert_eq!(group.id, group_id);
+                assert_eq!(group.collapsed, id == PageId::General);
+                assert!(matches!(row.control, Control::Action { .. }));
+            }
+
+            let online = page(PageId::Libraries).groups[0].rows.last().unwrap();
+            assert!(matches!(online.control, Control::Toggle { .. }));
+            assert_eq!(online.help_line, "settings-permission-online-line");
+            let editors = &page(PageId::Editors).groups[0].rows[0];
+            assert!(matches!(editors.control, Control::EditorEndpoint));
+            assert_eq!(editors.help_line, "settings-permission-editor-line");
+            let ai = &page(PageId::Ai).groups[0].rows[0];
+            assert!(matches!(
+                ai.control,
+                Control::Detail {
+                    target: Detail::PauseAi {},
+                    ..
+                }
+            ));
+            assert_eq!(ai.help_line, "settings-permission-ai-line");
         }
     }
 

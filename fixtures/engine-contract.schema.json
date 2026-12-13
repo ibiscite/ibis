@@ -1200,7 +1200,9 @@
         "resource-limit",
         "newer-format",
         "internal",
-        "cancelled"
+        "cancelled",
+        "timed-out",
+        "already-delivered"
       ]
     },
     "ErrorDetail": {

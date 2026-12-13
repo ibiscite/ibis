@@ -837,7 +837,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .action(key: .copyDiagnostics),
                             capability: .always,
-                            control: .detail(button: nil, target: .diagnostics),
+                            control: .action(button: "picker-native-copy-diagnostics"),
                             enabledWhen: nil,
                             help: "settings-diagnostics-line",
                             helpLine: "settings-diagnostics-line",
@@ -946,6 +946,19 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .onlineActions),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-online-actions-help",
+                            helpLine: "settings-permission-online-line",
+                            id: .onlineActions,
+                            label: "settings-online-actions",
+                            searchWords: ["settings-online-actions-words"],
+                            settingsKey: "online_actions",
+                            target: nil
                         )
                     ],
                     title: "settings-library-source"
@@ -955,19 +968,6 @@ enum SettingsDeclaration {
                     footer: nil,
                     id: "online",
                     rows: [
-                        SettingsRow(
-                            binding: .preference(key: .onlineActions),
-                            capability: .always,
-                            control: .toggle(default: true),
-                            enabledWhen: nil,
-                            help: "settings-online-actions-help",
-                            helpLine: "settings-online-actions-help",
-                            id: .onlineActions,
-                            label: "settings-online-actions",
-                            searchWords: ["settings-online-actions-words"],
-                            settingsKey: "online_actions",
-                            target: nil
-                        ),
                         SettingsRow(
                             binding: .action(key: .openOnline),
                             capability: .always,
@@ -993,19 +993,6 @@ enum SettingsDeclaration {
                             searchWords: ["settings-online-services-words"],
                             settingsKey: "unpaywall_email",
                             target: nil
-                        ),
-                        SettingsRow(
-                            binding: .native(key: .onlinePermission),
-                            capability: .always,
-                            control: .detail(button: nil, target: .onlineGrant),
-                            enabledWhen: nil,
-                            help: "settings-permission-online-line",
-                            helpLine: "settings-permission-online-line",
-                            id: .onlinePermission,
-                            label: "settings-online-actions",
-                            searchWords: ["settings-permission-words"],
-                            settingsKey: "online_actions",
-                            target: .online
                         )
                     ],
                     title: "settings-online-services"
@@ -2318,6 +2305,19 @@ enum SettingsDeclaration {
                     id: "ai-apps",
                     rows: [
                         SettingsRow(
+                            binding: .action(key: .pauseAi),
+                            capability: .always,
+                            control: .detail(button: nil, target: .pauseAi),
+                            enabledWhen: nil,
+                            help: "settings-pause-ai-line",
+                            helpLine: "settings-permission-ai-line",
+                            id: .pauseAi,
+                            label: "settings-pause-ai",
+                            searchWords: [],
+                            settingsKey: "pause_ai",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .aiApps,
                             capability: .always,
                             control: .detail(button: nil, target: .assistants),
@@ -2338,30 +2338,9 @@ enum SettingsDeclaration {
                             help: "settings-permission-ai-line",
                             helpLine: "settings-permission-ai-line",
                             id: .aiPermission,
-                            label: "ai-apps-group",
+                            label: "settings-permissions-access",
                             searchWords: ["settings-permission-words"],
                             settingsKey: nil,
-                            target: nil
-                        )
-                    ],
-                    title: nil
-                ),
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "pause",
-                    rows: [
-                        SettingsRow(
-                            binding: .action(key: .pauseAi),
-                            capability: .always,
-                            control: .detail(button: nil, target: .pauseAi),
-                            enabledWhen: nil,
-                            help: "settings-pause-ai-line",
-                            helpLine: "settings-pause-ai-line",
-                            id: .pauseAi,
-                            label: "settings-pause-ai",
-                            searchWords: [],
-                            settingsKey: "pause_ai",
                             target: nil
                         )
                     ],
@@ -2449,6 +2428,19 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .copyDiagnostics),
+                            capability: .always,
+                            control: .action(button: "picker-native-copy-diagnostics"),
+                            enabledWhen: nil,
+                            help: "settings-diagnostics-line",
+                            helpLine: "settings-diagnostics-line",
+                            id: .aboutDiagnostics,
+                            label: "settings-diagnostics",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: "settings-about-links"
@@ -2521,6 +2513,19 @@ enum SettingsDeclaration {
                             searchWords: ["settings-word-words"],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .wordFields),
+                            capability: .wordPane,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-word-fields-line",
+                            helpLine: "settings-word-fields-line",
+                            id: .wordFields,
+                            label: "settings-word-fields",
+                            searchWords: ["settings-word-fields-words"],
+                            settingsKey: "word_fields",
+                            target: nil
                         )
                     ],
                     title: nil
@@ -2546,25 +2551,12 @@ enum SettingsDeclaration {
                             control: .editorEndpoint,
                             enabledWhen: nil,
                             help: "citations-editor-description",
-                            helpLine: "citations-editor-line",
+                            helpLine: "settings-permission-editor-line",
                             id: .editorEndpoint,
                             label: "citations-editor",
                             searchWords: ["citations-editor-words"],
                             settingsKey: "editor_endpoint",
                             target: nil
-                        ),
-                        SettingsRow(
-                            binding: .native(key: .editorPermission),
-                            capability: .always,
-                            control: .detail(button: nil, target: .editorGrant),
-                            enabledWhen: nil,
-                            help: "settings-permission-editor-line",
-                            helpLine: "settings-permission-editor-line",
-                            id: .editorPermission,
-                            label: "settings-editor-title",
-                            searchWords: ["settings-permission-words"],
-                            settingsKey: "editor_endpoint",
-                            target: .editors
                         )
                     ],
                     title: nil
@@ -2609,10 +2601,9 @@ enum SettingsDeclaration {
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let zoteroWeb = pages[1].groups[0].rows[2]
-    static let onlineActions = pages[1].groups[1].rows[0]
-    static let onlineServices = pages[1].groups[1].rows[1]
-    static let unpaywallEmail = pages[1].groups[1].rows[2]
-    static let onlinePermission = pages[1].groups[1].rows[3]
+    static let onlineActions = pages[1].groups[0].rows[3]
+    static let onlineServices = pages[1].groups[1].rows[0]
+    static let unpaywallEmail = pages[1].groups[1].rows[1]
     static let keptBib = pages[1].groups[2].rows[0]
     static let importPreflight = pages[1].groups[2].rows[1]
     static let reloadLibrary = pages[1].groups[2].rows[2]
@@ -2702,19 +2693,20 @@ enum SettingsDeclaration {
     static let keyPractice = pages[3].groups[5].rows[24]
     static let resetPickerKeys = pages[3].groups[5].rows[25]
     static let aiPage = pages[4]
-    static let aiApps = pages[4].groups[0].rows[0]
-    static let aiPermission = pages[4].groups[0].rows[1]
-    static let pauseAi = pages[4].groups[1].rows[0]
+    static let pauseAi = pages[4].groups[0].rows[0]
+    static let aiApps = pages[4].groups[0].rows[1]
+    static let aiPermission = pages[4].groups[0].rows[2]
     static let aboutPage = pages[5]
     static let aboutVersion = pages[5].groups[0].rows[0]
     static let aboutLicence = pages[5].groups[1].rows[0]
     static let openSourceLicences = pages[5].groups[1].rows[1]
     static let aboutLinks = pages[5].groups[2].rows[0]
+    static let aboutDiagnostics = pages[5].groups[2].rows[1]
     static let wordPage = pages[6]
     static let wordPane = pages[6].groups[0].rows[0]
+    static let wordFields = pages[6].groups[0].rows[1]
     static let editorsPage = pages[7]
     static let editorEndpoint = pages[7].groups[0].rows[0]
-    static let editorPermission = pages[7].groups[0].rows[1]
 
     static let onboarding = Onboarding(
         change: "settings-welcome-change",
@@ -3372,7 +3364,11 @@ enum SettingsDeclaration {
     ]
 
     static func text(_ id: String) -> String {
-        words[id].map { PickerWords.text($0) } ?? id
+        text(id, in: PickerWords.language)
+    }
+
+    static func text(_ id: String, in language: Language) -> String {
+        words[id].map { PickerWords.text($0, in: language) } ?? id
     }
 
     private static let words: [String: PickerWord] = [
@@ -3802,6 +3798,7 @@ enum SettingsDeclaration {
         "settings-permission-review": .settingsPermissionReview,
         "settings-permission-screen-open": .settingsPermissionScreenOpen,
         "settings-permission-words": .settingsPermissionWords,
+        "settings-permissions-access": .settingsPermissionsAccess,
         "settings-picker-appearance": .settingsPickerAppearance,
         "settings-picker-behaviour": .settingsPickerBehaviour,
         "settings-picker-compact": .settingsPickerCompact,
@@ -3987,6 +3984,9 @@ enum SettingsDeclaration {
         "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
         "settings-word-expired": .settingsWordExpired,
+        "settings-word-fields": .settingsWordFields,
+        "settings-word-fields-line": .settingsWordFieldsLine,
+        "settings-word-fields-words": .settingsWordFieldsWords,
         "settings-word-help": .settingsWordHelp,
         "settings-word-line": .settingsWordLine,
         "settings-word-missing": .settingsWordMissing,

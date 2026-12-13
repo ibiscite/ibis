@@ -27,7 +27,6 @@ public sealed partial class PickerWindow
     private string? openingBinding;
     private string? openingTried;
     private bool changingOpening;
-    private bool keepOpen;
     private int holdingOpening;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
@@ -36,10 +35,11 @@ public sealed partial class PickerWindow
     private readonly Button copiedScreenshotAction = new();
     private CancellationTokenSource? screenReading;
     private nint targetWindow;
+    private bool captureSuperseded;
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
-    private void ConfigurePopup()
+    private void ConfigurePopup(bool registerDesktopActions)
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -57,6 +57,9 @@ public sealed partial class PickerWindow
         // Windows 10 draws a thin top frame in the system's theme unless told Ibis's.
         PaintFrame();
         Layout.ActualThemeChanged += (_, _) => PaintFrame();
+
+        if (!registerDesktopActions)
+            return;
 
         // The default until the saved shortcut arrives with the settings.
         WindowSubclass subclass = PopupWindowMessage;
@@ -139,6 +142,7 @@ public sealed partial class PickerWindow
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
             capture = NativePaste.Capture(Handle);
+            captureSuperseded = false;
             PresentPopup(foreground, openLibrary: openLibrary);
         }
         else
@@ -199,6 +203,7 @@ public sealed partial class PickerWindow
             }
 
             capture = captured;
+            captureSuperseded = fromPicker && captureSuperseded;
             PresentPopup(sourceWindow, lines);
             ActivateScreenResult(sourceWindow);
             if (!opening)
@@ -212,6 +217,7 @@ public sealed partial class PickerWindow
             // Without the overlay, offer the screenshot the person copies themselves.
             screenSearch = null;
             capture = captured;
+            captureSuperseded = fromPicker && captureSuperseded;
             offerCopiedScreenshot = true;
             PresentPopup(sourceWindow);
             ActivateScreenResult(sourceWindow);
@@ -317,43 +323,78 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || keepOpen || menuOpen || choosingLibraryFile || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
         if (foreground == Handle)
             return;
 
-        if (settingsWindow is not null)
+        foreach (var rule in screen?.StayRules ?? [])
         {
-            // Settings and its file picker are separate windows in this process.
-            GetWindowThreadProcessId(foreground, out uint owner);
-            if (owner != 0 && owner != (uint)Environment.ProcessId)
-                HidePopup();
-            return;
+            bool stay = rule switch
+            {
+                PickerStayRule.KeepOpen => screen?.KeepOpen == true,
+                PickerStayRule.ReviewingAddition => reviewingAddition,
+                PickerStayRule.ReadingScreen => screenReading is not null || screenSearch is not null,
+                PickerStayRule.ChooserOpen => choosingLibraryFile || pickerDialog is not null,
+                PickerStayRule.OwnWindowActive => OwnWindowActive(foreground),
+            };
+            if (stay)
+                return;
         }
-
         DismissPopup();
     }
 
-    private void SetKeepOpen(bool keep)
+    private static bool OwnWindowActive(nint foreground)
     {
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        GetWindowThreadProcessId(foreground, out uint owner);
+        return owner != 0 && owner == (uint)Environment.ProcessId;
+    }
+
+    private void ApplyPin(bool keepOpen)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.IsAlwaysOnTop != keepOpen)
         {
-            presenter.IsAlwaysOnTop = keep;
-            keepOpen = keep;
+            presenter.IsAlwaysOnTop = keepOpen;
+            if (!keepOpen)
+                dispatcher.TryEnqueue(HideIfInactive);
         }
     }
 
-    private void DismissPopup()
+    private void DismissPopup(bool returnFocus = false)
     {
         if (ShortcutRegistered || notificationArea?.IsRegistered == true)
-            HidePopup();
+            HidePopup(returnFocus: returnFocus);
         else if (notificationArea?.WasRegistered != true)
         {
             // A conflicting shortcut must not leave an unreachable window running.
             Close();
         }
+    }
+
+    private void ReopenPinnedPicker()
+    {
+        if (closing.IsCancellationRequested || AppWindow.IsVisible || screen?.KeepOpen != true)
+            return;
+
+        // NativePaste spent the showing's generation on the paste. Rearm only the same window and
+        // target. If they changed while the picker was hidden, the old showing can still copy.
+        if (capture is { Target: not null } previous && capture == openedFor &&
+            previous.Window != 0 && previous.Window == targetWindow && GetForegroundWindow() == previous.Window)
+        {
+            captureSuperseded = true;
+            if (NativePaste.Capture(Handle) is { } next && next.Window == previous.Window &&
+                next.Target == previous.Target && GetForegroundWindow() == previous.Window)
+            {
+                NativePaste.Choose(next, openedChoice);
+                openedFor = capture = next with { Selection = previous.Selection };
+                captureSuperseded = false;
+            }
+        }
+
+        AppWindow.IsShownInSwitchers = true;
+        AppWindow.Show(false);
     }
 
     /// <summary>Word's COM commands use the active document and selection. Foreground activation
@@ -362,7 +403,8 @@ public sealed partial class PickerWindow
     {
         var showing = capture;
         nint word = targetWindow;
-        if (showing?.Target is null || showing != openedFor || word == 0 || word == Handle || !AppWindow.IsVisible)
+        if (captureSuperseded || showing?.Target is null || showing != openedFor ||
+            word == 0 || word == Handle || !AppWindow.IsVisible)
             return false;
 
         HidePopup(returnFocus: true);
@@ -397,7 +439,9 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
-        ClearCopyConfirmation();
+        pointerOnNotice = false;
+        SetNoticePaused(null);
+        noticeTimer?.Stop();
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
         pickerDialog?.Hide();
@@ -407,16 +451,23 @@ public sealed partial class PickerWindow
         if (shown && !forDelivery && !keepCapture)
         {
             pendingSearch = null;
-            Enqueue(async engine => await engine.ActAsync(new PickerIntentDismiss(), closing.Token));
+            long source = libraryRevision;
+            Enqueue(async engine =>
+            {
+                var state = await engine.ActAsync(new PickerIntentDismiss(), closing.Token);
+                if (source == libraryRevision && !AppWindow.IsVisible)
+                {
+                    ApplyPin(state.Screen.KeepOpen);
+                    ApplyHeightStep(state.Screen);
+                }
+            });
         }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
-        if (returnFocus && shown)
+        if (returnFocus && shown && !captureSuperseded)
             NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
-        if (keepOpen)
-            SetKeepOpen(false);
         // One end per showing: a paste counts the showing it was copied in.
         if (shown && !keepCapture)
         {
@@ -475,11 +526,6 @@ public sealed partial class PickerWindow
     private async Task RefreshTrayAsync(PickerEngine client, NotificationArea tray)
     {
         var token = closing.Token;
-        if (await client.SystemActionAsync(new SystemActionAiAdditions(), token) is SystemActionResultAiAdditions additions)
-        {
-            var state = additions.State;
-            tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
-        }
         tray.AiStatus = await client.SystemActionAsync(new SystemActionAiStatus(), token) as SystemActionResultAiStatus;
         tray.AiConnected = (await client.AiSettingsAsync(null, token)).Apps.Any(app => app.Connected);
     }

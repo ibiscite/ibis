@@ -78,6 +78,116 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
+    use ibis_core::contract::settings::PickerSize;
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let initial = picker.state(&engine).screen;
+    let base_size = initial.size;
+    assert_eq!(
+        initial.escape_steps,
+        [
+            PickerEscapeStep::Popover,
+            PickerEscapeStep::Details,
+            PickerEscapeStep::Peek,
+            PickerEscapeStep::Palette,
+            PickerEscapeStep::Query,
+            PickerEscapeStep::Draft,
+            PickerEscapeStep::Dismiss,
+        ]
+    );
+    assert_eq!(
+        initial.stay_rules,
+        [
+            PickerStayRule::KeepOpen,
+            PickerStayRule::ReviewingAddition,
+            PickerStayRule::ReadingScreen,
+            PickerStayRule::ChooserOpen,
+            PickerStayRule::OwnWindowActive,
+        ]
+    );
+    assert!(!initial.keep_open);
+    picker.act(&engine, PickerIntent::SetKeepOpen { on: true }).unwrap();
+    let large = picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap().screen;
+    assert!(large.keep_open);
+    assert_eq!(large.size, PickerSize::Large);
+    picker
+        .act(
+            &engine,
+            PickerIntent::UseFormat {
+                id: Some("pandoc".into()),
+            },
+        )
+        .unwrap();
+    let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap().screen;
+    assert!(hidden.keep_open && hidden.has_draft);
+    assert_eq!(hidden.size, base_size);
+    let resume = picker.take_resume(false);
+    let reopened = picker.open(
+        &engine,
+        ready_library(),
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    assert!(reopened.screen.keep_open && reopened.screen.has_draft);
+    assert!(!picker.act(&engine, PickerIntent::ClearDraft).unwrap().screen.has_draft);
+    picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap();
+    picker.delivery_closed();
+    let delivered = picker.state(&engine).screen;
+    assert!(delivered.keep_open);
+    assert_eq!(delivered.size, base_size);
+    assert!(
+        !picker
+            .act(&engine, PickerIntent::SetKeepOpen { on: false })
+            .unwrap()
+            .screen
+            .keep_open
+    );
+}
+
+#[test]
+fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
+    let (_dir, engine) = two_books();
+    let mut picker = PickerSession::default();
+    let enter = || PickerIntent::Enter {
+        seen: None,
+        clicked: None,
+        page: None,
+        run_action: true,
+    };
+    let screen = picker.state(&engine).screen;
+    let recovery = screen.empty.unwrap().primary.unwrap().id;
+    let state = picker.act(&engine, enter()).unwrap();
+    assert!(matches!(state.effect, Some(PickerEffect::Run { action }) if action == recovery));
+
+    let mut picker = session(&engine, "pandoc");
+    picker
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "lanterns".into(),
+            },
+        )
+        .unwrap();
+    picker
+        .act(
+            &engine,
+            PickerIntent::NoticeContext {
+                offers: vec![NoticePrompt::RestartToUpdate],
+                completed_deliveries: 0,
+                crash_report: None,
+            },
+        )
+        .unwrap();
+    let decided = picker.act(&engine, enter()).unwrap();
+    assert!(decided.deliver);
+    picker.delivery_closed();
+    assert!(!picker.act(&engine, enter()).unwrap().deliver);
+}
+
+#[test]
 fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     let (_dir, engine) = two_books();
     let recognized = || PickerIntent::ScreenText {
@@ -278,7 +388,7 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
                     shown_reason: None,
                     refusal: None,
                 },
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+                delivery: format!("{:032x}", u8::from(word_pane)).try_into().unwrap(),
             },
             Context {
                 word_pane,
@@ -287,11 +397,11 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
             |_| true,
             |grant| {
                 word = grant.word;
-                Ok(true)
+                Ok(DeliveryAck::Written)
             },
         )
         .unwrap();
-        assert!(acknowledged.unwrap());
+        assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
         (word, state.citation[0].row.id.clone())
     };
     // A copy carries no Word citation; the pane, which writes it itself, does.
@@ -355,11 +465,11 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         |_| true,
         |grant| {
             assert_eq!(grant.text, "(Vale, 2026)");
-            Ok(true)
+            Ok(DeliveryAck::Written)
         },
     )
     .unwrap();
-    assert!(acknowledged.unwrap());
+    assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 }
 
 #[test]
@@ -833,11 +943,11 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         |_| true,
         |grant| {
             assert_eq!(grant.text, reversed);
-            Ok(true)
+            Ok(DeliveryAck::Written)
         },
     )
     .unwrap();
-    assert!(acknowledged.unwrap());
+    assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 
     let mut entries_only = session(&engine, "ieee");
     act(&mut entries_only, &engine, json!({"intent":"type","query":"taylor"}));
@@ -1493,6 +1603,91 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn picker_primary_button_follows_return_across_screens() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let press_return = |picker: &mut PickerSession, state: &PickerState| {
+        picker
+            .act(
+                &engine,
+                PickerIntent::Enter {
+                    seen: state.highlight.clone(),
+                    clicked: None,
+                    page: None,
+                    run_action: true,
+                },
+            )
+            .unwrap()
+    };
+    // The shells gate accent by enter_action. An empty card's first button
+    // or an available command can exist without being the primary button.
+    let primary_count = |screen: &PickerScreen| {
+        let (delivery, recovery, save) = match screen.enter_action {
+            Some(PickerEnterAction::Deliver) => (screen.show_action_row, false, false),
+            Some(PickerEnterAction::Recovery) => (
+                false,
+                screen
+                    .empty
+                    .as_ref()
+                    .and_then(|empty| empty.primary.as_ref())
+                    .is_some_and(|action| action.enabled),
+                false,
+            ),
+            Some(PickerEnterAction::ConfirmAddition) => (
+                false,
+                false,
+                screen
+                    .addition
+                    .as_ref()
+                    .and_then(|addition| addition.review.as_ref())
+                    .is_some(),
+            ),
+            Some(PickerEnterAction::RunPalette) | None => (false, false, false),
+        };
+        usize::from(delivery) + usize::from(recovery) + usize::from(save)
+    };
+
+    let none = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    assert!(none.screen.empty.as_ref().unwrap().primary.is_some());
+    assert!(none.screen.enter_action.is_none());
+    assert_eq!(primary_count(&none.screen), 0);
+    let idle = press_return(&mut picker, &none);
+    assert!(!idle.deliver && idle.effect.is_none());
+
+    let results = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(matches!(results.screen.enter_action, Some(PickerEnterAction::Deliver)));
+    assert_eq!(primary_count(&results.screen), 1);
+    let delivered = press_return(&mut picker, &results);
+    assert!(delivered.deliver && delivered.effect.is_none());
+
+    let palette = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    assert!(matches!(
+        palette.screen.enter_action,
+        Some(PickerEnterAction::RunPalette)
+    ));
+    assert!(!palette.screen.show_action_row);
+    assert_eq!(primary_count(&palette.screen), 0);
+    let command = press_return(&mut picker, &palette);
+    assert!(!command.deliver && command.effect.is_some());
+
+    let blocked = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(matches!(blocked.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    assert!(!blocked.screen.show_action_row);
+    assert_eq!(primary_count(&blocked.screen), 1);
+    let action = blocked.screen.empty.as_ref().unwrap().primary.as_ref().unwrap().id;
+    let recovered = press_return(&mut picker, &blocked);
+    assert!(!recovered.deliver);
+    assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
+}
+
+#[test]
 fn return_delivers_the_chosen_citation_when_the_next_search_has_no_matches() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -1650,10 +1845,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let empty = unreadable.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
     // The library by its name, never its file extension.
-    assert_eq!(
-        crate::catalogue::unmarked(&empty.title),
-        "Ibis couldn’t read references"
-    );
+    assert_eq!(crate::catalogue::unmarked(&empty.title), "Can’t read references");
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("The library file doesn’t contain valid reference data.")
@@ -1971,6 +2163,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         let text = receipt(
             system,
             PickerDeliveryReceiptRequest {
+                delivery: "a".repeat(32).try_into().unwrap(),
                 language: Language::English,
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
@@ -1994,6 +2187,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let sent = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
+            delivery: "a".repeat(32).try_into().unwrap(),
             effect: DeliveryEffect::PasteSent {},
             target_label: Some("Word".into()),
             attempted_paste: true,
@@ -2006,6 +2200,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
+            delivery: "a".repeat(32).try_into().unwrap(),
             effect: DeliveryEffect::Unknown {
                 uncertainty: PasteUncertainty::PartialInput,
             },
@@ -2028,6 +2223,7 @@ fn word_automation_refused_by_macos_offers_its_setting() {
         receipt(
             system,
             PickerDeliveryReceiptRequest {
+                delivery: "a".repeat(32).try_into().unwrap(),
                 effect: DeliveryEffect::PasteSent {},
                 target_label: Some("Word".into()),
                 attempted_paste: true,

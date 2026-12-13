@@ -20990,6 +20990,14 @@
     {
       "code": "cancelled",
       "exit": 130
+    },
+    {
+      "code": "timed-out",
+      "exit": 5
+    },
+    {
+      "code": "already-delivered",
+      "exit": 130
     }
   ]
 }

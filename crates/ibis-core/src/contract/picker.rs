@@ -66,6 +66,13 @@ pub struct PickerEditorWaitRequest {
     pub after: u64,
 }
 
+/// Zero requests a complete initial snapshot. Otherwise wait for a change.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WatchRequest {
+    pub after: u64,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorWaitResult {
     /// An unchanged generation is a timeout. Keep any editor already open.
@@ -706,12 +713,23 @@ pub enum PasteUncertainty {
     WordField,
 }
 
+/// Ends the grant turn. Held releases the RPC connection while the
+/// delivery fence stays with the shell through the matching receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveryAck {
+    Written,
+    Declined,
+    Held,
+}
+
 /// Observed native effects. Sending the paste keys does not prove insertion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum DeliveryEffect {
     Copied { reason: Option<CopyReason> },
     PasteSent {},
+    WordInserted {},
     Unknown { uncertainty: PasteUncertainty },
     WriteFailed {},
 }
@@ -727,6 +745,7 @@ pub struct DeliveryReceipt {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerDeliveryReceiptRequest {
+    pub delivery: DeliveryId,
     pub effect: DeliveryEffect,
     pub target_label: Option<String>,
     pub attempted_paste: bool,
@@ -749,9 +768,6 @@ pub struct PickerPresentation {
     /// The shell has the native ability to attempt paste for this opening.
     #[serde(default)]
     pub paste_ready: bool,
-    /// The Mac shell can insert a field into a specific Word document it owns.
-    #[serde(default)]
-    pub bound_word_document: bool,
     /// The Office pane: it writes the granted `word` citation into its own
     /// document, so a delivery neither pastes nor copies.
     #[serde(default)]
@@ -768,6 +784,12 @@ pub struct PickerReferenceList {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
+    pub escape_steps: Vec<PickerEscapeStep>,
+    pub stay_rules: Vec<PickerStayRule>,
+    pub keep_open: bool,
+    pub size: PickerSize,
+    /// Explicitly added references or a format held for this draft.
+    pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.
@@ -819,6 +841,30 @@ pub struct PickerScreen {
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
     pub copy_short_title: String,
+}
+
+/// The surfaces to try in order after native controls pass Escape to Ibis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerEscapeStep {
+    Popover,
+    Details,
+    Peek,
+    Palette,
+    Query,
+    Draft,
+    Dismiss,
+}
+
+/// Conditions that keep the picker visible when focus leaves it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerStayRule {
+    KeepOpen,
+    ReviewingAddition,
+    ReadingScreen,
+    ChooserOpen,
+    OwnWindowActive,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1275,6 +1321,19 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
+    /// Escape with an empty field clears the citation and keeps the picker up.
+    ClearDraft,
+    SetKeepOpen {
+        on: bool,
+    },
+    ToggleLargerPicker {},
+    /// Project the currently eligible notice after its advertised lifetime.
+    RefreshNotice {},
+    /// Native hover, focus or press changed on the notice still on screen.
+    NoticeInteraction {
+        id: u64,
+        paused: bool,
+    },
     /// Prepare the captured app’s references for the usual checked delivery.
     ReferenceList,
     /// Run the activated row, or the highlighted command on Return.
@@ -1405,6 +1464,10 @@ pub struct PickerPalette {
 /// One piece of feedback, as it should appear in the picker's notice line.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerNotice {
+    pub id: u64,
+    /// Time left on a running notice clock. Paused and standing notices omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_ms: Option<u32>,
     pub text: String,
     pub kind: PickerNoticeKind,
     pub placement: PickerNoticePlacement,
@@ -1459,7 +1522,7 @@ pub enum PickerNoticePlacement {
     Card,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeKind {
     OnlineResult,

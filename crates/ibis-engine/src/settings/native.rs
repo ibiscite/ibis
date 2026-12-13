@@ -129,10 +129,22 @@ pub fn change_settings(
     owner: &Owner,
     opened: Option<&Opened>,
     // Opens the replacement off to the side and counts its references.
-    validate_library: impl FnOnce(&LibrarySetting) -> Result<usize, EngineError>,
+    validate_library: impl FnOnce(&LibrarySetting, &Settings) -> Result<usize, EngineError>,
 ) -> Result<SettingsResult, EngineError> {
     let restore_nightly = matches!(request, SettingsChangeRequest::RestoreNightly {});
-    let mut expected_zotero = None;
+    // Opening can take time. Every replacement must still be based on the
+    // selection we saw before opening, including the first Web selection.
+    let edit_local_membership = matches!(request, SettingsChangeRequest::SetZoteroLibrary { .. });
+    let before = matches!(
+        request,
+        SettingsChangeRequest::SetZoteroLibrary { .. }
+            | SettingsChangeRequest::SetZoteroWebLibrary { .. }
+            | SettingsChangeRequest::CreateFile { .. }
+            | SettingsChangeRequest::ChooseFile { .. }
+            | SettingsChangeRequest::ChooseZotero {}
+            | SettingsChangeRequest::RestoreNightly {}
+    )
+    .then(|| owner.read());
     let library = match request {
         SettingsChangeRequest::SaveProject {
             existing,
@@ -480,7 +492,7 @@ pub fn change_settings(
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroLibrary { group, include } => {
-            let loaded = owner.read();
+            let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let Some(LibrarySetting::Zotero(current)) = &settings.portable.library else {
                 return Err(ErrorCode::BadInput.into());
@@ -498,12 +510,11 @@ pub fn change_settings(
                 libraries.retain(|library| library != &member);
             }
             let choice = super::ZoteroLibraries::new(libraries).ok_or(ErrorCode::BadInput)?;
-            expected_zotero = Some(current.clone());
             LibrarySetting::Zotero(choice)
         }
         SettingsChangeRequest::SetZoteroWebLibrary { library, include } => {
             let library: super::WebLibrary = library.parse().map_err(|_| ErrorCode::BadInput)?;
-            let loaded = owner.read();
+            let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let mut libraries = match &settings.portable.library {
                 Some(LibrarySetting::ZoteroWeb(current)) => current.libraries().to_vec(),
@@ -698,7 +709,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
         SettingsChangeRequest::RestoreNightly {} => {
-            let current = owner.read();
+            let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
             if settings.portable.library.is_some() {
                 return Err(SettingsError::Changed.code().into());
@@ -706,7 +717,9 @@ pub fn change_settings(
             previous_nightly_zotero(owner.path())?.ok_or_else(|| SettingsError::Changed.code())?
         }
     };
-    let references = validate_library(&library).map_err(|error| {
+    let before = before.as_ref().ok_or(ErrorCode::BadInput)?;
+    let before = before.cites().map_err(SettingsError::code)?;
+    let references = validate_library(&library, before).map_err(|error| {
         if restore_nightly && error.code == ErrorCode::NotFound && error.reason.is_none() {
             EngineError::because(ErrorCode::NotFound, ErrorReason::SourceLibraryNotFound)
         } else {
@@ -718,18 +731,22 @@ pub fn change_settings(
         library: &library,
         references,
     };
-    let message = "settings-library-switched";
+    let message = super::owner::LIBRARY_SWITCHED;
     let (saved, token) = owner
-        .change_with_undo(message, |settings| {
+        .change_library_with_undo(|settings| {
             let portable = &mut settings.portable;
-            if restore_nightly && portable.library.is_some() {
+            if portable.library != before.portable.library || portable.search_library != before.portable.search_library
+            {
                 return Err(SettingsError::Changed);
             }
-            if let Some(expected) = expected_zotero {
-                if portable.library != Some(LibrarySetting::Zotero(expected)) {
-                    return Err(SettingsError::Changed);
-                }
-            } else if portable.library.as_ref() != Some(&library) {
+            if matches!(library, LibrarySetting::Zotero(_))
+                && (settings.device.zotero_profile != before.device.zotero_profile
+                    || settings.device.zotero_better_bibtex.unwrap_or(true)
+                        != before.device.zotero_better_bibtex.unwrap_or(true))
+            {
+                return Err(SettingsError::Changed);
+            }
+            if !edit_local_membership && portable.library.as_ref() != Some(&library) {
                 portable.search_library = None;
             }
             portable.library = Some(library.clone());
@@ -1584,7 +1601,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             }
         }
     };
-    let saved = change_settings(request, owner, None, |_| Err(ErrorCode::BadInput.into()))?;
+    let saved = change_settings(request, owner, None, |_, _| Err(ErrorCode::BadInput.into()))?;
     if saved.key_refusal.is_some() {
         return Err(ErrorCode::BadInput.into());
     }
@@ -1787,7 +1804,7 @@ mod tests {
     fn resetting_picker_clears_its_marker_and_keeps_citing_choices() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_| unreachable!()).unwrap();
+        let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
 
         let saved = change(SettingsChangeRequest::Set {
             key: Preference::RowYear,
@@ -1812,7 +1829,7 @@ mod tests {
     fn resetting_one_row_leaves_the_rest_of_its_page() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_| unreachable!()).unwrap();
+        let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
 
         change(SettingsChangeRequest::Set {
             key: Preference::RowYear,
@@ -1840,7 +1857,7 @@ mod tests {
                 },
                 &owner,
                 None,
-                |_| unreachable!(),
+                |_, _| unreachable!(),
             )
             .unwrap();
             let saved = owner.read().settings;
@@ -1873,7 +1890,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
         let owner = Owner::open(path.clone());
-        let change = |request| change_settings(request, &owner, None, |_| Ok(0)).unwrap();
+        let change = |request| change_settings(request, &owner, None, |_, _| Ok(0)).unwrap();
 
         // Nothing is written until an editor needs the file; then defaults are.
         let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
@@ -1944,7 +1961,7 @@ mod tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0),
+                |_, _| Ok(0),
             )
             .unwrap()
         };
@@ -1991,7 +2008,7 @@ mod tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0)
+                |_, _| Ok(0)
             )
             .is_err()
         );
@@ -2119,7 +2136,7 @@ mod tests {
     fn online_services_and_the_unpaywall_email_save_and_stay_out_of_backups() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_| Ok(0));
+        let change = |request| change_settings(request, &owner, None, |_, _| Ok(0));
         assert!(
             change(SettingsChangeRequest::SetUnpaywallEmail {
                 email: Some("not an email".into())
@@ -2153,7 +2170,7 @@ mod tests {
     fn the_outside_files_switch_saves_on_this_computer_and_stays_out_of_backups() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_| Ok(0));
+        let change = |request| change_settings(request, &owner, None, |_, _| Ok(0));
         let on = change(SettingsChangeRequest::SetOutsideFiles { enabled: true }).unwrap();
         assert!(on.outside_files);
         let settings = owner.read().cites().unwrap().clone();
@@ -2168,7 +2185,7 @@ mod tests {
     fn the_recommended_settings_apply_clear_and_say_when_customised() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_| Ok(0)).unwrap();
+        let change = |request| change_settings(request, &owner, None, |_, _| Ok(0)).unwrap();
         let state = |result: SettingsResult| result.recommended.state;
         // A new profile starts with the bundle as it is recommended.
         assert_eq!(
@@ -2215,7 +2232,7 @@ mod tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0),
+                |_, _| Ok(0),
             )
             .unwrap()
         };
@@ -2240,7 +2257,7 @@ mod tests {
             },
             &owner,
             None,
-            |_| Ok(0),
+            |_, _| Ok(0),
         )
         .unwrap();
         assert_eq!(state(&set(false)).as_deref(), Some("Off"));
@@ -2349,7 +2366,7 @@ mod tests {
             };
             let mutations = count_mutations(&owner);
             drop(
-                change_settings(request, &owner, None, |candidate| {
+                change_settings(request, &owner, None, |candidate, _| {
                     assert_eq!(Some(candidate), expected_library.as_ref());
                     Ok(0)
                 })
@@ -2426,7 +2443,7 @@ mod tests {
         assert!(!path.exists());
 
         for option in options {
-            let confirmed = change_settings(set(option.id), &owner, None, |_| panic!("rows only")).unwrap();
+            let confirmed = change_settings(set(option.id), &owner, None, |_, _| panic!("rows only")).unwrap();
             assert_eq!(confirmed.preferences.density.id(), option.id);
             assert_eq!(read(&Owner::open(path.clone())).preferences.density.id(), option.id);
         }
@@ -2438,7 +2455,7 @@ mod tests {
         assert_eq!(confirmed.preferences.density, Density::default());
         assert_eq!(confirmed.libraries[0].name, "Zotero");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
-        let refused = change_settings(set("future-rows"), &owner, None, |_| panic!("rows only"));
+        let refused = change_settings(set("future-rows"), &owner, None, |_, _| panic!("rows only"));
         assert_eq!(refused.err().map(|error| error.code), Some(ErrorCode::BadInput));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
 
@@ -2450,7 +2467,7 @@ mod tests {
             },
             &owner,
             None,
-            |_| Ok(7),
+            |_, _| Ok(7),
         )
         .unwrap();
         // The reply describes the replacement as the validator read it.
@@ -2513,7 +2530,7 @@ mod tests {
                 },
                 &owner,
                 None,
-                |_| panic!("rows only"),
+                |_, _| panic!("rows only"),
             )
         };
         let saved = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
@@ -2554,6 +2571,18 @@ mod tests {
     fn zotero_must_validate_before_replacing_a_saved_library() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
+        let cloud = directory.path().join("Cloud");
+        std::fs::create_dir(&cloud).unwrap();
+        change_settings(
+            SettingsChangeRequest::SetBackupFolder {
+                folder: Some(cloud.to_string_lossy().into_owned()),
+            },
+            &owner,
+            None,
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        let backup = super::super::folder::file(&cloud);
         let existing = directory.path().join("invented.bib");
         change_settings(
             SettingsChangeRequest::ChooseFile {
@@ -2561,28 +2590,93 @@ mod tests {
             },
             &owner,
             None,
-            |_| Ok(0),
+            |_, _| Ok(0),
         )
         .unwrap();
+        owner
+            .change(|settings| {
+                settings.portable.search_library = Some(false);
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
 
         let selected = LibrarySetting::Zotero(ZoteroLibrary::User.into());
-        let rejected = change_settings(SettingsChangeRequest::ChooseZotero {}, &owner, None, |candidate| {
+        let mutations = count_mutations(&owner);
+        let before = std::fs::read(&backup).unwrap();
+        let rejected = change_settings(SettingsChangeRequest::ChooseZotero {}, &owner, None, |candidate, _| {
             assert_eq!(candidate, &selected);
             Err(ErrorCode::SourceUnavailable.into())
         });
         assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
         assert_eq!(
             owner.read().settings.portable.library,
-            Some(LibrarySetting::Bibtex(existing))
+            Some(LibrarySetting::Bibtex(existing.clone()))
         );
+        assert_eq!(mutations.load(Ordering::Relaxed), 0);
+        assert_eq!(std::fs::read(&backup).unwrap(), before);
 
-        let saved = change_settings(SettingsChangeRequest::ChooseZotero {}, &owner, None, |candidate| {
+        let saved = change_settings(SettingsChangeRequest::ChooseZotero {}, &owner, None, |candidate, _| {
             assert_eq!(candidate, &selected);
             Ok(0)
         })
         .unwrap();
         assert_eq!(saved.libraries[0].name, "Zotero");
-        assert_eq!(owner.read().settings.portable.library, Some(selected));
+        assert_eq!(owner.read().settings.portable.library, Some(selected.clone()));
+        assert_eq!(mutations.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            super::super::backup::read(&backup, false).unwrap().settings.library,
+            Some(selected)
+        );
+
+        let receipt = saved.reset_undo.unwrap();
+        owner
+            .change(|settings| {
+                settings.portable.paste = Some(false);
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        assert_eq!(read.reset_undo.unwrap().token, receipt.token);
+        let undone = change_settings(
+            SettingsChangeRequest::UndoReset { token: receipt.token },
+            &owner,
+            None,
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        assert!(!undone.preferences.paste);
+        let saved = owner.read().settings;
+        assert_eq!(saved.portable.library, Some(LibrarySetting::Bibtex(existing)));
+        assert_eq!(saved.portable.search_library, Some(false));
+    }
+
+    #[test]
+    fn a_stale_web_replacement_cannot_overwrite_a_newer_selection() {
+        use super::super::{WebLibraries, WebLibrary};
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let include = |library: &str| SettingsChangeRequest::SetZoteroWebLibrary {
+            library: library.into(),
+            include: true,
+        };
+        let selection = |libraries| LibrarySetting::ZoteroWeb(WebLibraries::new(libraries).unwrap());
+        for personal in [None, Some(WebLibrary::User(475))] {
+            let before = personal.map(|user| selection(vec![user]));
+            let with_group = |group| selection(personal.into_iter().chain([WebLibrary::Group(group)]).collect());
+            owner
+                .change(|settings| {
+                    settings.portable.library.clone_from(&before);
+                    Ok::<_, SettingsError>(())
+                })
+                .unwrap();
+            let rejected = change_settings(include("group/42"), &owner, None, |candidate, _| {
+                assert_eq!(candidate, &with_group(42));
+                change_settings(include("group/77"), &owner, None, |_, _| Ok(7)).unwrap();
+                Ok(4)
+            });
+            assert_eq!(rejected.err().unwrap().code, SettingsError::Changed.code());
+            assert_eq!(owner.read().settings.portable.library, Some(with_group(77)));
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -2596,19 +2690,29 @@ mod tests {
         let old = serde_json::json!({"schema_version": 2, "library": source, "paste": false}).to_string();
         std::fs::write(&previous, &old).unwrap();
         let owner = Owner::open(native.clone());
-        let rejected = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |candidate| {
-            assert_eq!(serde_json::to_value(candidate).unwrap(), source);
-            Err(ErrorCode::NotFound.into())
-        });
+        let rejected = change_settings(
+            SettingsChangeRequest::RestoreNightly {},
+            &owner,
+            None,
+            |candidate, _| {
+                assert_eq!(serde_json::to_value(candidate).unwrap(), source);
+                Err(ErrorCode::NotFound.into())
+            },
+        );
         let rejected = rejected.err().unwrap();
         assert_eq!(rejected.code, ErrorCode::NotFound);
         assert_eq!(rejected.reason, Some(ErrorReason::SourceLibraryNotFound));
         assert!(!native.exists());
 
-        let saved = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |candidate| {
-            assert_eq!(serde_json::to_value(candidate).unwrap(), source);
-            Ok(0)
-        })
+        let saved = change_settings(
+            SettingsChangeRequest::RestoreNightly {},
+            &owner,
+            None,
+            |candidate, _| {
+                assert_eq!(serde_json::to_value(candidate).unwrap(), source);
+                Ok(0)
+            },
+        )
         .unwrap();
         assert_eq!(saved.libraries[0].name, "Zotero");
         assert!(saved.preferences.paste);
@@ -2629,7 +2733,7 @@ mod tests {
         std::fs::write(&previous, r#"{"schema_version":2,"library":{"zotero":"user"}}"#).unwrap();
         let owner = Owner::open(native);
         let file = directory.path().join("references.bib");
-        let rejected = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |_| {
+        let rejected = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |_, _| {
             owner
                 .change(|settings| {
                     settings.portable.library = Some(LibrarySetting::Bibtex(file.clone()));
@@ -2644,7 +2748,7 @@ mod tests {
             Some(LibrarySetting::Bibtex(file))
         );
 
-        let rejected = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |_| {
+        let rejected = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |_, _| {
             panic!("the native choice must win before validation")
         });
         assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
@@ -2663,7 +2767,7 @@ mod tests {
         };
         let open = |name: &str| Owner::open(directory.path().join(name).join("settings.json"));
         let (first, second) = (open("first"), open("second"));
-        let ask = |owner: &Owner, request| change_settings(request, owner, None, |_| Ok(0)).unwrap();
+        let ask = |owner: &Owner, request| change_settings(request, owner, None, |_, _| Ok(0)).unwrap();
         let shown = ask(&first, folder());
         assert!(
             shown
@@ -2731,7 +2835,7 @@ mod tests {
         assert!(!kept.preferences.show_tips);
         assert!(kept.backup_folder.unwrap().offer.is_none());
         // A second Keep Mine finds nothing left to decide.
-        assert!(change_settings(SettingsChangeRequest::KeepMySettings {}, &first, None, |_| Ok(0)).is_err());
+        assert!(change_settings(SettingsChangeRequest::KeepMySettings {}, &first, None, |_, _| Ok(0)).is_err());
         // Stopping forgets the folder and leaves the copy for the other computers.
         let stopped = ask(&first, SettingsChangeRequest::SetBackupFolder { folder: None });
         assert!(stopped.backup_folder.is_none());
@@ -2743,7 +2847,7 @@ mod tests {
                 },
                 &first,
                 None,
-                |_| Ok(0)
+                |_, _| Ok(0)
             )
             .is_err()
         );

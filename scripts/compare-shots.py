@@ -4,9 +4,10 @@
     scripts/dev.sh compare [OUT] [SHOTS_ROOT]
 
 SHOTS_ROOT (default .local/shots) holds mac/, windows/ and linux/, each as
-`scripts/dev.sh shots` wrote it: {light,dark}/ID.png. A system with no shot for
-a screen gets an empty cell, so gaps show. The page links the images where
-they are; copy the folder with it to share.
+`scripts/dev.sh shots` wrote it: {light,dark}-ID.png on Mac and
+{light,dark}/ID.png on Windows and Linux. A system with no shot for a screen
+gets an empty cell, so gaps show. The page links the images where they are;
+copy the folder with it to share.
 """
 import html
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEMS = ("mac", "windows", "linux")
+LOOKS = ("light", "dark")
 
 
 def main():
@@ -23,20 +25,31 @@ def main():
     shots = Path(sys.argv[2] if len(sys.argv) > 2 else ".local/shots").resolve()
     scenarios = json.loads((ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))["scenarios"]
     ids = [scenario["id"] for scenario in scenarios]
+    images = {}
     # Screens a system captures beyond the shared list still get a row.
     for system in SYSTEMS:
-        for image in sorted((shots / system).glob("*/*.png")):
-            if image.stem not in ids:
-                ids.append(image.stem)
+        folder = shots / system
+        for look in sorted(LOOKS):
+            paths = sorted((folder / look).glob("*.png"))
+            if system == "mac":
+                paths.extend(sorted(folder.glob(f"{look}-*.png")))
+            for image in paths:
+                if not image.is_file():
+                    continue
+                screen = image.stem.removeprefix(f"{look}-") if image.parent == folder else image.stem
+                images[system, look, screen] = image
+                if screen not in ids:
+                    ids.append(screen)
     rows = []
     for screen in ids:
-        for look in ("light", "dark"):
+        for look in LOOKS:
             cells = []
             for system in SYSTEMS:
-                image = shots / system / look / f"{screen}.png"
+                image = images.get((system, look, screen))
                 cells.append(
-                    f'<td><img src="{html.escape(os.path.relpath(image, out.parent))}" alt="{system} {screen} {look}"></td>'
-                    if image.exists() else "<td class=gap>none</td>"
+                    f'<td><img src="{html.escape(os.path.relpath(image, out.parent))}" '
+                    f'alt="{system} {html.escape(screen)} {look}"></td>'
+                    if image is not None else "<td class=gap>none</td>"
                 )
             rows.append(f"<tr><th>{html.escape(screen)}<br><small>{look}</small></th>{''.join(cells)}</tr>")
     out.parent.mkdir(parents=True, exist_ok=True)

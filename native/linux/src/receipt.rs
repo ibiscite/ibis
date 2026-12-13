@@ -1,6 +1,7 @@
 //! A delivery's receipt in the picker's action row: a mark and one line beside
 //! Copy for a few seconds. It takes the row's free space, so it never covers the
 //! list as a toast would in a frame this small, and nothing else moves.
+use crate::layout_tokens::design;
 use adw::prelude::*;
 use gtk::{glib, pango};
 use std::cell::Cell;
@@ -26,7 +27,10 @@ impl Receipt {
             .xalign(1.0)
             .css_classes(["dim-label"])
             .build();
-        let content = gtk::Box::builder().spacing(6).halign(gtk::Align::End).build();
+        let content = gtk::Box::builder()
+            .spacing(design::GAP_RELATED)
+            .halign(gtk::Align::End)
+            .build();
         content.append(&mark);
         content.append(&text);
         let line = gtk::Revealer::builder()

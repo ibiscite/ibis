@@ -1,3 +1,4 @@
+use crate::layout_tokens::design;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
@@ -84,7 +85,7 @@ impl Sample {
 impl Selector {
     pub fn new(find: &gtk::Entry) -> Rc<Self> {
         let button_label = gtk::Label::new(Some(&crate::word("picker-native-format")));
-        let face = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         face.append(&button_label);
         face.append(&gtk::Image::from_icon_name("pan-up-symbolic"));
         // This replaces the results in place. GtkMenuButton requires a popup and owns its focus.
@@ -101,7 +102,7 @@ impl Selector {
             .css_classes(["suggested-action"])
             .build();
         let footer = gtk::Box::builder()
-            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .spacing(design::GAP_RELATED)
             .margin_start(crate::layout_tokens::PICKER_INSET as i32)
             .margin_end(crate::layout_tokens::PICKER_INSET as i32)
             .css_classes(["ibis-action-row"])
@@ -157,7 +158,7 @@ impl Selector {
         entry.set_visible(false);
         let sheet = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .spacing(design::GAP_RELATED)
             .css_classes(["card", "ibis-sample-page"])
             .build();
         sheet.append(&preview);
@@ -171,18 +172,18 @@ impl Selector {
             .build();
         let side = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .spacing(design::GAP_RELATED)
             .width_request(280)
             .build();
         side.append(&preview_title);
         side.append(&paper);
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(crate::layout_tokens::design::GAP_SECTION)
-            .margin_top(crate::layout_tokens::design::GAP_RELATED)
-            .margin_bottom(crate::layout_tokens::design::GAP_RELATED)
-            .margin_start(crate::layout_tokens::design::GAP_GROUP)
-            .margin_end(crate::layout_tokens::design::GAP_GROUP)
+            .spacing(design::GAP_SECTION)
+            .margin_top(design::GAP_RELATED)
+            .margin_bottom(design::GAP_RELATED)
+            .margin_start(design::GAP_GROUP)
+            .margin_end(design::GAP_GROUP)
             .build();
         content.append(&scrolled);
         content.append(&gtk::Separator::new(gtk::Orientation::Vertical));
@@ -430,11 +431,11 @@ impl Selector {
         {
             return;
         }
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        content.set_margin_top(12);
-        content.set_margin_bottom(12);
-        content.set_margin_start(12);
-        content.set_margin_end(12);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        content.set_margin_top(design::GAP_GROUP);
+        content.set_margin_bottom(design::GAP_GROUP);
+        content.set_margin_start(design::GAP_GROUP);
+        content.set_margin_end(design::GAP_GROUP);
         let label = |text: &str| {
             gtk::Label::builder()
                 .label(text)
@@ -462,7 +463,7 @@ impl Selector {
             );
             preview.set_selectable(true);
             content.append(&preview);
-            let buttons = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            let buttons = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
             buttons.set_halign(gtk::Align::Start);
             if let Some(once) = option.use_once {
                 let button = gtk::Button::with_label(&why.use_once_label);
@@ -697,7 +698,7 @@ impl Selector {
             .opacity(if current { 1.0 } else { 0.0 })
             .accessible_role(gtk::AccessibleRole::Presentation)
             .build();
-        let face = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         face.append(&check);
         face.append(&label);
         let option = gtk::Button::builder()

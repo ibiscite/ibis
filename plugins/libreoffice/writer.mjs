@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BIBLIOGRAPHY, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
+import { BIBLIOGRAPHY, WordActionError, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
 
 export function libreOffice() {
   const directory = process.env.LIBREOFFICE_PROGRAM || (process.platform === "win32"
@@ -18,14 +18,14 @@ export function libreOffice() {
 async function main() {
   const { command, values, options } = await desktopArgs({ document: { type: "string" }, at: { type: "string" } });
   if (!values.document || extname(values.document).toLowerCase() !== ".odt" || !existsSync(values.document)) {
-    throw new Error("name an existing .odt with --document");
+    throw new WordActionError("document");
   }
   const at = values.at === undefined ? null : Number(values.at);
   if (at !== null && (!Number.isSafeInteger(at) || at < 1 || !["insert", "bibliography"].includes(command))) {
-    throw new Error("--at requires a positive paragraph number with insert or bibliography");
+    throw new WordActionError("position");
   }
   const office = libreOffice();
-  if (!office) throw new Error("LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.");
+  if (!office) throw new WordActionError("program");
 
   const python = spawn(office.python, [fileURLToPath(new URL("writer.py", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
@@ -40,9 +40,9 @@ async function main() {
   async function ask(action, args = {}) {
     python.stdin.write(`${JSON.stringify({ action, ...args })}\n`);
     const { value, done } = await lines.next();
-    if (done) throw new Error("Writer automation ended without a reply.");
+    if (done) throw new WordActionError("reply");
     const reply = JSON.parse(value);
-    if (reply.error) throw new Error(reply.error);
+    if (reply.error) throw new WordActionError(reply.error, { kind: reply.kind });
     return reply.result;
   }
 
@@ -68,7 +68,7 @@ async function main() {
     python.stdin.end();
     await closed;
   }
-  if (await closed !== 0) throw new Error("Writer automation could not close cleanly.");
+  if (await closed !== 0) throw new WordActionError("close");
   console.log(JSON.stringify(result, null, command === "read" ? 1 : undefined));
 }
 

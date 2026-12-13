@@ -149,8 +149,17 @@ essential lives only in a tooltip.
   dialog announces itself through focus.
 - **Keys go to the text field first.** While an input method is composing
   (Japanese, Chinese), Up, Down, Return and Escape belong to it; picker commands
-  run only on keys the field left unhandled. Escape closes an open menu before
-  the picker.
+  run only on keys the field left unhandled. Once native controls pass Escape
+  through, the picker tries closing a popover, closing citation details,
+  closing Peek, leaving Commands, clearing search, clearing the draft, and
+  hiding the picker, in that order. A held Escape takes one step.
+- **Click-away keeps the draft.** The picker stays visible while pinned,
+  reviewing an addition, reading the screen, using a chooser, or while one of
+  its companion windows owns focus. The shell checks focus on its own system.
+  The engine holds the pin through a warm hide and successful delivery, and
+  resets the temporary Larger Picker size when the picker hides. After a
+  successful delivery, a pinned picker reappears without taking focus or
+  changing the captured destination.
 
 #### By system
 
@@ -311,13 +320,15 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Smallest target | 24 × 24 pt inline in rows and cards (the regular control), 28 × 28 pt in the search bar and footer; never under 20 | 32 × 32 epx with a mouse, 40 × 40 for touch | 34 × 34 px |
 | Icon in a control | SF Symbol at the control's text style, `.medium` scale | Segoe Fluent Icons 16 in a 32 button | Symbolic 16 px |
 | Icon in a list's lead column | 20 pt | 20 epx | 16 px (24 px for an app icon) |
-| Corners | window 16 (picker panel 22), controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
+| Corners | window and picker panel 16, controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
 | Hairlines | 1 px separator colour | 1 epx `DividerStrokeColorDefault` | 1 px `--border-color` |
 
 ### Rules that follow from the scale
 
-1. **Use the step, not a number.** A new gap, size or radius picks the nearest
-   step of its own system. Two neighbours share one radius and one gap.
+1. **Name the design role.** Use the generated roles for custom spacing,
+   insets and corners. Keep native defaults when they supply the spacing. The
+   engine's design-scale test scans Swift, XAML, C#, Rust and GTK CSS for
+   literals. Use the system's capsule for pills and dots.
 2. **Concentric corners.** A shape inside a rounded shape takes the outer radius
    minus the inset between them (the Mac's Liquid Glass rule; Fluent's
    "progressively rounded"; libadwaita's 12 card holding 9 buttons).
@@ -400,15 +411,15 @@ case fails to build until all three show it.
 
 | What | Declared in | Kept honest by |
 | --- | --- | --- |
-| Words, in every language | `locales/*.ftl` | Catalogue tests; apps read generated word lists, never literals |
+| Words, in every language | `locales/*.ftl` | Catalogue tests and generation checks for literal native lookups |
 | Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
 | Welcome's pages, parts, row budgets and keys | `declaration::onboarding` | Same |
-| Help (and where feedback goes) | `declaration::help` | Order test in the engine; exhaustive `HelpCommand` handling; the Mac status-menu test |
+| Help (and where feedback goes) | `declaration::help` | Order test in the engine, exhaustive `HelpCommand` handling and five-language native menu tests |
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
-| Sizes shared across systems | `picker::layout` tokens | Generated layout constants |
+| Sizes shared across systems | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
-| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs`: a new gap fails, a closed gap still listed fails |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
 
 When a second app needs something the first app built by hand, move it into
 a declaration before copying it.
@@ -420,9 +431,9 @@ a declaration before copying it.
   click does. Each app draws it with a few native building blocks (a list of
   rows, a finding with its buttons, a before/after view, a settings row, a
   menu item) and forwards the click.
-- If one system truly cannot do it yet, the change adds a line to
-  `fixtures/parity-gaps.txt` saying so. That list only shrinks; closing a gap
-  deletes its line.
+- `fixtures/parity-gaps.txt` records the remaining gaps. Closing a gap
+  deletes its line. CI rejects additions, including when both a declaration
+  and the ledger change in the same PR.
 - An app never offers a command it does nothing with. The commands it cannot
   run yet sit in one arm under the line `// Not built on this system yet`, and
   `tests/parity.rs` checks that `keys::available` keeps each of them off that

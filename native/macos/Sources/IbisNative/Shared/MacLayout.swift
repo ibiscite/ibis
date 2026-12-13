@@ -1,24 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// Spacing for the app's own surfaces and content rails. System controls
-/// supply their own sizes, fonts, and corners.
+/// Component dimensions for the app's surfaces. System controls supply their
+/// own sizes, fonts and corners.
 enum MacLayout {
-    static let tightSpacing: CGFloat = 4
-    static let spacing = 2 * tightSpacing
-    static let columnGap = spacing + tightSpacing
-    static let inset = CGFloat(LayoutTokens.pickerInset)
-    static let windowInset = inset + spacing
-    /// The grouped Form's own margin, for controls that line up with its rows.
-    static let formInset = inset + tightSpacing
-
-    static let corner: CGFloat = 22
     static let iconWidth: CGFloat = 24
     static let appIconWidth: CGFloat = 56
-    static let initialHeight = windowInset * 2
+    static let initialHeight = DesignTokens.gapPage * 2
     static let popoverWidth = CGFloat(LayoutTokens.pickerFormatPopover)
     /// The bird above Welcome's title, a step larger than About's.
-    static let welcomeMark = appIconWidth + 2 * spacing
+    static let welcomeMark = appIconWidth + 2 * DesignTokens.gapRelated
     /// Welcome's fixed size, the same on every system: no page scrolls.
     static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
     /// The illustration on Welcome's light steps, the intro and the last.
@@ -28,33 +19,26 @@ enum MacLayout {
     /// The soft wash of the bird's colour behind Welcome's hero.
     static let welcomeWash = Color.ibisInk.opacity(tintOpacity / 2)
     /// Sheets in the Ibis window: Review Changes, Share, Add Reference.
-    static let sheetSize = CGSize(width: CGFloat(LayoutTokens.settingsWidth) - 2 * windowInset,
+    static let sheetSize = CGSize(width: CGFloat(LayoutTokens.settingsWidth) - 2 * DesignTokens.gapPage,
                                   height: CGFloat(LayoutTokens.sheetHeight))
     /// Behind a badge or a diff line: the system colour, faint enough for primary text.
     static let tintOpacity = 0.18
     /// A hovered row's fill, and a Settings row's brief flash when search reveals it.
     static let hoverOpacity = 0.06
     static let flashOpacity = 0.15
-    /// The thinnest gap: between a row's lines, and above and below a key cap's glyph.
-    static let hairline: CGFloat = 1
     /// A pill's padding around its words: count and change badges.
-    static let pillInset = CGSize(width: tightSpacing + tightSpacing / 2, height: tightSpacing / 4)
+    static let pillInset = CGSize(width: DesignTokens.gapTight, height: 0)
     /// Settings' sidebar may widen this far past its token width.
     static let settingsSidebarMax: CGFloat = 280
     /// A free-text field or progress bar in a Settings row's trailing column.
     static let settingsFieldWidth: CGFloat = 240
     static let settingsProgressWidth = settingsFieldWidth / 2
     /// The app icon the permission guide asks people to drag.
-    static let dragIconWidth = appIconWidth + spacing
+    static let dragIconWidth = appIconWidth + DesignTokens.gapRelated
     /// The new entry's BibTeX in the picker's addition card.
     static let codePreviewHeight: CGFloat = 128
-    /// The rounded square behind a sidebar symbol, as System Settings draws it.
-    static let sidebarIcon: CGFloat = iconWidth - tightSpacing
-    static let sidebarIconCorner: CGFloat = tightSpacing + tightSpacing / 2
     /// Every Settings row is this tall at least: a title and its one help line.
-    static let settingsRowHeight: CGFloat = 2 * iconWidth - spacing
-    /// How far a row that depends on the switch above it sits in.
-    static let settingsDependentIndent: CGFloat = 16
+    static let settingsRowHeight: CGFloat = 2 * iconWidth - DesignTokens.gapRelated
     /// The Ibis window opens at this size and shrinks to the minimum. Its
     /// sidebar opens at the narrow end and widens up to Settings' sidebar.
     static let homeSize = CGSize(width: 900, height: 600)

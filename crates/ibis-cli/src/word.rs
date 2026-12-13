@@ -25,6 +25,7 @@ mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;
 pub(crate) mod gdocs;
+mod handoff;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -344,13 +345,8 @@ fn edit(
     };
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app says why, so it can offer the setting that lets Ibis in.
-            Err(problem @ document::Problem::ChangeUnconfirmed) if with_app => {
-                app_outcome(output, &problem)?;
-                return Ok(ExitCode::Findings);
-            }
-            #[cfg(target_os = "macos")]
-            Err(problem @ document::Problem::Automation) if with_app => {
+            // The app needs an explicit refusal to authorize a fallback.
+            Err(problem) if with_app => {
                 app_outcome(output, &problem)?;
                 return Ok(ExitCode::Findings);
             }
@@ -500,6 +496,7 @@ pub(crate) struct Libraries<'a> {
     defaults: Defaults,
     open: Mutex<Option<Opened<'a>>>,
     shells: picker::Shells,
+    handoff: handoff::Handoff,
 }
 
 struct Opened<'a> {
@@ -525,6 +522,7 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
+            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(PathBuf::new()),
         }
     }
@@ -535,6 +533,7 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
+            handoff: handoff::Handoff::default(),
             shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
         }
     }
@@ -606,8 +605,11 @@ impl<'a> Libraries<'a> {
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
         let mut open = self.lock();
-        // The same call again once, on a fresh connection, when the warm engine
-        // was replaced or stopped between requests.
+        // Only the method row can permit a repeat after a lost reply.
+        let repeatable = call["method"]
+            .as_str()
+            .and_then(|name| Method::parse(name).ok())
+            .is_some_and(Method::repeatable);
         for attempt in 0..2 {
             let stale = open
                 .as_ref()
@@ -652,7 +654,11 @@ impl<'a> Libraries<'a> {
                 }) => {
                     return Err(refuse(BAD, "online-service"));
                 }
-                Err(error) if error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
+                Err(error) if error.code == ErrorCode::TimedOut => {
+                    *open = None;
+                    return Err(refuse("504 Gateway Timeout", "timed-out"));
+                }
+                Err(error) if repeatable && error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
                 Err(error) => {
                     eprintln!("ibis word: the engine refused a request ({:?})", error.code);
                     return Err(refuse(BAD, "engine-request"));
@@ -744,7 +750,7 @@ fn serve(
             // The app holds this pipe open while it runs; the server stops with
             // it. The caller already holds standard input's lock, so this reads
             // the reader it was given rather than locking it again.
-            let _ = io::copy(input, &mut io::sink());
+            let _ = libraries.handoff.serve(input, output);
             std::process::exit(0);
         }
     });
@@ -757,7 +763,8 @@ fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(
     let outcome = match problem {
         #[cfg(target_os = "macos")]
         document::Problem::Automation => "automation",
-        _ => "unconfirmed",
+        document::Problem::ChangeUnconfirmed => "unconfirmed",
+        _ => "refused",
     };
     writeln!(output, "{}", json!({ "outcome": outcome }))
         .and_then(|()| output.flush())
@@ -981,7 +988,13 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
         return Err(refuse("409 Conflict", "restarted"));
     }
     let call = json_body(reader, &request)?;
-    let data = pane_call(libraries, &call)?;
+    let data = if call.get("method").and_then(Value::as_str) == Some("desktop-citation")
+        && only("x-ibis-server") == Some(server_id().as_bytes())
+    {
+        libraries.handoff.call(&call["params"])
+    } else {
+        pane_call(libraries, &call)?
+    };
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;
     Ok(Some(("application/json", encoded.into())))
@@ -1046,6 +1059,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/action-errors.generated.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/action-errors.generated.mjs"),
+        ),
+        "/deadlines.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
         ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",

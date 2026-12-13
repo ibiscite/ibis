@@ -5,7 +5,7 @@ struct LoginItemNotice: View {
 
     var body: some View {
         if let message {
-            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 Text(message).foregroundStyle(.secondary)
                 Button(PickerWords.text(.openSystemSettings)) { item.openSystemSettings() }
                 if item.status == .needsApproval {

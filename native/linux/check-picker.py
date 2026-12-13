@@ -1,4 +1,4 @@
-"""Drive the GTK picker over X11 and read its accessible state and clipboard."""
+"""Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
 import json
 import os
@@ -46,7 +46,7 @@ def wait(check, description, seconds=10):
         try:
             if result := check():
                 return result
-        except (GLib.Error, subprocess.CalledProcessError, IndexError):
+        except (GLib.Error, subprocess.SubprocessError, IndexError):
             pass
         time.sleep(0.05)
     raise AssertionError(description)
@@ -153,24 +153,25 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     print(f"Minimize, terminate daemon, summon and Return copied: {expected}")
 
 
-def isolated_environment(profile):
-    runtime = Path(profile) / "run"
-    runtime.mkdir(mode=0o700)
-    return dict(
+def isolated_environment(profile, backend="x11"):
+    environment = dict(
         os.environ,
         IBIS_CONFIG_DIR=profile,
         HOME=profile,
         XDG_CONFIG_HOME=profile,
         XDG_CACHE_HOME=profile,
         XDG_DATA_HOME=profile,
-        XDG_RUNTIME_DIR=str(runtime),
-        GDK_BACKEND="x11",
+        GDK_BACKEND=backend,
         GSK_RENDERER="cairo",
         LANGUAGE="en",
-        PATH="/usr/bin:/bin",
         # Checks never look anything up online unless asked to.
         IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"),
     )
+    if backend == "x11":
+        runtime = Path(profile) / "run"
+        runtime.mkdir(mode=0o700)
+        environment.update(XDG_RUNTIME_DIR=str(runtime), PATH="/usr/bin:/bin")
+    return environment
 
 
 def picker_window(app):
@@ -506,6 +507,22 @@ def click(root, label):
     assert actions.doAction(index), f"{label} could not be activated"
 
 
+def enable_paste(desktop, app_id, environment):
+    output("gapplication", "action", app_id, "settings", env=environment)
+    settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
+                    "Settings did not open")
+    sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
+                   "the Settings sidebar was missing")
+    citing = [index for index in range(sidebar.childCount)
+              if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
+    assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
+    click(settings, say("general-paste-label"))
+    wait(lambda: any('"paste": true' in config.read_text()
+                     for config in Path(environment["IBIS_CONFIG_DIR"]).rglob("settings.json")),
+         "the Paste setting was not saved")
+    return settings
+
+
 def bibliography_delivery(frame, citation, reopen):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
@@ -800,18 +817,7 @@ def x11_paste(binary):
                 desktop = pyatspi.Registry.getDesktop(0)
                 window = picker_window(app)
                 output("xdotool", "windowactivate", "--sync", window)
-                output("gapplication", "action", output(binary, "--application-id"), "settings", env=environment)
-                settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
-                                "Settings did not open")
-                # Paste lives on the Citing page: pick it in the sidebar.
-                sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
-                               "the Settings sidebar was missing")
-                citing = [index for index in range(sidebar.childCount)
-                          if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
-                assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
-                click(settings, say("general-paste-label"))
-                wait(lambda: any('"paste": true' in config.read_text()
-                                 for config in Path(profile).rglob("settings.json")), "the Paste setting was not saved")
+                settings = enable_paste(desktop, output(binary, "--application-id"), environment)
                 key("Escape")
                 wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
                 output("xdotool", "windowminimize", "--sync", window)
@@ -884,17 +890,155 @@ def x11_paste(binary):
                         process.wait(timeout=5)
 
 
+class WaylandDriver:
+    def __init__(self, desktop, app_id):
+        self.hyprland = desktop == "hyprland"
+        self.title = "Ibis Nightly" if app_id.endswith(".nightly") else "Ibis"
+
+    def key(self, chord):
+        *modifiers, key_name = chord.lower().split("+")
+        key_name = {"escape": "Escape", "return": "Return"}.get(key_name, key_name)
+        if self.hyprland:
+            names = {"ctrl": "ctrl", "alt": "alt", "shift": "shift", "meta": "logo", "super": "logo"}
+            held = [names[modifier] for modifier in modifiers]
+            output("wtype", *(part for mod in held for part in ("-M", mod)), "-k", key_name,
+                   *(part for mod in reversed(held) for part in ("-m", mod)))
+        else:
+            # Linux input keycodes as accepted by ydotool key.
+            codes = {"ctrl": 29, "alt": 56, "shift": 42, "meta": 125, "super": 125,
+                     "Escape": 1, "Return": 28}
+            codes.update(dict(zip("qwertyuiopasdfghjklzxcvbnm", (*range(16, 26), *range(30, 39), *range(44, 51)))))
+            down = [codes[name] for name in (*modifiers, key_name)]
+            output("ydotool", "key", *(f"{code}:1" for code in down), *(f"{code}:0" for code in reversed(down)))
+
+    def type(self, text):
+        if self.hyprland:
+            output("wtype", "--", text)
+        else:
+            output("ydotool", "type", text)
+
+    def search_focused(self, desktop, pid):
+        frame = named(desktop, self.title, pyatspi.ROLE_FRAME)
+        if not frame or not frame.getState().contains(pyatspi.STATE_ACTIVE):
+            return None
+        search = named(frame, say("picker-search-label"))
+        if not search or not search.getState().contains(pyatspi.STATE_FOCUSED):
+            return None
+        if self.hyprland:
+            front = json.loads(output("hyprctl", "-j", "activewindow"))
+            if front.get("pid") != pid or front.get("xwayland"):
+                return None
+            assert front["floating"], "Hyprland tiled the picker"
+        return frame
+
+
+def wayland_check(binary, desktop_name, shortcut, paste):
+    app_id = output(binary, "--application-id")
+    driver = WaylandDriver(desktop_name, app_id)
+    owned = output("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
+                   "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", app_id)
+    assert owned == "(false,)", "Quit Ibis in this disposable desktop session before running the check."
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-wayland-") as profile:
+        environment = isolated_environment(profile, "wayland")
+        written = Path(profile) / "editor.txt"
+        environment.update(GTK_A11Y="atspi", IBIS_CHECK_EDITOR_TEXT=str(written), IBIS_TEST_PROFILE="1")
+        desktop = pyatspi.Registry.getDesktop(0)
+
+        def editor_active():
+            frame = named(desktop, "Invented editor", pyatspi.ROLE_FRAME)
+            return frame and frame.getState().contains(pyatspi.STATE_ACTIVE)
+
+        with subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer:
+            app = None
+            daemon = None
+            try:
+                wait(editor_active, "the invented editor did not receive focus")
+                library = ROOT / "fixtures/formatted/citation-review.bib"
+                app = subprocess.Popen([binary, library], env=environment)
+                print("Approve the shortcut if prompted, then reopen Ibis if the picker hid.", flush=True)
+                focused = lambda: driver.search_focused(desktop, app.pid)
+                wait(focused, "the initial launch did not focus Search", seconds=120)
+                daemon = json.loads(output(binary.with_name("ibis"), "__daemon_status", env=environment))["pid"]
+                driver.key("Escape")
+                wait(editor_active, "Escape did not restore focus to the invented editor")
+                driver.key(shortcut)
+                frame = wait(focused, "the first shortcut press did not focus Search")
+                driver.type("Synthetic signals")
+                wait(lambda: selected(frame, "Synthetic signals"), "the query did not reach Search")
+                expected = b"(Taylor, 2026)"
+                wait(lambda: named(frame, expected.decode()), "the citation preview was absent")
+                driver.key("alt+Return")
+                wait(editor_active, "copying did not return focus to the editor")
+                for mime in ("text/plain", "text/html"):
+                    wait(lambda: expected in subprocess.check_output(
+                        ["wl-paste", "--no-newline", "--type", mime], stderr=subprocess.DEVNULL, timeout=3),
+                        f"the hidden picker did not retain {mime} on the clipboard")
+                assert not written.exists(), "the copy shortcut pasted into the editor"
+                print("The shortcut focused Search, Escape restored the editor, and text and HTML survived hiding.")
+
+                if paste:
+                    driver.key(shortcut)
+                    wait(focused, "the shortcut did not reopen Ibis for Paste setup")
+                    settings = enable_paste(desktop, app_id, environment)
+                    print("Grant keyboard access if the desktop asks, then return to the picker.", flush=True)
+                    if desktop_name == "kde":
+                        allowed = say("picker-native-settings-paste-ready")
+                        wait(lambda: named(settings, allowed) or showing(settings, allowed),
+                             "the desktop did not grant keyboard access", seconds=120)
+                    wait(lambda: settings.getState().contains(pyatspi.STATE_ACTIVE),
+                         "Settings did not regain focus after the keyboard prompt", seconds=120)
+                    driver.key("Escape")
+                    returned = wait(lambda: "editor" if editor_active() else "picker" if focused() else None,
+                                    "closing Settings did not return to the picker or editor")
+                    if returned == "picker":
+                        driver.key("Escape")
+                    wait(editor_active, "the invented editor did not regain focus after Paste setup")
+                    driver.key(shortcut)
+                    frame = wait(focused, "the shortcut did not reopen Ibis from the editor")
+                    driver.type("Synthetic signals")
+                    wait(lambda: selected(frame, "Synthetic signals")
+                         and named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                         "Ibis did not offer to paste into the captured Wayland window", seconds=30)
+                    driver.key("Return")
+                    wait(lambda: written.exists() and written.read_bytes() == expected,
+                         "Return did not paste into the invented editor")
+                    print("Return pasted the citation into the previous Wayland window.")
+            finally:
+                try:
+                    if app is not None and app.poll() is None:
+                        # Let the GTK shutdown handler unload the KWin script.
+                        subprocess.run(["gapplication", "action", app_id, "quit"], env=environment, timeout=5)
+                        app.wait(timeout=5)
+                finally:
+                    for process in (app, writer):
+                        if process is not None and process.poll() is None:
+                            process.terminate()
+                            process.wait(timeout=5)
+                    if daemon is not None and Path(f"/proc/{daemon}").exists():
+                        os.kill(daemon, signal.SIGTERM)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--editor"]:
         raise SystemExit(editor())
-    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        raise SystemExit("Run under xvfb-run and dbus-run-session.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--desktop", choices=("x11", "kde", "hyprland"), default="x11")
+    parser.add_argument("--shortcut", help="the assigned Wayland shortcut, such as Meta+Shift+Y")
+    parser.add_argument("--paste", action="store_true", help="also grant and exercise Wayland paste")
     parser.add_argument("--first-citation", action="store_true",
                         help="run Welcome, sample practice, and plain-editor delivery")
     args = parser.parse_args()
     build = args.binary.resolve()
+    if args.desktop != "x11":
+        if not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            parser.error("Run inside a dedicated Wayland desktop session.")
+        if args.first_citation or (args.desktop == "kde" and not args.shortcut):
+            parser.error("Use --shortcut for Plasma and reserve --first-citation for X11.")
+        wayland_check(build, args.desktop, args.shortcut or "Super+i", args.paste)
+        raise SystemExit(0)
+    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        parser.error("Run under xvfb-run and dbus-run-session.")
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")

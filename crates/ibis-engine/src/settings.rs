@@ -819,6 +819,7 @@ impl Portable {
         crate::picker::PickerChoices {
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
             text_size: self.text_size(),
+            picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),

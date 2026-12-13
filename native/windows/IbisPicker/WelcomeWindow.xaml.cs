@@ -29,7 +29,7 @@ public sealed partial class WelcomeWindow : Window
     private readonly List<TextBlock> tryMarks = [];
     private readonly TextBlock firstStep = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock landedText = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border landedChip = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(6, 1, 6, 1) };
+    private readonly Border landedChip = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(DesignTokens.GapRelated, 0, DesignTokens.GapRelated, 0) };
     private readonly Border practicePage = new();
     private readonly Button tryButton = new() { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
     private readonly Border keepOpen;
@@ -53,6 +53,8 @@ public sealed partial class WelcomeWindow : Window
         Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice, Action zoteroWeb)
     {
         InitializeComponent();
+        Layout.Resources["SettingsCardPadding"] = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated,
+            DesignTokens.GapGroup, DesignTokens.GapRelated);
         found.Style = S("WelcomeFound");
         keepOpen = Keycap("");
         SettingsDeclaration.Mirror(this);
@@ -83,6 +85,9 @@ public sealed partial class WelcomeWindow : Window
         Show(0);
     }
 
+    internal event Action? DiscoveryPageChanged;
+    internal bool ShowsLibrarySetup => steps[index] is OnboardingStepId.Hello or OnboardingStepId.Library;
+
     /// <summary>On the practice pages the opening shortcut opens the practice picker.</summary>
     internal bool WaitingForShortcut => steps[index] is OnboardingStepId.Practice or OnboardingStepId.Moves;
 
@@ -109,18 +114,23 @@ public sealed partial class WelcomeWindow : Window
     {
         foreach (var part in Words.Parts)
         {
-            var column = new StackPanel { Spacing = 4 };
+            var column = new StackPanel { Spacing = DesignTokens.GapTight };
             var name = new TextBlock
             {
                 Text = SettingsDeclaration.Text(part.Title),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Style = S("WelcomePart"),
             };
-            var pipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            var pipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight, HorizontalAlignment = HorizontalAlignment.Center };
             var pips = new List<Border>();
             foreach (var _ in Words.Steps.Where(step => step.Part == part.Id))
             {
-                var pip = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3) };
+                var pip = new Border
+                {
+                    Width = DesignTokens.GapTight,
+                    Height = DesignTokens.GapTight,
+                    CornerRadius = Themed.FullRadius(DesignTokens.GapTight),
+                };
                 pips.Add(pip);
                 pipRow.Children.Add(pip);
             }
@@ -133,8 +143,8 @@ public sealed partial class WelcomeWindow : Window
 
     private (UIElement Teach, UIElement Rows) Page(OnboardingStepId step)
     {
-        var teach = new StackPanel { Spacing = 8 };
-        var panel = new StackPanel { Spacing = 8 };
+        var teach = new StackPanel { Spacing = DesignTokens.GapRelated };
+        var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         switch (step)
         {
             case OnboardingStepId.Hello:
@@ -251,7 +261,7 @@ public sealed partial class WelcomeWindow : Window
         CommunityToolkit.WinUI.Controls.SettingsCard Choice(string title, string line, string glyph, out FontIcon check, Action click, bool opens)
         {
             check = new FontIcon { Glyph = "\uE73E", Style = S("WelcomeCheck"), Visibility = Visibility.Collapsed };
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
             content.Children.Add(check);
             var card = new CommunityToolkit.WinUI.Controls.SettingsCard
             {
@@ -346,7 +356,7 @@ public sealed partial class WelcomeWindow : Window
     /// <summary>The first citation's steps: each number turns into a tick as it happens.</summary>
     private Grid TrySteps()
     {
-        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
+        var grid = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         for (int row = 0; row < Words.TrySteps.Length; row++)
@@ -362,9 +372,9 @@ public sealed partial class WelcomeWindow : Window
             tryMarks.Add(mark);
             var circle = new Border
             {
-                Width = 24,
-                Height = 24,
-                CornerRadius = new CornerRadius(12),
+                Width = DesignTokens.GapPage,
+                Height = DesignTokens.GapPage,
+                CornerRadius = Themed.FullRadius(DesignTokens.GapPage),
                 Style = S("WelcomeStep"),
                 Child = mark,
             };
@@ -386,7 +396,7 @@ public sealed partial class WelcomeWindow : Window
     /// <summary>A page of a document: the practice citation lands at its end.</summary>
     private Border PracticePage()
     {
-        var sentence = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var sentence = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         sentence.Children.Add(new TextBlock
         {
             Text = SettingsDeclaration.Text(Words.TrySentence),
@@ -394,11 +404,11 @@ public sealed partial class WelcomeWindow : Window
         });
         landedText.Style = S("WelcomeLanded");
         landedChip.Child = landedText;
-        landedChip.CornerRadius = new CornerRadius(4);
+        landedChip.CornerRadius = new CornerRadius(DesignTokens.RadiusControl);
         landedChip.Style = S("WelcomeChip");
         sentence.Children.Add(landedChip);
-        practicePage.Padding = new Thickness(18, 14, 18, 14);
-        practicePage.CornerRadius = new CornerRadius(8);
+        practicePage.Padding = new Thickness(DesignTokens.GapSection, DesignTokens.GapGroup, DesignTokens.GapSection, DesignTokens.GapGroup);
+        practicePage.CornerRadius = new CornerRadius(DesignTokens.RadiusCard);
         practicePage.BorderThickness = new Thickness(1);
         practicePage.Style = S("WelcomePage");
         practicePage.Child = sentence;
@@ -417,8 +427,8 @@ public sealed partial class WelcomeWindow : Window
 
     private Border Keycap(string keys) => new()
     {
-        Padding = new Thickness(6, 1, 6, 2),
-        CornerRadius = new CornerRadius(4),
+        Padding = new Thickness(DesignTokens.GapRelated, 0, DesignTokens.GapRelated, 0),
+        CornerRadius = new CornerRadius(DesignTokens.RadiusControl),
         BorderThickness = new Thickness(1),
         Style = S("WelcomeKeycap"),
         Child = new TextBlock { Text = keys, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
@@ -464,6 +474,7 @@ public sealed partial class WelcomeWindow : Window
         StepRows.Content = pages[step.Id].Rows;
         Update();
         FitPage();
+        DiscoveryPageChanged?.Invoke();
     }
 
     /// <summary>The parts, the footer and the first citation's ticks, from where the person is.</summary>

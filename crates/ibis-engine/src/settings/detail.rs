@@ -235,7 +235,7 @@ pub(crate) fn read(
             vec![
                 Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
                     .key("pause_ai")
-                    .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
+                    .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
                     .toggle(
                         saved.pause_ai,
                         Some(change(Change::PauseAi {
@@ -249,7 +249,7 @@ pub(crate) fn read(
             "settings-permission-online-line",
             saved.preferences.online_actions,
             "online_actions",
-            SettingsPageId::Online,
+            SettingsPageId::Libraries,
         ),
         Target::OnlineServices {} => online_services(&saved),
         Target::EditorGrant {} => permission(
@@ -995,12 +995,6 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
 
 fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
     let mut rows = Vec::new();
-    if !grants_only {
-        rows.push(
-            Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
-                .toggle(result.paused, Some(change(Change::PauseAi { paused: !result.paused }))),
-        );
-    }
     for app in &result.apps {
         let open = || navigate(Target::Assistant { id: app.id.clone() });
         let row = |kind, label: &str, granted| {
@@ -1056,7 +1050,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             rows.push(app_row);
         }
     }
-    if rows.is_empty() || (!grants_only && result.apps.is_empty()) {
+    if rows.is_empty() {
         rows.push(Row::new(
             "empty",
             crate::catalogue::say(
@@ -1070,16 +1064,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             ),
         ));
     }
-    if grants_only {
-        rows.push(
-            Row::new("connections", crate::catalogue::say(None, "ai-apps-group", &[])).button(
-                "settings-permission-connections",
-                Effect::Page {
-                    page: SettingsPageId::Ai,
-                },
-            ),
-        );
-    } else {
+    if !grants_only {
         rows.push(
             Row::new("manual-adding", crate::catalogue::say(None, "ai-add-manual", &[]))
                 .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
@@ -1290,7 +1275,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .button(
                     "settings-permission-online",
                     Effect::Page {
-                        page: SettingsPageId::Online,
+                        page: SettingsPageId::Libraries,
                     },
                 ),
         );
@@ -1747,7 +1732,7 @@ mod online_services_tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0),
+                |_, _| Ok(0),
             )
             .unwrap()
         };

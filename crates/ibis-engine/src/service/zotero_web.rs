@@ -188,6 +188,9 @@ impl WebOwner {
         if let Some(test) = &self.test {
             return Ok(test.key.recover_lock().clone());
         }
+        if crate::settings::test_profile() {
+            return Ok(None);
+        }
         ibis_os::secrets::read(ACCOUNT).map_err(store_error)
     }
 
@@ -308,22 +311,45 @@ impl Engine {
         if chosen.is_empty() {
             return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::NoLibraryChosen));
         }
-        let mut changed: Vec<WebLibrary> = chosen
-            .iter()
-            .copied()
-            .filter(|library| !owner.chosen.contains(library))
-            .collect();
-        owner.copies.retain(|library, _| chosen.contains(library));
-        owner.failures.retain(|library, _| chosen.contains(library));
+        // A different selection is staged independently. Until every copy
+        // can be published, the previous selection remains usable.
+        let previous = (!owner.chosen.is_empty() && owner.chosen != chosen).then(|| {
+            (
+                std::mem::take(&mut owner.chosen),
+                std::mem::take(&mut owner.copies),
+                std::mem::take(&mut owner.failures),
+                std::mem::take(&mut owner.stamps),
+            )
+        });
+        let result = self.open_web_selection(&mut owner, chosen, reload, cancel);
+        if result.is_err()
+            && let Some((chosen, copies, failures, stamps)) = previous
+        {
+            owner.chosen = chosen;
+            owner.copies = copies;
+            owner.failures = failures;
+            owner.stamps = stamps;
+        }
+        result
+    }
+
+    fn open_web_selection(
+        &self,
+        owner: &mut WebOwner,
+        chosen: Vec<WebLibrary>,
+        reload: bool,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        let mut changed = Vec::new();
         for &library in &chosen {
             if !owner.copies.contains_key(&library) {
                 let copy = owner.load(library);
                 owner.copies.insert(library, copy);
+                changed.push(library);
             } else if owner.catch_up(library) {
                 changed.push(library);
             }
         }
-        let removed = owner.chosen.iter().any(|library| !chosen.contains(library));
         owner.chosen = chosen.clone();
         let now = Instant::now();
         let (waiting, tried) = owner.pace(|pace| (pace.wait_until.is_some_and(|until| now < until), pace.tried));
@@ -339,21 +365,20 @@ impl Engine {
         let asked = since.is_none_or(|since| since >= SYNC_AGAIN);
         if !waiting && (due || unfinished || (asked && (reload || incomplete))) {
             owner.pace(|pace| pace.tried = Some(now));
-            changed.extend(self.sync_web(&mut owner, cancel)?);
+            changed.extend(self.sync_web(owner, cancel)?);
         }
-        let unread = chosen
+        if let Some(library) = chosen
             .iter()
-            .find(|library| owner.copies.get(library).is_none_or(|copy| !copy.complete()));
-        let publish = !changed.is_empty() || removed || !self.web_published(&chosen)?;
-        if publish {
-            self.publish_web(&owner, cancel)?;
-        }
-        match unread {
-            Some(library) => Err(owner.failures.get(library).copied().unwrap_or_else(|| {
+            .find(|library| owner.copies.get(library).is_none_or(|copy| !copy.complete()))
+        {
+            return Err(owner.failures.get(library).copied().unwrap_or_else(|| {
                 EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebUnfinished)
-            })),
-            None => Ok(()),
+            }));
         }
+        if !changed.is_empty() || !self.web_published(&chosen)? {
+            self.publish_web(owner, cancel)?;
+        }
+        Ok(())
     }
 
     /// Sync every chosen library; returns those whose copy or health changed.

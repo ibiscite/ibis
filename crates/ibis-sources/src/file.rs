@@ -1,10 +1,11 @@
 //! Bounded, read-only file loading and platform notifications. A failed reload
 //! never produces an empty candidate: callers keep their last good snapshot.
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::Duration;
 
 use notify::{RecursiveMode, Watcher};
@@ -318,7 +319,8 @@ impl SourceRevision {
 /// now. The spelling of a source path still controls its write capabilities.
 #[derive(Default)]
 pub struct FileLoads {
-    recent: Mutex<Vec<Kept>>,
+    recent: Mutex<Vec<Arc<Kept>>>,
+    opening: Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>,
     parses: AtomicU64,
 }
 
@@ -335,6 +337,17 @@ impl FileLoads {
         self.parses.load(Ordering::Relaxed)
     }
 
+    fn source_gate(&self, source: &Path) -> Arc<Mutex<()>> {
+        let mut opening = self.opening.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(gate) = opening.get(source).and_then(Weak::upgrade) {
+            return gate;
+        }
+        opening.retain(|_, gate| gate.strong_count() > 0);
+        let gate = Arc::new(Mutex::new(()));
+        opening.insert(source.to_path_buf(), Arc::downgrade(&gate));
+        gate
+    }
+
     /// The revision is None when the library depends on more than its bytes,
     /// so an engine installs it again rather than trusting what it has.
     pub fn open(
@@ -347,31 +360,54 @@ impl FileLoads {
         let revision = observation.revision();
         let bibtex = Format::named(path) == Some(Format::Bibtex);
         let base = observation.source.parent().ok_or(SourceError::Unavailable)?;
-        let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(index) = recent
-            .iter()
-            .position(|kept| kept.revision == revision && kept.bibtex == bibtex)
-        {
-            let kept = recent.remove(index);
+        // Serialize opens for one canonical source so its aliases and revisions
+        // can reuse the preceding snapshot. Other files need neither this gate
+        // nor the shared cache lock while parsing or probing.
+        let gate = self.source_gate(&revision.source);
+        let _open = loop {
+            if cancelled() {
+                return Err(SourceError::Cancelled);
+            }
+            match gate.try_lock() {
+                Ok(guard) => break guard,
+                Err(TryLockError::Poisoned(error)) => break error.into_inner(),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        let (hit, previous) = {
+            let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let hit = recent
+                .iter()
+                .position(|kept| kept.revision == revision && kept.bibtex == bibtex)
+                .map(|index| {
+                    let kept = recent.remove(index);
+                    recent.push(Arc::clone(&kept));
+                    kept
+                });
+            let previous = recent
+                .iter()
+                .rev()
+                .find(|kept| kept.revision.source == revision.source)
+                .cloned();
+            (hit, previous)
+        };
+        if let Some(kept) = hit {
             // Attachment availability can change without the source's bytes.
             let current = match &kept.probed {
                 Some(probed) => scope.unchanged(base, probed),
                 None => Ok(true),
             };
-            let loaded = kept.loaded.clone();
-            let kept_revision = kept.probed.is_none().then(|| revision.clone());
-            recent.push(kept);
             if current? {
-                return Ok((loaded, observation, kept_revision));
+                let kept_revision = kept.probed.is_none().then(|| revision.clone());
+                return Ok((kept.loaded.clone(), observation, kept_revision));
             }
         }
-        let previous = recent.iter().rev().find(|kept| kept.revision.source == revision.source);
         self.parses.fetch_add(1, Ordering::Relaxed);
         let mut probed = Vec::new();
         let loaded = parse(
             path,
             &observation,
-            previous.map(|kept| &kept.loaded.snapshot),
+            previous.as_ref().map(|kept| &kept.loaded.snapshot),
             &scope,
             Some(&mut probed),
         )?;
@@ -385,8 +421,16 @@ impl FileLoads {
             .iter()
             .any(|item| matches!(item.object, LibraryObject::Attachment(_)))
             .then_some(probed);
+        let returned = probed.is_none().then(|| revision.clone());
+        let entry = Arc::new(Kept {
+            revision,
+            bibtex,
+            loaded: loaded.clone(),
+            probed,
+        });
+        let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         recent.retain(|kept| {
-            kept.revision.source != revision.source || (kept.revision == revision && kept.bibtex != bibtex)
+            kept.revision.source != entry.revision.source || (kept.revision == entry.revision && kept.bibtex != bibtex)
         });
         // A large library can occupy the cache by itself. The engine that
         // opened it keeps its snapshot alive independently of eviction.
@@ -401,13 +445,7 @@ impl FileLoads {
         {
             recent.remove(0);
         }
-        let returned = probed.is_none().then(|| revision.clone());
-        recent.push(Kept {
-            revision,
-            bibtex,
-            loaded: loaded.clone(),
-            probed,
-        });
+        recent.push(entry);
         Ok((loaded, observation, returned))
     }
 }
@@ -1266,6 +1304,55 @@ mod subprocess_watchdog;
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_file_opens_share_a_parse_without_blocking_another_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("atlas.bib");
+        let other = directory.path().join("tides.bib");
+        std::fs::write(&first, "@book{atlas, title={Invented atlas}}").unwrap();
+        std::fs::write(&other, "@book{tides, title={Invented tides}}").unwrap();
+        let loads = FileLoads::default();
+        let gate = loads.source_gate(&std::fs::canonicalize(&first).unwrap());
+
+        std::thread::scope(|threads| {
+            let held = gate.lock().unwrap();
+            let first_open = threads.spawn(|| loads.open(&first, &|| false).unwrap());
+            let second_open = threads.spawn(|| loads.open(&first, &|| false).unwrap());
+            let (send, received) = mpsc::channel();
+            let loads = &loads;
+            threads.spawn(move || send.send(loads.open(&other, &|| false).is_ok()).unwrap());
+            let result = received.recv_timeout(Duration::from_secs(5));
+            let while_held = loads.parses();
+            drop(held);
+            assert_eq!(result, Ok(true));
+            assert_eq!(while_held, 1);
+            let (_, _, first_revision) = first_open.join().unwrap();
+            let (_, _, second_revision) = second_open.join().unwrap();
+            assert!(first_revision.is_some());
+            assert!(first_revision == second_revision);
+            assert_eq!(loads.parses(), 2);
+        });
+    }
+
+    #[test]
+    fn attachment_probes_do_not_hold_the_shared_cache_lock() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("atlas.bib");
+        std::fs::write(&path, "@book{atlas, title={Invented atlas}, file={atlas.pdf}}").unwrap();
+        let loads = FileLoads::default();
+        // The I/O scope consults cancellation during both initial and repeat
+        // probes. Neither path should hold the shared cache lock at that point.
+        let cancelled = || {
+            assert!(loads.recent.try_lock().is_ok());
+            false
+        };
+        for _ in 0..2 {
+            let (_, _, revision) = loads.open(&path, &cancelled).unwrap();
+            assert!(revision.is_none());
+        }
+        assert_eq!(loads.parses(), 1);
+    }
 
     /// Better BibTeX writes each file's full path in Zotero's storage; such
     /// a file is inside the library, and nothing else outside the folder is.

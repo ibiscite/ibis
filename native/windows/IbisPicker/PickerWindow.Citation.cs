@@ -174,7 +174,7 @@ public sealed partial class PickerWindow
         }
         var entries = state.Citation;
         int? focused = (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag as int?;
-        var list = new StackPanel { Spacing = 2 };
+        var list = new StackPanel { Spacing = DesignTokens.GapTight };
         for (int index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
@@ -195,7 +195,7 @@ public sealed partial class PickerWindow
                 menu.Items.Add(MenuItem(SettingsDeclaration.Text("remove"), () => SubmitAct(new PickerIntentRemove(item, Occurrence: occurrence))));
             }
 
-            var line = new Grid { ColumnSpacing = 12 };
+            var line = new Grid { ColumnSpacing = DesignTokens.GapGroup };
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             if (entry.Added)
@@ -214,7 +214,7 @@ public sealed partial class PickerWindow
                 Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12, 4, 12, 4),
+                Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapTight, DesignTokens.GapGroup, DesignTokens.GapTight),
             };
             row.Click += (_, _) => EditDetails(item, entry.Occurrence);
             AutomationProperties.SetName(row, title);
@@ -302,7 +302,7 @@ public sealed partial class PickerWindow
         };
         // Inline, the editor takes the picker's width.
         editor.Content.Width = double.NaN;
-        editor.Content.Margin = new Thickness(12, 8, 12, 0);
+        editor.Content.Margin = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, 0);
         OpenDetails(PickerMode.Editor, editor.Content);
         var opened = editor;
         dispatcher.TryEnqueue(() =>

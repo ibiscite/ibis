@@ -26,6 +26,7 @@ mod practice;
 mod reference_list;
 mod screen_text;
 pub(crate) mod session;
+pub(crate) mod watches;
 mod words;
 pub(crate) use actions::library_display_name;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
@@ -57,17 +58,16 @@ pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> 
 }
 
 /// The library an opening reads: the file it names, else the saved one.
-pub fn open_library_setting(
+fn open_library_setting(
     request: &PickerOpenRequest,
-    path: &Path,
+    saved: Option<&settings::Settings>,
 ) -> Result<Option<settings::LibrarySetting>, EngineError> {
     let library = request
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
         .or_else(|| {
-            let loaded = settings::load(path);
-            let saved = loaded.cites().ok()?;
+            let saved = saved?;
             saved
                 .portable
                 .search_library()
@@ -415,6 +415,7 @@ pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub text_size: settings_contract::TextSize,
+    pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
     pub commands_in_search: bool,
     pub remember_search: bool,
@@ -428,6 +429,7 @@ impl Default for PickerChoices {
         Self {
             keys: Default::default(),
             text_size: Default::default(),
+            picker_size: Default::default(),
             details: RowDetails::default(),
             commands_in_search: settings::DEFAULTS.commands_in_search,
             remember_search: settings::DEFAULTS.remember_search,

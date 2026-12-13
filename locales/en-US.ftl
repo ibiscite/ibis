@@ -31,6 +31,8 @@ error-internal = Ibis couldn’t finish this.
     .cli = Please report it at https://github.com/ibiscite/ibis/issues
     .agent = Try again.
     .app = Try again.
+error-timed-out = Ibis didn’t answer in time.
+error-already-delivered = Ibis already sent this citation for writing. Check the document before sending it again.
 error-cancelled = The request was cancelled.
 
 ## Why, when the code alone cannot say.
@@ -1123,8 +1125,11 @@ shortcuts-record = Type a shortcut…
 shortcuts-use-default = Use Default
 shortcuts-change = Change…
 shortcuts-not-assigned = Not assigned
-# Hyprland (as on Omarchy). $command is the program that opens Ibis, such as ibis-gtk.
-shortcuts-hyprland = Hyprland keeps shortcuts in its own settings. Bind a key there to run { $command }, such as Super+I, and that key opens Ibis.
+# $binding is one complete Lua line, also copied by the Copy button.
+shortcuts-hyprland = Paste this line in your Hyprland Lua settings to open Ibis with Super+I.
+    { $binding }
+shortcuts-hyprland-copy = Copy the Hyprland shortcut
+shortcuts-hyprland-manual = Set in Hyprland
 shortcuts-awaiting-approval = The shortcut is waiting for approval in your desktop’s window.
 shortcuts-open-from-launcher = Open Ibis from your application launcher to set up the shortcut.
 shortcuts-parent-unavailable = Ibis couldn’t open the desktop’s shortcut window.
@@ -1749,9 +1754,9 @@ demo-explain-library-local-line = Read on your Mac; the app gets only the answer
 demo-explain-word = Two ways to cite in Word
 demo-explain-word-line = A quick citation from the shortcut, or editable ones from the pane.
 demo-explain-word-shortcut = The shortcut
-demo-explain-word-shortcut-line = Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac
+demo-explain-word-shortcut-line = Choose a reference in Word to insert an editable citation. On Mac, open the Ibis pane first.
 demo-explain-word-pane = The Ibis pane
-demo-explain-word-pane-line = Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list
+demo-explain-word-pane-line = On Word’s Home tab, open Ibis to edit citations and insert a bibliography.
 demo-explain-fit = What Ibis is, and isn’t
 demo-explain-fit-line = Ibis cites from the library you already keep. It isn’t a new place to store references.
 demo-explain-fit-library = Your library stays yours
@@ -2391,9 +2396,10 @@ picker-delivery-uncertain =
     }
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-word-insert-editable = Insert Editable Citation
-picker-word-pasted-text = Pasted as plain text because Word couldn’t insert an editable citation. Undo in Word before retrying.
-picker-word-copied-text = Copied as plain text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.
-picker-word-paste-uncertain = Word couldn’t insert an editable citation. Check the document for a plain-text paste before retrying.
+picker-word-inserted = Inserted an editable citation in Word.
+picker-word-pasted-text = Word couldn’t insert an editable citation. Check Word for the pasted text. It won’t update.
+picker-word-copied-text = Copied as fixed text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.
+picker-word-paste-uncertain = Word couldn’t insert an editable citation. Check the document for a fixed citation before retrying.
 picker-word-insert-failed = Word couldn’t insert an editable citation or copy the text. Reopen the picker to retry.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 update-title = Updating Ibis
@@ -3727,11 +3733,11 @@ picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
 picker-native-library-loading = Opening { $name }…
 picker-native-library-loading-hint = A large library can take a minute to open the first time.
-picker-native-library-missing = Can’t find the library “{ $name }”.
+picker-native-library-missing = Can’t find { $name }
 picker-native-library-missing-hint = It may have moved or been renamed.
 picker-library-gone = The library file moved or was deleted. Find it to cite from it again.
 picker-zotero-closed = Zotero closed, so Ibis shows your references from when it was open.
-picker-native-library-unreadable = Ibis couldn’t read { $name }
+picker-native-library-unreadable = Can’t read { $name }
 picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }.
@@ -3942,6 +3948,21 @@ google-docs-service = Serve the Google Docs sidebar on this computer
 google-docs-unavailable = Ibis couldn’t start the Google Docs connection. Check the sidebar origin and port 37478.
 settings-libreoffice = LibreOffice
 ## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
+libreoffice-addon-document = Name an existing .odt file with --document.
+libreoffice-addon-position = Use --at with a positive paragraph number and insert or bibliography.
+libreoffice-addon-program = LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.
+libreoffice-addon-close = Writer automation couldn’t close cleanly.
+libreoffice-addon-reply = Writer automation ended without a reply.
+libreoffice-addon-format = The file isn’t a Writer text document.
+libreoffice-addon-start = The private LibreOffice instance didn’t start.
+libreoffice-addon-open = Writer couldn’t open the document.
+libreoffice-addon-read-only = Writer opened the document read-only. Close it in other apps and check permissions.
+libreoffice-addon-paragraph = No body paragraph at the requested position.
+libreoffice-addon-field-changed = A Writer field changed before it could be saved.
+libreoffice-addon-no-citation = The citation from the Ibis picker didn’t arrive in time. Choose it again.
+libreoffice-addon-unfinished = LibreOffice didn’t finish the change. Check the document, then try again.
+libreoffice-addon-open-first = Open a Writer document first.
+libreoffice-addon-automation = Writer automation failed ({ $kind }).
 libreoffice-addon-add-citation = Add Citation…
 libreoffice-addon-add-bibliography = Add Bibliography
 libreoffice-addon-refresh = Refresh Citations
@@ -3973,11 +3994,16 @@ settings-accent = Accent
 settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
-settings-interface-language-line = Choose the language of Ibis’s menus and messages.
+language-preview = Machine-translated preview.
+language-preview-name = { $name } (machine-translated preview)
+settings-interface-language-line = { $review ->
+    [machine] { language-preview } Choose the language of Ibis’s menus and messages.
+   *[reviewed] Choose the language of Ibis’s menus and messages.
+}
 # The Mac's row, which opens System Settings. $review is "machine" while the
 # language is a machine translation nobody fluent has reviewed yet.
 settings-interface-language-system-line = { $review ->
-    [machine] Translated by machine. Choose Ibis’s language under Language & Region › Applications in System Settings.
+    [machine] { language-preview } Choose Ibis’s language under Language & Region › Applications in System Settings.
    *[reviewed] Choose Ibis’s language under Language & Region › Applications in System Settings.
 }
 settings-interface-language-open = Open System Settings
@@ -4256,6 +4282,12 @@ obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
 # How many works a note cites, in the References view and the status bar.
+obsidian-byline-pair = { $first } and { $second }
+obsidian-byline-others = { $first } { row-et-al }
+obsidian-picked-count = { $count ->
+    [one] { $count } reference
+   *[other] { $count } references
+}
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
@@ -4439,6 +4471,10 @@ word-pane-action-clues-not-formatted = Ibis didn’t format every selected place
 # Diagnostics for the English command-line Word adapters.
 word-pane-action-automation-failed = { word-pane-word-error }
 word-pane-action-automation-code = Word couldn’t finish this action (error { $code }).
+word-pane-action-need-key = Specify the reference with --key.
+word-pane-action-need-field = Use --field to choose a citation listed by read.
+word-pane-action-unknown-command = Unknown command: { $command }
+word-pane-action-unknown-field = No such field: { $id }
 word-pane-action-document-switched = Another document came to the front, so Ibis stopped making changes.
 word-pane-refusal-no-style = Choose a citation style for this document.
 word-pane-refusal-unknown-style = Ibis doesn’t recognise this citation style.

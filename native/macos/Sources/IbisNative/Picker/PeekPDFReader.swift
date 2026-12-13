@@ -477,11 +477,14 @@ struct PeekPDFReaderView: View {
             }
             PeekPDFPages(reader: reader, scale: scale)
                 .frame(height: max(120, min(width, height - 144)))
-                .clipShape(.rect(cornerRadius: scale.rowCorner))
+                .background(.fill.tertiary)
+                .clipShape(scale.innerCardShape)
             HStack(spacing: scale.spacing) {
                 Text(PickerWords.text(.readerPage)).macTextStyle(.subheadline).accessibilityHidden(true)
                 TextField(PickerWords.text(.readerPrintedPage), text: Binding(get: { reader.locator }, set: reader.setLocator),
                           prompt: Text(PickerWords.text(.readerPrinted)))
+                    .textFieldStyle(.plain)
+                    .pickerFieldSurface(scale)
                     .frame(width: scale.inset * 3.5)
                     .help(PickerWords.text(.readerPrintedTip))
                 Spacer(minLength: 0)
@@ -557,7 +560,7 @@ private struct PeekPDFPages: NSViewRepresentable {
             reader.attach(pdf)
             let thumbnails = PDFThumbnailView()
             thumbnails.pdfView = pdf
-            thumbnails.backgroundColor = .controlBackgroundColor
+            thumbnails.backgroundColor = .clear
             thumbnails.labelFont = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
             thumbnails.maximumNumberOfColumns = 1
             thumbnails.thumbnailSize = NSSize(width: scale.iconWidth * 3, height: scale.iconWidth * 4)
@@ -566,7 +569,7 @@ private struct PeekPDFPages: NSViewRepresentable {
             let column = NSStackView(views: [thumbnails, pdf])
             column.orientation = .horizontal
             column.alignment = .top
-            column.spacing = 1
+            column.spacing = DesignTokens.gapTight
             column.translatesAutoresizingMaskIntoConstraints = false
             addSubview(column)
             NSLayoutConstraint.activate([

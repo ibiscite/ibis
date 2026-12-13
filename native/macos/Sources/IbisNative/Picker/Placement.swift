@@ -104,7 +104,7 @@ struct PickerPlacement {
     /// from the corner's two edges, less where the frame would not fit, and
     /// never past the far edges. Centre is the middle of the frame.
     static func frame(_ placement: OpeningPlacement, size: CGSize, in visible: CGRect,
-                      margin: CGFloat = MacLayout.inset) -> CGRect {
+                      margin: CGFloat = CGFloat(LayoutTokens.pickerInset)) -> CGRect {
         let size = fitted(size, in: visible.size)
         let spare = CGSize(width: visible.width - size.width, height: visible.height - size.height)
         let inset = CGSize(width: min(margin, spare.width / 2), height: min(margin, spare.height / 2))

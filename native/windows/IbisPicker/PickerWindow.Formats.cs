@@ -36,7 +36,7 @@ public sealed partial class PickerWindow
         FormatRemember.Click += (_, _) => AcceptFormat(remember: true);
         FormatOnce.Click += (_, _) => AcceptFormat();
         FormatChooser.Click += (_, _) => OpenFormats();
-        FormatArea.ColumnSpacing = 16;
+        FormatArea.ColumnSpacing = DesignTokens.GapSection;
         FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(formatPreviewBand, 1);
@@ -216,7 +216,7 @@ public sealed partial class PickerWindow
             IsHitTestVisible = false,
             IsTabStop = false,
             MinHeight = FormatHeadingHeight,
-            Padding = new Thickness(12, 8, 12, 2),
+            Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, DesignTokens.GapTight),
         };
         AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
         return heading;
@@ -347,7 +347,7 @@ public sealed partial class PickerWindow
         if (result?.Citation is { } citation)
         {
             var sample = result.Sample;
-            var page = new StackPanel { Spacing = 4 };
+            var page = new StackPanel { Spacing = DesignTokens.GapTight };
             var sentence = new Paragraph();
             if (sample?.NoteMark is { } mark)
             {
@@ -375,7 +375,7 @@ public sealed partial class PickerWindow
                     var heading = new TextBlock
                     {
                         Text = title, FontFamily = SampleFont, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                        Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, DesignTokens.GapTight, 0, 0), TextWrapping = TextWrapping.Wrap,
                     };
                     AutomationProperties.SetAutomationId(heading, "FormatPreviewHeading");
                     AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
@@ -395,9 +395,10 @@ public sealed partial class PickerWindow
 
             var paper = (Border)XamlReader.Load("""
                 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        CornerRadius="6" Padding="10,8" />
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
                 """);
+            paper.Padding = new Thickness(DesignTokens.GapRelated);
+            paper.CornerRadius = new CornerRadius(DesignTokens.RadiusCard);
             paper.Child = page;
             var scroll = new ScrollViewer
             {
@@ -476,14 +477,14 @@ public sealed partial class PickerWindow
             if (!Current() || !active || menuOpen)
                 return;
 
-            var content = new StackPanel { Spacing = 8, Width = 320 };
+            var content = new StackPanel { Spacing = DesignTokens.GapRelated, Width = 320 };
             var flyout = new Flyout { Content = new ScrollViewer { Content = content, MaxHeight = 420 } };
             AddText(reply.Title, "SubtitleTextBlockStyle");
             AddText(reply.Reason);
             foreach (var option in reply.Options)
             {
                 var name = AddText(option.Name, "BodyStrongTextBlockStyle");
-                name.Margin = new Thickness(0, 8, 0, 0);
+                name.Margin = new Thickness(0, DesignTokens.GapRelated, 0, 0);
                 AddText(option.Label, "CaptionTextBlockStyle");
                 AddText(option.Text ?? SettingsDeclaration.Text("formatPreviewUnavailable")).IsTextSelectionEnabled = true;
                 if (option.UseOnce is { } once)

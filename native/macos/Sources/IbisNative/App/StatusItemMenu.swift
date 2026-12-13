@@ -8,10 +8,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case choose
         case locate(name: String, file: URL)
 
-        var title: String {
+        func title(in language: Language) -> String {
             switch self {
-            case .choose: PickerWords.text(.choose)
-            case let .locate(name, _): PickerWords.text(.findLibrary, name)
+            case .choose: PickerWords.text(.choose, in: language)
+            case let .locate(name, _): PickerWords.text(.findLibrary, name, in: language)
             }
         }
     }
@@ -83,10 +83,12 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             self = .unavailable(problem: status?.text ?? fallback, recovery: recovery)
         }
 
-        var summary: String? {
+        var summary: String? { summary(in: PickerWords.language) }
+
+        func summary(in language: Language) -> String? {
             switch self {
             case .unconfirmed: nil
-            case .none: PickerWords.text(.noLibrarySelected)
+            case .none: PickerWords.text(.noLibrarySelected, in: language)
             case let .source(name, _): name
             case let .unavailable(problem, _): problem
             }
@@ -175,6 +177,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     var projectAppend: ProjectAppendUndo? {
         didSet { update() }
     }
+    private let language: Language
     private let snapshot: () -> Snapshot
     private let updateEntry: () -> UpdateStatus.MenuEntry?
     private let perform: (Action) -> Void
@@ -213,8 +216,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         return image
     }
 
-    init(snapshot: @escaping () -> Snapshot, updateEntry: @escaping () -> UpdateStatus.MenuEntry? = { nil },
+    init(language: Language = PickerWords.language, snapshot: @escaping () -> Snapshot,
+         updateEntry: @escaping () -> UpdateStatus.MenuEntry? = { nil },
          perform: @escaping (Action) -> Void) {
+        self.language = language
         self.snapshot = snapshot
         self.updateEntry = updateEntry
         self.perform = perform
@@ -262,9 +267,9 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             monochrome = state.monochrome
             button?.image = marks[""]
         }
-        let name = PickerWords.text(.app)
+        let name = word(.app)
         let pending = additionLabel
-        button?.setAccessibilityTitle([name, state.library.summary, pending].compactMap { $0 }.joined(separator: ", "))
+        button?.setAccessibilityTitle([name, state.library.summary(in: language), pending].compactMap { $0 }.joined(separator: ", "))
         if let button {
             let count = additionCount
             let badge = count > 0 ? String(count) : ""
@@ -276,12 +281,18 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
         // The menu as the engine declares it for every system: each place in its order, with a
         // separator before each group that shows anything.
+        var groupStart = false
         for item in SettingsDeclaration.statusMenu {
+            groupStart = groupStart || item.groupStart
             let before = menu.items.count
-            if item.groupStart, before > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            if groupStart, before > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
             let start = menu.items.count
             place(item.command, state: state, pending: pending)
-            if menu.items.count == start, start > before { menu.removeItem(at: before) }
+            if menu.items.count > start {
+                groupStart = false
+            } else if start > before {
+                menu.removeItem(at: before)
+            }
         }
     }
 
@@ -290,7 +301,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         switch command {
         case .open:
             // Cite…, with its key; a shortcut problem says so and offers Shortcuts.
-            let cite = PickerWords.text(.cite)
+            let cite = word(.cite)
             if let shortcut = state.shortcut {
                 let key = shortcut.menuKey
                 add(key.isEmpty ? "\(cite) (\(shortcut.label))" : cite, action: .open,
@@ -299,68 +310,68 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
                 add(cite, action: .open)
             }
             let issue = state.shortcutIssue ?? (state.shortcut == nil ? .missingShortcut : nil)
-            if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
-            else if let issue { summary(PickerWords.text(issue)) }
-            if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
+            if state.secureInput { summary(word(.secureInputShortcut)) }
+            else if let issue { summary(word(issue)) }
+            if issue != nil { add(word(.shortcuts) + "…", action: .shortcuts) }
         case .searchFromScreen:
-            add(PickerWords.text(.searchFromScreen), action: .searchFromScreen)
+            add(word(.searchFromScreen), action: .searchFromScreen)
         case .ibisWindow:
-            add(PickerWords.text(.openIbisWindow), action: .openHome)
+            add(word(.openIbisWindow), action: .openHome)
         case .addReference:
-            add(PickerWords.text(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
+            add(word(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
         case .recentCitations:
             guard !state.recent.isEmpty else { return }
-            menu.addItem(.sectionHeader(title: PickerWords.text(.recentPickerCitations)))
+            menu.addItem(.sectionHeader(title: word(.recentPickerCitations)))
             for citation in state.recent {
                 add(citation.label, action: .copyRecent(citation.id, bibliography: false))
-                let alternate = add(PickerWords.text(.recentBibliographyEntry, citation.label),
+                let alternate = add(word(.recentBibliographyEntry, citation.label),
                                     action: .copyRecent(citation.id, bibliography: true), modifiers: .option)
                 alternate.isAlternate = true
             }
         case .library:
             if case let .unavailable(problem, recovery) = state.library {
                 summary(problem)
-                add(recovery.title, action: .recover(recovery))
-            } else if let text = state.library.summary {
+                add(recovery.title(in: language), action: .recover(recovery))
+            } else if let text = state.library.summary(in: language) {
                 // The status line opens the library's own actions.
                 let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
                 let actions = NSMenu()
                 if case let .source(name, selection) = state.library {
                     let target = selection?.file?.lastPathComponent ?? name
-                    add(PickerWords.text(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
+                    add(word(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
                         to: actions)
-                    add(PickerWords.text(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
-                    add(PickerWords.text(.switchLibrary), action: .recover(.choose), to: actions)
+                    add(word(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
+                    add(word(.switchLibrary), action: .recover(.choose), to: actions)
                 } else {
-                    add(Recovery.choose.title, action: .recover(.choose), to: actions)
+                    add(Recovery.choose.title(in: language), action: .recover(.choose), to: actions)
                 }
                 actions.addItem(.separator())
-                add(PickerWords.text(.verifyCitations), action: .verifyCitations, to: actions)
+                add(word(.verifyCitations), action: .verifyCitations, to: actions)
                 line.submenu = actions
                 menu.addItem(line)
             }
         case .reviewAiAdditions:
             guard let pending else { return }
             summary(pending)
-            add(PickerWords.text(.reviewAdditions), action: .reviewAiAdditions)
+            add(word(.reviewAdditions), action: .reviewAiAdditions)
         case .undoProjectAppend:
             if let projectAppend { add(projectAppend.title, action: .undoProjectAppend) }
         case .pasteAccess:
-            if state.pasteEnabled && !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
+            if state.pasteEnabled && !state.pasteGranted { add(word(.allowPaste), action: .allowPaste) }
             // Pasting is on by default; one click pauses it, and the same place resumes it.
-            add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste"),
+            add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste", in: language),
                 action: .pausePaste(state.pasteEnabled))
         case .aiAccess:
             let showAiControl = state.aiConnected || state.aiPaused
             if showAiControl {
-                add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai"),
+                add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai", in: language),
                     action: .pauseAi(!state.aiPaused))
             }
             if let lastRequest = state.aiPaused ? nil : state.lastAiRequest {
                 let formatter = RelativeDateTimeFormatter()
-                formatter.locale = PickerWords.locale
+                formatter.locale = PickerWords.interfaceLocale(language, region: Locale.current.region)
                 let time = formatter.localizedString(for: lastRequest, relativeTo: Date())
-                summary(PickerWords.text(.lastAiRequest, time))
+                summary(word(.lastAiRequest, time))
             }
             if let status = state.pdfIndexStatus {
                 for line in status.split(separator: "\n") { summary(String(line)) }
@@ -368,23 +379,27 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case .settings:
             // Another computer's settings wait in the backup folder: Settings shows them for review.
             if let newer = state.newerSettings { add(newer + "…", action: .settings) }
-            add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
+            add(word(.appTraySettings), action: .settings, key: ",", modifiers: .command)
         case .update:
             if let entry = updateEntry(), entry.action == .restartToUpdate {
                 add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
             }
         case .help:
-            let help = NSMenu(title: PickerWords.text(.helpMenu))
+            let help = NSMenu(title: word(.helpMenu))
             for item in SettingsDeclaration.help {
                 if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
-                add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
+                add(SettingsDeclaration.text(item.label, in: language), action: .help(item), to: help)
             }
-            let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
+            let helpItem = NSMenuItem(title: word(.helpMenu), action: nil, keyEquivalent: "")
             helpItem.submenu = help
             menu.addItem(helpItem)
         case .quit:
-            add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
+            add(word(.quit), action: .quit, key: "q", modifiers: .command)
         }
+    }
+
+    private func word(_ key: PickerWord, _ value: String? = nil) -> String {
+        PickerWords.text(key, value, in: language)
     }
 
     private func summary(_ title: String) {

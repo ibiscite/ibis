@@ -16,9 +16,11 @@ export const OUTPUTS = Object.freeze({
   windowsLayout: "native/windows/IbisPicker/LayoutTokens.g.cs",
   linuxLayout: "native/linux/src/layout_tokens.rs",
   windowsDesign: "native/windows/IbisPicker/DesignTokens.g.xaml",
+  windowsInsets: "native/windows/IbisPicker/DesignInsets.g.xaml",
   linuxDesign: "native/linux/src/tokens.css",
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
+  wordDeadlines: "plugins/word/deadlines.generated.mjs",
   wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 

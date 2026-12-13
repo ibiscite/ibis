@@ -139,6 +139,7 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   else
     export IBIS_VERSION="$version+${commit:0:7}"
   fi
+  export IBIS_BUILD_COMMIT="$commit"
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"

@@ -52,8 +52,8 @@ internal static class ObsidianVaults
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content)
             return;
-        var list = new StackPanel { Spacing = 4 };
-        var help = new TextBlock { Text = helpLine, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        var list = new StackPanel { Spacing = DesignTokens.GapTight };
+        var help = new TextBlock { Text = helpLine, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, DesignTokens.GapRelated) };
         var dialog = new ContentDialog
         {
             XamlRoot = root,
@@ -138,7 +138,7 @@ internal static class ObsidianVaults
                     card.Content = new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
-                        Spacing = 12,
+                        Spacing = DesignTokens.GapGroup,
                         Children = { update, toggle },
                     };
                 }

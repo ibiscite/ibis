@@ -135,8 +135,9 @@ struct HomeContent: View {
             else { ProgressView().padding() }
         }
         .sheet(isPresented: $store.sharing) {
-            if let words = store.model?.words { HomeShareSheet(store: store, words: words) }
-            else { ProgressView().padding() }
+            if let model = store.model, let title = model.sections.first(where: { $0.section == .share })?.title {
+                HomeShareSheet(store: store, words: model.words, title: title)
+            } else { ProgressView().padding() }
         }
         .sheet(item: $store.reviewing) { review in
             if let words = store.model?.words {
@@ -481,7 +482,7 @@ private struct AddReferenceSheet: View {
     @FocusState private var inputFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             Text(words.addReference).font(.headline)
             if let target = store.referenceTarget { Text(target) }
             TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
@@ -501,7 +502,7 @@ private struct AddReferenceSheet: View {
         }
         .defaultFocus($inputFocused, true)
         .disabled(store.busy)
-        .padding(MacLayout.inset)
+        .padding(DesignTokens.gapSection)
         .frame(width: MacLayout.sheetSize.width)
         .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
         .interactiveDismissDisabled(store.busy)
@@ -669,9 +670,15 @@ extension HomeFinding {
 private struct HomeShareSheet: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
+    let title: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .macTextStyle(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, DesignTokens.gapPage)
+                .padding(.top, DesignTokens.gapSection)
             Form {
                 HomeShareView(store: store, words: words)
                 if let report = store.reports[.share], report.saved != nil || report.link != nil {
@@ -695,8 +702,9 @@ private struct HomeShareSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .clipped()
             Divider()
-            HStack(spacing: MacLayout.spacing) {
+            HStack(spacing: DesignTokens.gapRelated) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
@@ -708,9 +716,9 @@ private struct HomeShareSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(store.packSummary == nil || store.busy)
             }
-            .padding(MacLayout.inset)
+            .padding(DesignTokens.gapSection)
         }
-        .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
+        .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
             if needed { store.pack(save: false) }
         }
@@ -838,7 +846,7 @@ struct CitationFormatChoice: View {
             }
         }
         .popover(isPresented: $choosing) {
-            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
                                 style: .search, change: { query = $0 })
                 if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
@@ -852,7 +860,7 @@ struct CitationFormatChoice: View {
                 }
                 .listStyle(.plain)
             }
-            .padding(MacLayout.columnGap)
+            .padding(DesignTokens.gapGroup)
             .frame(width: MacLayout.popoverWidth, height: MacLayout.popoverWidth)
             .task(id: query) {
                 do {
@@ -874,7 +882,7 @@ struct CitationFormatChoice: View {
             choosing = true
         } label: {
             // A pop-up button's shape: the choice, then its chevrons.
-            HStack(spacing: MacLayout.tightSpacing) {
+            HStack(spacing: DesignTokens.gapTight) {
                 Text(selection?.label ?? defaultLabel ?? PickerWords.text(.choose)).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
             }

@@ -538,6 +538,84 @@ pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver
 mod tests {
     use super::*;
 
+    #[test]
+    fn localized_tray_layout_keeps_nonempty_groups() {
+        use ibis_core::contract::Language;
+
+        let cases = [
+            (Language::English, "Open Ibis", "Help", "Report a Problem…"),
+            (Language::Arabic, "افتح Ibis", "المساعدة", "أبلغ عن مشكلة…"),
+            (Language::ChineseSimplified, "打开 Ibis", "帮助", "报告问题…"),
+            (Language::Spanish, "Abrir Ibis", "Ayuda", "Informar de un problema…"),
+            (Language::Japanese, "Ibisを開く", "ヘルプ", "問題を報告…"),
+        ];
+        fn label(props: &Properties) -> Option<&str> {
+            props.get("label").and_then(|value| <&str>::try_from(value).ok())
+        }
+        let is_separator =
+            |props: &Properties| props.get("type").and_then(|value| <&str>::try_from(value).ok()) == Some("separator");
+        for (language, open, help, report) in cases {
+            let _speaking = crate::catalogue::speak(language);
+            for populated in [false, true] {
+                let mut state = State::default();
+                if populated {
+                    state.recent.push(("Invented citation".into(), "(Vale, 2026)".into()));
+                    state.paused = Some(false);
+                    state.ai_additions = Some("Invented addition".into());
+                }
+                let (actions, _) = mpsc::unbounded_channel();
+                let menu = Menu {
+                    actions,
+                    state: Arc::new(Mutex::new(state)),
+                };
+                let (_, (_, _, rows)) = menu.get_layout(0, -1, Vec::new());
+                let rows = rows
+                    .into_iter()
+                    .map(|row| Layout::try_from(row).unwrap())
+                    .collect::<Vec<_>>();
+                let groups = rows
+                    .split(|(_, props, _)| is_separator(props))
+                    .map(|group| group.iter().map(|(id, _, _)| menu.action(*id)).collect::<Vec<_>>())
+                    .collect::<Vec<_>>();
+                let mut expected = vec![vec![
+                    Some(Action::Open),
+                    Some(Action::SearchFromScreen),
+                    Some(Action::IbisWindow),
+                    Some(Action::AddReference),
+                ]];
+                if populated {
+                    expected.push(vec![None, Some(Action::CopyRecent(0))]);
+                }
+                expected.push(vec![None, None, Some(Action::ChooseLibrary)]);
+                if populated {
+                    expected.push(vec![Some(Action::ReviewAiAdditions)]);
+                    expected.push(vec![Some(Action::PauseAi(true))]);
+                }
+                expected.extend([vec![Some(Action::Settings)], vec![None], vec![Some(Action::Quit)]]);
+                assert_eq!(groups, expected, "{language:?}, populated={populated}");
+                assert_eq!(label(&rows[0].1), Some(open));
+                if populated {
+                    assert_eq!(label(&rows[6].1), Some("Invented citation"));
+                }
+
+                let (_, props, children) = &rows[rows.len() - 3];
+                assert_eq!(label(props), Some(help));
+                let mut previous_was_separator = false;
+                let mut found_report = false;
+                for child in children {
+                    let (id, props, _) = Layout::try_from(child.try_clone().unwrap()).unwrap();
+                    if matches!(menu.action(id), Some(Action::Help(HelpCommand::ReportProblem, _))) {
+                        assert!(previous_was_separator, "{language:?}: missing Help group separator");
+                        assert_eq!(label(&props), Some(report));
+                        found_report = true;
+                    }
+                    previous_was_separator = is_separator(&props);
+                }
+                assert!(found_report, "{language:?}: missing Report a Problem");
+            }
+        }
+    }
+
     struct Watcher;
 
     #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]

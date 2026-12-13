@@ -12,15 +12,14 @@
 //! (`selected=1`), which reads the selection and opens no window.
 //!
 //! Keys are passed on as found: the shared mapper validates them and refuses
-//! key output where they disagree with Zotero's own key or Extra. Any error,
-//! including [`BbtError::Unavailable`] while Better BibTeX is still starting,
-//! and an ambiguous group name means "Better BibTeX keys unknown": callers
-//! refuse key output that depends on them rather than publish "no keys",
-//! which would change the library's fingerprint from one read to the next.
+//! key output where they disagree with Zotero's own key or Extra. Any error
+//! leaves the affected keys unknown. A successful batch can be published
+//! independently of an interrupted scan.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::zotero_local::api::TransportError;
@@ -39,10 +38,90 @@ const MAX_KEY_BYTES: usize = 256;
 /// one up by scanning all its keys on Zotero's main thread, so batches stay
 /// small and a whole call is bounded.
 const BATCH: usize = 500;
-/// Item keys one [`LiveBbt::keys`] call accepts.
-pub const MAX_LIVE_KEYS: usize = 20_000;
-/// Time for all batches of one [`LiveBbt::keys`] call.
+/// Item keys processed in one refresh or requested in one export.
+const MAX_LIVE_KEYS: usize = 20_000;
+/// Time for a pass over the selected libraries, or one export.
 const KEYS_DEADLINE: Duration = Duration::from_secs(60);
+
+pub(crate) struct KeyBudget {
+    remaining: usize,
+    pub(crate) until: Instant,
+}
+
+impl Default for KeyBudget {
+    fn default() -> Self {
+        Self {
+            remaining: MAX_LIVE_KEYS,
+            until: Instant::now() + KEYS_DEADLINE,
+        }
+    }
+}
+
+impl KeyBudget {
+    pub(crate) fn exhausted(&self) -> bool {
+        self.remaining == 0 || Instant::now() >= self.until
+    }
+}
+
+/// The last completed batch and keys already checked, in Zotero item-key
+/// order. A failed batch leaves the cursor at the last successful batch.
+#[derive(Clone, Default)]
+pub(crate) struct KeyScan {
+    pub(crate) values: Arc<BTreeMap<String, String>>,
+    after: Option<String>,
+}
+
+impl KeyScan {
+    pub(crate) fn advance<'a>(
+        &mut self,
+        keys: impl Iterator<Item = &'a str>,
+        budget: &mut KeyBudget,
+        cancelled: &dyn Fn() -> bool,
+        mut lookup: impl FnMut(&[&str], Instant) -> Result<BTreeMap<String, String>, BbtError>,
+    ) -> Result<bool, BbtError> {
+        let after = self.after.clone();
+        let mut keys = keys
+            .filter(|key| item_key_shape(key))
+            .skip_while(|key| after.as_deref().is_some_and(|after| *key <= after))
+            .peekable();
+        while keys.peek().is_some() {
+            if cancelled() || budget.exhausted() {
+                return Ok(false);
+            }
+            let batch: Vec<_> = keys.by_ref().take(BATCH.min(budget.remaining)).collect();
+            budget.remaining -= batch.len();
+            let found = match lookup(&batch, budget.until) {
+                Ok(found) => found,
+                Err(error) => {
+                    // These keys were requested but could not be verified.
+                    for key in batch {
+                        if self.values.contains_key(key) {
+                            Arc::make_mut(&mut self.values).remove(key);
+                        }
+                    }
+                    return Err(error);
+                }
+            };
+            for key in &batch {
+                if self.values.get(*key) == found.get(*key) {
+                    continue;
+                }
+                let values = Arc::make_mut(&mut self.values);
+                match found.get(*key) {
+                    Some(value) => {
+                        values.insert((*key).to_owned(), value.clone());
+                    }
+                    None => {
+                        values.remove(*key);
+                    }
+                }
+            }
+            self.after = batch.last().map(|key| (*key).to_owned());
+        }
+        self.after = None;
+        Ok(true)
+    }
+}
 
 /// Why Better BibTeX keys could not be read. Fixed text; never library content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -160,7 +239,10 @@ impl LiveBbt {
 
     /// Every library Better BibTeX knows (`user.groups`).
     pub fn libraries(&self) -> Result<Vec<BbtLibrary>, BbtError> {
-        let result = self.call_until("user.groups", json!([false]), Instant::now() + DEADLINE)?;
+        self.libraries_until(Instant::now() + DEADLINE)
+    }
+    pub(crate) fn libraries_until(&self, until: Instant) -> Result<Vec<BbtLibrary>, BbtError> {
+        let result = self.call_until("user.groups", json!([false]), until)?;
         let list = result.as_array().ok_or(BbtError::Malformed)?;
         list.iter()
             .map(|library| {
@@ -176,44 +258,46 @@ impl LiveBbt {
             .collect()
     }
 
-    /// The keys Better BibTeX serves for `item_keys` (`item.citationkey`), by
+    /// One batch of keys Better BibTeX serves (`item.citationkey`), by
     /// item key. `None` is the personal library. Pass only items whose own
     /// Zotero key is empty: Better BibTeX serves that key for every other
     /// item. Items without a key are left out; malformed item keys are never
     /// sent.
-    pub fn keys(&self, library_id: Option<i64>, item_keys: &[&str]) -> Result<BTreeMap<String, String>, BbtError> {
+    pub(crate) fn key_batch(
+        &self,
+        library_id: Option<i64>,
+        wanted: &[&str],
+        until: Instant,
+    ) -> Result<BTreeMap<String, String>, BbtError> {
         let mut found = BTreeMap::new();
-        let wanted: Vec<&str> = item_keys.iter().copied().filter(|key| item_key_shape(key)).collect();
-        if wanted.len() > MAX_LIVE_KEYS {
+        if wanted.len() > BATCH {
             return Err(BbtError::TooLarge);
         }
-        let until = Instant::now() + KEYS_DEADLINE;
-        for batch in wanted.chunks(BATCH) {
-            if Instant::now() >= until {
-                return Err(TransportError::TimedOut.into());
-            }
-            let names: Vec<String> = batch
-                .iter()
-                .map(|key| match library_id {
-                    Some(id) => format!("{id}:{key}"),
-                    None => (*key).to_owned(),
-                })
-                .collect();
-            let result = self.call_until("item.citationkey", json!([names]), until)?;
-            let map = result.as_object().ok_or(BbtError::Malformed)?;
-            for (name, key) in batch.iter().zip(&names) {
-                match map.get(key) {
-                    // A key longer than any real one marks a damaged answer.
-                    Some(Value::String(citation_key)) if citation_key.len() > MAX_KEY_BYTES => {
-                        return Err(BbtError::Malformed);
-                    }
-                    Some(Value::String(citation_key)) if !citation_key.trim().is_empty() => {
-                        found.insert((*name).to_owned(), citation_key.clone());
-                    }
-                    Some(Value::String(_) | Value::Null) => {}
-                    // Better BibTeX answers for every key it was asked about.
-                    Some(_) | None => return Err(BbtError::Malformed),
+        let wanted: Vec<_> = wanted.iter().copied().filter(|key| item_key_shape(key)).collect();
+        if wanted.is_empty() {
+            return Ok(found);
+        }
+        let names: Vec<String> = wanted
+            .iter()
+            .map(|key| match library_id {
+                Some(id) => format!("{id}:{key}"),
+                None => (*key).to_owned(),
+            })
+            .collect();
+        let result = self.call_until("item.citationkey", json!([names]), until)?;
+        let map = result.as_object().ok_or(BbtError::Malformed)?;
+        for (name, key) in wanted.iter().zip(&names) {
+            match map.get(key) {
+                // A key longer than any real one marks a damaged answer.
+                Some(Value::String(citation_key)) if citation_key.len() > MAX_KEY_BYTES => {
+                    return Err(BbtError::Malformed);
                 }
+                Some(Value::String(citation_key)) if !citation_key.trim().is_empty() => {
+                    found.insert((*name).to_owned(), citation_key.clone());
+                }
+                Some(Value::String(_) | Value::Null) => {}
+                // Better BibTeX answers for every key it was asked about.
+                Some(_) | None => return Err(BbtError::Malformed),
             }
         }
         Ok(found)
@@ -301,6 +385,9 @@ impl LiveBbt {
     }
 
     fn call_until(&self, method: &str, params: Value, until: Instant) -> Result<Value, BbtError> {
+        if Instant::now() >= until {
+            return Err(TransportError::TimedOut.into());
+        }
         let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
         let request = format!(
             "POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\

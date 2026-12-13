@@ -570,6 +570,20 @@ pub enum SettingsReadRequest {
     Discover {},
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsWatchResult {
+    pub generation: u64,
+    /// None when the wait budget elapsed without a change.
+    pub snapshot: Option<SettingsResult>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct LibraryWatchResult {
+    pub generation: u64,
+    /// When libraries change, include library discovery in the snapshot.
+    pub snapshot: Option<SettingsResult>,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsAiRequest {}

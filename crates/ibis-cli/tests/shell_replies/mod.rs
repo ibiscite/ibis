@@ -9,14 +9,14 @@ use ibis_core::contract::diagnostics::{
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest, SettingsBackupResult,
-    SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile,
-    SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult, SettingsReadRequest, SettingsResult,
-    WelcomeLookupRequest, WelcomeLookupResult,
+    LibraryWatchResult, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
+    SettingsBackupResult, SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest,
+    SettingsDetailRequest, SettingsFile, SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult,
+    SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest,
-    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionsWatchResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult,
+    SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -41,7 +41,7 @@ struct Turn {
 
 /// A transcript is shell frames and engine frames in the order they cross the
 /// wire. Every request is answered by the next frame, with its id; a granted
-/// delivery is held until the shell acknowledges it with a boolean.
+/// delivery is held until the shell acknowledges it with a DeliveryAck.
 fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
     let mut frames = frames.iter().enumerate();
     let mut turns = Vec::new();
@@ -57,7 +57,7 @@ fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
         if held && reply.get("result").is_some() {
             let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
             assert!(
-                acknowledgement.is_some_and(Value::is_boolean),
+                acknowledgement.is_some_and(|ack| serde_json::from_value::<DeliveryAck>(ack.clone()).is_ok()),
                 "{at}: a grant is acknowledged"
             );
         }
@@ -155,6 +155,8 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     ErrorCode::ResourceLimit => -32000,
                     ErrorCode::NewerFormat => -32006,
                     ErrorCode::Internal => -32603,
+                    ErrorCode::TimedOut => -32007,
+                    ErrorCode::AlreadyDelivered => -32008,
                     ErrorCode::Cancelled => -32800,
                 };
                 assert_eq!(error["code"], code, "{at}");
@@ -168,6 +170,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
                 ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
+                ShellMethod::LibraryWatch => decode::<WatchRequest, LibraryWatchResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
@@ -186,10 +189,12 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     decode::<ibis_engine::request::BibRequest, ibis_engine::write::bibtools::BibResult>(turn)
                 }
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
+                ShellMethod::SettingsWatch => decode::<WatchRequest, SettingsWatchResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
                 ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
+                ShellMethod::AiAdditionsWatch => decode::<WatchRequest, AiAdditionsWatchResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
                 ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),

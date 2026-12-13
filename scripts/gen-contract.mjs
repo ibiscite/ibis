@@ -124,10 +124,11 @@ export function contractShapes(methods) {
     return tags.length === 1 ? tags[0] : undefined;
   }
 
-  const calls = methods.map(({ method, turn, docs, params, result, error }) => {
+  const calls = methods.map(({ method, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack }) => {
     if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
     if (!error) throw new Error(`${method} needs a refusal schema`);
-    return { method, turn, docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
+    if (!deadline || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) throw new Error(method + " needs a deadline");
+    return { method, turn, deadline, deadlineMs, ack: ack && root(ack), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
   });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));

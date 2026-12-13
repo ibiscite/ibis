@@ -27,6 +27,8 @@ public sealed partial class SettingsWindow : Window
     private NavigationViewItem? displayedPageItem;
     private long searchRevision;
     internal SettingsRows Rows { get; }
+    internal event Action? DiscoveryPageChanged;
+    internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
@@ -48,11 +50,7 @@ public sealed partial class SettingsWindow : Window
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
-        AboutButton.Content = Text("about");
         BuildPages();
-        // About and the version fit only an open sidebar; folded to icons, the sidebar leaves them out.
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
-            PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
@@ -95,6 +93,13 @@ public sealed partial class SettingsWindow : Window
     {
         Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
+        Rows.CopyDiagnostics = async () =>
+        {
+            bool copied = await copyDiagnostics();
+            if (!Rows.IsClosed)
+                Rows.ShowProblem(Text(copied ? "diagnosticsCopied" : "requestFailed"),
+                    copied ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+        };
         Rows.ZoteroWeb = () =>
         {
             ShowPage(SettingsPageId.Libraries);
@@ -107,7 +112,7 @@ public sealed partial class SettingsWindow : Window
             // edge, with the content at most 600 wide.
             var content = new StackPanel
             {
-                Padding = new Thickness(24, 0, 24, 24), Spacing = 4,
+                Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage), Spacing = DesignTokens.GapTight,
             };
             titles[page.Id] = title;
             foreach (var group in page.Groups)
@@ -117,9 +122,9 @@ public sealed partial class SettingsWindow : Window
                 Expander? fold = null;
                 if (group.Collapsed)
                 {
-                    var inner = new StackPanel { Spacing = 4 };
+                    var inner = new StackPanel { Spacing = DesignTokens.GapTight };
                     // Its title, and the group's line under it, as Windows Settings writes an expander.
-                    var header = new StackPanel { Padding = new Thickness(0, 8, 0, 8) };
+                    var header = new StackPanel { Padding = new Thickness(0, DesignTokens.GapRelated, 0, DesignTokens.GapRelated) };
                     header.Children.Add(new TextBlock { Text = Text(group.Title ?? "settings-more") });
                     if (group.Footer is { } line)
                     {
@@ -134,7 +139,7 @@ public sealed partial class SettingsWindow : Window
                         Content = inner,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                        Margin = new Thickness(0, 12, 0, 0),
+                        Margin = new Thickness(0, DesignTokens.GapGroup, 0, 0),
                     };
                     AutomationProperties.SetName(fold, Text(group.Title ?? "settings-more"));
                     content.Children.Add(fold);
@@ -146,7 +151,7 @@ public sealed partial class SettingsWindow : Window
                     {
                         Text = Text(groupTitle),
                         Style = Style("BodyStrongTextBlockStyle"),
-                        Margin = new Thickness(1, 12, 0, 4),
+                        Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
                     };
                     AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
                     content.Children.Add(subheading);
@@ -167,7 +172,7 @@ public sealed partial class SettingsWindow : Window
                     if (Rows.Add(row, target) is not { } rendered)
                         continue;
                     if (follows)
-                        rendered.Card.Margin = new Thickness(24, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
+                        rendered.Card.Margin = new Thickness(DesignTokens.GapPage, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
 
                     rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
                 }
@@ -176,7 +181,7 @@ public sealed partial class SettingsWindow : Window
                     var note = Themed.SecondaryText("CaptionTextBlockStyle");
                     note.Text = Text(footer);
                     note.TextWrapping = TextWrapping.Wrap;
-                    note.Margin = new Thickness(1, 4, 0, 0);
+                    note.Margin = new Thickness(0, DesignTokens.GapTight, 0, 0);
                     content.Children.Add(note);
                 }
             }
@@ -185,7 +190,7 @@ public sealed partial class SettingsWindow : Window
             {
                 Text = title,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 4),
+                Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight),
             };
             AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
             var item = new NavigationViewItem
@@ -195,14 +200,24 @@ public sealed partial class SettingsWindow : Window
                 Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
             };
             AutomationProperties.SetName(item, title);
-            if (page.Id == SettingsPageId.About)
-                Navigation.FooterMenuItems.Add(item);
-            else if (page.Parent is null)
-                Navigation.MenuItems.Add(item);
+            AutomationProperties.SetAutomationId(item, $"SettingsPage{page.Id}");
             pages[page.Id] = (item, FrameSettingsContent(content));
         }
-        Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
-            ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
+        foreach (var page in SettingsDeclaration.Pages)
+        {
+            var item = pages[page.Id].Item;
+            if (page.Parent is { } parent)
+            {
+                var parentItem = pages[parent].Item;
+                parentItem.MenuItems.Add(item);
+                parentItem.IsExpanded = true;
+            }
+            else if (page.Id == SettingsPageId.About)
+                Navigation.FooterMenuItems.Add(item);
+            else
+                Navigation.MenuItems.Add(item);
+        }
+        SelectPage(lastPage ?? SettingsPageId.General);
     }
 
     private static Grid FrameSettingsContent(UIElement content)
@@ -244,12 +259,15 @@ public sealed partial class SettingsWindow : Window
         detailPath.Clear();
         activePage = id;
         var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
-        displayedPageItem = pages[parent ?? id].Item;
+        displayedPageItem = pages[id].Item;
+        if (parent is { } parentId)
+            pages[parentId].Item.IsExpanded = true;
         ShowBack(parent is not null);
-        lastPage = parent ?? id;
+        lastPage = id;
         PageTitle.Text = titles[id];
         Layout.Content = pages[id].Content;
         Layout.ChangeView(null, 0, null, disableAnimation: true);
+        DiscoveryPageChanged?.Invoke();
     }
 
     private void DismissSearch()
@@ -392,13 +410,6 @@ public sealed partial class SettingsWindow : Window
         Rows.ChooseLibraryWhenReady();
     }
 
-    private string? version;
-    private string? buildCommit;
-
-    private void ShowAbout(object sender, RoutedEventArgs args) => ShowAbout();
-
-    internal void ShowAbout() => ShowPage(SettingsPageId.About);
-
     /// <summary>A page from the notification area's Help: the window lays out first.</summary>
     internal void ShowPageWhenReady(SettingsPageId page)
     {
@@ -420,14 +431,5 @@ public sealed partial class SettingsWindow : Window
             Show();
         else
             Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Show);
-    }
-
-    internal void ShowVersion(SettingsResult state)
-    {
-        string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
-        version = shown;
-        buildCommit = state.BuildCommit;
-        Version.Text = version is null ? "" : SettingsDeclaration.Text("aboutVersion", AboutDialog.VersionLine(version, buildCommit));
-        Version.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
     }
 }
