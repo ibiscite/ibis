@@ -804,6 +804,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             use.Visibility = zoteroSaved || ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
             recommended.Visibility = zoteroSaved ? Visibility.Collapsed : Visibility.Visible;
             file.Description = fileChosen ? source!.Name : Text("settings-welcome-file-line");
+            bool previousZotero = sources?.Sources.Any(offered => offered.Id == SettingsLibrarySourceId.PreviousZotero) == true;
             restore.Visibility = previousZotero && source is null ? Visibility.Visible : Visibility.Collapsed;
             retry.Visibility = !connected || source?.Fix?.Id == PickerFix.ReloadLibrary ? Visibility.Visible : Visibility.Collapsed;
             retry.IsEnabled = !choosing;
