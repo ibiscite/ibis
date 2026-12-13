@@ -1650,10 +1650,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let empty = unreadable.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
     // The library by its name, never its file extension.
-    assert_eq!(
-        crate::catalogue::unmarked(&empty.title),
-        "Ibis couldn’t read references"
-    );
+    assert_eq!(crate::catalogue::unmarked(&empty.title), "Can’t read references");
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("The library file doesn’t contain valid reference data.")

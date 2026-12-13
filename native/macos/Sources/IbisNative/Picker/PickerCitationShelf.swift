@@ -32,9 +32,15 @@ struct PickerCitationShelf: View {
             PickerIconLine {
                 beak.centredOnCaps(of: citationFont)
             } content: {
-                citationLine
-                    .lineLimit(1)
-                    .anchor(.citationText)
+                HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
+                    citationLine
+                        .lineLimit(1)
+                        .anchor(.citationText)
+                    Spacer(minLength: 0)
+                    if store.numbers, let key = store.citationDetailsKey {
+                        PickerKeycap(glyph: key.glyph).centredOnCaps(of: citationFont).allowsHitTesting(false)
+                    }
+                }
             } trailing: {
                 if store.added.count > 1 {
                     // How many references the citation holds, beside the disclosure that lists them.
@@ -57,7 +63,6 @@ struct PickerCitationShelf: View {
                     .centredOnCaps(of: citationFont)
                     .accessibilityHidden(true)
                     .anchor(.citationDisclosure)
-                    .pickerKeyHint(store.citationDetailsKey, shown: store.numbers)
             }
             .foregroundStyle(store.citationShelfPending ? .secondary : .primary)
             .padding(.vertical, scale.spacing)

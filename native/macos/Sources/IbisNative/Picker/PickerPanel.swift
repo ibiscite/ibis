@@ -659,6 +659,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
+            if store.isReloading { return true }
             // The engine says when Tab adds (typed search, highlight, no palette or practice), as on
             // Windows, GNOME and in the Word pane; the field's own text is checked live. ⇧↩ adds too.
             // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,

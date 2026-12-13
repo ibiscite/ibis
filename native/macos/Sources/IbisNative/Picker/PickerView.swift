@@ -30,7 +30,10 @@ struct PickerView: View {
                 PickerFormatChooser(store: store, mode: mode)
             } else if store.keyboardHelpOpen, let keys = store.screen?.keys {
                 PickerKeyboardHelp(keys: keys, title: store.title(.keyboardHelp), room: store.heightLimit
-                                   - store.measurements.chromeHeight) { store.keyboardHelpOpen = false }
+                                   - store.measurements.chromeHeight) {
+                    store.keyboardHelpOpen = false
+                    store.focusSearch()
+                }
                     .anchor(.emptyBody)
                     .anchor(.results)
             } else if store.citationDetailsOpen {
@@ -214,7 +217,8 @@ private struct SearchHeader: View {
             NativeTextField(
                 text: store.formatMenuOpen ? store.formatQuery : store.displayedQuery,
                 selectAllOnChange: !store.formatMenuOpen && store.selectionSeed, focusOnAttach: true,
-                placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth, trailingGap: scale.iconGap,
+                placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth,
+                trailingGap: scale.iconGap, hidesClearButton: store.keyboardHelpOpen,
                 register: { store.searchField = $0 }, command: { store.formatMode?.handle($0) == true },
                 change: { store.searchInput($0) }
             )
@@ -222,7 +226,7 @@ private struct SearchHeader: View {
             .alignmentGuide(.firstTextBaseline) { NativeTextField.baseline(inHeight: $0.height, font: font) }
             .anchor(.query)
             .overlay(alignment: .trailing) {
-                SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen)
+                SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen && !store.keyboardHelpOpen)
             }
         }
         .padding(.horizontal, scale.inset)
@@ -836,7 +840,8 @@ private struct EmptyStateView: View {
                                 prominent: store.screen?.enterAction == .recovery, showsKeys: store.numbers,
                                 focus: state.kind == .noMatches ? focus : nil,
                                 primaryControl: state.primary.map { .noMatch($0.id) },
-                                controlSize: store.showsFooter ? nil : scale.footerControlSize)
+                                controlSize: store.showsFooter ? nil : scale.footerControlSize,
+                                surface: blocksLibrary ? .bare : .card())
             }
         }
         // Without the search above, the card keeps a row inset from the panel's top as from its sides.
@@ -845,10 +850,10 @@ private struct EmptyStateView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var link: PickerStateCard.Action? {
-        if let secondary = state.secondary { return action(secondary) }
-        guard state.kind == .missing else { return nil }
-        return .init(title: PickerWords.text(.settingsReplaceLibrary)) { store.choosePickerLibrary() }
+    private var link: PickerStateCard.Action? { state.secondary.map(action) }
+
+    private var blocksLibrary: Bool {
+        state.kind == .choose || state.kind == .missing || state.kind == .unreadable
     }
 
     private func action(_ action: PickerAction) -> PickerStateCard.Action {
@@ -913,6 +918,15 @@ extension PickerRowFlagKind {
     }
 }
 
+extension View {
+    /// A text input inset into the picker's material.
+    func pickerFieldSurface(_ scale: PickerScale) -> some View {
+        padding(.horizontal, scale.tightSpacing)
+            .padding(.vertical, scale.tightSpacing / 2)
+            .background(.fill.tertiary, in: .rect(cornerRadius: scale.rowCorner))
+    }
+}
+
 /// The page, the words before and after, and the form of one reference.
 struct CitationFields: View {
     private var scale: PickerScale { PickerScale(store.textSize) }
@@ -933,7 +947,7 @@ struct CitationFields: View {
             Form {
                 LabeledContent {
                     NativeTextField(
-                        text: details.locator?.value ?? "", focusOnAttach: true, label: name, style: .rounded,
+                        text: details.locator?.value ?? "", focusOnAttach: true, label: name, style: .inset,
                         register: { store.locatorField = $0 },
                         clicked: { store.reportInput(.page, mouse: true) },
                         command: { command in
@@ -944,6 +958,7 @@ struct CitationFields: View {
                         },
                         change: { value in store.changeLocator(item, value: value) }
                     )
+                    .pickerFieldSurface(scale)
                     .frame(idealWidth: 120)
                 } label: {
                     // The locator's kind is the row's label, so "Page" is said once.
@@ -963,10 +978,14 @@ struct CitationFields: View {
                     get: { details.prefix ?? "" },
                     set: { store.changeDetails(item, to: details.with(prefix: $0)) }
                 ), prompt: Text(PickerWords.text(.beforeExample)))
+                .textFieldStyle(.plain)
+                .pickerFieldSurface(scale)
                 TextField(PickerWords.text(.after), text: Binding(
                     get: { details.suffix ?? "" },
                     set: { store.changeDetails(item, to: details.with(suffix: $0)) }
                 ), prompt: Text(PickerWords.text(.afterExample)))
+                .textFieldStyle(.plain)
+                .pickerFieldSurface(scale)
                 let forms = formChoices(details)
                 if forms.count > 1 {
                     Picker(PickerWords.text(.showAs), selection: Binding(

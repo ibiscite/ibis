@@ -13,8 +13,9 @@ enum PickerControl: Hashable {
 /// The keyboard belongs to search unless a footer or notice control that can hold it has it.
 extension PickerStore {
     /// Whether `control` is drawn and can take keys now. The view draws and enables
-    /// controls from this. A control keeps focus while the library reopens.
+    /// controls from this. Search owns the keyboard during a reload.
     func canHoldFocus(_ control: PickerControl, focused: PickerControl?) -> Bool {
+        guard !isReloading else { return false }
         let footer = showsFooter && !practicing
         let reopening = isOpening && focused == control
         return switch control {
@@ -61,6 +62,11 @@ extension PickerStore {
     /// The panel runs this after every state change. SwiftUI can keep naming a control
     /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {
+        if isReloading {
+            if panel?.keyboardFocus?.wrappedValue != nil { panel?.keyboardFocus?.wrappedValue = nil }
+            restoreSearchFocus()
+            return
+        }
         guard let control = panel?.keyboardFocus?.wrappedValue, !canHoldFocus(control, focused: control) else { return }
         returnKeyboardToSearch()
     }

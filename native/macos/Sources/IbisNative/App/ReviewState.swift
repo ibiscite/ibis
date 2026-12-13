@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CIbisNative
 import PDFKit
 
@@ -97,6 +98,7 @@ enum ReviewState: String, CaseIterable {
     case opening
     case settingsObsidian = "settings-obsidian"
     case welcomeObsidian = "welcome-obsidian"
+    case settingsShortcutConflict = "settings-shortcut-conflict"
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -245,7 +247,7 @@ enum ReviewState: String, CaseIterable {
     private var settingsPane: SettingsPane? {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
-             .settingsSearch: .general
+             .settingsSearch, .settingsShortcutConflict: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft,
              .settingsObsidian: .citing
         case .settingsLibrary, .settingsLibraryLarger: .libraries
@@ -606,9 +608,12 @@ enum ReviewState: String, CaseIterable {
                 await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
             }
             if self == .settingsSearch {
-                // A query that finds rows on more than one pane.
                 settings.searchForReview("paste")
-                await waitFor("search results") { !settings.reviewMatches.isEmpty }
+                await waitFor("the Paste search result") { settings.reviewMatches.contains { $0.id == .paste } }
+                settings.revealForReview(.paste)
+                await waitFor("the highlighted Paste row in Citing") {
+                    window.title == SettingsPane.citing.title && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
+                }
             }
             if self == .settingsAboutLinks {
                 settings.showAboutLinksForReview()
@@ -617,6 +622,10 @@ enum ReviewState: String, CaseIterable {
                 }
             }
             await readyKeyWindow(window)
+            if self == .settingsShortcutConflict {
+                await showShortcutConflict(settings, in: window)
+                await readyKeyWindow(window)
+            }
             if self == .settingsObsidian {
                 // Obsidian sits low on the pane: page down until its first and last vaults are in view.
                 await scrollSettings(window, untilVisible: { settings.reviewSidebar })
@@ -859,7 +868,8 @@ enum ReviewState: String, CaseIterable {
             store.reload()
             await waitFor("the reloading footer") {
                 store.isReloading && store.anchors[.measure("reloadProgress")] != nil && store.anchors[.delivery] != nil
-                    && panel.keyboardFocus?.wrappedValue == .format && panel.frame.height == height
+                    && panel.keyboardFocus?.wrappedValue == nil && store.searchField?.hasFocus == true
+                    && panel.frame.height == height
             }
         }
         if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
@@ -1188,6 +1198,25 @@ enum ReviewState: String, CaseIterable {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         _ = await readyWindows { NSApp.isActive && window.isKeyWindow ? [window] : [] }
+    }
+
+    private func showShortcutConflict(_ settings: NativeSettingsWindow, in window: NSWindow) async {
+        let other = HotKey {}
+        defer { withExtendedLifetime(other) {} }
+        guard let shortcut = try? OpeningShortcut.parse("Control+Alt+Shift+Command+F18"),
+              other.register(shortcut),
+              let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: shortcut.modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: shortcut.menuKey,
+                charactersIgnoringModifiers: shortcut.menuKey, isARepeat: false, keyCode: UInt16(kVK_F18)
+              ),
+              settings.recordShortcutForReview(event) else {
+            trace("could not reproduce the shortcut conflict")
+            exit(1)
+        }
+        await waitFor("the shortcut conflict warning") {
+            settings.reviewSidebar[.measure("settings-shortcut-warning")] != nil
+        }
     }
 
     /// Wait for layout and for the WindowServer to show the same opaque,

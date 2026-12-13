@@ -31,29 +31,23 @@ struct PickerKeycap: View {
 }
 
 extension View {
-    /// Hints share their control's centre line and take their own horizontal space.
-    /// Beside text, pass its font: the cap then centres on the text's capitals and
-    /// the pair keeps the text's baseline for the line around it.
-    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool, besideTextIn font: NSFont? = nil) -> some View {
-        modifier(PickerKeyHint(key: shown ? key : nil, font: font))
+    /// Hints share their control's centre line. The footer reserves their space
+    /// so holding Command never moves a target.
+    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool, reservesSpace: Bool = false) -> some View {
+        modifier(PickerKeyHint(key: shown || reservesSpace ? key : nil, shown: shown))
     }
 }
 
 private struct PickerKeyHint: ViewModifier {
     @Environment(\.pickerLayout) private var scale
     let key: PickerActionKey?
-    let font: NSFont?
+    let shown: Bool
 
     func body(content: Content) -> some View {
-        if let font {
-            HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                content
-                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false).centredOnCaps(of: font) }
-            }
-        } else {
-            HStack(spacing: scale.tightSpacing) {
-                content
-                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false) }
+        HStack(spacing: scale.tightSpacing) {
+            content
+            if let key {
+                PickerKeycap(glyph: key.glyph).opacity(shown ? 1 : 0).allowsHitTesting(false)
             }
         }
     }

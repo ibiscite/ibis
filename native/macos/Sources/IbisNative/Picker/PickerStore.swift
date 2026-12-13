@@ -400,13 +400,7 @@ final class PickerStore: ObservableObject {
     }
 
     func actOnNotice(_ notice: PickerNotice) {
-        let focusedFooter = panel?.keyboardFocus?.wrappedValue.map { control in
-            if case .notice = control { return false }
-            return true
-        } ?? false
-        defer {
-            if notice.status?.fix != .reloadLibrary || !focusedFooter { restoreSearchFocus() }
-        }
+        defer { restoreSearchFocus() }
         switch notice.action {
         case .fix:
             if let status = notice.status {
@@ -602,6 +596,7 @@ final class PickerStore: ObservableObject {
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: true, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+        reconcileKeyboardFocus()
     }
 
     func useSavedLibrary() {

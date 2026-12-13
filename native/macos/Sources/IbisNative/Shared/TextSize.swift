@@ -52,12 +52,8 @@ struct PickerScale {
     /// A row's or card's fill sits this far inside the panel, concentric with its corner.
     var rowInset: CGFloat { spacing }
     var rowCorner: CGFloat { MacLayout.corner - rowInset }
-    /// The one card and row shape: rows' fills, cards, the citation shelf, Peek and the sample page.
+    /// The card and row shape used by rows' fills, cards, the citation shelf and Peek.
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: rowCorner, style: .continuous) }
-    /// A surface inside a card's content inset, concentric with the card.
-    var innerCardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: rowCorner - (inset - rowInset), style: .continuous)
-    }
     /// The text column: the search text, row titles, card words and the citation start here.
     var titleInset: CGFloat { inset + iconWidth + iconGap }
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
