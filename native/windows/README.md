@@ -110,11 +110,11 @@ input and assistive technology need a Windows desktop.
 
 The picker sends and decodes every engine call through `EngineContract.g.cs`,
 which `node scripts/gen.mjs` generates from the engine's method schemas. The
-contract test decodes every reply the daemon tests capture into
-`target/shell-replies`, re-encodes it without losing a value, and checks that
-each request is written exactly as the capture records it:
+contract test opens an invented library with the real private picker. It
+checks that the client can call the engine again before the Word write,
+that the write is still unconfirmed then, and that its receipt reaches disk.
 
 ```powershell
-cargo test --locked -p ibis --test daemon shell_replies
-dotnet run --project native/windows/ContractTests
+cargo build --locked -p ibis
+dotnet run --project native/windows/ContractTests -- target/debug/ibis.exe
 ```

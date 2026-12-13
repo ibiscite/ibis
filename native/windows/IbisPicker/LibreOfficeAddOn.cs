@@ -55,7 +55,7 @@ internal static class LibreOfficeAddOn
         }
         window.Activated += Activated;
         window.Closed += (_, _) => window.Activated -= Activated;
-        card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
+        card.Description = new StackPanel { Spacing = DesignTokens.GapTight, Children = { help, state } };
         card.Content = action;
         return action;
     }

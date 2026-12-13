@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use ibis_core::contract::ZoteroTable;
+use ibis_core::zotero::Library;
 use thiserror::Error;
 
 mod database;
@@ -266,18 +267,29 @@ impl ClosedReader {
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<ClosedSnapshot, ClosedError> {
         let control = Control::new(cancelled);
-        self.read_with_control(data, &control)
+        self.read_with_control(data, None, &control)
+    }
+
+    pub(crate) fn read_selected(
+        &self,
+        data: &Path,
+        selection: Vec<Library>,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<ClosedSnapshot, ClosedError> {
+        let control = Control::new(cancelled);
+        self.read_with_control(data, Some(selection), &control)
     }
 
     pub(crate) fn read_committed(
         &self,
         data: &Path,
+        selection: Vec<Library>,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<CommittedCopy, ClosedError> {
         let control = Control::new(cancelled);
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::read_committed(&cache, &data, control))
+        control.io(move |control| private_copy::Store::read_committed(&cache, &data, control, Some(&selection)))
     }
 
     pub(crate) fn newest_highlight(
@@ -328,14 +340,21 @@ impl ClosedReader {
         control.io(move |control| private_copy::Store::committed_profiles(&cache, &directories, control))
     }
 
-    fn read_with_control(&self, data: &Path, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
+    fn read_with_control(
+        &self,
+        data: &Path,
+        selection: Option<Vec<Library>>,
+        control: &Control,
+    ) -> Result<ClosedSnapshot, ClosedError> {
         control.check()?;
         let cache = self.cache.clone();
         let data = data.to_owned();
         let check_closed = self.check_closed;
         control.io(move |control| {
             let store = private_copy::Store::open(&cache, control)?;
-            store.read_with(&data, control, &mut || Ok(()), &mut || check_closed(control))
+            store.read_with(&data, control, selection.as_deref(), &mut || Ok(()), &mut || {
+                check_closed(control)
+            })
         })
     }
 }

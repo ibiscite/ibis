@@ -173,9 +173,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   printed and PDF page numbers learned from a page number you typed. Never a
   path, title, search or text. The file is removed when Recent citations is
   turned off.
-- **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
-  Returns, none older than an hour, so a Return pastes at most once. It holds
-  nothing about the citation, the app or the document.
+- **Deliveries:** `deliveries.json` holds up to 64 random IDs, times and
+  write outcomes. Each new delivery removes entries older than an hour.
+  Ibis refuses a repeated ID while it is recorded. The file contains no
+  citation text, app name or document information.
 - **Start at login:** enabling it creates a macOS login item or Windows startup
   value. On Linux the Background portal manages the autostart entry and
   reports its decision. Disabling startup removes the launch entry.

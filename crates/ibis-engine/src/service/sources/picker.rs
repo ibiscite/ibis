@@ -158,6 +158,7 @@ impl Cache {
         engine.shared = Arc::new(Shared::new(saved.state.clone()));
         *engine.resources.zotero.recover_lock() = saved.source.clone();
         *engine.resources.closed_groups.recover_lock() = saved.source.closed_groups().map(<[_]>::to_vec);
+        engine.shared.schedule_zotero_children();
         true
     }
 
@@ -207,39 +208,23 @@ impl Cache {
             });
         }
         let mut transport = ibis_sources::zotero_source::LocalZotero::on_port(engine.zotero_port());
-        // Find incremental changes without retiring the active publication.
-        // A successful inventory alone cannot clear a previous read failure.
         let recovering_access = base.libraries.values().any(|info| {
             matches!(
                 info.refresh_reason,
                 Some(ErrorReason::ZoteroSharingOff | ErrorReason::ZoteroNeedsOpening | ErrorReason::ZoteroUpdateNeeded)
             )
         });
-        let mut available_again = false;
+        // An inventory alone cannot clear a failure or verify independent Better BibTeX keys.
         let incremental = (|| -> Result<_, EngineError> {
             if !stale
+                && !source.check_better_bibtex()
                 && source
                     .picker_unchanged(&mut transport, &|| cancel.is_cancelled())
                     .map_err(zotero_error)?
             {
                 return Ok(None);
             }
-            let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| {
-                cancel.check()?;
-                match presence(&mut transport) {
-                    Presence::TooOld => Err(zotero_error(LiveError::TooOld.into())),
-                    Presence::AccessOff => Err(zotero_error(LiveError::NotAllowed.into())),
-                    Presence::Available => {
-                        available_again = recovering_access;
-                        Err(error(ErrorCode::Cancelled))
-                    }
-                    Presence::Absent if source.mode() != Some(ZoteroMode::Closed) => Err(EngineError::because(
-                        ErrorCode::SourceUnavailable,
-                        ErrorReason::ZoteroNeedsOpening,
-                    )),
-                    Presence::Absent => Err(error(ErrorCode::Cancelled)),
-                }
-            };
+            let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| Err(error(ErrorCode::Cancelled));
             let read = engine.prepare_zotero(false, Some(&libraries), None, cancel, Some(&mut refuse))?;
             read.outcome?;
             Ok(Some(read))
@@ -247,13 +232,33 @@ impl Cache {
         let mut full = false;
         let mut probe_failure = None;
         let read = match incremental {
-            Err(failure) if whole && (within_budget || available_again) && failure.reason != update => {
+            Err(mut failure) if failure.reason != update => {
                 cancel.check()?;
-                full = true;
-                probe_failure = (failure.code != ErrorCode::Cancelled).then_some(failure);
-                engine
-                    .prepare_zotero_reload(true, Some(&libraries), None, cancel)
-                    .and_then(|read| read.outcome.map(|()| Some(read)))
+                // The API root can identify an old Zotero before a full read starts.
+                let presence = presence(&mut transport);
+                cancel.check()?;
+                failure = match presence {
+                    Presence::TooOld => zotero_error(LiveError::TooOld.into()),
+                    Presence::AccessOff if failure.code == ErrorCode::Cancelled => {
+                        zotero_error(LiveError::NotAllowed.into())
+                    }
+                    Presence::Absent
+                        if failure.code == ErrorCode::Cancelled && source.mode() != Some(ZoteroMode::Closed) =>
+                    {
+                        EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroNeedsOpening)
+                    }
+                    _ => failure,
+                };
+                let available_again = recovering_access && presence == Presence::Available;
+                if whole && (within_budget || available_again) && failure.reason != update {
+                    full = true;
+                    probe_failure = (failure.code != ErrorCode::Cancelled).then_some(failure);
+                    engine
+                        .prepare_zotero(true, Some(&libraries), None, cancel, None)
+                        .and_then(|read| read.outcome.map(|()| Some(read)))
+                } else {
+                    Err(failure)
+                }
             }
             read => read,
         };

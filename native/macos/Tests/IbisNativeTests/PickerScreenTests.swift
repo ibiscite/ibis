@@ -129,6 +129,15 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.settled && store.rows.isEmpty }
         XCTAssertTrue(store.escape())
         try await eventually { !store.inPalette && store.settled && store.query == "north" }
+
+        XCTAssertTrue(store.run(.clearSearch))
+        try await eventually { store.settled && store.query.isEmpty && store.state?.query == "" }
+
+        XCTAssertFalse(store.keepOpen)
+        XCTAssertTrue(store.run(.keepOpen))
+        XCTAssertTrue(store.keepOpen)
+        XCTAssertTrue(store.run(.keepOpen))
+        XCTAssertFalse(store.keepOpen)
     }
 
     @MainActor

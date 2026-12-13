@@ -107,11 +107,12 @@ struct PickerShelf: View {
                 }
             Button(PickerWords.text(.commands), action: openCommands)
             .buttonStyle(.bordered)
-            .pickerKeyboardFocus(activate: openCommands)
+            .pickerKeyboardFocus(enabled: store.canHoldFocus(.actions, focused: focus.wrappedValue),
+                                 activate: openCommands)
             .focused(focus, equals: .actions)
             .help([store.title(.actions), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
             .anchor(.actions)
-            .pickerKeyHint(store.key(for: .actions), shown: store.numbers)
+            .pickerKeyHint(store.key(for: .actions), shown: store.numbers, reservesSpace: true)
             if store.screen?.enterAction == .deliver {
                 ViewThatFits(in: .horizontal) {
                     deliveryButton(store.deliveryTitle)
@@ -121,7 +122,7 @@ struct PickerShelf: View {
                                      activate: deliver)
                 .focused(focus, equals: .delivery)
                 .anchor(.delivery)
-                .pickerKeyHint(store.key(for: store.optionHeld ? .copy : .deliver), shown: store.numbers)
+                .pickerKeyHint(store.key(for: store.optionHeld ? .copy : .deliver), shown: store.numbers, reservesSpace: true)
             }
         }
         .controlSize(scale.footerControlSize)
@@ -145,7 +146,7 @@ struct PickerShelf: View {
         .help([store.screen?.formatContext, store.key(for: .format)?.glyph].compactMap { $0 }.joined(separator: "  "))
         .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? PickerWords.text(.format))
         .anchor(.format)
-        .pickerKeyHint(store.key(for: .format), shown: store.numbers)
+        .pickerKeyHint(store.key(for: .format), shown: store.numbers, reservesSpace: true)
     }
 
     private var enabled: Bool {

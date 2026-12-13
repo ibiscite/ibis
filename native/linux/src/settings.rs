@@ -8,7 +8,9 @@ mod welcome;
 
 pub use welcome::Welcome;
 
+use crate::Compositor;
 use crate::engine::absolute_filename;
+use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -128,7 +130,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
             && done.applied
             && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
         if removed {
-            let _ = crate::portal::request_login("", false, &done.title).await;
+            let _ = login::request(None, false, &done.title).await;
             if let Some(app) = shown.application() {
                 app.activate_action("quit", None);
             }
@@ -225,7 +227,10 @@ impl Settings {
                 let mut drawn = false;
                 // The rarer settings fold into one expander row under the page's everyday ones.
                 let folded = group.collapsed.then(|| {
-                    let fold = adw::ExpanderRow::builder().title(group.title.map(text).unwrap_or_default()).build();
+                    let fold = adw::ExpanderRow::builder()
+                        .title(group.title.map(text).unwrap_or_default())
+                        .expanded(false)
+                        .build();
                     section.add(&fold);
                     fold
                 });
@@ -260,7 +265,7 @@ impl Settings {
                             rendered
                         }
                         Control::Shortcut { .. } => {
-                            let rendered = action_row(row, &declaration.words);
+                            let rendered = opening_shortcut(row, &declaration.words);
                             shortcut = Some(rendered.clone());
                             rendered
                         }
@@ -315,9 +320,25 @@ impl Settings {
                                 header.add_suffix(&press);
                                 header.set_activatable_widget(Some(&press));
                             } else {
-                                place(header.upcast_ref());
-                                place(detail.inline(target.clone()).upcast_ref());
-                                targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
+                                let inline = detail.inline(target.clone());
+                                // The grant switch already carries the title and explanation.
+                                let anchor: gtk::Widget = if matches!(target, SettingsDetailTarget::PauseAi {}) {
+                                    inline.clone().upcast()
+                                } else {
+                                    place(header.upcast_ref());
+                                    header.upcast()
+                                };
+                                place(inline.upcast_ref());
+                                drawn = true;
+                                targets.push((
+                                    Hit {
+                                        page: page.id,
+                                        row: row.id,
+                                    },
+                                    shown.clone(),
+                                    text(row.label).to_owned(),
+                                    anchor,
+                                ));
                                 continue;
                             }
                             header
@@ -352,7 +373,7 @@ impl Settings {
                             };
                             let rendered = preference.row.clone();
                             if follows {
-                                rendered.add_prefix(&gtk::Box::builder().width_request(12).build());
+                                rendered.add_prefix(&gtk::Box::builder().width_request(design::GAP_GROUP).build());
                             }
                             preferences.push(preference);
                             rendered
@@ -561,7 +582,8 @@ impl Settings {
                             row: row.id,
                         },
                         shown.clone(),
-                        rendered,
+                        rendered.title().to_string(),
+                        rendered.upcast(),
                     ));
                 }
                 // A heading over rows this window does not draw would stand alone.
@@ -659,7 +681,12 @@ impl Settings {
     /// The shortcut the desktop approved, beside the approval row.
     pub fn set_live_shortcut(&self, shortcut: Option<&str>) {
         if let Some(portal) = &self.portal {
-            portal.set_label(&shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned));
+            let label = if Compositor::current() == Compositor::Hyprland {
+                word("shortcuts-hyprland-manual")
+            } else {
+                shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned)
+            };
+            portal.set_label(&label);
         }
     }
 
@@ -888,8 +915,11 @@ impl EditorRow {
     fn saved(&self, state: &SettingsEditorEndpoint) {
         self.confirmed.set(state.on);
         self.show_switch(state.on);
-        self.row
-            .set_subtitle(state.address.as_deref().or(state.note.as_deref()).unwrap_or(&self.help));
+        let subtitle = match state.address.as_deref().or(state.note.as_deref()) {
+            Some(detail) => format!("{}\n{detail}", self.help),
+            None => self.help.clone(),
+        };
+        self.row.set_subtitle(&subtitle);
         self.copy.set_visible(state.address.is_some());
         self.address.replace(state.address.clone());
     }
@@ -921,8 +951,7 @@ impl PasteAccess {
     }
 
     fn update(&self, enabled: bool, ready: bool) {
-        let wayland = crate::desktop_focus::is_wayland(&self.row.display());
-        self.row.set_visible(wayland && enabled);
+        self.row.set_visible(Compositor::current().uses_keyboard_portal() && enabled);
         self.row.set_subtitle(&word(if ready {
             "picker-native-settings-paste-ready"
         } else {
@@ -1209,7 +1238,7 @@ impl LibraryRow {
             .build();
         let group = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .spacing(design::GAP_RELATED)
             .build();
         group.append(&list);
         group.append(&footer);
@@ -1489,6 +1518,40 @@ fn link_suffix(row: &adw::ActionRow) -> gtk::Label {
     state
 }
 
+fn opening_shortcut(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
+    let row = action_row(row, words);
+    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+    match Compositor::current() {
+        Compositor::Hyprland => {
+            button.set_label(&word("picker-native-copy"));
+            button.set_tooltip_text(Some(&word("shortcuts-hyprland-copy")));
+            button.connect_clicked(|button| button.clipboard().set_text(crate::hyprland::binding()));
+        }
+        Compositor::Kwin => {
+            button.set_label(&word("onboarding-card-change"));
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                row,
+                move |button| {
+                    button.set_sensitive(false);
+                    let surface = button.native().and_then(|native| native.surface());
+                    let (button, row) = (button.clone(), row.clone());
+                    glib::spawn_future_local(async move {
+                        if !crate::shortcut::change(surface).await {
+                            row.set_subtitle(&word("shortcuts-configure-failed"));
+                        }
+                        button.set_sensitive(true);
+                    });
+                }
+            ));
+        }
+        Compositor::X11 | Compositor::Gnome | Compositor::OtherWayland => return row,
+    }
+    row.add_suffix(&button);
+    row.set_activatable_widget(Some(&button));
+    row
+}
+
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
     let value = status.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned);
     row.set_subtitle(&value);
@@ -1675,7 +1738,7 @@ struct PreferenceRow {
 }
 
 enum PreferenceControl {
-    Toggle(gtk::Switch),
+    Toggle(adw::SwitchRow),
     Choice {
         button: gtk::MenuButton,
         action: gio::SimpleAction,
@@ -1696,18 +1759,18 @@ impl PreferenceRow {
         };
         let label = words[row.label].as_str();
         let help_line = words[row.help_line].clone();
-        let shown = adw::ActionRow::builder()
-            .title(label)
-            .subtitle(help_line.as_str())
-            .tooltip_text(words[row.help].as_str())
-            .use_markup(false)
-            .build();
+        let switch = matches!(row.control, Control::Toggle { .. }).then(adw::SwitchRow::new);
+        let shown: adw::ActionRow = switch.clone().map_or_else(adw::ActionRow::new, |row| row.upcast());
+        shown.set_title(label);
+        shown.set_subtitle(&help_line);
+        shown.set_tooltip_text(Some(&words[row.help]));
+        shown.set_use_markup(false);
         let control = match row.control {
             Control::Toggle { .. } => {
-                let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-                switch.update_property(&[gtk::accessible::Property::Label(label)]);
-                shown.add_suffix(&switch);
-                shown.set_activatable_widget(Some(&switch));
+                let switch = switch?;
+                if let Some(widget) = shown.activatable_widget() {
+                    widget.update_property(&[gtk::accessible::Property::Label(label)]);
+                }
                 PreferenceControl::Toggle(switch)
             }
             Control::Choice {
@@ -1735,7 +1798,11 @@ impl PreferenceRow {
                 shown.add_suffix(&group);
                 PreferenceControl::Segmented(group)
             }
-            Control::Choice { options, .. } => {
+            Control::Choice {
+                options,
+                style: ChoiceStyle::Menu,
+                ..
+            } => {
                 let options: Vec<_> = options
                     .iter()
                     .map(|option| (option.id, words[option.label].clone()))
@@ -1866,11 +1933,11 @@ impl PreferenceRow {
 fn look(orientation: gtk::Orientation, picture: impl IsA<gtk::Widget>, word: &gtk::Label) -> gtk::Widget {
     let shown = gtk::Box::builder()
         .orientation(orientation)
-        .spacing(6)
-        .margin_top(crate::layout_tokens::design::GAP_TIGHT)
-        .margin_bottom(crate::layout_tokens::design::GAP_TIGHT)
-        .margin_start(crate::layout_tokens::design::GAP_TIGHT)
-        .margin_end(crate::layout_tokens::design::GAP_TIGHT)
+        .spacing(design::GAP_RELATED)
+        .margin_top(design::GAP_TIGHT)
+        .margin_bottom(design::GAP_TIGHT)
+        .margin_start(design::GAP_TIGHT)
+        .margin_end(design::GAP_TIGHT)
         .build();
     shown.append(&picture);
     shown.append(word);
@@ -1880,8 +1947,8 @@ fn look(orientation: gtk::Orientation, picture: impl IsA<gtk::Widget>, word: &gt
 /// The accent a choice gives: the desktop's own, or Ibis's scarlet.
 fn swatch(id: &'static str) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
-        .content_width(16)
-        .content_height(16)
+        .content_width(design::ICON_CONTROL)
+        .content_height(design::ICON_CONTROL)
         .valign(gtk::Align::Center)
         .build();
     area.set_draw_func(move |_, cairo, width, height| {
@@ -1891,7 +1958,13 @@ fn swatch(id: &'static str) -> gtk::DrawingArea {
             adw::StyleManager::default().accent_color_rgba()
         };
         let radius = f64::from(width.min(height)) / 2.0;
-        cairo.arc(f64::from(width) / 2.0, f64::from(height) / 2.0, radius, 0.0, std::f64::consts::TAU);
+        cairo.arc(
+            f64::from(width) / 2.0,
+            f64::from(height) / 2.0,
+            radius,
+            0.0,
+            std::f64::consts::TAU,
+        );
         cairo.set_source_rgba(
             f64::from(colour.red()),
             f64::from(colour.green()),
@@ -1935,11 +2008,18 @@ fn thumbnail(id: &'static str) -> gtk::DrawingArea {
         }
         let window = |cairo: &gtk::cairo::Context, dark: bool| {
             let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
-            rounded(cairo, 0.0, 0.0, width, height, 5.0);
+            rounded(cairo, 0.0, 0.0, width, height, f64::from(design::RADIUS_SMALL));
             cairo.set_source_rgb(paper, paper, paper);
             let _ = cairo.fill();
             for (line, length, coloured) in [(0.0, 0.62, false), (1.0, 0.74, true), (2.0, 0.5, false)] {
-                rounded(cairo, 7.0, 7.0 + line * 8.0, (width - 14.0) * length, 4.0, 2.0);
+                rounded(
+                    cairo,
+                    7.0,
+                    7.0 + line * 8.0,
+                    (width - 14.0) * length,
+                    4.0,
+                    f64::from(design::RADIUS_SMALL),
+                );
                 if coloured {
                     cairo.set_source_rgba(
                         f64::from(accent.red()),
@@ -1967,14 +2047,21 @@ fn thumbnail(id: &'static str) -> gtk::DrawingArea {
 fn rows(cairo: &gtk::cairo::Context, width: f64, height: f64, compact: bool, accent: &gdk::RGBA) {
     let dark = adw::StyleManager::default().is_dark();
     let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
-    rounded(cairo, 0.0, 0.0, width, height, 5.0);
+    rounded(cairo, 0.0, 0.0, width, height, f64::from(design::RADIUS_SMALL));
     cairo.set_source_rgb(paper, paper, paper);
     let _ = cairo.fill();
     let (count, step) = if compact { (4, 8.0) } else { (2, 15.0) };
     for row in 0..count {
         let top = 3.0 + f64::from(row) * step;
         if row == 0 {
-            rounded(cairo, 3.0, top, width - 6.0, step - 1.0, 3.0);
+            rounded(
+                cairo,
+                3.0,
+                top,
+                width - 6.0,
+                step - 1.0,
+                f64::from(design::RADIUS_SMALL),
+            );
             cairo.set_source_rgba(
                 f64::from(accent.red()),
                 f64::from(accent.green()),
@@ -1983,11 +2070,25 @@ fn rows(cairo: &gtk::cairo::Context, width: f64, height: f64, compact: bool, acc
             );
             let _ = cairo.fill();
         }
-        rounded(cairo, 7.0, top + 2.0, (width - 14.0) * 0.7, 3.0, 1.5);
+        rounded(
+            cairo,
+            7.0,
+            top + 2.0,
+            (width - 14.0) * 0.7,
+            3.0,
+            f64::from(design::RADIUS_SMALL),
+        );
         cairo.set_source_rgba(ink, ink, ink, 0.45);
         let _ = cairo.fill();
         if !compact {
-            rounded(cairo, 7.0, top + 8.0, (width - 14.0) * 0.5, 3.0, 1.5);
+            rounded(
+                cairo,
+                7.0,
+                top + 8.0,
+                (width - 14.0) * 0.5,
+                3.0,
+                f64::from(design::RADIUS_SMALL),
+            );
             cairo.set_source_rgba(ink, ink, ink, 0.2);
             let _ = cairo.fill();
         }
@@ -1996,6 +2097,7 @@ fn rows(cairo: &gtk::cairo::Context, width: f64, height: f64, compact: bool, acc
 
 fn rounded(cairo: &gtk::cairo::Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
     use std::f64::consts::FRAC_PI_2;
+    let radius = radius.min(width / 2.0).min(height / 2.0);
     cairo.new_sub_path();
     cairo.arc(x + width - radius, y + radius, radius, -FRAC_PI_2, 0.0);
     cairo.arc(x + width - radius, y + height - radius, radius, 0.0, FRAC_PI_2);
@@ -2260,28 +2362,27 @@ mod tests {
         assert_eq!(page.title(), result.subtitle().unwrap());
 
         let citing = pages.child_by_name("settings-citing").unwrap();
-        let permissions = pages.child_by_name("settings-permissions").unwrap();
+        let editors = pages.child_by_name("settings-editor-title").unwrap();
         let access = settings.paste_access.as_ref().unwrap();
         assert_eq!(
             access.row.ancestor(adw::PreferencesPage::static_type()).as_ref(),
             Some(&citing),
             "Citing owns the live paste access row"
         );
-        let paste_access_label = word("picker-native-settings-paste-access");
-        let paste_access_link = found
+        let editor_link = found
             .iter()
-            .filter(|label| label.text() == paste_access_label)
+            .filter(|label| label.text() == word("settings-editor-title"))
             .filter_map(|label| {
                 label
                     .ancestor(adw::ActionRow::static_type())
                     .and_downcast::<adw::ActionRow>()
             })
-            .find(|row| row.ancestor(adw::PreferencesPage::static_type()).as_ref() == Some(&permissions))
+            .find(|row| row.ancestor(adw::PreferencesPage::static_type()).as_ref() == Some(&citing))
             .unwrap();
-        pages.set_visible_child(&permissions);
-        assert!(paste_access_link.is_activatable());
-        adw::prelude::ActionRowExt::activate(&paste_access_link);
-        assert_eq!(pages.visible_child().as_ref(), Some(&citing));
+        pages.set_visible_child(&citing);
+        assert!(editor_link.is_activatable());
+        adw::prelude::ActionRowExt::activate(&editor_link);
+        assert_eq!(pages.visible_child().as_ref(), Some(&editors));
 
         settings.window.set_default_size(600, 400);
         settings.window.present();

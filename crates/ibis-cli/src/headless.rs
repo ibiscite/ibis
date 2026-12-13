@@ -472,6 +472,11 @@ impl Remote {
         let first = request(self.connect()?, intent);
         match first {
             Ok(result) => result,
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                self.connection = None;
+                self.lost = true;
+                Err(ErrorCode::TimedOut.into())
+            }
             Err(_) => {
                 self.connection = None;
                 self.lost = true;
@@ -532,7 +537,22 @@ fn request<T: DeserializeOwned>(
     connection: &mut daemon::Connection,
     intent: &Intent,
 ) -> std::io::Result<Result<T, EngineError>> {
-    connection.exchange(intent)
+    let budget = match intent {
+        Intent::Method {
+            method: Method::Call,
+            params,
+        } => params["method"]
+            .as_str()
+            .and_then(|name| Method::parse(name).ok())
+            .unwrap_or(Method::Call)
+            .deadline(),
+        Intent::Method { method, .. } => method.deadline(),
+        Intent::OpenFile { .. } | Intent::OpenSource { .. } | Intent::Select { .. } => Method::Libraries.deadline(),
+        Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } => Method::Cite.deadline(),
+        Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
+        Intent::StartMcp(_) => ibis_engine::Deadline::Startup,
+    };
+    connection.exchange(intent, budget)
 }
 
 impl<'a> Backend<'a> {

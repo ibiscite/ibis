@@ -414,12 +414,23 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $label = switch ($SettingsPage) {
                     'General' { 'Open Ibis' }
                     'Libraries' { 'Replace Library' + [char]0x2026 }
-                    'Citing' { 'Show authors' }
+                    'Citing' { 'Paste into the app you came from' }
+                    'Shortcuts' { 'Edit Page or Locator' }
+                    'AI Apps' { 'Pause All AI Access' }
+                    'About' { 'Copy Version ' + [char]0x00B7 + ' Ibis' }
                 }
-                $control = Find-Named $label
-                $found = $control -and -not $control.Current.IsOffscreen
-                if (-not $found) {
-                    $page = Find-Named $SettingsPage
+                $pageId = if ($SettingsPage -ceq 'AI Apps') { 'Ai' } else { $SettingsPage }
+                $title = Find-Id 'PageTitle'
+                if ($title -and $title.Current.Name -ceq $SettingsPage) {
+                    $controls = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $label)
+                    foreach ($control in $root.FindAll($descendants, $controls)) {
+                        if (-not $control.Current.IsOffscreen) {
+                            $found = $true
+                            break
+                        }
+                    }
+                } else {
+                    $page = Find-Id "SettingsPage$pageId"
                     $selection = $null
                     if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
                         $selection.Select()

@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.Graphics;
 
 namespace IbisPicker;
@@ -31,38 +32,36 @@ public sealed partial class PickerWindow
         _ => 1,
     };
 
-    /// <summary>Compact rows are 44 tall and comfortable ones 52, at the default text size.</summary>
-    private double RowHeight(double text) => (density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow)
-        + LayoutTokens.PickerRowTarget * (text - 1);
-
-    /// <summary>The frame at text size 1. Windows' larger text adds room for the bands that hold text.</summary>
-    private (double Width, double Height) FrameSize(double text)
+    /// <summary>The frame at Ibis's default zoom. Its bands grow as WinUI measures their text.</summary>
+    private (double Width, double Height) FrameSize()
     {
-        double grow = 160 * (text - 1);
         if (pickerDialog is not null)
-            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight + grow);
-        double least = LayoutTokens.PickerEmptyHeight + grow;
-        if (largerPicker || pickerSize == PickerSize.Large)
-            return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));
-        int width = pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
-        return (width, expanded || formatOpen || detailsOpen ? Fitted(LayoutTokens.PickerResultsHeight + grow, least) : least);
-    }
+            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight);
 
-    /// <summary>The bands around the list plus the list's own rows, held between the empty height and the limit.</summary>
-    private double Fitted(double limit, double least)
-    {
-        if (Layout.ActualHeight <= 0)
-            return limit;
-        // The list's row: its message when it has no rows, else the rows as measured unclipped.
-        double row = Layout.RowDefinitions[2].ActualHeight;
-        double body;
+        // Auto rows report their desired height even if the scrolling body has run out of space.
+        double bands = Layout.BorderThickness.Top + Layout.BorderThickness.Bottom
+            + SearchArea.DesiredSize.Height + SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
+            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBar.DesiredSize.Height;
+        double body = 0;
+        double bodyMinimum = 0;
         if (EmptyLibrary.Visibility == Visibility.Visible)
-            body = EmptyLibrary.DesiredSize.Height + 32;
+            bodyMinimum = body = EmptyLibrary.DesiredSize.Height;
         else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
-            body = presenter.DesiredSize.Height;
-        else
-            return limit;
-        return Math.Clamp(Layout.ActualHeight - row + body, least, limit);
+        {
+            double padding = Results.Padding.Top + Results.Padding.Bottom;
+            body = presenter.DesiredSize.Height + padding;
+            var row = Results.ItemsPanelRoot?.Children.OfType<ListViewItem>().FirstOrDefault();
+            bodyMinimum = Math.Min(body, (row?.DesiredSize.Height ?? LayoutTokens.PickerCompactRow) + padding);
+        }
+
+        bool large = largerPicker || pickerSize == PickerSize.Large;
+        int width = large ? LayoutTokens.PickerLargeWidth
+            : pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
+        double least = Math.Max(LayoutTokens.PickerEmptyHeight, bands + bodyMinimum);
+        double limit = Math.Max(least, large ? LayoutTokens.PickerLargeHeight : LayoutTokens.PickerResultsHeight);
+        if (formatOpen || detailsOpen || (expanded && body == 0))
+            return (width, limit);
+        return (width, Math.Clamp(bands + body, least, limit));
     }
 
     private static ItemsPresenter? Presenter(DependencyObject parent)
@@ -83,7 +82,7 @@ public sealed partial class PickerWindow
     {
         if (!AppWindow.IsVisible)
             return;
-        double height = FrameSize(appearance.TextScaleFactor).Height;
+        double height = FrameSize().Height;
         if (Math.Abs(height - fittedHeight) < 1)
             return;
         fittedHeight = height;
@@ -110,8 +109,14 @@ public sealed partial class PickerWindow
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             Layout.BorderThickness = new Thickness(1);
         // The shared header, holding Fluent's 40 epx search field at the 18 search text, as on every system.
-        SearchArea.Height = LayoutTokens.PickerHeader;
-        CitationFooter.Height = LayoutTokens.PickerActionRow;
+        SearchArea.MinHeight = LayoutTokens.PickerHeader;
+        Search.MinHeight = DesignTokens.SearchHeight;
+        CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
+        double markWidth = IbisSearchMark.Width + IbisSearchMark.Margin.Left + IbisSearchMark.Margin.Right;
+        ReadsAs.Margin = new Thickness(SearchArea.Padding.Left + markWidth + Search.Padding.Left, 0,
+            SearchArea.Padding.Right, DesignTokens.GapRelated);
+        ReferencesBadge.SizeChanged += (_, args) =>
+            ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Layout.LayoutUpdated += (_, _) => FollowContent();
         Results.ContainerContentChanging += (_, args) =>
@@ -143,9 +148,8 @@ public sealed partial class PickerWindow
     /// <summary>Reference rows use the chosen density. Palette commands use the shared command height.</summary>
     private void ShowDensity(ListViewItem container, object? item)
     {
-        double text = appearance.TextScaleFactor;
-        container.Height = item is PickerResult { Toggles: false } ? LayoutTokens.PickerPaletteRow * text : RowHeight(text);
-        container.MinHeight = 0;
+        container.MinHeight = item is PickerResult { Toggles: false } ? LayoutTokens.PickerPaletteRow
+            : density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
     }
 
     private void FitLayout(double width, double height)
@@ -167,14 +171,13 @@ public sealed partial class PickerWindow
     private void Resize()
     {
         double scale = DisplayScale;
-        double text = appearance.TextScaleFactor;
-        var (width, height) = FrameSize(text);
+        var (width, height) = FrameSize();
         fittedHeight = height;
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
         var size = new SizeInt32(
-            Math.Min(Pixels(width * Zoom, scale), work.Width - 2 * margin),
-            Math.Min(Pixels(height * Zoom, scale), work.Height - 2 * margin));
+            Math.Min(Pixels(width * Zoom, scale), Math.Max(1, work.Width - 2 * margin)),
+            Math.Min(Pixels(height * Zoom, scale), Math.Max(1, work.Height - 2 * margin)));
         var before = AppWindow.Position;
         var old = AppWindow.Size;
         // The client area is the whole window (no Win32 frame), so the window takes the size itself.
@@ -185,7 +188,9 @@ public sealed partial class PickerWindow
         {
             // Keep the top, unless the taller frame would run past the display's foot.
             int y = Math.Max(work.Y + margin, Math.Min(before.Y, work.Y + work.Height - margin - now.Height));
-            AppWindow.Move(new PointInt32(before.X + (old.Width - now.Width) / 2, y));
+            int x = Math.Max(work.X + margin, Math.Min(before.X + (old.Width - now.Width) / 2,
+                work.X + work.Width - margin - now.Width));
+            AppWindow.Move(new PointInt32(x, y));
         }
         var client = AppWindow.ClientSize;
         FitLayout(client.Width / scale, client.Height / scale);
@@ -232,5 +237,67 @@ public sealed partial class PickerWindow
             if (IsCurrent(source, input) && !Practicing)
                 ApplyReply(await client.ReadPickerAsync(closing.Token), source, input);
         });
+    }
+}
+
+/// <summary>Measures native footer controls and flows them onto additional lines as needed.</summary>
+public sealed partial class PickerFooter : Panel
+{
+    private readonly List<List<UIElement>> rows = [];
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double gap = DesignTokens.GapRelated;
+        double width = 0;
+        double rowWidth = 0;
+        double rowHeight = 0;
+        double height = 0;
+        rows.Clear();
+        foreach (var child in Children)
+        {
+            if (child.Visibility != Visibility.Visible)
+                continue;
+            child.Measure(new Size(available.Width, double.PositiveInfinity));
+            var size = child.DesiredSize;
+            if (rows.Count == 0 || rowWidth + gap + size.Width > available.Width)
+            {
+                if (rows.Count > 0)
+                    height += rowHeight + gap;
+                rows.Add([]);
+                rowWidth = rowHeight = 0;
+            }
+            var row = rows[^1];
+            rowWidth += (row.Count > 0 ? gap : 0) + size.Width;
+            rowHeight = Math.Max(rowHeight, size.Height);
+            width = Math.Max(width, rowWidth);
+            row.Add(child);
+        }
+        return new Size(width, height + rowHeight);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        double gap = DesignTokens.GapRelated;
+        double height = rows.Sum(row => row.Max(child => child.DesiredSize.Height)) + gap * Math.Max(0, rows.Count - 1);
+        double y = Math.Max(0, (final.Height - height) / 2);
+        foreach (var row in rows)
+        {
+            double rowHeight = row.Max(child => child.DesiredSize.Height);
+            double leading = 0;
+            double trailing = final.Width;
+            foreach (var child in row.Where(child => Grid.GetColumn(child) == 0))
+            {
+                child.Arrange(new Rect(leading, y, child.DesiredSize.Width, rowHeight));
+                leading += child.DesiredSize.Width + gap;
+            }
+            foreach (var child in row.Where(child => Grid.GetColumn(child) != 0).Reverse())
+            {
+                trailing -= child.DesiredSize.Width;
+                child.Arrange(new Rect(trailing, y, child.DesiredSize.Width, rowHeight));
+                trailing -= gap;
+            }
+            y += rowHeight + gap;
+        }
+        return final;
     }
 }

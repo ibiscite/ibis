@@ -48,7 +48,8 @@ jobs:
             # the contracts and settings declaration every app must answer in
             # full (GNOME imports them directly; a new action needs an arm in each).
             inputs=("native/${entry#*:}/" .github/workflows/ci.yml crates/ibis-core/src/contract/
-              crates/ibis-engine/src/settings/declaration.rs)
+              crates/ibis-engine/src/settings/declaration.rs crates/ibis-engine/src/picker/layout.rs
+              crates/ibis-engine/src/keys.rs fixtures/parity-gaps.txt locales/)
             if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
             paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
             changed=false
@@ -77,6 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -93,6 +95,12 @@ jobs:
         run: cargo fmt --all --check
       - if: matrix.part == 'rust'
         run: cargo clippy --lib --bins --locked -- -D warnings
+      - name: Read the parity ledger at the tested PR base
+        if: matrix.part == 'rust'
+        run: |
+          ledger="$RUNNER_TEMP/parity-gaps-base.txt"
+          git show HEAD^1:fixtures/parity-gaps.txt > "$ledger"
+          echo "IBIS_PARITY_BASE_LEDGER=$ledger" >> "$GITHUB_ENV"
       - if: matrix.part == 'rust'
         run: bash scripts/check.sh tests
       - name: Upload the checked engine replies
@@ -155,9 +163,27 @@ jobs:
         with:
           shared-key: windows
           save-if: false
-      - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+      - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64 -o "$env:RUNNER_TEMP/ibis-picker"
       - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
+      - run: cargo build --locked -p ibis-native-ffi --target x86_64-pc-windows-msvc
+      - name: Check Windows tray menus and picker command handlers
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP ibis-picker
+          Copy-Item target/x86_64-pc-windows-msvc/debug/ibis_native_ffi.dll $dir
+          $app = Join-Path $dir IbisPicker.exe
+          foreach ($check in 'tray-menu', 'picker-commands') {
+            $log = Join-Path $env:RUNNER_TEMP "$check-stderr.txt"
+            $probe = Start-Process -FilePath $app -ArgumentList "--check-$check" -RedirectStandardError $log -PassThru
+            if (!$probe.WaitForExit(30000)) {
+              Stop-Process -Id $probe.Id
+              throw "$check timed out"
+            }
+            if ($probe.ExitCode -ne 0) {
+              Get-Content $log
+              throw "$check exited with $($probe.ExitCode)"
+            }
+          }
 
   linux:
     name: Build and test Linux
@@ -193,6 +219,14 @@ jobs:
         run: >-
           cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
           engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
+      - name: Check localized GNOME tray menus
+        run: >-
+          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
+          tray::tests::localized_tray_layout_keeps_nonempty_groups -- --exact
+      - name: Check GTK picker command handlers
+        run: >-
+          xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
+          tests::picker_runs_clear_search_and_keep_open -- --ignored --exact
       - name: Test the GTK first citation and copy fallback
         env:
           LC_ALL: C.UTF-8

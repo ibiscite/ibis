@@ -4,7 +4,7 @@ import SwiftUI
 /// An AppKit text field for places that need exact focus and caret control.
 /// SwiftUI lays it out; the field itself is the system's.
 struct NativeTextField: NSViewRepresentable {
-    enum Style { case launcher, search, rounded }
+    enum Style { case launcher, search, rounded, inset }
 
     let text: String
     var selectAllOnChange = false
@@ -17,6 +17,7 @@ struct NativeTextField: NSViewRepresentable {
     var trailingColumn: CGFloat = 0
     /// The text stops this far short of that column, as a row's words stop short of its actions.
     var trailingGap: CGFloat = 0
+    var hidesClearButton = false
     var register: (NSTextField) -> Void = { _ in }
     var clicked: (() -> Void)?
     var command: ((Selector) -> Bool)?
@@ -43,12 +44,18 @@ struct NativeTextField: NSViewRepresentable {
                 (search.cell as? NSSearchFieldCell)?.searchButtonCell = nil
             }
             field = search
-        case .rounded:
+        case .rounded, .inset:
             let entry = ClickableField()
             entry.focusOnAttach = focusOnAttach
             entry.clicked = { [weak coordinator = context.coordinator] in coordinator?.parent.clicked?() }
-            entry.isBezeled = true
-            entry.bezelStyle = .roundedBezel
+            entry.isBezeled = style == .rounded
+            if style == .rounded {
+                entry.bezelStyle = .roundedBezel
+            } else {
+                entry.isBordered = false
+                entry.drawsBackground = false
+                entry.focusRingType = .exterior
+            }
             field = entry
         }
         field.delegate = context.coordinator
@@ -77,9 +84,10 @@ struct NativeTextField: NSViewRepresentable {
                 (field.cell as? NSSearchFieldCell)?.cancelButtonCell?.controlSize = size
             }
             if let cell = field.cell as? LauncherSearchCell,
-               cell.trailingColumn != trailingColumn || cell.trailingGap != trailingGap {
+               cell.trailingColumn != trailingColumn || cell.trailingGap != trailingGap || cell.hidesClearButton != hidesClearButton {
                 cell.trailingColumn = trailingColumn
                 cell.trailingGap = trailingGap
+                cell.hidesClearButton = hidesClearButton
                 field.needsLayout = true
                 field.needsDisplay = true
             }
@@ -163,9 +171,11 @@ struct NativeTextField: NSViewRepresentable {
     private final class LauncherSearchCell: NSSearchFieldCell {
         var trailingColumn: CGFloat = 0
         var trailingGap: CGFloat = 0
+        var hidesClearButton = false
 
         /// Clear centres in the trailing column, over the rows' action buttons.
         override func cancelButtonRect(forBounds rect: NSRect) -> NSRect {
+            guard !hidesClearButton else { return .zero }
             var button = super.cancelButtonRect(forBounds: rect)
             guard trailingColumn > 0, !button.isEmpty else { return button }
             let centre = button.midX < rect.midX ? rect.minX + trailingColumn / 2 : rect.maxX - trailingColumn / 2

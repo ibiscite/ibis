@@ -2,10 +2,11 @@ import Darwin
 import Foundation
 
 enum LinkError: LocalizedError, Equatable {
-    case disconnected, invalidFrame, noEngine, changed
+    case timedOut, disconnected, invalidFrame, noEngine, changed
 
     var errorDescription: String? {
         let word: PickerWord = switch self {
+        case .timedOut: .timedOut
         case .disconnected: .disconnected
         case .invalidFrame: .invalidFrame
         case .noEngine: .noEngine
@@ -18,6 +19,7 @@ enum LinkError: LocalizedError, Equatable {
 /// One ordered stream of engine turns. Its owner drops it on any malformed
 /// or incomplete reply.
 protocol EngineLink: AnyObject {
+    var deadline: ContinuousClock.Instant { get set }
     func send(_ body: Data) throws
     func receive() throws -> Data
     var peerIsOpen: Bool { get }
@@ -31,8 +33,21 @@ final class Frames {
     private let input: Int32
     private let output: Int32
     private var buffer = Data()
-    /// How long one read waits, in milliseconds; `nil` waits without limit.
-    var readLimit: Int32?
+    var deadline = ContinuousClock.now + .milliseconds(PickerHelloMethod.deadlineMs)
+
+    private func waitForOutput() throws {
+        while true {
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard left > .zero else { throw LinkError.timedOut }
+            let parts = left.components
+            let ms = parts.seconds * 1000 + parts.attoseconds / 1_000_000_000_000_000
+            var event = pollfd(fd: output, events: Int16(POLLOUT), revents: 0)
+            let ready = poll(&event, 1, Int32(clamping: max(1, ms)))
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+            guard ready > 0 else { throw LinkError.disconnected }
+            return
+        }
+    }
 
     init(input: Int32, output: Int32) {
         self.input = input
@@ -47,22 +62,18 @@ final class Frames {
             guard let base = bytes.baseAddress else { throw LinkError.invalidFrame }
             var sent = 0
             while sent < bytes.count {
+                try waitForOutput()
                 let count = Darwin.write(output, base.advanced(by: sent), bytes.count - sent)
-                if count < 0, errno == EINTR { continue }
+                if count < 0, errno == EINTR || errno == EAGAIN { continue }
                 guard count > 0 else { throw LinkError.disconnected }
                 sent += count
             }
         }
+        guard ContinuousClock.now < deadline else { throw LinkError.timedOut }
     }
 
     func receive() throws -> Data {
         func readMore() throws {
-            if let readLimit {
-                var event = pollfd(fd: input, events: Int16(POLLIN), revents: 0)
-                var ready: Int32
-                repeat { ready = poll(&event, 1, readLimit) } while ready < 0 && errno == EINTR
-                guard ready > 0 else { throw LinkError.disconnected }
-            }
             var chunk = [UInt8](repeating: 0, count: 8192)
             let capacity = chunk.count
             var count: Int
@@ -102,13 +113,13 @@ private final class EngineInbox: @unchecked Sendable {
     private var replies: [Data] = []
     private var failure: Error?
 
-    func read(_ frames: Frames, changed: @Sendable (Result<Data, Error>) -> Void) {
+    func read(_ frames: Frames, changed: (@Sendable (Result<Data, Error>) -> Void)?) {
         let decoder = JSONDecoder()
         do {
             while true {
                 let data = try frames.receive()
-                let header = try decoder.decode(Header.self, from: data)
-                if header.id == nil {
+                // The Word handoff uses raw JSON frames on the same transport.
+                if let changed, try decoder.decode(Header.self, from: data).id == nil {
                     changed(.success(data))
                     continue
                 }
@@ -126,19 +137,22 @@ private final class EngineInbox: @unchecked Sendable {
             failure = error
             lock.broadcast()
             lock.unlock()
-            changed(.failure(error))
+            changed?(.failure(error))
         }
     }
 
-    func receive() throws -> Data {
-        let deadline = Date().addingTimeInterval(30)
+    func receive(until deadline: ContinuousClock.Instant) throws -> Data {
         lock.lock()
         defer { lock.unlock() }
-        while replies.isEmpty {
+        while true {
+            let left = ContinuousClock.now.duration(to: deadline)
+            guard left > .zero else { throw LinkError.timedOut }
+            if !replies.isEmpty { return replies.removeFirst() }
             if let failure { throw failure }
-            guard lock.wait(until: deadline) else { throw LinkError.disconnected }
+            let parts = left.components
+            let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+            _ = lock.wait(until: Date().addingTimeInterval(seconds))
         }
-        return replies.removeFirst()
     }
 }
 
@@ -150,11 +164,15 @@ final class EngineProcess: EngineLink {
     private let process: Process
     private let toEngine: FileHandle
     private let frames: Frames
+    var deadline: ContinuousClock.Instant {
+        get { frames.deadline }
+        set { frames.deadline = newValue }
+    }
 
     private let inbox = EngineInbox()
 
     init(binary: URL, configuration: URL?, arguments: [String],
-         changed: @escaping @Sendable (Result<Data, Error>) -> Void = { _ in }) throws {
+         changed: (@Sendable (Result<Data, Error>) -> Void)? = nil) throws {
         let input = Pipe()
         let output = Pipe()
         let process = Process()
@@ -173,8 +191,11 @@ final class EngineProcess: EngineLink {
         for fd in [toEngine.fileDescriptor, fromEngine.fileDescriptor] {
             guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { throw LinkError.noEngine }
         }
-        // A write after the engine exits fails instead of signalling the app.
-        guard fcntl(toEngine.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { throw LinkError.noEngine }
+        // A full pipe spends the write budget and a broken one cannot signal the app.
+        let fd = toEngine.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0,
+              fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { throw LinkError.noEngine }
         do {
             try process.run()
         } catch {
@@ -199,7 +220,7 @@ final class EngineProcess: EngineLink {
 
     func send(_ body: Data) throws { try frames.send(body) }
 
-    func receive() throws -> Data { try inbox.receive() }
+    func receive() throws -> Data { try inbox.receive(until: deadline) }
 
     var peerIsOpen: Bool { process.isRunning }
 }

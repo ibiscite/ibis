@@ -19,6 +19,8 @@ pub struct Server {
     #[allow(dead_code)]
     pub pause: Arc<AtomicBool>,
     #[allow(dead_code)]
+    pub pause_children: Arc<AtomicBool>,
+    #[allow(dead_code)]
     pub paused: Arc<AtomicBool>,
     #[allow(dead_code)] // This fixture is also shared by desktop-only membership tests.
     pub empty_group: Arc<AtomicBool>,
@@ -71,6 +73,8 @@ impl Server {
         let instance = Arc::new(AtomicU64::new(1));
         let pause = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
+        let pause_children = Arc::new(AtomicBool::new(false));
+        let wait_children = pause_children.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let empty_group = Arc::new(AtomicBool::new(false));
         let empty = empty_group.clone();
@@ -176,9 +180,15 @@ impl Server {
                 // Group 99 does not exist.
                 let missing = request.contains("groups/99/");
                 let empty = request.contains("groups/7/") && empty.load(Ordering::Relaxed);
-                if !inventory && wait.load(Ordering::Relaxed) {
+                let child_inventory =
+                    request.contains("/items?itemType=attachment&") || request.contains("/items?itemType=note&");
+                let waiting = || {
+                    !inventory && wait.load(Ordering::Relaxed)
+                        || child_inventory && wait_children.load(Ordering::Relaxed)
+                };
+                if waiting() {
                     seen.store(true, Ordering::SeqCst);
-                    while wait.load(Ordering::Relaxed) && !stopping.load(Ordering::Relaxed) {
+                    while waiting() && !stopping.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(1));
                     }
                 }
@@ -295,6 +305,7 @@ impl Server {
             major,
             instance,
             pause,
+            pause_children,
             paused,
             empty_group,
             sharing_off,

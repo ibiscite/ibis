@@ -28,7 +28,7 @@ Rules that keep the details right without hand-tuning:
 - One accent button at a time. Other actions use the neutral style.
 - Focus is set by code on open, with no keyboard focus ring until a key is used.
 - Icons and help text meet 4.5:1 contrast in light, dark and high contrast.
-- The same ten review states are captured on all three systems from one scenario list and fixture, and checked side by side.
+- The same shared review states are captured on all three systems from one scenario list and fixture, and checked side by side.
 
 Units below are points on macOS, effective pixels on Windows, and pixels on GTK. On Mac, system controls keep their natural dimensions.
 
@@ -92,7 +92,7 @@ Rows
 - The active row uses the native selection fill and must be clearly visible:
   - Windows: Fluent fill plus the 3 px accent pill, at 3:1 or better.
   - Linux: accent-tinted fill.
-- The item-type icon becomes a row field: "Show item type" in Settings › Picker, available on all three. It defaults on for Mac, as today, and off for Windows and Linux until their icons land; then one default applies.
+- The item-type icon is controlled by "Show item type" in Settings › Citing, available on all three. It defaults on for Mac, as today, and off for Windows and Linux until their icons land; then one default applies.
 - Hover or selection reveals Add or Remove and Peek at the trailing edge on Mac, with 28 pt targets at Default. The other shells show a 36-unit Add or Remove target. A single click highlights.
 - Show the match reason ("Matched in the DOI") only when the match is outside the title or authors.
 
@@ -125,9 +125,9 @@ Notices (one at a time, never duplicated)
 
 Keys
 - Search has focus on open. Arrows highlight, Shift+Enter adds or removes the highlighted reference, and Tab reaches the controls.
-- Enter delivers the citation shown in the preview. Double-click on a row also sends it, as today. It is an option in Settings › Picker; with several chosen it sends the whole draft, as the preview shows.
+- Enter delivers the citation shown in the preview. Double-click on a row also sends it, as today. It is an option in Settings › Citing; with several chosen it sends the whole draft, as the preview shows.
 - Esc closes the current surface, then clears the query, then dismisses.
-- Cmd/Ctrl+K opens "Search actions" in the same frame, and typing ">" in search does the same (an option in Settings › Picker). The action row hides and Enter runs the command. The empty search hint says you can search by anything.
+- Cmd/Ctrl+K opens "Search actions" in the same frame, and typing ">" in search does the same (an option in Settings › Citing). The action row hides and Enter runs the command. The empty search hint says you can search by anything.
 - Cmd/Ctrl+Shift+F opens Format. Everything else is listed in Actions with its key.
 
 ## Settings (keeps every option; grows by drill-down)
@@ -137,24 +137,15 @@ Keys
   - Mac: split view with sidebar search, like System Settings. Larger text uses the system text styles, not a scaleEffect.
   - Windows: NavigationView with settings cards, pane toggle hidden, content max width 600, no "On"/"Off" text beside switches.
   - Linux: AdwNavigationSplitView with AdwPreferencesPage. Settings and Welcome are ordinary windows, not modal.
-- Eight pages, with About at the sidebar foot. Pages grow by drill-down: a new library, app or remembered site adds a row that opens its own detail page.
-  - General: summon shortcut, open at login, updates and channel, interface language.
-  - Picker: theme, accent, text size and density with one live preview; row fields (authors, year, venue, item type, citekey, DOI, tags); search icon; size preset; double-click sends; ">" commands; Peek; remember last search; small surprises.
-  - Citing: paste or copy, clipboard restore, default style, citation language, bibliography format, pinned and custom (.csl) styles. Also one list of per-app and per-site rules with Forget. Each remembered app or site drills down to its own page.
-  - Libraries: every library, with its status and whether search includes it. Each library drills down to a page with path, Find, Replace and Reload, plus Zotero profile, groups and Better BibTeX keys.
-  - Connections: writing apps, AI apps and online services, each with its status. Each drills down to its own page:
-    - Word, LibreOffice and editors.
-    - Each AI assistant: capabilities and activity (see the add list).
-    - Each lookup service.
-  - Shortcuts: summon key, then every picker key grouped by task (citing, navigation, library, view, help). Conflicts are flagged; each key has its own reset, plus Reset All.
-  - Privacy and Permissions: one overview of every grant, each row jumping to the page that owns it:
-    - paste access, shortcut portal, screen reading
-    - AI apps, online, editor listening
-    - citation history (with Clear and an off switch)
-    - Pause All AI Access
-  - Advanced: settings file, Install Command Line Tool, backup and restore, diagnostics, reset, experimental.
+- Six pages in sidebar order, with About at the foot. Each page can open its own detail views.
+  - General: startup, appearance, updates, history and screen access, then backup. More options contains settings files, the command-line tool and troubleshooting, including Copy Diagnostics. GNOME's shortcut portal sits under the opening shortcut.
+  - Libraries: library sources and their status, with details for each source. The online lookup switch sits beside the sources, followed by the individual online services.
+  - Citing: paste or copy, formats, result row fields, picker behaviour and writing apps. Word appears under Citing where supported. Editors appears under Citing with the switch for local editor requests.
+  - Shortcuts: picker keys grouped by task. Conflicts are flagged, and each key has its own reset.
+  - AI Apps: Pause All AI Access, connected apps, their grants and activity, and manual setup.
+  - About: version, licences, links and Copy Diagnostics.
 - Rules that keep Settings learnable as it grows:
-  - Common rows come first. Rare rows sit visibly in a "More options" group below, never hidden behind a switch.
+  - Common rows come first. More options starts collapsed and expands when Settings search reveals one of its rows.
   - Every row shows its settings-file key (for example picker.rows.year) at the end of its help, with Copy Setting Key. `ibis settings get` and `ibis settings set` take the same key.
   - Changed rows show a dot, and the page shows Reset This Page.
   - Search finds labels, help, synonyms and keys. Enter jumps to the row and focuses it. Cmd/Ctrl+F focuses search.
@@ -201,11 +192,10 @@ Keys
    - Repair, Remove and Reveal Config buttons
 
    Nothing is granted silently.
-7. The Privacy and Permissions page described above.
-8. Settings import and export, "changed from default" markers, and per-page reset.
-9. Citation language (locale) and the default bibliography format.
-10. Picker size presets (Compact, Standard, Large) and a remembered position per display.
-11. Accessibility: honour Reduce Motion and Increase Contrast on all three, with visible focus rings everywhere.
+7. Settings import and export, "changed from default" markers, and per-page reset.
+8. Citation language (locale) and the default bibliography format.
+9. Picker size presets (Compact, Standard, Large) and a remembered position per display.
+10. Accessibility: honour Reduce Motion and Increase Contrast on all three, with visible focus rings everywhere.
 
 ## Engine (shared, done once)
 1. PickerScreen tells the shells, per revision, which region shows what:
@@ -218,9 +208,9 @@ Keys
 
    Shells delete their own logic for choosing which notice or empty state wins.
 2. Generated layout tokens. A small table in the engine is emitted by `scripts/gen.mjs` into Swift, C# and Rust constants: widths, height steps, insets, row heights and preview line limit.
-3. The Settings declaration gains sidebar groups, the pages above and "More options" groups. It also covers About, Privacy and Permissions, and the new row fields and options. All 21 keys stay, grouped by task. Welcome becomes one step plus the optional list.
+3. The Settings declaration supplies the sidebar order, pages, child pages and "More options" groups. Grants appear alongside the features they control.
 4. The palette opens with Cmd/Ctrl+K, and with ">" when that option is on.
-5. One review-scenarios list (the same 10 states, fixture and queries) drives the screenshot scripts on all three systems. Each run checks width, height steps, no drift after Start Over, and 4.5:1 contrast on all PNGs.
+5. One review-scenarios list (the shared states, fixture and queries) drives the screenshot scripts on all three systems. Each run checks width, height steps, no drift after Start Over, and 4.5:1 contrast on all PNGs.
 
 ## Further picker behaviour
 - Enter during a draft delivers the added references plus the highlighted one. The Mac shelf shows the formatted output. In a token strip, the highlighted reference shows dimmed until it is added.

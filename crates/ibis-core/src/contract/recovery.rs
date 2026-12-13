@@ -314,7 +314,7 @@ impl EngineError {
             ErrorCode::ResourceLimit => R::ReduceSelection,
             ErrorCode::NewerFormat => R::UpgradeIbis,
             ErrorCode::Internal => R::Retry,
-            ErrorCode::Cancelled => R::None {
+            ErrorCode::TimedOut | ErrorCode::AlreadyDelivered | ErrorCode::Cancelled => R::None {
                 reason: NoRecoveryReason::Cancelled,
             },
         };

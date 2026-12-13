@@ -13,7 +13,7 @@ struct ReferenceListRow: View {
                     .macTextStyle(.body)
                     .accessibilityHidden(true)
             } content: {
-                VStack(alignment: .leading, spacing: MacLayout.hairline) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     Text(store.title(.referenceList)).macTextStyle(.headline)
                     Text(detail).macTextStyle(.subheadline).foregroundStyle(.secondary)
                 }

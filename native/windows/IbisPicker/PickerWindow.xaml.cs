@@ -52,7 +52,9 @@ public sealed partial class PickerWindow : Window
         public long Input = input;
     }
 
-    public PickerWindow()
+    public PickerWindow() : this(connectServices: true) { }
+
+    private PickerWindow(bool connectServices)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
@@ -69,7 +71,7 @@ public sealed partial class PickerWindow : Window
         Hint(ActionsButton, null, "Ctrl+K");
         CopyCitation.Content = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
-        ConfigurePopup();
+        ConfigurePopup(connectServices);
         ConfigureCommands();
         ConfigureRows();
         ConfigureCitation();
@@ -103,8 +105,11 @@ public sealed partial class PickerWindow : Window
             engine?.Dispose();
             practiceEngine?.Dispose();
         };
-        StartPollingSettings();
-        _ = WaitForEditors();
+        if (connectServices)
+        {
+            StartPollingSettings();
+            _ = WaitForEditors();
+        }
     }
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
@@ -719,10 +724,12 @@ public sealed partial class PickerWindow : Window
                 }
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
-            async grant =>
+            async (grant, token) =>
             {
-                if (grant.Word is { } citation && await WordPane.InsertAsync(citation))
-                    return new DeliveryEffectPasteSent();
+                if (grant.Word is { } citation && await WordPane.InsertAsync(citation, token) is { } effect)
+                    return effect;
+                token.ThrowIfCancellationRequested();
+                if (!engine.Running) return new DeliveryEffectWriteFailed();
                 // A fresh write, since the held one's time to paste has run.
                 uint late = NativePaste.Write(NativePaste.Begin(openedFor), grant, true);
                 return late == 0 ? new DeliveryEffectWriteFailed() : await Task.Run(() => NativePaste.Paste(late, () => engine.Running));
@@ -808,7 +815,7 @@ public sealed partial class PickerWindow : Window
         {
             _ when kept.Receipt.Fix is not null => InfoBarSeverity.Warning,
             // Not a copy confirmation, which the next reply clears: it waits for the next search.
-            DeliveryEffectPasteSent or DeliveryEffectCopied => InfoBarSeverity.Informational,
+            DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Warning,
         });
     }
@@ -1020,7 +1027,7 @@ public sealed partial class PickerWindow : Window
         DetailsAdd.Visibility = Show(detailsOpen);
         DetailsCopy.Visibility = Show(detailsOpen && screen?.DeliveryPlan.Action != DeliveryAction.Copy);
         DetailsCopy.IsEnabled = CanRun(PickerActionId.Copy);
-        FormatControls.Visibility = FormatOnce.Visibility = Show(formatOpen);
+        FormatBack.Visibility = FormatOptions.Visibility = FormatOnce.Visibility = Show(formatOpen);
         if (!formatOpen)
             FormatRemember.Visibility = Visibility.Collapsed;
         if (!Practicing)

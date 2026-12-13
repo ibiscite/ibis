@@ -253,6 +253,7 @@ pub const APPS: &[App] = &[
     app(Linux, "kgx", "Console", None, Terminal),
     app(Linux, "org.gnome.console", "Console", None, Terminal),
     app(Linux, "konsole", "Konsole", None, Terminal),
+    app(Linux, "org.kde.konsole", "Konsole", None, Terminal),
     app(Linux, "xfce4-terminal", "Xfce Terminal", None, Terminal),
     app(Linux, "tilix", "Tilix", None, Terminal),
     app(Linux, "com.gexperts.tilix", "Tilix", None, Terminal),

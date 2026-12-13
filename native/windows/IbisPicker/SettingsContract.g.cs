@@ -491,7 +491,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
                             SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetDiagnostics()),
+                            new SettingsControl.Action("picker-native-copy-diagnostics"),
                             null,
                             "settings-diagnostics-line",
                             "settings-diagnostics-line",
@@ -613,6 +613,19 @@ internal static partial class SettingsDeclaration {
                             [],
                             "search_library",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-online-actions-help",
+                            "settings-permission-online-line",
+                            SettingsRowId.OnlineActions,
+                            "settings-online-actions",
+                            ["settings-online-actions-words"],
+                            "online_actions",
+                            null
                         )
                     ],
                     "settings-library-source"
@@ -622,19 +635,6 @@ internal static partial class SettingsDeclaration {
                     null,
                     "online",
                     [
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "settings-online-actions-help",
-                            "settings-online-actions-help",
-                            SettingsRowId.OnlineActions,
-                            "settings-online-actions",
-                            ["settings-online-actions-words"],
-                            "online_actions",
-                            null
-                        ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenOnline),
                             SettingsCapability.Always,
@@ -660,19 +660,6 @@ internal static partial class SettingsDeclaration {
                             ["settings-online-services-words"],
                             "unpaywall_email",
                             null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.OnlinePermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineGrant()),
-                            null,
-                            "settings-permission-online-line",
-                            "settings-permission-online-line",
-                            SettingsRowId.OnlinePermission,
-                            "settings-online-actions",
-                            ["settings-permission-words"],
-                            "online_actions",
-                            SettingsPageId.Online
                         )
                     ],
                     "settings-online-services"
@@ -1953,6 +1940,19 @@ internal static partial class SettingsDeclaration {
                     "ai-apps",
                     [
                         new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.PauseAi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
+                            null,
+                            "settings-pause-ai-line",
+                            "settings-permission-ai-line",
+                            SettingsRowId.PauseAi,
+                            "settings-pause-ai",
+                            [],
+                            "pause_ai",
+                            null
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.AiApps(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
@@ -1973,30 +1973,9 @@ internal static partial class SettingsDeclaration {
                             "settings-permission-ai-line",
                             "settings-permission-ai-line",
                             SettingsRowId.AiPermission,
-                            "ai-apps-group",
+                            "settings-permissions-access",
                             ["settings-permission-words"],
                             null,
-                            null
-                        )
-                    ],
-                    null
-                ),
-                new SettingsGroup(
-                    false,
-                    null,
-                    "pause",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.PauseAi),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
-                            null,
-                            "settings-pause-ai-line",
-                            "settings-pause-ai-line",
-                            SettingsRowId.PauseAi,
-                            "settings-pause-ai",
-                            [],
-                            "pause_ai",
                             null
                         )
                     ],
@@ -2081,6 +2060,19 @@ internal static partial class SettingsDeclaration {
                             "settings-about-links-line",
                             SettingsRowId.AboutLinks,
                             "settings-about-links",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("picker-native-copy-diagnostics"),
+                            null,
+                            "settings-diagnostics-line",
+                            "settings-diagnostics-line",
+                            SettingsRowId.AboutDiagnostics,
+                            "settings-diagnostics",
                             [],
                             null,
                             null
@@ -2194,25 +2186,12 @@ internal static partial class SettingsDeclaration {
                             new SettingsControl.EditorEndpoint(),
                             null,
                             "citations-editor-description",
-                            "citations-editor-line",
+                            "settings-permission-editor-line",
                             SettingsRowId.EditorEndpoint,
                             "citations-editor",
                             ["citations-editor-words"],
                             "editor_endpoint",
                             null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.EditorPermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetEditorGrant()),
-                            null,
-                            "settings-permission-editor-line",
-                            "settings-permission-editor-line",
-                            SettingsRowId.EditorPermission,
-                            "settings-editor-title",
-                            ["settings-permission-words"],
-                            "editor_endpoint",
-                            SettingsPageId.Editors
                         )
                     ],
                     null
@@ -3274,6 +3253,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.",
             ["settings-permission-screen-open"] = "افتح إعدادات تسجيل الشاشة",
             ["settings-permission-words"] = "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
+            ["settings-permissions-access"] = "الوصول",
             ["settings-picker-appearance"] = "المظهر",
             ["settings-picker-behaviour"] = "السلوك",
             ["settings-picker-compact"] = "مضغوط",
@@ -3514,6 +3494,9 @@ internal static partial class SettingsDeclaration {
             ["settingsReplaceLibrary"] = "استبدل المكتبة…",
             ["missingShortcut"] = "اختصار Ibis غير متاح.",
             ["tryAgain"] = "حاول مجددًا",
+            ["timedOut"] = "Ibis didn’t answer in time.",
+            ["wordFieldUnconfirmed"] = "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
+            ["wordInsertFailed"] = "تعذّر على Word إدراج استشهاد قابل للتعديل أو نسخ النص. أعد فتح المنتقي لإعادة المحاولة.",
             ["disconnected"] = "توقف محرك Ibis. حاول مجددًا.",
             ["invalidFrame"] = "أرسل محرك Ibis استجابة غير صالحة.",
             ["noEngine"] = "تعذّر على Ibis تشغيل محركه المحلي.",
@@ -3714,9 +3697,9 @@ internal static partial class SettingsDeclaration {
             ["demo-explain-word"] = "Two ways to cite in Word",
             ["demo-explain-word-line"] = "A quick citation from the shortcut, or editable ones from the pane.",
             ["demo-explain-word-pane"] = "The Ibis pane",
-            ["demo-explain-word-pane-line"] = "Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list",
+            ["demo-explain-word-pane-line"] = "On Word’s Home tab, open Ibis to edit citations and insert a bibliography.",
             ["demo-explain-word-shortcut"] = "The shortcut",
-            ["demo-explain-word-shortcut-line"] = "Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac",
+            ["demo-explain-word-shortcut-line"] = "Choose a reference in Word to insert an editable citation. On Mac, open the Ibis pane first.",
             ["demo-external-failed"] = "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             ["demo-intro-line"] = "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             ["demo-intro-title"] = "Your next citation, a shortcut away",
@@ -4047,6 +4030,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "Allows selected lookups to send an identifier or your search phrase.",
             ["settings-permission-screen-open"] = "Open Screen Recording Settings",
             ["settings-permission-words"] = "permission accessibility privacy security allow access",
+            ["settings-permissions-access"] = "Access",
             ["settings-picker-appearance"] = "Appearance",
             ["settings-picker-behaviour"] = "Behaviour",
             ["settings-picker-compact"] = "Compact",
@@ -4287,6 +4271,9 @@ internal static partial class SettingsDeclaration {
             ["settingsReplaceLibrary"] = "Replace Library…",
             ["missingShortcut"] = "The Ibis shortcut is unavailable.",
             ["tryAgain"] = "Try Again",
+            ["timedOut"] = "Ibis didn’t answer in time.",
+            ["wordFieldUnconfirmed"] = "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
+            ["wordInsertFailed"] = "Word couldn’t insert an editable citation or copy the text. Reopen the picker to retry.",
             ["disconnected"] = "The Ibis engine stopped. Try again.",
             ["invalidFrame"] = "The Ibis engine sent an invalid response.",
             ["noEngine"] = "Ibis couldn’t start its local engine.",
@@ -4820,6 +4807,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "Permite enviar un identificador o las palabras que buscas cuando haces determinadas consultas.",
             ["settings-permission-screen-open"] = "Abrir ajustes de grabación de pantalla",
             ["settings-permission-words"] = "permiso accesibilidad privacidad seguridad permitir acceso",
+            ["settings-permissions-access"] = "Acceso",
             ["settings-picker-appearance"] = "Aspecto",
             ["settings-picker-behaviour"] = "Comportamiento",
             ["settings-picker-compact"] = "Compacto",
@@ -5060,6 +5048,9 @@ internal static partial class SettingsDeclaration {
             ["settingsReplaceLibrary"] = "Reemplazar biblioteca…",
             ["missingShortcut"] = "El atajo de Ibis no está disponible.",
             ["tryAgain"] = "Volver a intentar",
+            ["timedOut"] = "Ibis didn’t answer in time.",
+            ["wordFieldUnconfirmed"] = "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
+            ["wordInsertFailed"] = "Word no pudo insertar una cita editable ni copiar el texto. Vuelve a abrir el selector para volver a intentarlo.",
             ["disconnected"] = "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             ["invalidFrame"] = "El motor de Ibis ha enviado una respuesta no válida.",
             ["noEngine"] = "Ibis no pudo arrancar su motor local.",
@@ -5593,6 +5584,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "指定したオンライン照会で、識別子や検索語を送信できるようにします。",
             ["settings-permission-screen-open"] = "「画面収録とシステムオーディオ録音」設定を開く",
             ["settings-permission-words"] = "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
+            ["settings-permissions-access"] = "アクセス",
             ["settings-picker-appearance"] = "外観",
             ["settings-picker-behaviour"] = "動作",
             ["settings-picker-compact"] = "コンパクト",
@@ -5833,6 +5825,9 @@ internal static partial class SettingsDeclaration {
             ["settingsReplaceLibrary"] = "ライブラリを変更…",
             ["missingShortcut"] = "Ibisのショートカットを利用できません。",
             ["tryAgain"] = "再試行",
+            ["timedOut"] = "Ibis didn’t answer in time.",
+            ["wordFieldUnconfirmed"] = "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
+            ["wordInsertFailed"] = "Wordで編集可能な引用の挿入もテキストのコピーもできませんでした。ピッカーを開き直して、もう一度お試しください。",
             ["disconnected"] = "Ibisエンジンが停止しました。もう一度お試しください。",
             ["invalidFrame"] = "Ibisエンジンは無効な応答を送信しました。",
             ["noEngine"] = "このコンピュータのIbisエンジンを起動できませんでした。",
@@ -6366,6 +6361,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "允许所选的查询发送标识符或你的搜索短语。",
             ["settings-permission-screen-open"] = "打开屏幕录制设置",
             ["settings-permission-words"] = "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
+            ["settings-permissions-access"] = "访问权限",
             ["settings-picker-appearance"] = "外观",
             ["settings-picker-behaviour"] = "行为",
             ["settings-picker-compact"] = "紧凑",
@@ -6606,6 +6602,9 @@ internal static partial class SettingsDeclaration {
             ["settingsReplaceLibrary"] = "替换文献库…",
             ["missingShortcut"] = "Ibis 快捷键不可用。",
             ["tryAgain"] = "重试",
+            ["timedOut"] = "Ibis didn’t answer in time.",
+            ["wordFieldUnconfirmed"] = "Word 未确认插入。重试前请检查引用是否已在文稿中。",
+            ["wordInsertFailed"] = "Word 无法插入可编辑引用，也无法拷贝文本。请重新打开选取器以重试。",
             ["disconnected"] = "Ibis 引擎已停止。请重试。",
             ["invalidFrame"] = "Ibis 引擎发送了无效的响应。",
             ["noEngine"] = "Ibis 无法启动其本地引擎。",

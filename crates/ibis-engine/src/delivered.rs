@@ -1,15 +1,9 @@
-//! Each delivery the person asked for pastes at most once, whichever process
-//! answers it and however often a lost reply makes a shell ask again.
-//!
-//! A shell names every Return with a new [`DeliveryId`] and keeps it when it
-//! asks again. Before Ibis grants a paste it claims that id in
-//! `deliveries.json`, beside `settings.json`, under a lock every Ibis process
-//! shares; the claim is on disk before the answer leaves. Only the first claim
-//! of an id may paste: asking again can at most copy, which is harmless. The
-//! file holds ids and times only, at most [`MAX_KEPT`], none older than
-//! [`KEPT_FOR`].
+//! Claim every delivery before any effect, across shells and restarts.
+//! A Word grant starts as unknown on disk. Only a matching final receipt
+//! can replace that outcome, so even process death leaves an honest record.
+//! No citation, document or app information is stored.
 
-use ibis_core::contract::picker::DeliveryId;
+use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, PasteUncertainty};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -22,7 +16,7 @@ pub const MAX_KEPT: usize = 64;
 /// A shell that has not heard back by then has told the person already.
 pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 const MAX_BYTES: u64 = 64 * 1024;
-/// A claim waits this long for another process's claim, then this delivery copies.
+/// A claim waits this long for another process's claim, then refuse the grant.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 const VERSION: u32 = 1;
 
@@ -31,6 +25,8 @@ const VERSION: u32 = 1;
 struct Entry {
     id: DeliveryId,
     at_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect: Option<DeliveryEffect>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -56,40 +52,68 @@ impl Deliveries {
         Self::open(settings.with_file_name("deliveries.json"))
     }
 
-    /// Claim `id` before granting its paste: true only the first time, once
-    /// the claim is on disk. False or an error means this delivery must not
-    /// paste. An unreadable file may have held the claim, so the delivery that
-    /// finds one does not paste either; the file is replaced for the next.
-    pub fn claim(&self, id: &DeliveryId) -> io::Result<bool> {
+    pub fn contains(&self, id: &DeliveryId) -> bool {
+        read(&self.path).is_ok_and(|file| file.entries.iter().any(|entry| entry.id == *id))
+    }
+
+    /// The lock makes the check and the durable claim indivisible even for
+    /// two independent installations using the same settings folder.
+    pub fn claim(&self, id: &DeliveryId, word: bool) -> io::Result<bool> {
+        self.update(|file| {
+            if file.entries.iter().any(|entry| entry.id == *id) {
+                return false;
+            }
+            let now = now_ms();
+            let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
+            file.entries.retain(|entry| entry.at_ms >= oldest);
+            file.entries.push(Entry {
+                id: id.clone(),
+                at_ms: now,
+                effect: word.then_some(DeliveryEffect::Unknown {
+                    uncertainty: PasteUncertainty::WordField,
+                }),
+            });
+            let excess = file.entries.len().saturating_sub(MAX_KEPT);
+            file.entries.drain(..excess);
+            true
+        })
+    }
+
+    pub fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<()> {
+        if self.update(|file| {
+            let Some(entry) = file.entries.iter_mut().find(|entry| entry.id == *id) else {
+                return false;
+            };
+            entry.effect = Some(effect);
+            true
+        })? {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        }
+    }
+
+    fn update(&self, change: impl FnOnce(&mut File) -> bool) -> io::Result<bool> {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
         let lock = open_private(&self.path.with_extension("json.lock"))?;
         lock_within(&lock, LOCK_WAIT)?;
-        let (mut file, lost) = match read(&self.path) {
-            Ok(file) => (file, false),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (File::default(), false),
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => (File::default(), true),
+        // Never erase unreadable claims and grant a later replay.
+        let mut file = match read(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => File::default(),
             Err(error) => return Err(error),
         };
-        let now = now_ms();
-        let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
-        file.entries.retain(|entry| entry.at_ms >= oldest);
-        if file.entries.iter().any(|entry| entry.id == *id) {
+        if !change(&mut file) {
             return Ok(false);
         }
-        file.entries.push(Entry {
-            id: id.clone(),
-            at_ms: now,
-        });
-        let excess = file.entries.len().saturating_sub(MAX_KEPT);
-        file.entries.drain(..excess);
         let json = serde_json::to_string_pretty(&File {
             version: VERSION,
             entries: file.entries,
         })?;
         AtomicFile::new(&self.path, format!("{json}\n").as_bytes())?.replace()?;
-        Ok(!lost)
+        Ok(true)
     }
 }
 

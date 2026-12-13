@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 
@@ -14,7 +15,14 @@ internal static class Themed
     internal static TextBlock SecondaryText(string style = "BodyTextBlockStyle") => (TextBlock)XamlReader.Load(
         $"<TextBlock {Namespace} Style='{{StaticResource {style}}}' Foreground='{{ThemeResource TextFillColorSecondaryBrush}}' />");
 
+    internal static CornerRadius FullRadius(double diameter) => new(diameter / 2);
+
     /// <summary>A band under a 1 px divider, as Fluent separates a footer.</summary>
-    internal static Microsoft.UI.Xaml.Controls.Border Divided() => (Microsoft.UI.Xaml.Controls.Border)XamlReader.Load(
-        $"<Border {Namespace} BorderThickness='0,1,0,0' Padding='0,8,0,0' BorderBrush='{{ThemeResource DividerStrokeColorDefaultBrush}}' />");
+    internal static Border Divided()
+    {
+        var band = (Border)XamlReader.Load(
+            $"<Border {Namespace} BorderThickness='0,1,0,0' BorderBrush='{{ThemeResource DividerStrokeColorDefaultBrush}}' />");
+        band.Padding = new Thickness(0, DesignTokens.GapRelated, 0, 0);
+        return band;
+    }
 }

@@ -51,7 +51,8 @@ Every release is an early preview.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until their native Nightlies are available.
-On NixOS or with Nix, `nix run github:ibiscite/ibis` builds the current GNOME app; see [Nix and NixOS](docs/nix.md).
+On NixOS or with Nix, `nix run github:ibiscite/ibis` builds the GTK app. See [Nix and NixOS](docs/nix.md).
+For KDE Plasma, see [Linux desktops](docs/linux-desktops.md).
 On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.md).
 
 ## First use

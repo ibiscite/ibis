@@ -1,4 +1,5 @@
 use super::{FileChoice, LibraryChoice, SettingsAct, choose_file};
+use crate::layout_tokens::design;
 use crate::{engine::Process, word};
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -84,17 +85,17 @@ impl Content {
     fn build(host: Host, target: Target, page: Option<glib::WeakRef<adw::NavigationPage>>) -> gtk::Box {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .spacing(design::GAP_RELATED)
             .build();
         if page.is_some() {
-            container.set_margin_top(12);
-            container.set_margin_bottom(12);
-            container.set_margin_start(18);
-            container.set_margin_end(18);
+            container.set_margin_top(design::GAP_GROUP);
+            container.set_margin_bottom(design::GAP_GROUP);
+            container.set_margin_start(design::GAP_SECTION);
+            container.set_margin_end(design::GAP_SECTION);
         }
         let search = gtk::SearchEntry::builder().visible(false).build();
         let status = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
-        let rows = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let rows = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
         container.append(&search);
         container.append(&status);
         container.append(&rows);
@@ -383,9 +384,8 @@ impl Content {
                     .and_then(|folder| folder.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
                 {
-                    let request = ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder {
-                        folder: Some(folder),
-                    };
+                    let request =
+                        ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
                         stream.change_settings(&request).map(|result| result.notice)
                     });

@@ -9,7 +9,7 @@ struct SpotlightSettings: View {
     var body: some View {
         // A container that exists while empty, so the task below runs before
         // there is anything to show. On an empty Group it never ran.
-        VStack(alignment: .trailing, spacing: MacLayout.tightSpacing) {
+        VStack(alignment: .trailing, spacing: DesignTokens.gapTight) {
             ForEach(sources, id: \.id) { source in
                 Toggle(isOn: Binding(get: { source.enabled }, set: { set(source.id, enabled: $0) })) {
                     if sources.count == 1 {

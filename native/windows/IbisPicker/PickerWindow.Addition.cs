@@ -13,7 +13,7 @@ public sealed partial class PickerWindow
         if (reviewingAddition || layoutRoot is not { } root)
             return;
 
-        var content = new StackPanel { Spacing = 8 };
+        var content = new StackPanel { Spacing = DesignTokens.GapRelated };
         content.Children.Add(new ScrollViewer
         {
             MaxHeight = 200,

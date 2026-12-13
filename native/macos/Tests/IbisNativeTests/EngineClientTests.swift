@@ -6,6 +6,105 @@ import XCTest
 
 final class EngineClientTests: XCTestCase {
     @MainActor
+    func testHeldWordWritePrecedesItsMatchingReceipt() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("private-picker")
+        try "#!/bin/sh\nexec '\(fixture.binary.path)' __picker_stdio\n".write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
+        let document = fixture.root.appendingPathComponent("invented-document")
+        let client = EngineClient(binary: helper, configuration: fixture.configuration,
+                                  frontApp: { "com.microsoft.Word" }, insertWord: { _, _ in
+            // The claim must already be durable and still uncertain at insertion.
+            guard let data = try? Data(contentsOf: ledger),
+                  String(decoding: data, as: UTF8.self).contains("unknown"),
+                  !FileManager.default.fileExists(atPath: document.path),
+                  FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
+                return .unconfirmed
+            }
+            return .written
+        })
+        let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+                                              wordPane: nil, zoteroPresence: nil)
+        let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, editor: nil, file: fixture.library.path,
+                                        historyDocument: nil, identity: nil, language: .enUS, presentation: presentation,
+                                        reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
+        _ = try await client.openWhenRead(opening)
+        _ = try await client.act(.useFormat(id: "apa"))
+        let state = try await client.typed("north")
+        let preview = try XCTUnwrap(state.screen.preview)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
+                                           intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: preview.ticket)
+        let result = try await client.deliver(request, write: { grant in
+            XCTAssertNotNil(grant.word)
+            return WordPane.held
+        }, paste: { _ in XCTFail("A held write must not paste again"); return 0 })
+        XCTAssertEqual(result?.effect, .wordInserted)
+        XCTAssertEqual(try String(contentsOf: document, encoding: .utf8), "Vale")
+        // Only Held followed by a matching receipt updates this entry.
+        let recorded = try String(contentsOf: ledger, encoding: .utf8)
+        XCTAssertTrue(recorded.contains(request.delivery))
+        XCTAssertTrue(recorded.contains("word-inserted"))
+    }
+
+    func testStalledWriteUsesOneDeadline() throws {
+        let pipe = Pipe()
+        let fd = pipe.fileHandleForWriting.fileDescriptor
+        XCTAssertEqual(fcntl(fd, F_SETFL, O_NONBLOCK), 0)
+        let frames = Frames(input: pipe.fileHandleForReading.fileDescriptor, output: fd)
+        frames.deadline = .now + .milliseconds(50)
+        try withExtendedLifetime(pipe) {
+            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024))) {
+                XCTAssertEqual($0 as? LinkError, .timedOut)
+            }
+        }
+    }
+
+    func testWordHandoffReceivesRawRepliesAcrossAnIdleDeadline() throws {
+        let engine = try EngineProcess(binary: URL(fileURLWithPath: "/bin/cat"), configuration: nil, arguments: [])
+        engine.deadline = .now + .milliseconds(25)
+        XCTAssertThrowsError(try engine.receive()) {
+            XCTAssertEqual($0 as? LinkError, .timedOut)
+        }
+        engine.deadline = .now + .seconds(1)
+        try engine.send(JSONEncoder().encode("ready"))
+        XCTAssertEqual(try JSONDecoder().decode(String.self, from: engine.receive()), "ready")
+    }
+
+    func testWordRechecksFocusBeforeWritingAndDoesNotPasteAfterALostConfirmation() throws {
+        final class Pane: EngineLink {
+            var deadline = ContinuousClock.now
+            var replies: [String] = []
+            var sent: [Data] = []
+            var peerIsOpen = true
+            func send(_ body: Data) { sent.append(body) }
+            func receive() throws -> Data {
+                guard !replies.isEmpty else { throw LinkError.disconnected }
+                return try JSONEncoder().encode(replies.removeFirst())
+            }
+        }
+        let citation = PickerWordCitation(references: [], style: "apa")
+        let cases: [([String], Bool, WordPane.Insertion)] = [
+            ([], true, .refused),
+            (["refused"], true, .refused),
+            (["ready", "refused"], false, .refused),
+            (["ready", "written"], true, .written),
+            (["ready"], true, .unconfirmed),
+        ]
+        for (replies, front, expected) in cases {
+            let pane = Pane()
+            pane.replies = replies
+            let result = WordPane.insert(citation, over: pane, inFront: { front }, disconnect: { pane.peerIsOpen = false })
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(try JSONDecoder().decode(PickerWordCitation.self, from: pane.sent[0]), citation)
+            XCTAssertEqual(pane.sent.count, replies.first == "ready" ? 2 : 1)
+            if pane.sent.count == 2 {
+                XCTAssertEqual(try JSONDecoder().decode(Bool.self, from: pane.sent[1]), front)
+            }
+        }
+    }
+
+    @MainActor
     func testAppDeliveryEditorSavesAndForgetsTheRememberedApp() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -69,7 +168,7 @@ final class EngineClientTests: XCTestCase {
         let client = fixture.client()
         _ = try await client.openWhenRead(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
-            boundWordDocument: nil, copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
+            copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
         )))
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
@@ -662,7 +761,7 @@ final class EngineClientTests: XCTestCase {
             }
             XCTFail("The engine accepted a spent preview.")
         } catch {
-            XCTAssertEqual(error as? LinkError, .changed)
+            XCTAssertEqual((error as? EngineClient.Rejected)?.data.code, .alreadyDelivered)
         }
 
         let copyOnly = try await client.openWhenRead(fixture.opening)
@@ -797,6 +896,7 @@ private func freshDelivery() -> DeliveryId {
 }
 
 private final class ClosedLink: EngineLink {
+    var deadline = ContinuousClock.now
     func send(_ body: Data) throws { throw LinkError.changed }
     func receive() throws -> Data { throw LinkError.changed }
     var peerIsOpen: Bool { false }

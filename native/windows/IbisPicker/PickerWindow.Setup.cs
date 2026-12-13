@@ -243,7 +243,7 @@ public sealed partial class PickerWindow
         });
         try
         {
-            return await found.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+            return await found.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.SettingsSearch.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
@@ -352,8 +352,6 @@ public sealed partial class PickerWindow
         }
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
-        if (savedSettings is { } state)
-            settingsWindow?.ShowVersion(state);
     }
 
     private void ShowSettingsReadProblem(string? problem)

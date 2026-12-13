@@ -189,6 +189,7 @@ fn search_quality() {
     for (_, text) in &fixture.attachments {
         zotero.fulltext.lock().unwrap()["content"] = json!(text);
     }
+    zotero.pause_children.store(true, Ordering::Release);
     let client = Engine::with_zotero_port(zotero.port).unwrap();
     let cancel = Cancellation::default();
     client
@@ -198,14 +199,18 @@ fn search_quality() {
             &cancel,
         )
         .unwrap();
-    zotero.pause.store(true, Ordering::Release);
-    let first = search(&client, "invented atlas has:pdf", 3);
-    assert_eq!(first.hits.len(), 1);
     zotero.wait_for_payload();
     let calls = zotero.requests.lock().unwrap().len();
     assert_eq!(search(&client, "invented atlas", 3).hits.len(), 1);
+    assert!(search(&client, "invented atlas has:pdf", 3).hits.is_empty());
+    assert!(search(&client, "invented atlas -has:pdf", 3).hits.is_empty());
     assert_eq!(zotero.requests.lock().unwrap().len(), calls, "typing called Zotero");
-    zotero.pause.store(false, Ordering::Release);
+    zotero.pause_children.store(false, Ordering::Release);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while search(&client, "invented atlas has:pdf", 3).hits.is_empty() {
+        assert!(Instant::now() < deadline, "published holdings didn’t become searchable");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let attachment = request("amphibolite wheelhouse", 3);
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
@@ -220,6 +225,8 @@ fn search_quality() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    assert_eq!(search(&client, "invented atlas has:pdf", 3).hits.len(), 1);
+    assert!(search(&client, "invented atlas -has:pdf", 3).hits.is_empty());
     let note = request("onyx stylus", 3);
     assert_eq!(
         client.search(&note, &cancel).unwrap().hits[0].matched,

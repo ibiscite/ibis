@@ -29,8 +29,9 @@ public sealed partial record PickerRow
 }
 
 /// <summary>The engine refused a request: its JSON-RPC code and the engine's error, words included.</summary>
-internal sealed class PickerRequestException(int code, ShellError error) : IOException(error.Text)
+internal sealed class PickerRequestException(int code, ShellError error, bool invalidFrame = false) : IOException(error.Text)
 {
+    public bool ClosesConnection { get; } = invalidFrame || error.Code == ErrorCode.TimedOut;
     public int Code { get; } = code;
     public ShellError Error { get; } = error;
     public CitationError? CitationError => Error.CitationError;
@@ -44,8 +45,6 @@ internal sealed class PickerEngine : IDisposable
     /// field after delivery.</summary>
     internal const uint WordHeld = uint.MaxValue;
 
-    // Allow less time for the local clipboard than the engine waits for an acknowledgement.
-    private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
     private readonly Process process;
 
     /// <summary>The engine process still runs, so a delivery it granted is still held.</summary>
@@ -156,8 +155,7 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>The updater: an install downloads the new version, so it may take minutes.</summary>
     public Task<UpdatesResult> UpdatesAsync(UpdatesRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.AppUpdates, request, cancellation,
-            request is UpdatesRequestInstall ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(30));
+        CallAsync(EngineMethods.AppUpdates, request, cancellation);
 
     public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
@@ -213,75 +211,138 @@ internal sealed class PickerEngine : IDisposable
     /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
     /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
-    /// <remarks>A paste into Word that can be a live citation is held: <paramref name="write"/> returns
-    /// <see cref="WordHeld"/> without touching the clipboard, the engine is told it was written, and then
-    /// <paramref name="wordHeld"/> puts it in the document, or pastes the text. The engine is free by then, so
-    /// the insert can ask it.</remarks>
+    /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
     public async Task<DeliveryReceipt?> DeliverAsync(PickerPreviewResult preview, DeliveryIntent intent, Func<PickerDeliverResult, uint> write,
         Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
-        Func<PickerDeliverResult, Task<DeliveryEffect>>? wordHeld = null)
+        Func<PickerDeliverResult, CancellationToken, Task<DeliveryEffect>>? wordHeld = null)
     {
-        long started = Stopwatch.GetTimestamp();
-        var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
-            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Intent: intent, Ticket: preview.Ticket), cancellation);
+        await GreetAsync(cancellation);
+        var request = new PickerDeliverRequest(ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
+            Intent: intent, Ticket: preview.Ticket);
+        DeliveryEffect effect = new DeliveryEffectWriteFailed();
+        bool held = false;
+        long heldAt = 0;
+        async Task<PickerDeliverResult> GrantAsync(CancellationToken token)
+        {
+            var result = await ExchangeAsync(EngineMethods.PickerDeliver, request, token);
+            bool pasting = result.Plan.Action == DeliveryAction.Paste;
+            uint receipt = 0;
+            token.ThrowIfCancellationRequested();
+            if ((!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }
+                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste, Refusal: null }) &&
+                !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
+                receipt = write(result);
 
-        bool pasting = grant.Plan.Action == DeliveryAction.Paste;
-        DeliveryEffect effect;
-        uint receipt = 0;
+            held = receipt == WordHeld;
+            if (held && (result.Word is null || result.Editor is not null || wordHeld is null))
+                throw InvalidResponse("word-grant");
+            if (receipt != 0 && !held)
+                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied(result.Plan.Reason);
+            var ack = held ? DeliveryAck.Held : receipt == 0 ? DeliveryAck.Declined : DeliveryAck.Written;
+            if (held) heldAt = Stopwatch.GetTimestamp();
+            await WriteFrameAsync(JsonSerializer.SerializeToUtf8Bytes(ack, EngineContractJson.Default.DeliveryAck), token);
+            if (result.Editor is not null)
+            {
+                using var response = JsonDocument.Parse(await ReadReplyAsync(token));
+                if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
+                    throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
+            }
+            return result;
+        }
+
+        PickerDeliverResult grant;
         try
         {
-            if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                (!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }
-                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste, Refusal: null }) &&
-                !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
-                receipt = write(grant);
-            effect = receipt == 0 ? new DeliveryEffectWriteFailed() :
-                receipt == WordHeld ? new DeliveryEffectPasteSent() :
-                pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied(grant.Plan.Reason);
+            grant = await WithinAsync(EngineMethods.PickerDeliver.DeadlineMs, cancellation, GrantAsync);
         }
-        finally
+        catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
-            await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
+            // The picker closed, but the failed acknowledgement prevented insertion.
+            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), SettingsDeclaration.Text("wordInsertFailed"));
         }
-        if (receipt == WordHeld && wordHeld is not null)
-            effect = await wordHeld(grant);
         if (grant.Editor is not null)
-        {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            using var abort = deadline.Token.Register(Stop);
-            using var response = JsonDocument.Parse(await ReadReplyAsync(deadline.Token));
-            if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
-                throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
             return null;
-        }
 
-        return await CallAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
-            AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel), cancellation);
+        try
+        {
+            return await WithinAsync(EngineMethods.PickerDeliveryReceipt.DeadlineMs, cancellation, async token =>
+            {
+                if (held)
+                {
+                    effect = new DeliveryEffectUnknown(PasteUncertainty.WordField);
+                    effect = await wordHeld!(grant, token);
+                    token.ThrowIfCancellationRequested();
+                }
+                return await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
+                    AttemptedPaste: grant.Plan.Action == DeliveryAction.Paste, Delivery: request.Delivery, Effect: effect,
+                    Language: language, TargetLabel: grant.Plan.TargetLabel,
+                    WordFallback: held && effect is not DeliveryEffectWordInserted and not DeliveryEffectUnknown), token);
+            }, held ? heldAt : null);
+        }
+        catch (IOException) when (held && !cancellation.IsCancellationRequested)
+        {
+            // A lost reply cannot authorize another paste.
+            return new DeliveryReceipt(false, new DeliveryEffectUnknown(PasteUncertainty.WordField),
+                SettingsDeclaration.Text("wordFieldUnconfirmed"));
+        }
+    }
+
+    private async Task GreetAsync(CancellationToken cancellation)
+    {
+        if (greeted || interfaceLanguage == Language.EnUS)
+            return;
+        await WithinAsync(EngineMethods.PickerHello.DeadlineMs, cancellation,
+            token => ExchangeAsync(EngineMethods.PickerHello, new PickerHelloRequest(interfaceLanguage), token));
+        greeted = true;
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
-        CancellationToken cancellation, TimeSpan? limit = null)
+        CancellationToken cancellation)
     {
+        await GreetAsync(cancellation);
+        return await WithinAsync(method.DeadlineMs, cancellation, token => ExchangeAsync(method, parameters, token));
+    }
+
+    private async Task<T> WithinAsync<T>(int milliseconds, CancellationToken cancellation,
+        Func<CancellationToken, Task<T>> work, long? start = null)
+    {
+        long started = start ?? Stopwatch.GetTimestamp();
+        var budget = TimeSpan.FromMilliseconds(milliseconds);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(limit ?? TimeSpan.FromSeconds(20));
-        // Closing the child also unblocks a redirected pipe read on Windows.
         using var abort = deadline.Token.Register(Stop);
-
-        // One engine serves shells in different languages, and a connection
-        // speaks English until told otherwise: name any other first, so every
-        // reply on the connection is in it.
-        if (!greeted && interfaceLanguage != Language.EnUS)
+        try
         {
-            greeted = true;
-            int hello = ++nextId;
-            await WriteFrameAsync(Request(EngineMethods.PickerHello, hello, new PickerHelloRequest(interfaceLanguage)), deadline.Token);
-            Reply(EngineMethods.PickerHello, hello, await ReadReplyAsync(deadline.Token));
+            var left = budget - Stopwatch.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero) deadline.Cancel();
+            else deadline.CancelAfter(left);
+            deadline.Token.ThrowIfCancellationRequested();
+            var result = await work(deadline.Token).WaitAsync(deadline.Token);
+            if (Stopwatch.GetElapsedTime(started) >= budget) deadline.Cancel();
+            deadline.Token.ThrowIfCancellationRequested();
+            return result;
         }
+        catch (Exception) when (deadline.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            Stop();
+            throw new PickerRequestException(-32007, new ShellError(ErrorCode.TimedOut, SettingsDeclaration.Text("timedOut")));
+        }
+        catch (PickerRequestException error) when (!error.ClosesConnection)
+        {
+            throw;
+        }
+        catch
+        {
+            Stop();
+            throw;
+        }
+    }
 
+    private async Task<TReply> ExchangeAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+        CancellationToken token)
+    {
         int id = ++nextId;
-        await WriteFrameAsync(Request(method, id, parameters), deadline.Token);
-        return Reply(method, id, await ReadReplyAsync(deadline.Token));
+        await WriteFrameAsync(Request(method, id, parameters), token);
+        return Reply(method, id, await ReadReplyAsync(token));
     }
 
     internal static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, int id, TParams parameters)
@@ -305,7 +366,7 @@ internal sealed class PickerEngine : IDisposable
     {
         using var response = JsonDocument.Parse(frame);
         var result = ReplyResult(response.RootElement, id);
-        string? tag = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
+        string? tag = typeof(TReply) == typeof(DeliveryReceipt) || typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
             || typeof(TReply) == typeof(SystemActionResult) ? "outcome"
             : typeof(TReply) == typeof(SettingsDetailResult) ? "kind"
             : typeof(TReply) == typeof(PickerState) && result.TryGetProperty("effect", out _) ? "effect"
@@ -360,7 +421,8 @@ internal sealed class PickerEngine : IDisposable
 
     private static JsonElement ReplyResult(JsonElement response, long id)
     {
-        if (response.ValueKind != JsonValueKind.Object ||
+        if (response.ValueKind != JsonValueKind.Object || !response.TryGetProperty("jsonrpc", out var version) ||
+            version.ValueKind != JsonValueKind.String || version.GetString() != "2.0" ||
             !response.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw InvalidResponse("reply-id");
@@ -461,7 +523,8 @@ internal sealed class PickerEngine : IDisposable
     // Keep the protocol failure available for diagnostics without exposing reply contents.
     private static IOException InvalidResponse(string reason)
     {
-        var error = new IOException(SettingsDeclaration.Text("invalidFrame"));
+        var error = new PickerRequestException(-32600,
+            new ShellError(ErrorCode.BadInput, SettingsDeclaration.Text("invalidFrame")), invalidFrame: true);
         error.Data["reason"] = reason;
         return error;
     }

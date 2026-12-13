@@ -2,8 +2,7 @@
 //! sizes that docs/patterns.md "The scale" takes from the HIG on macOS, Fluent 2
 //! and the WinUI theme resources on Windows, and libadwaita on GNOME. Shells
 //! read these generated roles instead of typing numbers, and
-//! `tests/design_scale.rs` keeps every gap, padding and corner a shell does
-//! type on its own system's scale.
+//! `tests/design_scale.rs` checks that shells name a role for custom spacing and corners.
 
 use crate::settings::declaration::Platform;
 
@@ -128,44 +127,6 @@ impl Scale {
             ("ICON_CONTROL", self.icon_control),
             ("ICON_LEAD", self.icon_lead),
         ]
-    }
-
-    /// The gaps a shell may type for spacing, margins and padding: the
-    /// system's steps, plus none and a hairline.
-    pub fn gaps(self) -> Vec<u32> {
-        let mut steps = vec![
-            0,
-            1,
-            self.gap_tight,
-            self.gap_related,
-            self.gap_group,
-            self.gap_section,
-            self.gap_page,
-        ];
-        // Windows' 4 epx grid goes on to 32 and 40 for page margins.
-        if self.gap_tight == 4 {
-            steps.extend([32, 40, 48]);
-        } else {
-            steps.extend([30, 36, 48]);
-        }
-        steps.sort_unstable();
-        steps.dedup();
-        steps
-    }
-
-    /// The corners a shell may type: none and its four radii. A capsule is
-    /// written as the system's own capsule (999 px in GTK CSS), not a number.
-    pub fn corners(self) -> Vec<u32> {
-        let mut corners = vec![
-            0,
-            self.radius_small,
-            self.radius_control,
-            self.radius_card,
-            self.radius_window,
-        ];
-        corners.sort_unstable();
-        corners.dedup();
-        corners
     }
 }
 

@@ -19,7 +19,7 @@ internal sealed class CitationDetailsEditor
 
     internal ItemRef Item { get; }
     internal ulong? Occurrence { get; }
-    internal StackPanel Content { get; } = new() { Width = 300, Spacing = 8 };
+    internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed, Action close)
     {
@@ -37,7 +37,7 @@ internal sealed class CitationDetailsEditor
         AutomationProperties.SetName(locatorKind, SettingsDeclaration.Text("locatorType"));
         locatorValue.Text = details.Locator?.Value ?? "";
         SetLocatorName();
-        var locator = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var locator = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         locator.Children.Add(locatorKind);
         locator.Children.Add(locatorValue);
         Content.Children.Add(locator);

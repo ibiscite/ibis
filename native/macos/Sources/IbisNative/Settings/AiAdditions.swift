@@ -116,7 +116,7 @@ struct AiAdditionsSettings: View {
                             }
                         }
                     } label: {
-                        VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
+                        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                             Text(entry.title)
                             Text([entry.app, entry.library].joined(separator: " · "))
                                 .macTextStyle(.subheadline).foregroundStyle(.secondary)

@@ -464,7 +464,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var preset: PickerSize { largerPicker ? .large : store.pickerSize }
 
     private func size(on display: PickerPlacement.Display, height: CGFloat) -> CGSize {
-        let available = PickerPlacement.openingLimit(in: display.visible, inset: MacLayout.inset)
+        let available = PickerPlacement.openingLimit(in: display.visible, inset: CGFloat(LayoutTokens.pickerInset))
         let width = switch preset {
         case .compact: LayoutTokens.pickerCompactMacWidth
         case .standard: LayoutTokens.pickerMacWidth
@@ -483,7 +483,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let display = placementDisplay(screen)
         let next = placement.open(on: display,
                                   size: size ?? self.size(on: display, height: MacLayout.initialHeight),
-                                  header: MacLayout.initialHeight, restore: restore, inset: MacLayout.inset,
+                                  header: MacLayout.initialHeight, restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
                                   placement: store.pickerPlacement,
                                   tallest: self.size(on: display, height: resultsCap).height)
         fittedFrame = nil
@@ -495,11 +495,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         // The shortcut guide may grow to the large height, so every shortcut shows without scrolling.
         let cap = store.keyboardHelpOpen ? CGFloat(LayoutTokens.pickerLargeHeight) : resultsCap
         let tallest = size(on: display, height: cap)
-        placement.allow(tallest: tallest.height, width: tallest.width, inset: MacLayout.inset)
-        guard let room = placement.fit(frame, size: size(on: display, height: cap), inset: MacLayout.inset) else { return }
+        placement.allow(tallest: tallest.height, width: tallest.width, inset: CGFloat(LayoutTokens.pickerInset))
+        guard let room = placement.fit(frame, size: size(on: display, height: cap), inset: CGFloat(LayoutTokens.pickerInset)) else { return }
         store.limitHeight(to: room.height)
         let height = min(room.height, max(ceil(store.contentHeight), MacLayout.initialHeight))
-        guard let next = placement.fit(frame, size: size(on: display, height: height), inset: MacLayout.inset),
+        guard let next = placement.fit(frame, size: size(on: display, height: height), inset: CGFloat(LayoutTokens.pickerInset)),
               fittedFrame != next else { return }
         fittedFrame = next
         guard frame != next else { return }
@@ -519,7 +519,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard shown, let screen else { return }
         fittedFrame = nil
         let display = placementDisplay(screen)
-        let next = placement.remember(frame, on: display, size: frame.size, inset: MacLayout.inset)
+        let next = placement.remember(frame, on: display, size: frame.size, inset: CGFloat(LayoutTokens.pickerInset))
         if frame != next { setFrame(next, display: true) }
         fitHeight()
     }
@@ -540,7 +540,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard shown else { return }
         let displays = NSScreen.screens.map(placementDisplay)
         if let next = placement.screensChanged(displays, size: frame.size, header: MacLayout.initialHeight,
-                                               inset: MacLayout.inset) {
+                                               inset: CGFloat(LayoutTokens.pickerInset)) {
             fittedFrame = nil
             setFrame(next, display: true)
             fitHeight()
@@ -659,6 +659,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
+            if store.isReloading { return true }
             // The engine says when Tab adds (typed search, highlight, no palette or practice), as on
             // Windows, GNOME and in the Word pane; the field's own text is checked live. ⇧↩ adds too.
             // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,

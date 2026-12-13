@@ -460,6 +460,7 @@ pub(crate) struct Shared {
     next_subscription: AtomicU64,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
+    zotero_children: Mutex<Weak<ibis_sources::zotero_source::ZoteroReading>>,
 }
 impl Shared {
     fn new(state: Arc<State>) -> Self {
@@ -471,6 +472,7 @@ impl Shared {
             next_subscription: AtomicU64::new(0),
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
+            zotero_children: Mutex::default(),
         }
     }
 }
@@ -929,7 +931,7 @@ impl Engine {
                     crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
                 });
                 // What Zotero's reader showed lately orders equal results too.
-                if let Some(reading) = self.zotero_reading_now() {
+                if let Some((reading, _)) = &state.zotero_search {
                     crate::recents::learning::add_reading(
                         &mut affinities,
                         reading.read_times(),

@@ -339,8 +339,8 @@ final class DemoTests: XCTestCase {
         store.deliver()
         try await eventually { !store.isDelivering && !session.pickerIsOpen }
         let delivery = try XCTUnwrap(receipt)
-        XCTAssertEqual(delivery.0, .pasteSent, delivery.1)
-        guard delivery.0 == .pasteSent else { return }
+        XCTAssertEqual(delivery.0, .wordInserted, delivery.1)
+        guard delivery.0 == .wordInserted else { return }
         let after = try await liveWord(document, """
             if (count of fields of d) is not 1 then error number -1728
             set f to field 1 of d
