@@ -230,7 +230,7 @@ pub fn hits(output: &str) -> Vec<Hit> {
         .filter_map(|hit| {
             let data = hit.pointer("/item/object/data")?;
             let csl = data.get("csl")?;
-            let text = |field: &str| {
+            let field_text = |field: &str| {
                 csl.get(field)
                     .and_then(Value::as_str)
                     .map(str::trim)
@@ -238,12 +238,12 @@ pub fn hits(output: &str) -> Vec<Hit> {
             };
             let id = data.get("id")?;
             let id = format!("{}\u{1f}{}", id.get("library")?.as_str()?, id.get("key")?.as_str()?);
-            let key = text("citation-key").map(str::to_owned).or_else(|| {
+            let key = field_text("citation-key").map(str::to_owned).or_else(|| {
                 data.pointer("/citation_keys/0/value")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
-            let title = text("title").map_or_else(|| super::word("picker-native-untitled"), str::to_owned);
+            let title = field_text("title").map_or_else(|| super::word("picker-native-untitled"), str::to_owned);
             let year = csl.pointer("/issued/date-parts/0/0").and_then(|year| {
                 year.as_i64()
                     .map(|year| year.to_string())
@@ -268,7 +268,7 @@ pub fn hits(output: &str) -> Vec<Hit> {
                 [one, two] => Some(format!("{one}, {two}")),
                 [first, ..] => Some(super::word_with("picker-native-author-others", &[("author", first)])),
             };
-            let byline = [authors, year, text("container-title").map(str::to_owned)]
+            let byline = [authors, year, field_text("container-title").map(str::to_owned)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()

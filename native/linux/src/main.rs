@@ -5706,6 +5706,34 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn picker_runs_clear_search_and_keep_open() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerCommands")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.search.set_text("lantern gardens");
+        assert!(!picker.search.text().is_empty());
+
+        picker.run_command(PickerActionId::ClearSearch);
+        assert!(picker.search.text().is_empty());
+        assert!(matches!(picker.pending.borrow().back(), Some(Input::Search(query)) if query.is_empty()));
+
+        assert!(!picker.keep_open.get());
+        assert!(!picker.pin.get_visible());
+        picker.run_command(PickerActionId::KeepOpen);
+        assert!(picker.keep_open.get());
+        assert!(picker.pin.get_visible());
+        picker.run_command(PickerActionId::KeepOpen);
+        assert!(!picker.keep_open.get());
+        assert!(!picker.pin.get_visible());
+        window.close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn details_translates_the_engine_named_form_choices_into_intents() {
         use ibis_core::contract::CitationForm;
 

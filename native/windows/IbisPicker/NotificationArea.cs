@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace IbisPicker;
 
 // Explorer owns the icon and the native menu handles mouse and keyboard input.
-internal sealed class NotificationArea : IDisposable
+internal sealed partial class NotificationArea : IDisposable
 {
     internal enum Command : uint
     {
@@ -44,12 +44,15 @@ internal sealed class NotificationArea : IDisposable
     /// <summary>The last citations, newest first, each copied again with one click.</summary>
     internal IReadOnlyList<string> RecentLabels { get; set; } = [];
 
-    internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke)
+    internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke) : this(window, openingLabel, invoke, register: true) { }
+
+    private NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke, bool register)
     {
         this.window = window;
         this.openingLabel = openingLabel;
         this.invoke = invoke;
-        Register();
+        if (register)
+            Register();
     }
 
     private void Register()
@@ -139,6 +142,119 @@ internal sealed class NotificationArea : IDisposable
 
     private static string Shorten(string label) => label.Length > 48 ? label[..48] + "…" : label;
 
+    private void PopulateMenu(nint menu, Language language)
+    {
+        string Text(string id) => SettingsDeclaration.Text(id, language);
+        // The menu as the engine declares it for every system: each place in its order, with a
+        // separator before each group that shows anything.
+        bool any = false, separated = false;
+        void Item(Command id, string label)
+        {
+            AppendMenu(menu, 0, (nuint)id, label.Replace("&", "&&"));
+            any = true;
+            separated = false;
+        }
+        void Summary(string label)
+        {
+            AppendMenu(menu, 0x0001, 0, label.Replace("&", "&&")); // MF_GRAYED
+            any = true;
+            separated = false;
+        }
+        bool groupStart = false;
+        foreach (StatusItem item in SettingsDeclaration.StatusMenu)
+        {
+            groupStart |= item.GroupStart;
+            if (!Shows(item.Command))
+                continue;
+            if (groupStart && any && !separated)
+            {
+                AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+                separated = true;
+            }
+            groupStart = false;
+            switch (item.Command)
+            {
+                case StatusCommand.Open:
+                    string open = Text("open");
+                    Item(Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
+                    break;
+                case StatusCommand.SearchFromScreen:
+                    Item(Command.ScreenSearch, Text("searchFromScreen"));
+                    break;
+                case StatusCommand.IbisWindow:
+                    Item(Command.IbisWindow, Text("openIbisWindow"));
+                    break;
+                case StatusCommand.RecentCitations:
+                    for (int index = 0; index < RecentLabels.Count; index++)
+                        Item(Command.Recent + (uint)index, Shorten(RecentLabels[index]));
+                    break;
+                case StatusCommand.Library:
+                    // Find the moved file, or open the library where it lives, or choose another.
+                    if (FindLibraryLabel is { } find)
+                        Item(Command.LocateLibrary, find);
+                    if (CanOpenLibrary)
+                        Item(Command.OpenLibrary, Text("openLibrary"));
+                    if (FindLibraryLabel is null)
+                        Item(Command.ChooseLibrary, Text("choose"));
+                    break;
+                case StatusCommand.Settings:
+                    Item(Command.Settings, Text("settings"));
+                    break;
+                case StatusCommand.Update:
+                    // Only while a newer version waits; Settings has Install.
+                    if (UpdateLabel is { } update)
+                        Item(Command.Settings, update);
+                    break;
+                case StatusCommand.Help:
+                    nint help = CreatePopupMenu();
+                    for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
+                    {
+                        HelpItem entry = SettingsDeclaration.Help[index];
+                        if (entry.GroupStart && index > 0)
+                            AppendMenu(help, 0x0800, 0, null);
+                        AppendMenu(help, 0, (nuint)Command.Help + (nuint)index, Text(entry.Label).Replace("&", "&&"));
+                    }
+                    AppendMenu(menu, 0x0010, (nuint)help, Text("app-tray-help")); // MF_POPUP
+                    any = true;
+                    separated = false;
+                    break;
+                case StatusCommand.Quit:
+                    Item(Command.Quit, Text("quit"));
+                    break;
+                case StatusCommand.AddReference:
+                    Item(Command.AddReference, Text("addReferenceMenu"));
+                    break;
+                case StatusCommand.ReviewAiAdditions:
+                    Summary(PendingAdditions!);
+                    Item(Command.ReviewAiAdditions, Text("reviewAdditions"));
+                    break;
+                case StatusCommand.UndoProjectAppend:
+                    Item(Command.UndoProjectAppend, ProjectAppend!.Title);
+                    break;
+                case StatusCommand.PasteAccess:
+                    if (PasteEnabled == true)
+                        Item(Command.PausePaste, Text("settings-pause-paste"));
+                    else
+                        Item(Command.ResumePaste, Text("settings-resume-paste"));
+                    break;
+                case StatusCommand.AiAccess:
+                    if (AiPaused)
+                        Item(Command.ResumeAi, Text("settings-resume-ai"));
+                    else if (AiConnected)
+                        Item(Command.PauseAi, Text("settings-pause-ai"));
+                    if (!AiPaused && AiStatus?.LastRequestMs is { } ms)
+                    {
+                        var time = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).ToLocalTime();
+                        Summary(Text("lastAiRequest").Replace("{IBIS_VALUE}", time.ToString("g", NativeLanguage.Culture(language))));
+                    }
+                    if (AiStatus?.PdfIndex is { } progress)
+                        foreach (string line in progress.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                            Summary(line);
+                    break;
+            }
+        }
+    }
+
     private void ShowMenu(int x, int y)
     {
         nint menu = CreatePopupMenu();
@@ -148,114 +264,7 @@ internal sealed class NotificationArea : IDisposable
         nint previous = GetForegroundWindow();
         try
         {
-            // The menu as the engine declares it for every system: each place in its order, with a
-            // separator before each group that shows anything.
-            bool any = false, separated = false;
-            void Item(Command id, string label)
-            {
-                AppendMenu(menu, 0, (nuint)id, label.Replace("&", "&&"));
-                any = true;
-                separated = false;
-            }
-            void Summary(string label)
-            {
-                AppendMenu(menu, 0x0001, 0, label.Replace("&", "&&")); // MF_GRAYED
-                any = true;
-                separated = false;
-            }
-            bool groupStart = false;
-            foreach (StatusItem item in SettingsDeclaration.StatusMenu)
-            {
-                groupStart |= item.GroupStart;
-                if (!Shows(item.Command))
-                    continue;
-                if (groupStart && any && !separated)
-                {
-                    AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
-                    separated = true;
-                }
-                groupStart = false;
-                switch (item.Command)
-                {
-                    case StatusCommand.Open:
-                        string open = SettingsDeclaration.Text("open");
-                        Item(Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
-                        break;
-                    case StatusCommand.SearchFromScreen:
-                        Item(Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
-                        break;
-                    case StatusCommand.IbisWindow:
-                        Item(Command.IbisWindow, SettingsDeclaration.Text("openIbisWindow"));
-                        break;
-                    case StatusCommand.RecentCitations:
-                        for (int index = 0; index < RecentLabels.Count; index++)
-                            Item(Command.Recent + (uint)index, Shorten(RecentLabels[index]));
-                        break;
-                    case StatusCommand.Library:
-                        // Find the moved file, or open the library where it lives, or choose another.
-                        if (FindLibraryLabel is { } find)
-                            Item(Command.LocateLibrary, find);
-                        if (CanOpenLibrary)
-                            Item(Command.OpenLibrary, SettingsDeclaration.Text("openLibrary"));
-                        if (FindLibraryLabel is null)
-                            Item(Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
-                        break;
-                    case StatusCommand.Settings:
-                        Item(Command.Settings, SettingsDeclaration.Text("settings"));
-                        break;
-                    case StatusCommand.Update:
-                        // Only while a newer version waits; Settings has Install.
-                        if (UpdateLabel is { } update)
-                            Item(Command.Settings, update);
-                        break;
-                    case StatusCommand.Help:
-                        nint help = CreatePopupMenu();
-                        for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
-                        {
-                            HelpItem entry = SettingsDeclaration.Help[index];
-                            if (entry.GroupStart && index > 0)
-                                AppendMenu(help, 0x0800, 0, null);
-                            AppendMenu(help, 0, (nuint)Command.Help + (nuint)index, SettingsDeclaration.Text(entry.Label).Replace("&", "&&"));
-                        }
-                        AppendMenu(menu, 0x0010, (nuint)help, SettingsDeclaration.Text("app-tray-help")); // MF_POPUP
-                        any = true;
-                        separated = false;
-                        break;
-                    case StatusCommand.Quit:
-                        Item(Command.Quit, SettingsDeclaration.Text("quit"));
-                        break;
-                    case StatusCommand.AddReference:
-                        Item(Command.AddReference, SettingsDeclaration.Text("addReferenceMenu"));
-                        break;
-                    case StatusCommand.ReviewAiAdditions:
-                        Summary(PendingAdditions!);
-                        Item(Command.ReviewAiAdditions, SettingsDeclaration.Text("reviewAdditions"));
-                        break;
-                    case StatusCommand.UndoProjectAppend:
-                        Item(Command.UndoProjectAppend, ProjectAppend!.Title);
-                        break;
-                    case StatusCommand.PasteAccess:
-                        if (PasteEnabled == true)
-                            Item(Command.PausePaste, SettingsDeclaration.Text("settings-pause-paste"));
-                        else
-                            Item(Command.ResumePaste, SettingsDeclaration.Text("settings-resume-paste"));
-                        break;
-                    case StatusCommand.AiAccess:
-                        if (AiPaused)
-                            Item(Command.ResumeAi, SettingsDeclaration.Text("settings-resume-ai"));
-                        else if (AiConnected)
-                            Item(Command.PauseAi, SettingsDeclaration.Text("settings-pause-ai"));
-                        if (!AiPaused && AiStatus?.LastRequestMs is { } ms)
-                        {
-                            var time = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).ToLocalTime();
-                            Summary(SettingsDeclaration.Text("lastAiRequest", time.ToString("g", SettingsDeclaration.Culture)));
-                        }
-                        if (AiStatus?.PdfIndex is { } progress)
-                            foreach (string line in progress.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                                Summary(line);
-                        break;
-                }
-            }
+            PopulateMenu(menu, SettingsDeclaration.Language);
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.
             command = TrackPopupMenuEx(menu, 0x0102, x, y, window, 0);

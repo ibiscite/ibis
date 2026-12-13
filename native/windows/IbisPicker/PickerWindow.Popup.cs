@@ -39,7 +39,7 @@ public sealed partial class PickerWindow
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
-    private void ConfigurePopup()
+    private void ConfigurePopup(bool registerDesktopActions)
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -57,6 +57,9 @@ public sealed partial class PickerWindow
         // Windows 10 draws a thin top frame in the system's theme unless told Ibis's.
         PaintFrame();
         Layout.ActualThemeChanged += (_, _) => PaintFrame();
+
+        if (!registerDesktopActions)
+            return;
 
         // The default until the saved shortcut arrives with the settings.
         WindowSubclass subclass = PopupWindowMessage;

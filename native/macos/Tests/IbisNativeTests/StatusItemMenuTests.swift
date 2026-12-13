@@ -5,6 +5,65 @@ import XCTest
 
 final class StatusItemMenuTests: XCTestCase {
     @MainActor
+    func testLocalizedTrayMenuKeepsNonemptyGroups() throws {
+        _ = NSApplication.shared
+        let cases: [(Language, String, String, String)] = [
+            (.enUS, "Cite…", "Help", "Report a Problem…"),
+            (.ar, "استشهد…", "مساعدة", "أبلغ عن مشكلة…"),
+            (.zhHans, "引用…", "帮助", "报告问题…"),
+            (.es, "Citar…", "Ayuda", "Informar de un problema…"),
+            (.ja, "引用…", "ヘルプ", "問題を報告…"),
+        ]
+        let shortcut = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
+        let id = String(repeating: "a", count: 64)
+        let recent = PickerRecentCitation(bibliography: "Vale, Ada. Invented work.", id: id,
+                                         label: "Invented citation", text: "(Vale, 2026)")
+        for (language, cite, help, report) in cases {
+            for populated in [false, true] {
+                let presenter = StatusItemMenu(language: language, snapshot: {
+                    .init(shortcut: shortcut, shortcutIssue: nil, secureInput: false,
+                          library: populated ? .source(name: "Invented Library", selection: nil) : .unconfirmed,
+                          pasteEnabled: true, pasteGranted: true, aiConnected: populated,
+                          recent: populated ? [recent] : [])
+                }, perform: { _ in })
+                if populated {
+                    presenter.projectAppend = .init(project: "Invented project", title: "Undo invented addition", token: id)
+                }
+                let menu = presenter.menu
+                presenter.menuWillOpen(menu)
+                let context = "\(language.rawValue), populated=\(populated)"
+                typealias Action = StatusItemMenu.Action
+                let groups = menu.items.split(omittingEmptySubsequences: false, whereSeparator: \.isSeparatorItem)
+                    .map { group in group.map { $0.representedObject as? Action } }
+                var expected: [[Action?]] = [[.open, .searchFromScreen, .openHome, .addReference]]
+                if populated {
+                    expected += [
+                        [nil, .copyRecent(id, bibliography: false), .copyRecent(id, bibliography: true)],
+                        [nil],
+                        [.undoProjectAppend],
+                    ]
+                }
+                expected += [populated ? [.pausePaste(true), .pauseAi(true)] : [.pausePaste(true)],
+                             [.settings], [nil], [.quit]]
+                XCTAssertEqual(groups, expected, context)
+                XCTAssertEqual(menu.items.first?.title, cite, context)
+                if populated {
+                    XCTAssertNotNil(menu.item(withTitle: "Invented citation"), context)
+                }
+
+                let helpItem = try XCTUnwrap(menu.item(withTitle: help), context)
+                let submenu = try XCTUnwrap(helpItem.submenu, context)
+                let reportIndex = try XCTUnwrap(submenu.items.firstIndex {
+                    guard case let .help(item)? = $0.representedObject as? Action else { return false }
+                    return item.command == .reportProblem
+                }, context)
+                XCTAssertEqual(submenu.items[reportIndex].title, report, context)
+                XCTAssertTrue(reportIndex > 0 && submenu.items[reportIndex - 1].isSeparatorItem, context)
+            }
+        }
+    }
+
+    @MainActor
     func testRecentCitationOffersAnOptionBibliographyAndPauseStatus() throws {
         _ = NSApplication.shared
         let id = String(repeating: "a", count: 64)

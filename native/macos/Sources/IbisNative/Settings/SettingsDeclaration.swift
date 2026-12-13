@@ -3355,7 +3355,11 @@ enum SettingsDeclaration {
     ]
 
     static func text(_ id: String) -> String {
-        words[id].map { PickerWords.text($0) } ?? id
+        text(id, in: PickerWords.language)
+    }
+
+    static func text(_ id: String, in language: Language) -> String {
+        words[id].map { PickerWords.text($0, in: language) } ?? id
     }
 
     private static let words: [String: PickerWord] = [
