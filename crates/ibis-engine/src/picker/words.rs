@@ -444,7 +444,7 @@ const COUNT: &str = "count";
 /// Every message whose id starts with `prefix`, named by the rest of its id
 /// in camel case, with each variable left as `{name}` for a plugin to fill in.
 fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord> {
-    crate::catalogue::parity::variables(crate::catalogue::SOURCE)
+    let mut words: BTreeMap<_, _> = crate::catalogue::parity::variables(crate::catalogue::SOURCE)
         .into_iter()
         .filter_map(|(id, variables)| {
             let rest = id.strip_prefix(prefix)?;
@@ -464,7 +464,14 @@ fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord
             };
             Some((camel(rest), word))
         })
-        .collect()
+        .collect();
+    let preview = if language.review() == ibis_core::contract::Review::Machine {
+        crate::catalogue::say(language, "language-preview", &[])
+    } else {
+        String::new()
+    };
+    words.insert("languagePreview".to_owned(), PluginWord::Text(preview));
+    words
 }
 
 /// `id` for each plural category of the language that formats it, with the
@@ -696,6 +703,19 @@ mod tests {
             panic!("cluesReady is counted");
         };
         assert_eq!(forms["other"], "{count} of \u{2068}{total}\u{2069} ready");
+    }
+
+    #[test]
+    fn plugin_preview_follows_the_registered_review_state() {
+        for language in Language::ALL {
+            let expected = match language.review() {
+                ibis_core::contract::Review::Machine => crate::catalogue::say(language, "language-preview", &[]),
+                ibis_core::contract::Review::Reviewed => String::new(),
+            };
+            for words in [obsidian_words(language), word_pane_words(language).words] {
+                assert_eq!(words["languagePreview"], PluginWord::Text(expected.clone()));
+            }
+        }
     }
 
     #[test]

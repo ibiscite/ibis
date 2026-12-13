@@ -87,7 +87,14 @@ fn every_preference_row_round_trips_through_restart_the_command_line_a_hand_edit
                     | (Platform::Windows, Platform::Windows)
                     | (Platform::Linux, Platform::Linux)
             ) {
-                assert_eq!(declared, default, "{key:?}: the row shows the default the engine uses");
+                // The offline test profile overrides the live value. The
+                // declaration still describes the normal app default.
+                if key == Preference::OnlineActions && std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|v| v == "1") {
+                    assert_eq!(declared, PreferenceValue::Switch(settings::DEFAULTS.online_actions));
+                    assert_eq!(default, PreferenceValue::Switch(false));
+                } else {
+                    assert_eq!(declared, default, "{key:?}: the row shows the default the engine uses");
+                }
             }
             let values: Vec<_> = options.into_iter().filter(|value| *value != default).collect();
             assert!(!values.is_empty(), "{key:?} offers no value besides its default");
@@ -105,9 +112,11 @@ fn every_preference_row_round_trips_through_restart_the_command_line_a_hand_edit
                     value,
                     "{key:?} as Settings shows the change"
                 );
-                if here.contains(&row.id) {
-                    assert!(shown.changed_rows.contains(&row.id), "{key:?} shows as changed");
-                }
+                assert_eq!(
+                    shown.changed_rows.contains(&row.id),
+                    here.contains(&row.id),
+                    "{key:?} shows as changed only where the row edits the preference"
+                );
                 assert_eq!(&read(&path).preferences.value(key), value, "{key:?} after a restart");
                 let owner = settings::Owner::open(path.clone());
                 assert_eq!(

@@ -41,7 +41,7 @@ function fieldRef(id) {
   if (body) return `field ${body[1]} of d`;
   const note = /^([ne])(\d+)\.(\d+)$/.exec(id);
   if (note) return `field ${note[3]} of text object of ${note[1] === "n" ? "footnote" : "endnote"} ${note[2]} of d`;
-  throw new Error(`no such field: ${id}`);
+  throw new WordActionError("actionUnknownField", { id });
 }
 
 // An empty range's content is missing value in Word; it is read as "".

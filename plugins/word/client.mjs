@@ -128,7 +128,7 @@ export async function desktop(adapter) {
       read() {
         const snapshot = adapter.read();
         name ??= snapshot.name;
-        if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
+        if (snapshot.name !== name) throw new WordActionError("actionDocumentSwitched");
         return snapshot;
       },
       placeholder(code, footnote, heading) {
@@ -165,7 +165,7 @@ function cite(values) {
     }));
   }
   if (values.item) return [{ item: { by: "id", value: values.item }, locator: page(values.page) }];
-  if (!values.key) throw new Error("name the reference with --key");
+  if (!values.key) throw new WordActionError("actionNeedKey");
   return [{
     item: { by: "key", value: values.key },
     ...(values.page ? { locator: { term: "page", value: values.page } } : {}),
@@ -390,7 +390,7 @@ export async function run(command, values, doc, ibis) {
   }
   if (command === "edit") {
     if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
-      throw new Error("name a citation from read with --field");
+      throw new WordActionError("actionNeedField");
     }
     set = { [values.field]: { citation: cite(values) } };
   } else if (command === "revise") {
@@ -407,7 +407,7 @@ export async function run(command, values, doc, ibis) {
     const answer = await ask(ibis, request(app, { ...snapshot, prefs: withDocumentOptions(prefs, values) }));
     return store(doc, snapshot, answer);
   } else if (command !== "refresh") {
-    throw new Error(`unknown command: ${command}`);
+    throw new WordActionError("actionUnknownCommand", { command });
   }
   const answer = await ask(ibis, request(app, snapshot, style, set));
   if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);

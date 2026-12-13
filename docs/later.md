@@ -1,28 +1,60 @@
 # Later: deferred work, ready to pick up
 
-These are planned, not started. Each brief stands alone. An agent can take one cold and finish it in its own PR, covering all three systems in that same PR. Read [GUIDE.md](../GUIDE.md) and [AGENTS.md](../AGENTS.md) first. The finish list in [TODO.md](../TODO.md) comes before anything here.
+The language preview is in progress. The other briefs cover planned work. An agent can take one cold and finish it in its own PR, covering all three systems in that same PR. Read [GUIDE.md](../GUIDE.md) and [AGENTS.md](../AGENTS.md) first. The finish list in [TODO.md](../TODO.md) comes before anything here.
 
 ## 1. Languages
 
-**Goal.** Interface text comes from the shared Fluent catalogue. Mac, Windows, GNOME, Word and Obsidian use the same registered languages. The CLI and MCP use the catalogue’s English.
+The plan for Ibis 1.0 includes four machine-translated previews alongside reviewed English.
+The shared [Fluent catalogue](../locales/) supplies every interface. The CLI
+and MCP still use English. New languages are paused for 1.0.
 
-**Add an interface language.** Register a tag, its own name, direction and review state in the `interface_languages!` list in [language.rs](../crates/ibis-core/src/contract/language.rs). Add `locales/<tag>.ftl` and put its `language-name-<tag>` entry in `locales/en-US.ftl` so every Settings language menu displays the name as its readers know it. Add the Fluent plural forms for the language. Run `node scripts/translations.mjs record <tag>` and `node scripts/gen.mjs`. The same registration defines the wire language, Settings choice and path to the embedded catalogue. Each shell consumes those definitions or their generated output.
-
-| Surface | How it picks up the registration |
+| Language | Glossary and review status |
 | --- | --- |
-| macOS | Generated Swift picker and Settings tables plus `SystemWords.json`. The generator puts the same system-word tags in `CFBundleLocalizations` so the app and control each bundle their `.lproj` files. macOS chooses the app language in System Settings. |
-| Windows | Generated C# contract and Settings tables. The Rust FFI negotiates the language and returns its direction. |
-| GNOME | The GTK app reads the core catalogue, Settings declaration and direction at runtime. |
-| Word | The pane server returns the chosen language’s words and direction in `words.mjs`. |
-| Obsidian | The plugin bundles a generated word table, including for mobile. The engine matches Obsidian’s host language tags to the registered languages. |
+| 简体中文 | [Simplified Chinese](../locales/glossary/zh-Hans.md) |
+| العربية | [Arabic](../locales/glossary/ar.md) |
+| Español | [Spanish](../locales/glossary/es.md) |
+| 日本語 | [Japanese](../locales/glossary/ja.md) |
 
-**Check propagation.** Run `cargo test -p ibis-engine --lib catalogue::tests` to check that all registrations have matching catalogue files, Settings choices and own names, that translations fit Fluent and its plural rules, and that arguments retain their direction. Run `node scripts/gen.mjs --check` to compare the checked-in outputs with fresh generation. That generation compiles each platform’s Settings for every language and emits the platform and plugin resources. On Mac, `node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP` additionally checks the packaged locales, App Intents metadata and strings files.
+The [registration](../crates/ibis-core/src/contract/language.rs) determines
+the tag, name, direction and review state. Each catalogue repeats the same
+own names so people can find their language. Only a fluent human reviewer
+can change a language from `Machine` to `Reviewed`.
 
-A temporary French registration exercised the same path. The Linux Settings declaration and the Word and Obsidian word providers returned the test messages. Generation put the tag and test words in the Swift and WinUI tables, the macOS bundle language list, and Obsidian’s host mapping. The probe was removed after the check. An Arabic test checks all six whole-number plural categories and both isolated UI text and plain copied text for a mixed-script title.
+| Surface | Language and preview label |
+| --- | --- |
+| Mac | macOS chooses the app language in System Settings. The Interface language row identifies a preview. |
+| Windows and GNOME | Settings shows the preview beside each language choice and in the help for the active language. |
+| Word | The pane server supplies the interface language, direction and words. Document Preferences shows the preview line. |
+| LibreOffice | Ibis builds the Writer menu and macro messages in the current Ibis language. The menu title identifies a preview. Reinstall the add-on after changing languages. |
+| Obsidian | The plugin uses Obsidian’s language and text direction. Its settings show the preview on desktop and mobile. |
 
-**Check the device layouts.** Select each interface language through macOS Language & Region or the existing Language setting on Windows and GNOME. Check the picker, Settings, Welcome and tray or menu bar. Check the Word pane and the Obsidian plugin in their host apps. At 200 percent text size, look for clipping, Arabic text mixed with Latin names and numbers, mirrored icons and key-cap order, and Chinese and Japanese line breaks. Use the existing review capture scripts and `scripts/dev.sh compare` where available.
+### Keeping the catalogues current
 
-**Remaining catalogue work.** Put shell and plugin messages into the catalogue as the English literal list in `fixtures/shell-literals.txt` shrinks. Generated tables and system metadata have their own checks. Use `node scripts/translations.mjs stale` to find translations that follow older English. Review the draft translations with fluent speakers before marking them reviewed.
+When English changes, translate new messages and run
+`node scripts/translations.mjs stale` to find old wording. Check each affected
+message against English, including variables, references, selectors, plural
+forms and platform names. Record the reviewed IDs with
+`node scripts/translations.mjs record TAG ID ...` and regenerate with
+`node scripts/gen.mjs`. The engine checks every registered machine preview for
+missing and stale IDs. The shell guard keeps [the literal list](../fixtures/shell-literals.txt)
+empty and checks App Intents defaults against the catalogue.
+
+Run `cargo test -p ibis-engine --lib catalogue::tests`, the engine parity
+tests, plugin tests, `node scripts/gen.mjs --check` and `scripts/dev.sh verify`.
+On Mac, check the packaged locales, App Intents and strings files with
+`node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP`.
+
+### Review before release
+
+- Have two independent models per language compare each translation with
+  English for meaning, variables, register, terminology and button length.
+  Record disagreements and outcomes in the glossaries. Follow up with fluent speakers.
+- On Mac, Windows and GNOME, check the picker, Settings, all seven Welcome
+  pages, menu bar or tray, a toast and a change comparison at 200% text.
+  Check the Word pane, Writer menu and Obsidian in their hosts too.
+- Check mixed Arabic and Latin names and numbers, icon direction, key order,
+  clipping and line breaks in Chinese and Japanese. Capture the review screens
+  with invented data and use `scripts/dev.sh compare` for cross-platform review.
 
 ## 2. Signing and notarization
 

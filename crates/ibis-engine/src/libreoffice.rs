@@ -48,7 +48,7 @@ const FILES: [(&str, &str); 6] = [
 ];
 
 /// The words the add-on shows, by the key its macros use.
-const WORDS: [&str; 8] = [
+const WORDS: &[&str] = &[
     "step-insert",
     "step-bibliography",
     "step-refresh",
@@ -57,13 +57,46 @@ const WORDS: [&str; 8] = [
     "no-picker",
     "failed",
     "selection",
+    "document",
+    "position",
+    "program",
+    "close",
+    "reply",
+    "format",
+    "start",
+    "open",
+    "read-only",
+    "paragraph",
+    "field-changed",
+    "no-citation",
+    "unfinished",
+    "open-first",
+    "automation",
 ];
+
+/// The desktop runner uses the same keys as the live add-on, in CLI English.
+pub fn writer_errors() -> std::collections::BTreeMap<String, String> {
+    WORDS
+        .iter()
+        .map(|&key| {
+            let id = format!("libreoffice-addon-{key}");
+            let text =
+                crate::catalogue::text_in(ibis_core::contract::Language::English, &id, None, &[("kind", "{kind}")]);
+            (key.to_owned(), text.unwrap_or(id))
+        })
+        .collect()
+}
 
 /// The add-on this Ibis carries, as a LibreOffice extension file, in the
 /// person's Ibis language: its menu and messages come from the catalogue.
 pub fn extension() -> Vec<u8> {
     let language = crate::catalogue::language();
-    let say = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[]);
+    let title = if language.review() == ibis_core::contract::Review::Machine {
+        crate::catalogue::say(language, "language-preview-name", &[("name", "Ibis")])
+    } else {
+        "Ibis".to_owned()
+    };
+    let say = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
     // XML text: the menu file keeps its markup.
     let xml = |text: String| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let words: serde_json::Map<String, serde_json::Value> =
@@ -80,6 +113,7 @@ pub fn extension() -> Vec<u8> {
         .map(|(name, text)| {
             let text = text
                 .replace("@VERSION@", version())
+                .replace("@TITLE@", &xml(title.clone()))
                 .replace("@ADD_CITATION@", &xml(say("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
                 .replace("@REFRESH@", &xml(say("refresh")));
@@ -318,9 +352,29 @@ mod tests {
         assert!(!menu.contains('@'), "{menu}");
         assert!(menu.contains(&crate::catalogue::say(None, "libreoffice-addon-add-citation", &[])));
         let words = read(&mut archive, "python/pythonpath/ibis_words.py");
-        for key in WORDS {
-            let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[]);
+        for &key in WORDS {
+            let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
             assert!(!said.starts_with("libreoffice-addon-") && words.contains(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn writer_menu_and_error_words_follow_the_interface_language() {
+        use ibis_core::contract::{Language, Review};
+        for language in Language::ALL {
+            let _speaking = crate::catalogue::speak(language);
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(extension())).unwrap();
+            let mut read = |name| {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+                text
+            };
+            let menu = read("Addons.xcu");
+            let title = crate::catalogue::say(language, "language-preview-name", &[("name", "Ibis")]);
+            assert_eq!(menu.contains(&title), language.review() == Review::Machine);
+            let words = read("python/pythonpath/ibis_words.py");
+            let problem = crate::catalogue::say(language, "libreoffice-addon-paragraph", &[]);
+            assert!(words.contains(&problem));
         }
     }
 

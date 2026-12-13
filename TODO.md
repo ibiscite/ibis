@@ -22,6 +22,7 @@ first three sections on every system. Build new parts the
 | Word add-in | 75% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 75% | Missing citation with fix buttons (#2924, #2951); a pasted reference becomes its one work; Word handoff Keep/Restore and foreign-field flag (#2940); shared .bib cleanup is `bib check`/`fix`. Device checks left |
 | Settings | 96% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
+| [Interface languages](docs/later.md#1-languages) | 4/4 catalogues | Machine-translated previews in Simplified Chinese, Arabic, Spanish and Japanese. Two independent model reviews per language and device layout checks remain. |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
 | **Overall** | **76%** | |
@@ -45,7 +46,7 @@ After the Nightly, the rest of the layers plan, each a small PR on all three sys
 
 The maintainer has brought forward the headless PDF preview engine. The reader UI still waits for the Nightly finish list.
 
-Deferred work (languages, signing, website, Google Docs, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
+Deferred work (signing, website, Google Docs, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
 
 ## Pending at the wrap-up (2026-12-11)
 

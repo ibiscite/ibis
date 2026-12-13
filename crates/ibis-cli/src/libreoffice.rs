@@ -210,7 +210,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         self.input.read_line(&mut line).map_err(|_| Problem::Word(None))?;
         let mut reply: Value = serde_json::from_str(&line).map_err(|_| Problem::Word(None))?;
         match reply.get("error").and_then(Value::as_str) {
-            Some("selection") => Err(Problem::Refused("selection".into())),
+            Some(key @ ("selection" | "paragraph" | "field-changed")) => Err(Problem::Refused(key.into())),
             Some(_) => Err(Problem::Word(None)),
             None => Ok(reply["result"].take()),
         }
@@ -286,14 +286,16 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 /// What the add-on shows when an edit stops, in Writer's terms.
 fn sentence(problem: &Problem) -> String {
     match problem {
-        Problem::Refused(reason) if reason == "selection" => "selection".to_owned(),
-        Problem::Refused(reason) if reason == "no-citation" => {
-            "The citation from the Ibis picker didn't arrive in time. Choose it again.".to_owned()
+        Problem::Refused(reason)
+            if matches!(
+                reason.as_str(),
+                "selection" | "paragraph" | "field-changed" | "no-citation"
+            ) =>
+        {
+            reason.clone()
         }
-        Problem::Word(_) | Problem::ChangeUnconfirmed => {
-            "LibreOffice didn't finish the change. Check the document, then try again.".to_owned()
-        }
-        Problem::NoDocument => "Open a Writer document first.".to_owned(),
+        Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
+        Problem::NoDocument => "open-first".to_owned(),
         problem => problem.sentence(),
     }
 }
