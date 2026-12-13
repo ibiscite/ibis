@@ -111,10 +111,13 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // The person types on at the end of the text, where the citation goes.
   script("probe.oxt", "end");
   // The picker leaves the citation it chose, then LibreOffice runs `insert`.
-  await writeFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), JSON.stringify({
-    ibis, sent: Math.floor(Date.now() / 1000),
+  // In Ibis's own settings folder, readable by this person only.
+  const request = join(settings, "libreoffice", "request.json");
+  await mkdir(join(settings, "libreoffice"), { mode: 0o700 });
+  await writeFile(request, JSON.stringify({
+    sent: Math.floor(Date.now() / 1000),
     citation: { style: "apa", references: [{ item: found("Lanterns"), locator: { term: "page", value: "7" } }] },
-  }));
+  }), { mode: 0o600 });
   script("ibis.oxt", "insert");
   const cited = await until(async () => {
     const now = await look();
@@ -124,9 +127,10 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.equal(cited.marks[0].text, "(Vale, 2024, p. 7)");
   assert.ok(cited.prefs > 0, "the document's style was saved");
   assert.equal(cited.text.trim(), "Lanterns on blue shelves. (Vale, 2024, p. 7)");
-  // The citation is taken once; the add-on's menu still finds this ibis.
-  const left = JSON.parse(await readFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), "utf8"));
-  assert.deepEqual(left, { ibis, sent: left.sent });
+  // The citation is taken once. With none waiting, as after the picker took one
+  // back to paste it, `insert` says nothing: a message would block the next step.
+  assert.equal(existsSync(request), false);
+  script("ibis.oxt", "insert");
   // Edit › Undo names the step as the Ibis menu does.
   assert.equal(cited.steps[0], "Add Citation");
 
@@ -142,9 +146,9 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.deepEqual(listed.indents, [[1270, -1270]]);
   assert.equal(listed.steps[0], "Add Bibliography");
   // A second citation updates the bibliography in the same step.
-  const send = (query) => writeFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), JSON.stringify({
-    ibis, sent: Math.floor(Date.now() / 1000), citation: { style: "apa", references: [{ item: found(query) }] },
-  }));
+  const send = (query) => writeFile(request, JSON.stringify({
+    sent: Math.floor(Date.now() / 1000), citation: { style: "apa", references: [{ item: found(query) }] },
+  }), { mode: 0o600 });
   script("probe.oxt", "end");
   await send("Clouds");
   script("ibis.oxt", "insert");

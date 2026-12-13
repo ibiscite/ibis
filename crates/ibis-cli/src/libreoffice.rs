@@ -287,9 +287,8 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 fn sentence(problem: &Problem) -> String {
     match problem {
         Problem::Refused(reason) if reason == "selection" => "selection".to_owned(),
-        Problem::Refused(reason) if reason == "no-citation" => {
-            "The citation from the Ibis picker didn't arrive in time. Choose it again.".to_owned()
-        }
+        // The picker took it back and pasted it: the add-on says nothing.
+        Problem::Refused(reason) if reason == "no-citation" => "no-citation".to_owned(),
         Problem::Word(_) | Problem::ChangeUnconfirmed => {
             "LibreOffice didn't finish the change. Check the document, then try again.".to_owned()
         }

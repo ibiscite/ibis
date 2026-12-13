@@ -44,6 +44,51 @@ pub fn settings_file() -> Option<PathBuf> {
     config_dir().map(|config| config.join(PROFILE).join("settings.json"))
 }
 
+/// Makes `folder` if it is missing and closes it to everyone else, then fails
+/// unless only this person can put files in it: on Unix a real folder (not a
+/// link) that they own, open to nobody else. Elsewhere the per-person folders
+/// Ibis uses are already private.
+pub fn private_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)?;
+    let metadata = fs::symlink_metadata(folder)?;
+    if !metadata.is_dir() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if metadata.uid() != nix::unistd::geteuid().as_raw() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        // A shared umask can leave a new folder open to a group; it is ours to close.
+        if metadata.mode() & 0o077 != 0 {
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    Ok(())
+}
+
+/// Fails unless `file` is a regular file only this person can read and write.
+pub fn private_file(file: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(file)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != nix::unistd::geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    if metadata.is_file() {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+}
+
 /// Fails unless `path` is a regular file.
 pub fn require_regular(path: &Path) -> io::Result<()> {
     if !fs::metadata(path)?.is_file() {

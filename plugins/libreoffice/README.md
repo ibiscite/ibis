@@ -10,13 +10,19 @@ settings. `ibis libreoffice status` says whether it is installed and current.
 In Writer:
 
 - Pick a citation in the Ibis picker and press Enter. Ibis leaves the citation in a
-  private request file and asks the running LibreOffice to run the add-on's
-  `insert` macro, which puts a live citation at the cursor.
+  `libreoffice` folder inside its settings folder, which only you can open, and asks
+  the running LibreOffice to run the add-on's `insert` macro. That macro claims the
+  citation and puts it at the cursor as a live citation. If Writer has not claimed it
+  within 0.9 seconds, Ibis takes it back and pastes it as text instead, so it never
+  goes in twice. If a claimed citation can't go in, Writer says so; the citation is
+  on the clipboard too.
 - **Ibis › Add Citation…** opens the picker.
 - **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
 - **Ibis › Refresh Citations** updates every citation and the bibliography.
 
-Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
+Each command is one Undo step, named as the menu names it. The macros run only the
+`ibis` that built the add-on (or, if it moved, the one in Ibis's standard install
+place), never a program a file or the search path names. They run the hidden `ibis libreoffice edit`
 command and answer its read and write requests on Writer's open document, the same
 steps the Word integration uses. Citations are stored as Zotero stores them, so
 Zotero's own toolbar can keep working on the same document.

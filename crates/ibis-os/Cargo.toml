@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32.0", default-features = false, features = ["fs"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "user"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Place a new file whole without replacing a name that appears meanwhile.
