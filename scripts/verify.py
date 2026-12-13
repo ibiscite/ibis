@@ -12,6 +12,7 @@ is listed at the end, so "done" means proven or named as still open.
 import json
 import os
 import platform
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -21,11 +22,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def changed(base):
     """Paths changed since BASE, committed or not."""
-    run = lambda *args: subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False).stdout.split()
-    merge = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    paths = set(run("git", "diff", "--name-only", merge or base))
-    paths |= set(run("git", "diff", "--name-only", "--cached"))
-    paths |= set(run("git", "ls-files", "--others", "--exclude-standard"))
+    def git(*args):
+        return os.fsdecode(subprocess.run(
+            ["git", *args], cwd=ROOT, capture_output=True, check=True
+        ).stdout)
+
+    merge = git("merge-base", "--", base, "HEAD").strip()
+    paths = set(git("diff", "--name-only", "--no-renames", "-z", merge, "--").split("\0"))
+    paths.update(git("diff", "--name-only", "--no-renames", "-z", "--cached", "--").split("\0"))
+    paths.update(git("ls-files", "-z", "--others", "--exclude-standard").split("\0"))
+    paths.discard("")
     return sorted(paths)
 
 
@@ -69,7 +75,10 @@ def plan(paths, system):
             steps.append(("format", ["rustfmt", "--edition", "2024", "--check", *files]))
         steps.append(("lint", ["cargo", "clippy", "--locked", "--all-targets", *packages, "--", "-D", "warnings"]))
         steps.append(("Rust tests", ["cargo", "nextest", "run", "--locked", "--no-fail-fast", *packages]))
-    if under("locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/", "scripts/gen"):
+    generator_inputs = ("crates/ibis-engine/src/method.rs", "crates/ibis-engine/src/picker/layout.rs")
+    if any(path in paths for path in generator_inputs) or under(
+        "locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/", "scripts/gen"
+    ):
         steps.append(("generated files", ["node", "scripts/gen.mjs", "--check"]))
     ibis = ROOT / "target/debug" / ("ibis.exe" if system == "windows" else "ibis")
     for folder, test in (("plugins/word/", "office.test.mjs"), ("plugins/obsidian/", "main.test.mjs"),
@@ -104,7 +113,15 @@ def main(argv):
     system = {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux")
     if os.environ.get("MSYSTEM"):
         system = "windows"
-    paths = changed(base)
+    try:
+        paths = changed(base)
+    except subprocess.CalledProcessError as error:
+        detail = os.fsdecode(error.stderr).strip() or f"exit status {error.returncode}"
+        print(f"Cannot detect changes since {base!r}: {shlex.join(error.cmd)} failed: {detail}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"Cannot detect changes since {base!r}: {error}", file=sys.stderr)
+        return 1
     if not paths:
         print("Nothing changed since", base)
         return 0

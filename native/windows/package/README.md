@@ -14,7 +14,8 @@ prints the zip’s SHA-256.
 From the repository root in PowerShell, with the generated files under `target/notices`:
 
 ```powershell
-$env:IBIS_VERSION = "0.3.14-nightly.20261207000000+$(git rev-parse --short=7 HEAD)"
+$env:IBIS_BUILD_COMMIT = git rev-parse HEAD
+$env:IBIS_VERSION = "0.3.14-nightly.20261207000000+$($env:IBIS_BUILD_COMMIT.Substring(0, 7))"
 cargo build --locked -p ibis -p ibis-native-ffi --release --target x86_64-pc-windows-msvc
 python native/windows/package/package.py build target/x86_64-pc-windows-msvc/release/ibis.exe target/notices target/Ibis-Windows-x64.zip
 $destination = Join-Path target ([guid]::NewGuid().ToString())

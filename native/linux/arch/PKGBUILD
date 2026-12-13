@@ -38,6 +38,8 @@ build() {
   cd ibis
   # pacman updates this copy, so Ibis never offers its own download.
   export IBIS_PACKAGER=pacman CARGO_TARGET_DIR=target
+  IBIS_BUILD_COMMIT=$(git rev-parse HEAD)
+  export IBIS_BUILD_COMMIT
   cargo build --frozen --release -p ibis
   cargo build --frozen --release --manifest-path native/linux/Cargo.toml
 }
