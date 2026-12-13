@@ -85,6 +85,8 @@ impl Online {
             (text.clone(), command)
         };
         Some(PickerNotice {
+            id: 0,
+            remaining_ms: None,
             text,
             kind: PickerNoticeKind::OnlineResult,
             placement: if command.is_some() || self.result.as_ref().is_some_and(|(_, copy)| !copy) {

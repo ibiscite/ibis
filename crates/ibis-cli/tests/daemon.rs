@@ -2256,6 +2256,18 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
+    for (name, method) in [
+        ("settings-watch", "settings/watch"),
+        ("library-watch", "library/watch"),
+        ("system-ai-additions-watch", "system/ai-additions-watch"),
+    ] {
+        let frames = shell_turn(engine, method, json!({"after":0}));
+        let result = &reply(&frames)["result"];
+        assert!(result["generation"].as_u64().is_some_and(|generation| generation > 0));
+        assert!(result["snapshot"].is_object());
+        transcripts.push((name, frames));
+    }
+
     let complete = json!({"action":"complete"});
     transcripts.push((
         "picker-practice.refused",

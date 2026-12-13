@@ -142,6 +142,12 @@ pub struct AiAdditionState {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AiAdditionsWatchResult {
+    pub generation: u64,
+    pub snapshot: Option<AiAdditionState>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct AiAddition {
     pub id: String,
     pub title: String,

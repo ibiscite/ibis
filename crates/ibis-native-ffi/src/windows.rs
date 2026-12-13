@@ -131,6 +131,9 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         })
         .unwrap_or_else(|| describe_capture(generation, None, None));
     let mut described = described;
+    if let Some(ibis_native::site::CapturedWindow::Windows(window)) = TARGET.captured_window() {
+        described["window"] = window.into();
+    }
     // One short line selected in the app in front seeds the search; it is not kept.
     if let Some(selected) = selected {
         described["selection"] = selected.into();

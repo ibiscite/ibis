@@ -772,6 +772,8 @@ rows! {
         Open "library/open": PickerOpenRequest => PickerOpenResult { turn: Read, deadline: Startup }
         /// Wait on a separate connection for an editor to open or leave the picker.
         EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read, deadline: Watch }
+        /// Wait for the setup library list to change.
+        LibraryWatch "library/watch": WatchRequest => LibraryWatchResult { turn: Read, deadline: Watch }
         /// Open the practice, apart from any library.
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { turn: Read, deadline: Read }
         /// The practice's typing, moves and completion.
@@ -804,6 +806,8 @@ rows! {
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read, deadline: Read }
+        /// Wait for new settings.
+        SettingsWatch "settings/watch": WatchRequest => SettingsWatchResult { turn: Read, deadline: Watch }
         /// Change one setting or the library.
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change, deadline: Change }
         /// Observe local AI app connections and prepare manual setup.
@@ -812,6 +816,8 @@ rows! {
         SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { turn: Change, deadline: Change }
         /// References, formatted citations and metadata for desktop system actions.
         SystemAction "system/action": SystemActionRequest => SystemActionResult { turn: Read, deadline: Read }
+        /// Wait for the first page of AI additions to change.
+        AiAdditionsWatch "system/ai-additions-watch": WatchRequest => AiAdditionsWatchResult { turn: Read, deadline: Watch }
         /// Apply a reference action the person chose in the desktop shell.
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.

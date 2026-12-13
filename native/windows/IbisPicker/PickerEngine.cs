@@ -145,6 +145,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
         CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
 
+    public Task<SettingsWatchResult> WatchSettingsAsync(ulong after, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsWatch, new WatchRequest(after), cancellation);
+
+    public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
+
+    public Task<AiAdditionsWatchResult> WatchAiAdditionsAsync(ulong after, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SystemAiAdditionsWatch, new WatchRequest(after), cancellation);
+
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
 

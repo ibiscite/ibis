@@ -7,6 +7,7 @@ use super::*;
 use crate::picker::RowDetails;
 use ibis_sources::zotero_local::{Highlight, LocalZotero};
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 pub(super) struct SuggestionRead {
     received: mpsc::Receiver<Option<SuggestionCard>>,

@@ -149,8 +149,17 @@ essential lives only in a tooltip.
   dialog announces itself through focus.
 - **Keys go to the text field first.** While an input method is composing
   (Japanese, Chinese), Up, Down, Return and Escape belong to it; picker commands
-  run only on keys the field left unhandled. Escape closes an open menu before
-  the picker.
+  run only on keys the field left unhandled. Once native controls pass Escape
+  through, the picker tries closing a popover, closing citation details,
+  closing Peek, leaving Commands, clearing search, clearing the draft, and
+  hiding the picker, in that order. A held Escape takes one step.
+- **Click-away keeps the draft.** The picker stays visible while pinned,
+  reviewing an addition, reading the screen, using a chooser, or while one of
+  its companion windows owns focus. The shell checks focus on its own system.
+  The engine holds the pin through a warm hide and successful delivery, and
+  resets the temporary Larger Picker size when the picker hides. After a
+  successful delivery, a pinned picker reappears without taking focus or
+  changing the captured destination.
 
 #### By system
 

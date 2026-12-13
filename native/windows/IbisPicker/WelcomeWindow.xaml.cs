@@ -85,6 +85,9 @@ public sealed partial class WelcomeWindow : Window
         Show(0);
     }
 
+    internal event Action? DiscoveryPageChanged;
+    internal bool ShowsLibrarySetup => steps[index] is OnboardingStepId.Hello or OnboardingStepId.Library;
+
     /// <summary>On the practice pages the opening shortcut opens the practice picker.</summary>
     internal bool WaitingForShortcut => steps[index] is OnboardingStepId.Practice or OnboardingStepId.Moves;
 
@@ -471,6 +474,7 @@ public sealed partial class WelcomeWindow : Window
         StepRows.Content = pages[step.Id].Rows;
         Update();
         FitPage();
+        DiscoveryPageChanged?.Invoke();
     }
 
     /// <summary>The parts, the footer and the first citation's ticks, from where the person is.</summary>

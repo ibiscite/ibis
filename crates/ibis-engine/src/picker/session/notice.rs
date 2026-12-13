@@ -1,11 +1,161 @@
 use super::PickerStatus;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
-    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeKind,
-    PickerNoticePlacement, PickerProblemKind,
+    DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
+    PickerNoticeKind, PickerNoticePlacement, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::{Duration, Instant};
+
+const REMOVAL_LIFETIME: Duration = Duration::from_secs(6);
+const RECEIPT_LIFETIME: Duration = Duration::from_secs(3);
+const REMARK_LIFETIME: Duration = Duration::from_secs(8);
+
+struct Timed {
+    notice: PickerNotice,
+    until: Instant,
+    paused: Option<Duration>,
+}
+
+impl Timed {
+    fn show(&self, now: Instant) -> Option<PickerNotice> {
+        let mut notice = self.notice.clone();
+        if self.paused.is_none() {
+            let left = self.until.checked_duration_since(now)?;
+            if left.is_zero() {
+                return None;
+            }
+            notice.remaining_ms = Some(left.as_millis().max(1) as u32);
+        }
+        Some(notice)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Notices {
+    next: u64,
+    standing: VecDeque<PickerNotice>,
+    removal: Option<Timed>,
+    receipt: Option<Timed>,
+    remark: Option<Timed>,
+    resumed: Option<Timed>,
+    current: Option<u64>,
+}
+
+impl Notices {
+    fn id(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    fn timed(&mut self, mut notice: PickerNotice, now: Instant, for_time: Duration) -> Timed {
+        notice.id = self.id();
+        Timed {
+            notice,
+            until: now + for_time,
+            paused: None,
+        }
+    }
+
+    pub fn opening(&mut self) {
+        self.standing.clear();
+        self.clear_draft();
+        self.remark = None;
+        self.current = None;
+    }
+
+    pub fn clear_draft(&mut self) {
+        self.removal = None;
+        self.resumed = None;
+    }
+
+    pub fn clear_removal(&mut self) {
+        self.removal = None;
+    }
+
+    pub fn typed(&mut self) {
+        self.remark = None;
+        self.resumed = None;
+    }
+
+    pub fn set_removal(&mut self, text: String, now: Instant) {
+        self.removal = Some(self.timed(removal(text), now, REMOVAL_LIFETIME));
+    }
+
+    pub fn set_receipt(&mut self, receipt: &DeliveryReceipt, now: Instant) {
+        self.receipt = Some(self.timed(copy_notice(receipt.text.clone(), receipt.fix), now, RECEIPT_LIFETIME));
+    }
+
+    pub fn set_remark(&mut self, text: String, now: Instant) {
+        self.remark = Some(self.timed(remark(text), now, REMARK_LIFETIME));
+    }
+
+    pub fn set_resumed(&mut self, text: String, now: Instant) {
+        self.resumed = Some(self.timed(resumed(text), now, REMARK_LIFETIME));
+    }
+
+    pub fn removal(&self, now: Instant) -> Option<PickerNotice> {
+        self.removal.as_ref()?.show(now)
+    }
+
+    pub fn receipt(&self, now: Instant) -> Option<PickerNotice> {
+        self.receipt.as_ref()?.show(now)
+    }
+
+    pub fn remark(&self, now: Instant) -> Option<PickerNotice> {
+        self.remark.as_ref()?.show(now)
+    }
+
+    pub fn resumed(&self, now: Instant) -> Option<PickerNotice> {
+        self.resumed.as_ref()?.show(now)
+    }
+
+    pub fn interact(&mut self, id: u64, paused: bool, now: Instant) {
+        if let Some(removal) = &mut self.removal
+            && removal.notice.id == id
+            && self.current == Some(id)
+        {
+            if paused && removal.paused.is_none() {
+                removal.paused = removal.until.checked_duration_since(now).filter(|time| !time.is_zero());
+            } else if !paused && let Some(left) = removal.paused.take() {
+                removal.until = now + left;
+            }
+        }
+    }
+
+    pub fn shown(&mut self, notice: Option<&mut PickerNotice>, now: Instant) {
+        let id = notice.map(|notice| {
+            if notice.id == 0 {
+                let matching = self
+                    .standing
+                    .iter()
+                    .find(|old| {
+                        old.kind == notice.kind
+                            && old.text == notice.text
+                            && old.prompt == notice.prompt
+                            && old.assistant_output.as_ref().map(|output| &output.id)
+                                == notice.assistant_output.as_ref().map(|output| &output.id)
+                    })
+                    .map(|old| old.id);
+                notice.id = matching.unwrap_or_else(|| self.id());
+                if matching.is_none() {
+                    self.standing.push_back(notice.clone());
+                    if self.standing.len() > 24 {
+                        self.standing.pop_front();
+                    }
+                }
+            }
+            notice.id
+        });
+        if let Some(previous) = self.current
+            && Some(previous) != id
+        {
+            self.interact(previous, false, now);
+        }
+        self.current = id;
+    }
+}
 
 impl NoticeOpening {
     pub fn can_teach(&self, memory: &NoticeMemory) -> bool {
@@ -84,6 +234,9 @@ pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
 }
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
+    if notice.assistant_output.is_some() {
+        return;
+    }
     let id = match notice.action {
         // A failed refresh reads again from the same button: it offers to try again.
         Some(PickerNoticeAction::Fix) => notice.status.as_ref().and_then(|status| {
@@ -135,6 +288,8 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
 
 pub(super) fn problem(status: PickerStatus) -> PickerNotice {
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         text: status.text.clone(),
         kind: PickerNoticeKind::Problem,
         action: status.fix.is_some().then_some(PickerNoticeAction::Fix),
@@ -151,6 +306,8 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
 
 pub(super) fn removal(text: String) -> PickerNotice {
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         text,
         kind: PickerNoticeKind::Removal,
         // A button the shell keeps in view however long the reference's name is.
@@ -169,6 +326,8 @@ pub(super) fn removal(text: String) -> PickerNotice {
 pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
     let tip = is_tip(prompt);
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         text,
         kind: if tip {
             PickerNoticeKind::Tip
@@ -198,6 +357,8 @@ pub(super) fn card(text: String, prompt: NoticePrompt, command: Option<PickerAct
 
 pub(super) fn remark(text: String) -> PickerNotice {
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         kind: PickerNoticeKind::Remark,
         text,
         action: None,
@@ -214,6 +375,8 @@ pub(super) fn remark(text: String) -> PickerNotice {
 
 pub(super) fn resumed(text: String) -> PickerNotice {
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         text,
         kind: PickerNoticeKind::ResumedDraft,
         action: None,
@@ -239,6 +402,8 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
         occurrence: None,
     });
     PickerNotice {
+        id: 0,
+        remaining_ms: None,
         text,
         kind: PickerNoticeKind::Copy,
         action: fix.map(|_| PickerNoticeAction::Fix),
@@ -288,6 +453,7 @@ fn is_zero(count: &u8) -> bool {
 pub(super) struct NoticeOpening {
     can_offer: bool,
     selected_offer: Option<NoticePrompt>,
+    offer_shown: bool,
     selected_tip: Option<NoticePrompt>,
     tip_shown: bool,
 }
@@ -298,8 +464,22 @@ pub(super) struct NoticeCandidates<T> {
     pub copy: Option<T>,
     pub resumed: Option<T>,
     pub remark: Option<T>,
+    pub assistant: Option<T>,
     pub offers: Vec<(NoticePrompt, T)>,
     pub tip: Option<(NoticePrompt, T)>,
+}
+
+/// The notice line's precedence, including conditions that own the picker
+/// before the normal opening's offers and receipts can be shown.
+pub(super) struct NoticeProjection<'a> {
+    pub loading: Option<PickerNotice>,
+    pub library_ready: bool,
+    pub reload: Option<PickerNotice>,
+    pub screen_problem: Option<PickerNotice>,
+    pub online: Option<PickerNotice>,
+    pub ordinary: NoticeCandidates<PickerNotice>,
+    pub warnings: Option<PickerNotice>,
+    pub query: &'a str,
 }
 
 impl<T> Default for NoticeCandidates<T> {
@@ -309,6 +489,7 @@ impl<T> Default for NoticeCandidates<T> {
             copy: None,
             resumed: None,
             remark: None,
+            assistant: None,
             offers: Vec::new(),
             tip: None,
         }
@@ -316,6 +497,21 @@ impl<T> Default for NoticeCandidates<T> {
 }
 
 impl NoticeOpening {
+    pub fn project(&mut self, projection: NoticeProjection<'_>, memory: &NoticeMemory) -> Option<PickerNotice> {
+        if let Some(loading) = projection.loading {
+            return Some(loading);
+        }
+        if !projection.library_ready {
+            return projection.online;
+        }
+        projection
+            .reload
+            .or(projection.screen_problem)
+            .or(projection.online)
+            .or_else(|| self.choose(projection.ordinary, projection.query, memory))
+            .or(projection.warnings)
+    }
+
     pub fn begin(memory: &mut NoticeMemory) -> Self {
         Self {
             can_offer: !std::mem::take(&mut memory.previous_opening_offered),
@@ -327,13 +523,15 @@ impl NoticeOpening {
         if is_tip(prompt) {
             self.selected_tip == Some(prompt) && !self.tip_shown
         } else {
-            self.selected_offer == Some(prompt)
+            self.selected_offer == Some(prompt) && !self.offer_shown
         }
     }
 
     pub fn shown(&mut self, prompt: NoticePrompt) {
         if is_tip(prompt) {
             self.tip_shown = true;
+        } else {
+            self.offer_shown = true;
         }
     }
 
@@ -341,7 +539,13 @@ impl NoticeOpening {
         // A resumed draft outranks a small surprise: the person needs to know
         // their citation is still there.
         let remark = candidates.remark.filter(|_| candidates.resumed.is_none());
-        if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed).or(remark) {
+        if let Some(notice) = candidates
+            .problem
+            .or(candidates.copy)
+            .or(candidates.resumed)
+            .or(remark)
+            .or(candidates.assistant)
+        {
             return Some(notice);
         }
         // A tip about what is on screen (a page, an identifier to add, Actions) comes
@@ -483,6 +687,42 @@ mod tests {
     use NoticePrompt::*;
 
     #[test]
+    fn removal_has_six_seconds_of_unpaused_time_and_one_identity() {
+        let mut notices = Notices::default();
+        let started = Instant::now();
+        notices.set_removal("Removed Invented bridges".into(), started);
+        let mut notice = notices.removal(started).unwrap();
+        let id = notice.id;
+        assert_eq!(notice.remaining_ms, Some(6_000));
+        notices.shown(Some(&mut notice), started);
+        notices.interact(id, true, started + Duration::from_secs(2));
+        let later = started + Duration::from_secs(60);
+        let paused = notices.removal(later).unwrap();
+        assert_eq!(paused.id, id);
+        assert_eq!(paused.remaining_ms, None);
+        // A delayed hover from a discarded notice cannot resume this one.
+        notices.interact(id + 1, false, later);
+        assert_eq!(notices.removal(later).unwrap().remaining_ms, None);
+        notices.interact(id, false, later);
+        assert_eq!(notices.removal(later).unwrap().remaining_ms, Some(4_000));
+        assert!(notices.removal(later + Duration::from_secs(4)).is_none());
+    }
+
+    #[test]
+    fn standing_notice_identity_survives_an_overlapping_notice() {
+        let mut notices = Notices::default();
+        let now = Instant::now();
+        let mut first = prompt("Open at login?".into(), OpenAtLogin);
+        notices.shown(Some(&mut first), now);
+        let mut intervening = remark("Reloaded".into());
+        notices.shown(Some(&mut intervening), now);
+        let mut again = prompt("Open at login?".into(), OpenAtLogin);
+        notices.shown(Some(&mut again), now);
+        assert_ne!(first.id, intervening.id);
+        assert_eq!(first.id, again.id);
+    }
+
+    #[test]
     fn ranks_delivery_draft_offer_and_tip() {
         let mut memory = NoticeMemory::default();
         let mut opening = NoticeOpening::begin(&mut memory);
@@ -491,6 +731,7 @@ mod tests {
             copy,
             resumed,
             remark: None,
+            assistant: None,
             offers: vec![(OpenAtLogin, "open at login")],
             tip: Some((ShorthandTip, "try a locator")),
         };

@@ -2,6 +2,7 @@
 
 use super::*;
 use std::hint::black_box;
+use std::time::Duration;
 
 // Candidate index for measuring shared membership across renders. Keep the
 // snapshot and its derived data together so the index cannot outlive its input.

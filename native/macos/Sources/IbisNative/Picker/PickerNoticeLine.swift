@@ -7,6 +7,7 @@ struct PickerNoticeLine: View {
     let notice: PickerNotice
     @ObservedObject var store: PickerStore
     let focus: FocusState<PickerControl?>.Binding
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: scale.spacing) {
@@ -30,12 +31,21 @@ struct PickerNoticeLine: View {
         .anchor(.status)
         .onChange(of: notice.opening, initial: true) { _, _ in store.noticeShown(notice) }
         .onChange(of: notice.prompt) { _, _ in store.noticeShown(notice) }
-        .task(id: notice.text) {
-            if notice.kind == .remark || notice.kind == .resumedDraft {
-                try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled { store.updateNoticeContext() }
-            }
+        .onHover { hovering = $0 }
+        .onChange(of: interactingNotice, initial: true) { old, new in
+            if let new, old != new { store.interactWithNotice(new, paused: true) }
+            if let old, old != new { store.interactWithNotice(old, paused: false) }
         }
+        .onDisappear {
+            if let id = interactingNotice { store.interactWithNotice(id, paused: false) }
+        }
+    }
+
+    private var interactingNotice: UInt64? {
+        guard notice.kind == .removal else { return nil }
+        if hovering { return notice.id }
+        if case .notice? = focus.wrappedValue { return notice.id }
+        return nil
     }
 
     private var message: AttributedString {

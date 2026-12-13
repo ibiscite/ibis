@@ -18,11 +18,11 @@ public sealed partial class PickerWindow
 
             if (picker.AppWindow.Presenter is not OverlappedPresenter presenter)
                 throw new InvalidOperationException("The picker requires an overlapped presenter.");
-            picker.Run(PickerActionId.KeepOpen);
-            if (!picker.keepOpen || !presenter.IsAlwaysOnTop)
+            picker.ApplyPin(true);
+            if (!presenter.IsAlwaysOnTop)
                 throw new InvalidOperationException("Keep Open did not pin the picker.");
-            picker.Run(PickerActionId.KeepOpen);
-            if (picker.keepOpen || presenter.IsAlwaysOnTop)
+            picker.ApplyPin(false);
+            if (presenter.IsAlwaysOnTop)
                 throw new InvalidOperationException("Keep Open did not unpin the picker.");
         }
         finally

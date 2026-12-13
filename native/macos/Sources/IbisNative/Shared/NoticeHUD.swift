@@ -9,6 +9,11 @@ final class NoticeHUD {
     enum Kind { case info, confirmation, copy }
 
     static let shared = NoticeHUD()
+
+    static func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
     private var receipt = 0
@@ -59,8 +64,7 @@ final class NoticeHUD {
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        Self.announce(text)
         hide?.cancel()
         receipt &+= 1
         let shown = receipt

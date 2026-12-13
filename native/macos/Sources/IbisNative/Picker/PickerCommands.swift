@@ -95,7 +95,7 @@ extension PickerStore {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
             else { return beginLookup(.lookupText(text: query)) }
         case .citedSinceOpening: panel?.openCited?()
-        case .keepOpen: keepOpen.toggle()
+        case .keepOpen: toggleKeepOpen()
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
         case .verifyCitations: panel?.checkClipboardCitations?()
@@ -119,7 +119,7 @@ extension PickerStore {
         case .sortYear: send(.sort(sort: .year))
         case .sortDateAdded: send(.sort(sort: .dateAdded))
         case .keyboardHelp: keyboardHelpOpen.toggle()
-        case .largerPicker: panel?.toggleLargerPicker()
+        case .largerPicker: send(.toggleLargerPicker)
         case .practice: startPractice()
         case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup:

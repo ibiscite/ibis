@@ -540,6 +540,7 @@ pub(super) fn run() -> io::Result<()> {
     if let Some(editors) = host.editors.get() {
         editors.wake();
     }
+    host.wake_picker_watches();
     drop(
         clients
             .closed

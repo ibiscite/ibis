@@ -178,12 +178,14 @@ final class PickerAnnouncementTests: XCTestCase {
                     palette: nil, query: query, readsAs: nil, resumed: nil, revision: revision,
                     screen: PickerScreen(actions: [], addition: nil, chosenLabel: nil, copyShortTitle: "",
                         deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
-                        empty: nil, emptySearchHint: nil, enterAction: nil, expanded: true, filters: [],
+                        empty: nil, emptySearchHint: nil, enterAction: nil, escapeSteps: [], expanded: true, filters: [],
                         formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
+                        hasDraft: entries.contains(where: \.added), keepOpen: false,
                         keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(heading: false, kind: .best, rows: [lantern, bridge], title: nil)],
-                        showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: [], typedAdd: nil), status: [],
+                        showActionRow: true, shownPreview: nil, size: .standard, sort: .relevance, sortOptions: [],
+                        stayRules: [], tokens: [], typedAdd: nil), status: [],
                     suggestion: nil, suggestionPending: false)
     }
 
@@ -193,7 +195,8 @@ final class PickerAnnouncementTests: XCTestCase {
 
     private func notice(_ text: String, kind: PickerNoticeKind = .copy, opening: UInt64 = 1) -> PickerNotice {
         PickerNotice(action: nil, actionLabel: nil, assistantOutput: nil, command: nil, dismissible: false,
-                     kind: kind, opening: opening, placement: .preview, prompt: nil, status: nil, text: text)
+                     id: 1, kind: kind, opening: opening, placement: .preview, prompt: nil,
+                     remainingMs: nil, status: nil, text: text)
     }
 
     private static func row(_ title: String) -> PickerRow {

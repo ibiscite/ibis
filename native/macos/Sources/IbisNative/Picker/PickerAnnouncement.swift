@@ -4,13 +4,16 @@ struct PickerAnnouncement: Equatable {
     let query: String
     let citation: [String]
     let notice: String?
+    let noticeID: UInt64?
     let count: String?
     let selection: String?
     let delay: Duration
 
     static func between(_ previous: PickerState?, _ next: PickerState, after intent: PickerIntent? = nil,
-                        pending: Self? = nil) -> Self? {
-        let notice = next.screen.notice.flatMap { $0.text != previous?.screen.notice?.text ? $0 : nil }
+                        pending: Self? = nil, announced: Set<UInt64> = []) -> Self? {
+        let notice = next.screen.notice.flatMap {
+            $0.id != previous?.screen.notice?.id && !announced.contains($0.id) ? $0 : nil
+        }
         let commandFeedback: String? = if case .runPalette? = intent, next.palette == nil { next.readsAs } else { nil }
         let spokenNotice = commandFeedback ?? notice?.text
         let citation = citationChanges(from: previous, to: next, after: intent, notice: notice)
@@ -32,7 +35,8 @@ struct PickerAnnouncement: Equatable {
         } else {
             delay = .milliseconds(120)
         }
-        return Self(query: next.query, citation: citation, notice: spokenNotice, count: count,
+        return Self(query: next.query, citation: citation, notice: spokenNotice,
+                    noticeID: commandFeedback == nil ? notice?.id : nil, count: count,
                     selection: selection, delay: delay)
     }
 
@@ -93,14 +97,16 @@ struct PickerAnnouncement: Equatable {
 final class PickerAnnouncer {
     private var task: Task<Void, Never>?
     private var pending: PickerAnnouncement?
+    private var announced: Set<UInt64> = []
 
     func update(from previous: PickerState?, to next: PickerState, after intent: PickerIntent? = nil,
-                post: @escaping (PickerAnnouncement) -> Void) {
-        let announcement = PickerAnnouncement.between(previous, next, after: intent, pending: pending)
+                isKey: Bool = true, post: @escaping (PickerAnnouncement) -> Void) {
+        let announcement = PickerAnnouncement.between(previous, next, after: intent, pending: pending, announced: announced)
         guard announcement != pending else { return }
         cancel()
         guard let announcement else { return }
         if announcement.delay == .zero {
+            if isKey, let id = announcement.noticeID { announced.insert(id) }
             post(announcement)
             return
         }
@@ -112,6 +118,13 @@ final class PickerAnnouncer {
             task = nil
             post(announcement)
         }
+    }
+
+    func alreadySpokeNotice(_ id: UInt64) { announced.insert(id) }
+
+    func reset() {
+        cancel()
+        announced.removeAll()
     }
 
     func cancel() {

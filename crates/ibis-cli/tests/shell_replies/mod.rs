@@ -9,14 +9,14 @@ use ibis_core::contract::diagnostics::{
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest, SettingsBackupResult,
-    SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile,
-    SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult, SettingsReadRequest, SettingsResult,
-    WelcomeLookupRequest, WelcomeLookupResult,
+    LibraryWatchResult, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
+    SettingsBackupResult, SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest,
+    SettingsDetailRequest, SettingsFile, SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult,
+    SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest,
-    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionsWatchResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult,
+    SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -170,6 +170,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
                 ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
+                ShellMethod::LibraryWatch => decode::<WatchRequest, LibraryWatchResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
@@ -188,10 +189,12 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     decode::<ibis_engine::request::BibRequest, ibis_engine::write::bibtools::BibResult>(turn)
                 }
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
+                ShellMethod::SettingsWatch => decode::<WatchRequest, SettingsWatchResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
                 ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
+                ShellMethod::AiAdditionsWatch => decode::<WatchRequest, AiAdditionsWatchResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
                 ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),
