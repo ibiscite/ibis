@@ -253,7 +253,7 @@ private struct SearchTools: View {
     ]
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: scale.tightSpacing) {
             ForEach(Self.tools, id: \.0) { id, symbol in
                 if let action = store.action(id) {
                     let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
@@ -632,7 +632,7 @@ struct ResultRow: View {
     }
 
     private var lines: some View {
-        VStack(alignment: .leading, spacing: MacLayout.hairline) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
                 // Long titles take a second line where the text is large enough to need it.
                 // Without a mark beside it, the title holds the whole column, so a wrapped title
@@ -923,7 +923,7 @@ extension View {
     func pickerFieldSurface(_ scale: PickerScale) -> some View {
         padding(.horizontal, scale.tightSpacing)
             .padding(.vertical, scale.tightSpacing / 2)
-            .background(.fill.tertiary, in: .rect(cornerRadius: scale.rowCorner))
+            .background(.fill.tertiary, in: scale.innerCardShape)
     }
 }
 

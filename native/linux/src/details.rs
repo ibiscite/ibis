@@ -1,3 +1,4 @@
+use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::glib;
@@ -177,7 +178,7 @@ pub fn editor(
     // libadwaita rows in one boxed list, as GNOME draws a short form in a popover.
     let fields = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
+        .spacing(design::GAP_GROUP)
         .width_request(340)
         .build();
     fields.append(

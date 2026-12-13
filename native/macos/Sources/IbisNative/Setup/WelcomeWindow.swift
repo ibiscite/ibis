@@ -268,15 +268,15 @@ private struct WelcomeView: View {
     /// The three parts by name, each over one dot per page: the current page's
     /// dot is a short bar, pages done are filled.
     private var parts: some View {
-        HStack(spacing: MacLayout.columnGap * 2) {
+        HStack(spacing: DesignTokens.gapPage) {
             ForEach(declaration.parts, id: \.self) { part in
                 let pages = declaration.steps.indices.filter { declaration.steps[$0].part == part.id }
-                VStack(spacing: MacLayout.spacing / 2) {
+                VStack(spacing: DesignTokens.gapTight) {
                     Text(text(part.title))
                         .macTextStyle(.subheadline)
                         .fontWeight(current?.part == part.id ? .semibold : .regular)
                         .foregroundStyle(current?.part == part.id ? AnyShapeStyle(.primary) : AnyShapeStyle(supportingInk))
-                    HStack(spacing: 4) {
+                    HStack(spacing: DesignTokens.gapTight) {
                         ForEach(pages, id: \.self) { page in
                             Capsule()
                                 .fill(page <= index ? AnyShapeStyle(MacLayout.welcomeInk) : AnyShapeStyle(.quaternary))
@@ -287,7 +287,7 @@ private struct WelcomeView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth, value: index)
-        .padding(.top, MacLayout.spacing)
+        .padding(.top, DesignTokens.gapRelated)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(SettingsDeclaration.text("onboarding-progress", "\(index + 1)")
             .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(steps.count)"))
@@ -329,12 +329,12 @@ private struct WelcomeView: View {
             } teach: {
                 EmptyView()
             } content: {
-                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     WelcomeForm { Section { ForEach(declaration.moves, id: \.self) { tipRow($0) } } }
                     Button(text(declaration.tryOpen), action: practice)
                         .buttonStyle(.glass)
                         .disabled(model.busy)
-                        .padding(.horizontal, MacLayout.formInset)
+                        .padding(.horizontal, DesignTokens.gapPage)
                 }
             }
         case .writing:
@@ -383,17 +383,17 @@ private struct WelcomeView: View {
 
     /// What Ibis found, as a quiet glass line, then its three facts.
     private var hello: some View {
-        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if savedZotero || model.zoteroPresence.map({ $0 != .absent }) == true {
                 Label {
                     Text(text(declaration.helloFound))
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
-                .padding(.vertical, MacLayout.spacing)
-                .padding(.horizontal, MacLayout.inset)
+                .padding(.vertical, DesignTokens.gapRelated)
+                .padding(.horizontal, DesignTokens.gapSection)
                 .glassEffect(.regular, in: Capsule())
-                .padding(.horizontal, MacLayout.formInset)
+                .padding(.horizontal, DesignTokens.gapPage)
                 .transition(.opacity)
             }
             WelcomeForm {
@@ -429,7 +429,7 @@ private struct WelcomeView: View {
     /// The numbered steps: each number turns into a tick, with a bounce, as it happens.
     private var trySteps: some View {
         let done = [setup.opened || setup.landed != nil, setup.landed != nil, setup.landed != nil]
-        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             ForEach(Array(declaration.trySteps.enumerated()), id: \.offset) { number, id in
                 let ticked = done.indices.contains(number) && done[number]
                 Label {
@@ -462,7 +462,7 @@ private struct WelcomeView: View {
                 Text(landed)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, scale.tightSpacing)
-                    .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: scale.tightSpacing))
+                    .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignTokens.radiusSmall))
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
             WelcomeCaret(height: scale.iconWidth, still: reduceMotion)
@@ -472,7 +472,7 @@ private struct WelcomeView: View {
         .padding(.vertical, scale.spacing)
         .padding(.horizontal, scale.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: MacLayout.corner))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.radiusCard))
         .animation(reduceMotion ? nil : .bouncy, value: setup.landed)
         .accessibilityElement(children: .combine)
     }
@@ -480,9 +480,9 @@ private struct WelcomeView: View {
     /// The practice page, then the shortcut (changeable in place) and a button for those who would rather click.
     private var practiceSetup: some View {
         let keys = shortcuts.active?.label
-        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             practiceBox
-                .padding(.horizontal, MacLayout.formInset)
+                .padding(.horizontal, DesignTokens.gapPage)
             WelcomeForm {
                 Section {
                     LabeledContent {
@@ -757,7 +757,7 @@ private struct WelcomeView: View {
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
         .macTextStyle(.body)
-        .padding([.horizontal, .bottom], MacLayout.formInset)
+        .padding([.horizontal, .bottom], DesignTokens.gapPage)
     }
 
     private var continueTitle: String {
@@ -784,10 +784,10 @@ private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: .center, spacing: MacLayout.columnGap * 2) {
-            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        HStack(alignment: .center, spacing: DesignTokens.gapPage) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 illustration
-                    .padding(.bottom, MacLayout.spacing)
+                    .padding(.bottom, DesignTokens.gapRelated)
                     .accessibilityHidden(true)
                 Text(title).macTextStyle(.largeTitle)
                     .accessibilityAddTraits(.isHeader)
@@ -796,14 +796,14 @@ private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View
                     .foregroundStyle(supportingInk)
                     .fixedSize(horizontal: false, vertical: true)
                 teach
-                    .padding(.top, MacLayout.spacing)
+                    .padding(.top, DesignTokens.gapRelated)
             }
             .frame(width: CGFloat(LayoutTokens.welcomeColumn), alignment: .leading)
             content
                 .frame(maxWidth: .infinity)
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, MacLayout.formInset * 2)
+        .padding(.horizontal, DesignTokens.gapPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

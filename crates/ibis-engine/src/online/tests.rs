@@ -344,7 +344,9 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
         review.screen.enter_action,
         Some(PickerEnterAction::ConfirmAddition)
     ));
-    assert!(review.screen.addition.unwrap().review.is_some());
+    assert!(review.screen.empty.is_none());
+    let addition = review.screen.addition.as_ref().unwrap().review.as_ref().unwrap();
+    assert!(!addition.save_label.is_empty());
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
 
     let saved = act(PickerIntent::Enter {

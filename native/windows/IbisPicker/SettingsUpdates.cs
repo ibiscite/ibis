@@ -15,7 +15,7 @@ internal sealed class SettingsUpdates
 
     private readonly List<StatusRow> statuses = [];
     private ToggleSwitch? checks;
-    private ComboBox? channel;
+    private Action<string>? showChannel;
     private readonly List<SettingsCard> choiceCards = [];
     private UpdatesResult? shown;
     private bool busy;
@@ -33,8 +33,8 @@ internal sealed class SettingsUpdates
         AutomationProperties.SetName(press, label);
         press.Click += (_, _) => Pressed();
         var notes = new HyperlinkButton { Content = Text("whatsNew"), Visibility = Visibility.Collapsed };
-        card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
-        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { notes, press } };
+        card.Description = new StackPanel { Spacing = DesignTokens.GapTight, Children = { help, state } };
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { notes, press } };
         statuses.Add(new StatusRow(card, state, press, notes));
         // Settings builds its pages once, so the state is read each time the page shows.
         card.Loaded += (_, _) => _ = Ask(new UpdatesRequestRead());
@@ -55,20 +55,45 @@ internal sealed class SettingsUpdates
         return toggle;
     }
 
-    internal ComboBox Channel(SettingsCard card, string label, SettingsOption[] options)
+    internal Control Channel(SettingsCard card, string label, SettingsControl.Choice choice)
     {
-        var menu = new ComboBox { MinWidth = 160 };
-        foreach (var option in options)
-            menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
-        AutomationProperties.SetName(menu, label);
-        menu.SelectionChanged += (_, _) =>
+        void Select(string id)
         {
-            if (!applying && menu.SelectedItem is ComboBoxItem { Tag: string id })
+            if (!applying)
                 _ = Ask(new UpdatesRequestSetChannel(id == "nightly" ? UpdateChannel.Nightly : UpdateChannel.Stable));
-        };
-        card.Content = channel = menu;
+        }
+
+        Control control;
+        if (choice.Style == SettingsChoiceStyle.Menu)
+        {
+            var menu = new ComboBox { MinWidth = 160 };
+            foreach (var option in choice.Options)
+                menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
+            menu.SelectionChanged += (_, _) =>
+            {
+                if (menu.SelectedItem is ComboBoxItem { Tag: string id })
+                    Select(id);
+            };
+            showChannel = id => menu.SelectedItem = menu.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == id);
+            control = menu;
+        }
+        else
+        {
+            var segments = new Segmented();
+            foreach (var option in choice.Options)
+                segments.Items.Add(new SegmentedItem { Content = Text(option.Label), Tag = option.Id });
+            segments.SelectionChanged += (_, _) =>
+            {
+                if (segments.SelectedItem is SegmentedItem { Tag: string id })
+                    Select(id);
+            };
+            showChannel = id => segments.SelectedItem = segments.Items.OfType<SegmentedItem>().FirstOrDefault(item => (string)item.Tag == id);
+            control = segments;
+        }
+        AutomationProperties.SetName(control, label);
+        card.Content = control;
         choiceCards.Add(card);
-        return menu;
+        return control;
     }
 
     private void Pressed()
@@ -126,11 +151,7 @@ internal sealed class SettingsUpdates
         applying = true;
         if (checks is not null)
             checks.IsOn = result.Checks;
-        if (channel is not null)
-        {
-            string id = result.Channel == UpdateChannel.Nightly ? "nightly" : "stable";
-            channel.SelectedItem = channel.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == id);
-        }
+        showChannel?.Invoke(result.Channel == UpdateChannel.Nightly ? "nightly" : "stable");
         foreach (var card in choiceCards)
             card.Visibility = result.Available ? Visibility.Visible : Visibility.Collapsed;
         applying = false;

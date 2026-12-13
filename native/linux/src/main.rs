@@ -1175,7 +1175,7 @@ struct Picker {
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
     presentation: Cell<u64>,
-    /// Settings > Picker > Show item type: a reference row leads with what it is, as on the Mac and Windows.
+    /// Settings > Citing > Show item type: a reference row leads with what it is, as on the Mac and Windows.
     show_item_type: Cell<bool>,
     /// The value the shown rows were built with, so a change rebuilds them.
     shown_item_type: Cell<bool>,
@@ -1234,7 +1234,7 @@ impl Picker {
         // takes clicks, so it reads as something that opens, as the Mac's glass shelf does.
         let quote = gtk::Image::builder()
             .icon_name("ibis-quote-symbolic")
-            .pixel_size(20)
+            .pixel_size(design::ICON_LEAD)
             .valign(gtk::Align::Center)
             .css_classes(["ibis-quote"])
             .build();
@@ -4806,9 +4806,6 @@ impl Picker {
     /// The engine's height step and the saved size preset, fitted to the display.
     fn fit_frame(&self) {
         use layout_tokens as layout;
-        /// A heading over the fewest rows the list keeps, whatever else shows.
-        const LIST_HEADING: u32 = 28;
-        const LIST_FEWEST_ROWS: i32 = 3;
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
@@ -4856,7 +4853,8 @@ impl Picker {
                 .map(|row| row.measure(gtk::Orientation::Vertical, size.0).1)
                 .next()
                 .map_or(token, |row| row.max(token));
-            let fewest = (f64::from(LIST_HEADING) * scale) as i32 + LIST_FEWEST_ROWS * row;
+            let fewest =
+                (f64::from(layout::PICKER_LIST_HEADING) * scale) as i32 + layout::PICKER_MIN_VISIBLE_ROWS as i32 * row;
             let fewest = screen.map_or(fewest, |screen| fewest.min(screen as i32 - chrome));
             let room = (size.1 - chrome).max(fewest).max(1);
             if list.max_content_height() != room {

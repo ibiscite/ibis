@@ -6,6 +6,7 @@ use serde::Serialize;
 #[serde(rename_all = "snake_case")]
 pub enum Shells {
     All,
+    Linux,
     Mac,
     MacAndLinux,
     Windows,
@@ -31,6 +32,8 @@ layout! {
     PICKER_HEADER = 56 => WindowsAndLinux,
     PICKER_ROW = 52 => WindowsAndLinux,
     PICKER_COMPACT_ROW = 44 => WindowsAndLinux,
+    PICKER_MIN_VISIBLE_ROWS = 3 => Linux,
+    PICKER_LIST_HEADING = 28 => Linux,
     PICKER_ROW_TARGET = 36 => WindowsAndLinux,
     PICKER_PREVIEW_ONE_LINE = 36 => WindowsAndLinux,
     PICKER_PREVIEW_TWO_LINES = 52 => WindowsAndLinux,
@@ -56,4 +59,53 @@ layout! {
     // Welcome's left column, which teaches; the right column takes the rest.
     WELCOME_COLUMN = 300 => All,
     SHEET_HEIGHT = 440 => Mac,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::picker::design::Scale;
+    use crate::settings::declaration::Platform;
+
+    #[test]
+    fn picker_layout_budgets_leave_room_for_three_rows() {
+        const { assert!(PICKER_MIN_VISIBLE_ROWS >= 3) };
+        // The tallest fixed bands around a result list at default text size.
+        // A notice can take up to one action row's height.
+        let result_bands = PICKER_HEADER + PICKER_ACTION_ROW + PICKER_PREVIEW_TWO_LINES + PICKER_ACTION_ROW;
+        for height in [PICKER_RESULTS_HEIGHT, PICKER_LARGE_HEIGHT] {
+            for row in [PICKER_COMPACT_ROW, PICKER_ROW] {
+                let needed = result_bands + PICKER_LIST_HEADING + PICKER_MIN_VISIBLE_ROWS * row;
+                assert!(
+                    height >= needed,
+                    "results at height {height} with {row}-unit rows need {needed}"
+                );
+            }
+            // Commands replace the citation shelf and footer. Formats keep
+            // the footer and use its own list of shorter rows.
+            let palette = PICKER_HEADER + PICKER_LIST_HEADING + PICKER_MIN_VISIBLE_ROWS * PICKER_PALETTE_ROW;
+            let formats =
+                PICKER_HEADER + PICKER_LIST_HEADING + PICKER_ACTION_ROW + PICKER_MIN_VISIBLE_ROWS * PICKER_FORMAT_ROW;
+            assert!(height >= palette, "Commands at height {height} needs {palette}");
+            assert!(
+                height >= formats,
+                "the format chooser at height {height} needs {formats}"
+            );
+        }
+    }
+
+    #[test]
+    fn picker_header_and_footer_fit_each_systems_controls() {
+        for platform in Platform::ALL {
+            let scale = Scale::of(platform);
+            assert!(
+                PICKER_HEADER >= scale.search_height.max(scale.target),
+                "{platform:?} header"
+            );
+            assert!(
+                PICKER_ACTION_ROW >= scale.control.max(scale.target),
+                "{platform:?} footer"
+            );
+        }
+    }
 }

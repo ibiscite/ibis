@@ -24,13 +24,13 @@
             <NavigationViewItemHeader x:Name="LibraryHeader" />
             <NavigationViewItem x:Name="CitedItem" Icon="Clock" IsEnabled="False" />
         </NavigationView.MenuItems>
-        <Grid Padding="24,16,24,24" RowSpacing="12">
+        <Grid Padding="{StaticResource IbisPageInset}" RowSpacing="{StaticResource GapGroup}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <StackPanel x:Name="DocumentHeader" Spacing="8" Visibility="Collapsed">
+            <StackPanel x:Name="DocumentHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="HomeDocumentName" Style="{ThemeResource TitleTextBlockStyle}"
                            TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
                 <CommandBar DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent">
@@ -38,10 +38,10 @@
                     <AppBarButton x:Name="OpenDocumentButton" Icon="OpenFile" Click="OpenDocumentClicked" />
                 </CommandBar>
             </StackPanel>
-            <StackPanel x:Name="CitedHeader" Spacing="8" Visibility="Collapsed">
+            <StackPanel x:Name="CitedHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level1" />
-                <Grid ColumnSpacing="8">
+                <Grid ColumnSpacing="{StaticResource GapRelated}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -52,7 +52,7 @@
                         <ComboBoxItem x:Name="CitedSinceOpening" />
                     </ComboBox>
                     <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
-                    <TextBlock x:Name="CitedStatus" Grid.Column="2" VerticalAlignment="Bottom" Margin="4,0,0,6"
+                    <TextBlock x:Name="CitedStatus" Grid.Column="2" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
@@ -68,7 +68,7 @@
                     </StackPanel>
                 </StackPanel>
             </StackPanel>
-            <StackPanel Grid.Row="1" Spacing="8">
+            <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}">
                 <InfoBar x:Name="ShareReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
@@ -80,7 +80,7 @@
                         <Button x:Name="RetryButton" Click="RetryClicked" Visibility="Collapsed" />
                     </InfoBar.ActionButton>
                 </InfoBar>
-                <Grid x:Name="Activity" ColumnSpacing="12" Visibility="Collapsed">
+                <Grid x:Name="Activity" ColumnSpacing="{StaticResource GapGroup}" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -92,7 +92,7 @@
                     <Button x:Name="CancelButton" Grid.Column="2" Click="CancelClicked" Visibility="Collapsed" />
                 </Grid>
             </StackPanel>
-            <StackPanel x:Name="EmptyDocument" Grid.Row="2" Spacing="12" MaxWidth="440" Visibility="Collapsed"
+            <StackPanel x:Name="EmptyDocument" Grid.Row="2" Spacing="{StaticResource GapGroup}" MaxWidth="440" Visibility="Collapsed"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                 <SymbolIcon Symbol="Document" HorizontalAlignment="Center" />
                 <TextBlock x:Name="EmptyHeading" Style="{ThemeResource SubtitleTextBlockStyle}" TextAlignment="Center"
@@ -104,7 +104,7 @@
             </StackPanel>
             <ListView x:Name="Findings" Grid.Row="2" SelectionMode="None" Visibility="Collapsed">
                 <ListView.Header>
-                    <StackPanel Spacing="4" Margin="0,0,0,12">
+                    <StackPanel Spacing="{StaticResource GapTight}" Margin="{StaticResource GapGroupBottomInset}">
                         <TextBlock x:Name="ReportMessage" Style="{ThemeResource SubtitleTextBlockStyle}"
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ReportNote" TextWrapping="Wrap"
@@ -113,7 +113,7 @@
                 </ListView.Header>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:FindingRow">
-                        <Grid ColumnSpacing="12" Padding="0,8,0,8">
+                        <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource GapRelatedVerticalInset}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -121,7 +121,7 @@
                             </Grid.ColumnDefinitions>
                             <SymbolIcon Symbol="Important" VerticalAlignment="Top"
                                         AutomationProperties.AccessibilityView="Raw" />
-                            <StackPanel Grid.Column="1" Spacing="4">
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource GapTight}">
                                 <TextBlock Text="{x:Bind Finding.Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBlock Text="{x:Bind RenamePreview}" Visibility="{x:Bind PreviewVisibility}"
                                            FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
@@ -136,18 +136,18 @@
             </ListView>
             <Grid x:Name="CitedContent" Grid.Row="2" Visibility="Collapsed">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
-                    <StackPanel Spacing="8">
-                        <StackPanel x:Name="LibraryReport" Spacing="8" Visibility="Collapsed">
+                    <StackPanel Spacing="{StaticResource GapRelated}">
+                        <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                             <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
                                        TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        AutomationProperties.LiveSetting="Polite" />
-                            <StackPanel x:Name="LibraryFindings" Spacing="4" />
+                            <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
                             <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
                                       HorizontalContentAlignment="Stretch" Visibility="Collapsed">
-                                <StackPanel Spacing="12">
-                                    <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
+                                <StackPanel Spacing="{StaticResource GapGroup}">
+                                    <StackPanel x:Name="LibraryChangeRows" Spacing="{StaticResource GapTight}" />
                                     <Button x:Name="ApplyChanges" Click="ApplyChangesClicked"
                                             Style="{StaticResource AccentButtonStyle}" />
                                 </StackPanel>
@@ -155,11 +155,11 @@
                         </StackPanel>
                         <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ItemsRepeater x:Name="CitedList" Margin="12,0" TabFocusNavigation="Local">
+                        <ItemsRepeater x:Name="CitedList" Margin="{StaticResource GapGroupHorizontalInset}" TabFocusNavigation="Local">
                             <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="local:CitedGroup">
-                                    <StackPanel Margin="0,0,0,8">
-                                        <Grid ColumnSpacing="12" Padding="0,4,0,8"
+                                    <StackPanel Margin="{StaticResource GapRelatedBottomInset}">
+                                        <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource CitedHeadingInset}"
                                               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
@@ -183,7 +183,7 @@
                                         <ItemsControl ItemsSource="{x:Bind References}" TabFocusNavigation="Local">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="local:CitedReference">
-                                                    <Grid ColumnSpacing="12" Padding="0,4">
+                                                    <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource GapTightVerticalInset}">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
@@ -200,7 +200,7 @@
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>
-                        <StackPanel x:Name="CitedBibliography" Margin="12,16,12,0" Spacing="8" Visibility="Collapsed">
+                        <StackPanel x:Name="CitedBibliography" Margin="{StaticResource CitedBibliographyInset}" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                             <TextBlock x:Name="CitedBibliographyHeading" Style="{ThemeResource SubtitleTextBlockStyle}"
                                        TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                             <TextBlock x:Name="CitedBibliographyText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />

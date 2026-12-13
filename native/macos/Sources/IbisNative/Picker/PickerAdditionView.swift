@@ -27,7 +27,7 @@ struct PickerAdditionView: View {
                     }
                 }
                 // Leave the provenance heading and its result together below the card.
-                .frame(height: MacLayout.codePreviewHeight - 2 * MacLayout.spacing)
+                .frame(height: MacLayout.codePreviewHeight - 2 * DesignTokens.gapRelated)
                 if let attachment = review.attachment {
                     Text("\(review.attachmentLabel) · \(attachment)")
                         .macTextStyle(.caption)

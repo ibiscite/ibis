@@ -73,7 +73,7 @@ struct ReviewChangesView: View {
                 }
                 .formStyle(.grouped)
             }
-            HStack(spacing: MacLayout.spacing) {
+            HStack(spacing: DesignTokens.gapRelated) {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button(words.cancel, action: cancel).keyboardShortcut(.cancelAction)
@@ -104,8 +104,8 @@ struct EntryChangeRow: View {
     let words: ReviewChangesWords
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
-            HStack(spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            HStack(spacing: DesignTokens.gapRelated) {
                 ChangeBadge(kind: entry.change, label: words.label(entry.change))
                 Text(entry.key).macTextStyle(.body, monospaced: true)
                 if let next = entry.newKey {
@@ -117,8 +117,8 @@ struct EntryChangeRow: View {
                 Text(title).foregroundStyle(supportingInk).lineLimit(1)
             }
             if entry.change != .removed, !entry.fields.isEmpty {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: MacLayout.spacing,
-                     verticalSpacing: MacLayout.tightSpacing) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: DesignTokens.gapRelated,
+                     verticalSpacing: DesignTokens.gapTight) {
                     ForEach(entry.fields, id: \.self) { field in
                         GridRow {
                             Text(field.field).foregroundStyle(.primary)
@@ -177,11 +177,11 @@ struct UnifiedDiffView: View {
                         .macTextStyle(.body, monospaced: true)
                         .fixedSize()
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, MacLayout.inset)
+                        .padding(.horizontal, DesignTokens.gapSection)
                         .background(tint(line))
                 }
             }
-            .padding(.vertical, MacLayout.spacing)
+            .padding(.vertical, DesignTokens.gapRelated)
             .textSelection(.enabled)
         }
     }

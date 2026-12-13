@@ -491,7 +491,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
                             SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetDiagnostics()),
+                            new SettingsControl.Action("picker-native-copy-diagnostics"),
                             null,
                             "settings-diagnostics-line",
                             "settings-diagnostics-line",
@@ -613,6 +613,19 @@ internal static partial class SettingsDeclaration {
                             [],
                             "search_library",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-online-actions-help",
+                            "settings-permission-online-line",
+                            SettingsRowId.OnlineActions,
+                            "settings-online-actions",
+                            ["settings-online-actions-words"],
+                            "online_actions",
+                            null
                         )
                     ],
                     "settings-library-source"
@@ -622,19 +635,6 @@ internal static partial class SettingsDeclaration {
                     null,
                     "online",
                     [
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "settings-online-actions-help",
-                            "settings-online-actions-help",
-                            SettingsRowId.OnlineActions,
-                            "settings-online-actions",
-                            ["settings-online-actions-words"],
-                            "online_actions",
-                            null
-                        ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenOnline),
                             SettingsCapability.Always,
@@ -660,19 +660,6 @@ internal static partial class SettingsDeclaration {
                             ["settings-online-services-words"],
                             "unpaywall_email",
                             null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.OnlinePermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineGrant()),
-                            null,
-                            "settings-permission-online-line",
-                            "settings-permission-online-line",
-                            SettingsRowId.OnlinePermission,
-                            "settings-online-actions",
-                            ["settings-permission-words"],
-                            "online_actions",
-                            SettingsPageId.Online
                         )
                     ],
                     "settings-online-services"
@@ -1953,6 +1940,19 @@ internal static partial class SettingsDeclaration {
                     "ai-apps",
                     [
                         new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.PauseAi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
+                            null,
+                            "settings-pause-ai-line",
+                            "settings-permission-ai-line",
+                            SettingsRowId.PauseAi,
+                            "settings-pause-ai",
+                            [],
+                            "pause_ai",
+                            null
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.AiApps(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
@@ -1973,30 +1973,9 @@ internal static partial class SettingsDeclaration {
                             "settings-permission-ai-line",
                             "settings-permission-ai-line",
                             SettingsRowId.AiPermission,
-                            "ai-apps-group",
+                            "settings-permissions-access",
                             ["settings-permission-words"],
                             null,
-                            null
-                        )
-                    ],
-                    null
-                ),
-                new SettingsGroup(
-                    false,
-                    null,
-                    "pause",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.PauseAi),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
-                            null,
-                            "settings-pause-ai-line",
-                            "settings-pause-ai-line",
-                            SettingsRowId.PauseAi,
-                            "settings-pause-ai",
-                            [],
-                            "pause_ai",
                             null
                         )
                     ],
@@ -2081,6 +2060,19 @@ internal static partial class SettingsDeclaration {
                             "settings-about-links-line",
                             SettingsRowId.AboutLinks,
                             "settings-about-links",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("picker-native-copy-diagnostics"),
+                            null,
+                            "settings-diagnostics-line",
+                            "settings-diagnostics-line",
+                            SettingsRowId.AboutDiagnostics,
+                            "settings-diagnostics",
                             [],
                             null,
                             null
@@ -2194,25 +2186,12 @@ internal static partial class SettingsDeclaration {
                             new SettingsControl.EditorEndpoint(),
                             null,
                             "citations-editor-description",
-                            "citations-editor-line",
+                            "settings-permission-editor-line",
                             SettingsRowId.EditorEndpoint,
                             "citations-editor",
                             ["citations-editor-words"],
                             "editor_endpoint",
                             null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.EditorPermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetEditorGrant()),
-                            null,
-                            "settings-permission-editor-line",
-                            "settings-permission-editor-line",
-                            SettingsRowId.EditorPermission,
-                            "settings-editor-title",
-                            ["settings-permission-words"],
-                            "editor_endpoint",
-                            SettingsPageId.Editors
                         )
                     ],
                     null
@@ -3274,6 +3253,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.",
             ["settings-permission-screen-open"] = "افتح إعدادات تسجيل الشاشة",
             ["settings-permission-words"] = "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
+            ["settings-permissions-access"] = "الوصول",
             ["settings-picker-appearance"] = "المظهر",
             ["settings-picker-behaviour"] = "السلوك",
             ["settings-picker-compact"] = "مضغوط",
@@ -4050,6 +4030,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "Allows selected lookups to send an identifier or your search phrase.",
             ["settings-permission-screen-open"] = "Open Screen Recording Settings",
             ["settings-permission-words"] = "permission accessibility privacy security allow access",
+            ["settings-permissions-access"] = "Access",
             ["settings-picker-appearance"] = "Appearance",
             ["settings-picker-behaviour"] = "Behaviour",
             ["settings-picker-compact"] = "Compact",
@@ -4826,6 +4807,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "Permite enviar un identificador o las palabras que buscas cuando haces determinadas consultas.",
             ["settings-permission-screen-open"] = "Abrir ajustes de grabación de pantalla",
             ["settings-permission-words"] = "permiso accesibilidad privacidad seguridad permitir acceso",
+            ["settings-permissions-access"] = "Acceso",
             ["settings-picker-appearance"] = "Aspecto",
             ["settings-picker-behaviour"] = "Comportamiento",
             ["settings-picker-compact"] = "Compacto",
@@ -5602,6 +5584,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "指定したオンライン照会で、識別子や検索語を送信できるようにします。",
             ["settings-permission-screen-open"] = "「画面収録とシステムオーディオ録音」設定を開く",
             ["settings-permission-words"] = "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
+            ["settings-permissions-access"] = "アクセス",
             ["settings-picker-appearance"] = "外観",
             ["settings-picker-behaviour"] = "動作",
             ["settings-picker-compact"] = "コンパクト",
@@ -6378,6 +6361,7 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-online-line"] = "允许所选的查询发送标识符或你的搜索短语。",
             ["settings-permission-screen-open"] = "打开屏幕录制设置",
             ["settings-permission-words"] = "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
+            ["settings-permissions-access"] = "访问权限",
             ["settings-picker-appearance"] = "外观",
             ["settings-picker-behaviour"] = "行为",
             ["settings-picker-compact"] = "紧凑",

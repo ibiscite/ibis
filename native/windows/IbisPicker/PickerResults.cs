@@ -256,7 +256,7 @@ public sealed partial class PickerWindow
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
     private bool showingCommands;
-    // Settings > Picker > Show item type; the rows are rebuilt when it changes.
+    // Settings > Citing > Show item type; the rows are rebuilt when it changes.
     private bool showItemType = true;
     private bool shownItemType = true;
     // The Zotero highlight card shows until the person types, as on the Mac.

@@ -104,7 +104,7 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
             return
         }
         guard let window else { return }
-        let size = CGSize(width: DemoMetrics.tourWidth + MacLayout.formInset * 2,
+        let size = CGSize(width: DemoMetrics.tourWidth + DesignTokens.gapPage * 2,
                           height: MacLayout.settingsRowHeight * 4)
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
@@ -182,7 +182,7 @@ enum DemoMetrics {
     static let minimumSize = CGSize(width: MacLayout.homeMinimumSize.width + tourWidth / 2, height: MacLayout.homeMinimumSize.height + MacLayout.appIconWidth * 2)
     static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
     /// The essay's page: a readable measure of serif text.
-    static let pageWidth = MacLayout.settingsFieldWidth * 2 + MacLayout.windowInset * 2
+    static let pageWidth = MacLayout.settingsFieldWidth * 2 + DesignTokens.gapPage * 2
 }
 
 /// The Demo's window, which hears the talk's keys before its contents do.
@@ -216,7 +216,7 @@ private struct DemoRoot: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let stageTop = document.presenting ? MacLayout.formInset * scale : 0
+            let stageTop = document.presenting ? DesignTokens.gapPage * scale : 0
             HStack(spacing: 0) {
                 // One stage for the whole talk: the backdrop stays, and only
                 // what stands on it changes from one stop to the next.
@@ -338,11 +338,11 @@ private struct DemoRoot: View {
     /// Under the stage while presenting: an editor scene's two actions, Cite
     /// with its key and its output, then how far the talk has come.
     private var presentingFooter: some View {
-        VStack(spacing: MacLayout.columnGap * scale) {
+        VStack(spacing: DesignTokens.gapGroup * scale) {
             if document.slide == nil, let tab = document.selectedTab, tab.app != nil {
-                HStack(spacing: MacLayout.columnGap) {
+                HStack(spacing: DesignTokens.gapGroup) {
                     Button(action: cite) {
-                        HStack(spacing: MacLayout.spacing) {
+                        HStack(spacing: DesignTokens.gapRelated) {
                             Text(text(declaration.cite))
                             if let keys = shortcut() { PickerKeycap(glyph: keys) }
                         }
@@ -366,14 +366,14 @@ private struct DemoRoot: View {
             let progress = document.progress
             let width = DemoMetrics.pageWidth * scale / 3
             Capsule().fill(.quaternary)
-                .frame(width: width, height: MacLayout.tightSpacing * scale)
+                .frame(width: width, height: DesignTokens.gapTight * scale)
                 .overlay(alignment: .leading) {
                     Capsule().fill(.secondary)
                         .frame(width: width * CGFloat(progress.index + 1) / CGFloat(progress.count))
                 }
                 .accessibilityHidden(true)
         }
-        .padding(.bottom, MacLayout.formInset * scale)
+        .padding(.bottom, DesignTokens.gapPage * scale)
     }
 
     private var scenes: some View {
@@ -413,21 +413,21 @@ private struct DemoPresenterNotes: View {
     var body: some View {
         VStack(spacing: 0) {
             if let tab = document.selectedTab {
-                HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
                     Text(SettingsDeclaration.text(declaration.presenterNotes)).macTextStyle(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: MacLayout.spacing)
+                    Spacer(minLength: DesignTokens.gapRelated)
                     Text(SettingsDeclaration.text(tab.title)).foregroundStyle(supportingInk)
                 }
-                .padding(.horizontal, MacLayout.windowInset)
-                .padding(.bottom, MacLayout.spacing)
+                .padding(.horizontal, DesignTokens.gapPage)
+                .padding(.bottom, DesignTokens.gapRelated)
                 ViewThatFits(in: .vertical) {
                     cue(tab).fixedSize(horizontal: false, vertical: true)
                     ScrollView { cue(tab) }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.horizontal, MacLayout.windowInset)
-                .padding(.bottom, MacLayout.spacing)
+                .padding(.horizontal, DesignTokens.gapPage)
+                .padding(.bottom, DesignTokens.gapRelated)
             }
             Divider()
             Button(SettingsDeclaration.text(declaration.replayScene)) {
@@ -435,13 +435,13 @@ private struct DemoPresenterNotes: View {
             }
             .disabled(session.externalWorking)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, MacLayout.windowInset)
-            .padding(.vertical, MacLayout.spacing)
+            .padding(.horizontal, DesignTokens.gapPage)
+            .padding(.vertical, DesignTokens.gapRelated)
         }
     }
 
     private func cue(_ tab: DemoTab) -> some View {
-        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             Text(SettingsDeclaration.text(tab.cue)).macTextStyle(.body)
                 .fixedSize(horizontal: false, vertical: true)
             Text(SettingsDeclaration.text(session.usesSamples ? declaration.library : declaration.libraryCopy))
@@ -497,7 +497,7 @@ private struct DemoEditor: View {
             editor
                 .frame(maxWidth: DemoMetrics.pageWidth * scale, minHeight: 0, maxHeight: page)
                 .modifier(DemoPaper())
-                .padding(.horizontal, MacLayout.formInset)
+                .padding(.horizontal, DesignTokens.gapPage)
                 .padding(.vertical, stageTop)
                 .frame(maxWidth: .infinity)
         } else if tab.id == .word {
@@ -505,7 +505,7 @@ private struct DemoEditor: View {
                 .frame(maxWidth: DemoMetrics.pageWidth * scale)
                 .frame(maxHeight: .infinity)
                 .modifier(DemoPaper())
-                .padding(MacLayout.formInset)
+                .padding(DesignTokens.gapPage)
                 .frame(maxWidth: .infinity)
         } else {
             editor.background(Color(nsColor: .textBackgroundColor))
@@ -579,7 +579,7 @@ struct DemoStageHeading: View {
     let scale: CGFloat
 
     var body: some View {
-        VStack(spacing: MacLayout.tightSpacing * scale) {
+        VStack(spacing: DesignTokens.gapTight * scale) {
             Text(SettingsDeclaration.text(tab.slideTitle)).macTextStyle(.title).fontWeight(.semibold)
                 .accessibilityAddTraits(.isHeader)
             Text(SettingsDeclaration.text(tab.slideLine)).macTextStyle(.title3)
@@ -588,7 +588,7 @@ struct DemoStageHeading: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: DemoMetrics.pageWidth * scale)
-        .padding(.horizontal, MacLayout.formInset)
+        .padding(.horizontal, DesignTokens.gapPage)
     }
 }
 
@@ -607,7 +607,7 @@ private struct DemoSlideView: View {
     }
 
     var body: some View {
-        VStack(spacing: MacLayout.spacing * scale) {
+        VStack(spacing: DesignTokens.gapRelated * scale) {
             Spacer(minLength: 0)
             Text(title).macTextStyle(.largeTitle).fontWeight(.semibold)
                 .accessibilityAddTraits(.isHeader)
@@ -615,13 +615,13 @@ private struct DemoSlideView: View {
                 .foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             if let explainer {
-                boxes(explainer).padding(.top, MacLayout.formInset * scale)
+                boxes(explainer).padding(.top, DesignTokens.gapPage * scale)
             }
             Spacer(minLength: 0)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: DemoMetrics.pageWidth * scale * (explainer == nil ? 1 : 1.5))
-        .padding(MacLayout.formInset)
+        .padding(DesignTokens.gapPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -643,7 +643,7 @@ private struct DemoSlideView: View {
 
     /// Cards in a row, joined by arrows when they are a flow.
     private func boxes(_ explainer: DemoExplainer) -> some View {
-        HStack(alignment: .center, spacing: MacLayout.columnGap * scale) {
+        HStack(alignment: .center, spacing: DesignTokens.gapGroup * scale) {
             ForEach(Array(explainer.steps.enumerated()), id: \.offset) { index, step in
                 if index > 0, explainer.joined {
                     DemoSymbol(name: "arrow.forward")
@@ -651,7 +651,7 @@ private struct DemoSlideView: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
                 }
-                VStack(spacing: MacLayout.spacing * scale) {
+                VStack(spacing: DesignTokens.gapRelated * scale) {
                     symbol(step.kind)
                         .frame(width: MacLayout.appIconWidth * scale, height: MacLayout.appIconWidth * scale)
                         .accessibilityHidden(true)
@@ -661,7 +661,7 @@ private struct DemoSlideView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(MacLayout.formInset * scale)
+                .padding(DesignTokens.gapPage * scale)
                 .modifier(DemoPaper())
                 .accessibilityElement(children: .combine)
             }
@@ -707,9 +707,9 @@ private struct DemoOutputPreview: View {
         }
         .modifier(DemoPaper())
         .frame(maxWidth: DemoMetrics.pageWidth * scale)
-        .padding(.horizontal, MacLayout.formInset)
-        .padding(.top, max(stageTop, MacLayout.formInset))
-        .padding(.bottom, MacLayout.formInset)
+        .padding(.horizontal, DesignTokens.gapPage)
+        .padding(.top, max(stageTop, DesignTokens.gapPage))
+        .padding(.bottom, DesignTokens.gapPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DemoBackdrop())
     }
@@ -747,7 +747,7 @@ private struct DemoRendered: NSViewRepresentable {
     private static let style = """
         <style>
         :root { color-scheme: light dark; }
-        body { font: 17px/1.55 -apple-system, sans-serif; max-width: 36em; margin: 2em auto; padding: 0 1.5em; }
+        body { font: 17px/1.55 -apple-system, sans-serif; max-width: 36em; margin: \(2 * DesignTokens.gapSection)px auto; padding: 0 \(DesignTokens.gapPage)px; }
         h1, h2, h3 { line-height: 1.25; }
         a { color: inherit; }
         </style>
@@ -771,10 +771,10 @@ private struct DemoTourView: View {
                                 keys: step.keys.flatMap { PickerActionKey($0)?.glyph } ?? shortcut)
                 }
             } header: {
-                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     Text(text(declaration.line)).foregroundStyle(supportingInk)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, MacLayout.tightSpacing)
+                        .padding(.bottom, DesignTokens.gapTight)
                     HStack(alignment: .firstTextBaseline) {
                         Text(text(declaration.tourTitle)).macTextStyle(.headline).foregroundStyle(.primary)
                         Spacer()
@@ -786,13 +786,13 @@ private struct DemoTourView: View {
                         .controlSize(.small)
                         .accessibilityHidden(true)
                 }
-                .padding(.bottom, MacLayout.tightSpacing)
+                .padding(.bottom, DesignTokens.gapTight)
             } footer: {
-                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     if done == declaration.steps.count {
                         Text(text(declaration.tourDone)).foregroundStyle(supportingInk)
                     }
-                    HStack(spacing: MacLayout.spacing) {
+                    HStack(spacing: DesignTokens.gapRelated) {
                         Button(text(declaration.reset), action: reset)
                         Text(text(declaration.resetLine)).foregroundStyle(supportingInk)
                     }
@@ -815,11 +815,11 @@ private struct DemoStepRow: View {
 
     var body: some View {
         Label {
-            VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight / 2) {
                 // The key sits on the title's line, so the hint takes the row's whole width.
                 HStack(alignment: .firstTextBaseline) {
                     Text(SettingsDeclaration.text(step.title))
-                    Spacer(minLength: MacLayout.spacing)
+                    Spacer(minLength: DesignTokens.gapRelated)
                     if let keys { PickerKeycap(glyph: keys) }
                 }
                 Text(hint).foregroundStyle(supportingInk).fixedSize(horizontal: false, vertical: true)
@@ -870,7 +870,7 @@ private struct DemoConversation: View {
             Divider()
             ScrollViewReader { transcript in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                         if !document.presenting {
                             Text(text(declaration.exampleLine)).foregroundStyle(supportingInk)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -879,7 +879,7 @@ private struct DemoConversation: View {
                             DemoTurnView(turn: turn).id(index)
                         }
                     }
-                    .padding(MacLayout.windowInset)
+                    .padding(DesignTokens.gapPage)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(document.presenting ? .never : .automatic)
@@ -892,9 +892,9 @@ private struct DemoConversation: View {
         }
         .modifier(DemoPaper())
         .frame(maxWidth: width)
-        .padding(.horizontal, MacLayout.formInset)
-        .padding(.top, document.presenting ? stageTop : MacLayout.formInset)
-        .padding(.bottom, MacLayout.formInset)
+        .padding(.horizontal, DesignTokens.gapPage)
+        .padding(.top, document.presenting ? stageTop : DesignTokens.gapPage)
+        .padding(.bottom, DesignTokens.gapPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -909,27 +909,27 @@ private struct DemoTurnView: View {
             HStack {
                 Spacer(minLength: MacLayout.appIconWidth)
                 Text(words)
-                    .padding(.horizontal, MacLayout.columnGap)
-                    .padding(.vertical, MacLayout.spacing)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: MacLayout.columnGap))
+                    .padding(.horizontal, DesignTokens.gapGroup)
+                    .padding(.vertical, DesignTokens.gapRelated)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: DesignTokens.gapGroup))
             }
         case .tool:
-            HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
                 Image(systemName: toolSymbol)
                     .foregroundStyle(supportingInk)
                     .frame(width: MacLayout.iconWidth)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight / 2) {
                     Text(verbatim: "ibis · \(turn.tool ?? "")").macTextStyle(.subheadline, monospaced: true)
                         .fontWeight(.medium)
                     Text(words).foregroundStyle(supportingInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, MacLayout.columnGap)
-            .padding(.vertical, MacLayout.spacing)
+            .padding(.horizontal, DesignTokens.gapGroup)
+            .padding(.vertical, DesignTokens.gapRelated)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: .rect(cornerRadius: MacLayout.columnGap))
+            .background(.background.secondary, in: .rect(cornerRadius: DesignTokens.gapGroup))
         case .assistant:
             Text(words).fixedSize(horizontal: false, vertical: true)
         }

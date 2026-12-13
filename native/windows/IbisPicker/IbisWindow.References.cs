@@ -82,7 +82,7 @@ public sealed partial class IbisWindow
             await client.SystemActionAsync(new SystemActionAiAdditions(offset), closing.Token) is SystemActionResultAiAdditions result)
         {
             var state = result.State;
-            var body = new StackPanel { Spacing = 12 };
+            var body = new StackPanel { Spacing = DesignTokens.GapGroup };
             var dialog = ReferenceDialog(SettingsDeclaration.Text("aiAdded"), body);
             dialog.CloseButtonText = SettingsDeclaration.Text("done");
             SystemReferenceChange? change = null;
@@ -97,7 +97,7 @@ public sealed partial class IbisWindow
                 ButtonFor(row, key, () => change = new SystemReferenceChangeReviewAiAddition(decision));
             StackPanel Actions()
             {
-                var row = new StackPanel { Spacing = 8, Orientation = Orientation.Horizontal };
+                var row = new StackPanel { Spacing = DesignTokens.GapRelated, Orientation = Orientation.Horizontal };
                 body.Children.Add(row);
                 return row;
             }
@@ -138,7 +138,7 @@ public sealed partial class IbisWindow
     internal void ShareReferences(PickerEntry[] entries, string? file) => RunWhenReady(async (client, words) =>
     {
         var source = new HomePackSourceSelection(entries.Select(entry => entry.Row.Id).ToArray());
-        var body = new StackPanel { Spacing = 8 };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated };
         foreach (var entry in entries)
             body.Children.Add(ReviewText(entry.Row.Title));
         var attachments = new CheckBox { Content = words.IncludePdfs, IsChecked = true };

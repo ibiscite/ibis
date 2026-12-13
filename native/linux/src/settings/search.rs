@@ -1,7 +1,8 @@
 use super::*;
+use crate::layout_tokens::{SETTINGS_SIDEBAR, SETTINGS_SIDEBAR_BREAKPOINT};
 
 /// Each result points to the live control on its Settings page.
-type Target = (Hit, adw::PreferencesPage, adw::ActionRow);
+type Target = (Hit, adw::PreferencesPage, String, gtk::Widget);
 
 pub fn layout(
     window: &adw::Window,
@@ -10,8 +11,8 @@ pub fn layout(
     declaration: Rc<Declaration>,
 ) -> adw::NavigationSplitView {
     let split = adw::NavigationSplitView::builder()
-        .min_sidebar_width(200.0)
-        .max_sidebar_width(200.0)
+        .min_sidebar_width(f64::from(SETTINGS_SIDEBAR))
+        .max_sidebar_width(f64::from(SETTINGS_SIDEBAR))
         .show_content(true)
         .build();
     let label = word("settings-search");
@@ -73,20 +74,23 @@ pub fn layout(
         .css_classes(["navigation-sidebar"])
         .build();
     sidebar.update_property(&[gtk::accessible::Property::Label(&word("shortcuts-command-settings"))]);
-    let names: Rc<RefCell<Vec<String>>> = Rc::default();
-    for index in 0..pages.pages().n_items() {
-        let Some(page) = pages.pages().item(index).and_downcast::<adw::ViewStackPage>() else {
+    let mut names = Vec::new();
+    let declared_pages = &declaration.pages;
+    for declared in declared_pages
+        .iter()
+        .filter(|page| page.parent.is_none())
+        .flat_map(|root| {
+            std::iter::once(root).chain(declared_pages.iter().filter(move |page| page.parent == Some(root.id)))
+        })
+    {
+        let Some(child) = pages.child_by_name(declared.title) else {
             continue;
         };
-        // A connection's own page opens from its row in Connections, not the sidebar.
-        let declared = declaration
-            .pages
-            .iter()
-            .find(|declared| page.name().as_deref() == Some(declared.title));
-        if declared.is_some_and(|declared| declared.parent.is_some()) {
-            continue;
+        let page = pages.page(&child);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
+        if declared.parent.is_some() {
+            line.set_margin_start(design::GAP_GROUP);
         }
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         if let Some(icon) = page.icon_name() {
             line.append(&gtk::Image::from_icon_name(&icon));
         }
@@ -95,14 +99,9 @@ pub fn layout(
         let row = gtk::ListBoxRow::builder().child(&line).build();
         row.update_property(&[gtk::accessible::Property::Label(&title)]);
         sidebar.append(&row);
-        names
-            .borrow_mut()
-            .push(page.name().map(String::from).unwrap_or_else(|| {
-                let name = format!("page-{index}");
-                page.set_name(Some(&name));
-                name
-            }));
+        names.push(declared.title);
     }
+    let names = Rc::new(names);
     let page_title = adw::WindowTitle::new("", "");
     // A drilled-in page steps back to the page that opened it.
     let back = gtk::Button::builder()
@@ -126,7 +125,10 @@ pub fn layout(
         parents,
         move |_| {
             let name = pages.visible_child_name();
-            if let Some((_, parent)) = parents.iter().find(|(child, _)| Some(child.as_str()) == name.as_deref()) {
+            if let Some((_, parent)) = parents
+                .iter()
+                .find(|(child, _)| Some(child.as_str()) == name.as_deref())
+            {
                 pages.set_visible_child_name(parent);
             }
         }
@@ -143,8 +145,8 @@ pub fn layout(
             if !entry.text().is_empty() {
                 entry.set_text("");
             }
-            if let Some(name) = row.and_then(|row| names.borrow().get(row.index() as usize).cloned()) {
-                pages.set_visible_child_name(&name);
+            if let Some(name) = row.and_then(|row| names.get(row.index() as usize)) {
+                pages.set_visible_child_name(name);
             }
         }
     ));
@@ -160,23 +162,9 @@ pub fn layout(
         #[strong]
         parents,
         move |pages: &adw::ViewStack| {
-            let mut name = pages.visible_child_name().map(String::from);
-            let parent = parents
-                .iter()
-                .find(|(child, _)| Some(child.as_str()) == name.as_deref())
-                .map(|(_, parent)| parent.clone());
-            back.set_visible(parent.is_some());
-            // A child page keeps its top-level page chosen in the sidebar.
-            let mut parent = parent;
-            while let Some(above) = parent {
-                parent = parents.iter().find(|(child, _)| *child == above).map(|(_, up)| up.clone());
-                name = Some(above);
-            }
-            if let Some(index) = names
-                .borrow()
-                .iter()
-                .position(|known| Some(known.as_str()) == name.as_deref())
-            {
+            let name = pages.visible_child_name();
+            back.set_visible(parents.iter().any(|(child, _)| Some(child.as_str()) == name.as_deref()));
+            if let Some(index) = names.iter().position(|known| Some(*known) == name.as_deref()) {
                 let row = sidebar.row_at_index(index as i32);
                 if sidebar.selected_row() != row {
                     // Following a search hit must preserve the query and the exact page.
@@ -202,10 +190,10 @@ pub fn layout(
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .valign(gtk::Align::Start)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
+        .margin_top(design::GAP_GROUP)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
         .build();
     results.update_property(&[gtk::accessible::Property::Label(&word("settings-results"))]);
     let empty = gtk::Label::builder().wrap(true).build();
@@ -258,11 +246,11 @@ pub fn layout(
             let no_results = catalogue::text("settings-no-results", None, &[("query", query)]).unwrap_or_default();
             empty.set_text(&no_results);
             for hit in declaration.search(query) {
-                let Some((_, page, row)) = targets.iter().find(|(id, _, _)| *id == hit) else {
+                let Some((_, page, title, row)) = targets.iter().find(|(id, _, _, _)| *id == hit) else {
                     continue;
                 };
                 let result = adw::ActionRow::builder()
-                    .title(row.title())
+                    .title(title.as_str())
                     .subtitle(page.title())
                     .use_markup(false)
                     .activatable(true)
@@ -286,10 +274,18 @@ pub fn layout(
                         }
                         split.set_show_content(true);
                         // A row under More options shows once its expander opens.
-                        if let Some(fold) = row.ancestor(adw::ExpanderRow::static_type()).and_downcast::<adw::ExpanderRow>() {
+                        if let Some(fold) = row
+                            .ancestor(adw::ExpanderRow::static_type())
+                            .and_downcast::<adw::ExpanderRow>()
+                        {
                             fold.set_expanded(true);
                         }
-                        if !row.activatable_widget().is_some_and(|widget| widget.grab_focus()) {
+                        let control = row
+                            .downcast_ref::<adw::ActionRow>()
+                            .and_then(|row| row.activatable_widget());
+                        if !control.is_some_and(|widget| widget.grab_focus())
+                            && !row.child_focus(gtk::DirectionType::TabForward)
+                        {
                             row.set_focusable(true);
                             row.grab_focus();
                         }
@@ -304,9 +300,11 @@ pub fn layout(
                                 #[upgrade_or]
                                 glib::ControlFlow::Break,
                                 move |row, _| {
-                                    if !row.root().and_then(|root| root.focus()).is_some_and(|focus| {
-                                        focus == *row.upcast_ref::<gtk::Widget>() || focus.is_ancestor(row)
-                                    }) {
+                                    if !row
+                                        .root()
+                                        .and_then(|root| root.focus())
+                                        .is_some_and(|focus| focus == *row || focus.is_ancestor(row))
+                                    {
                                         return glib::ControlFlow::Break;
                                     }
                                     if row.height() == 0 || viewport.height() == 0 {
@@ -340,10 +338,10 @@ pub fn layout(
         .build();
     let side_body = gtk::Stack::builder().vexpand(true).build();
     side_body.add_child(&categories);
-    let side = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    entry.set_margin_start(12);
-    entry.set_margin_end(12);
-    entry.set_margin_top(6);
+    let side = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+    entry.set_margin_start(design::GAP_GROUP);
+    entry.set_margin_end(design::GAP_GROUP);
+    entry.set_margin_top(design::GAP_RELATED);
     side.append(&entry);
     side.append(&side_body);
     let side_bar = adw::ToolbarView::new();
@@ -366,7 +364,7 @@ pub fn layout(
     // A narrow window shows one pane at a time, as GNOME Settings does.
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        680.0,
+        f64::from(SETTINGS_SIDEBAR_BREAKPOINT),
         adw::LengthUnit::Sp,
     ));
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));

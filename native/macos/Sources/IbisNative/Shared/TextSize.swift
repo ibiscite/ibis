@@ -40,20 +40,23 @@ struct PickerScale {
     }
 
     var searchFont: NSFont { .systemFont(ofSize: (bodyPoints * 1.4).rounded()) }
-    var tightSpacing: CGFloat { points(MacLayout.tightSpacing) }
-    var spacing: CGFloat { points(MacLayout.spacing) }
-    var columnGap: CGFloat { points(MacLayout.columnGap) }
+    var tightSpacing: CGFloat { points(DesignTokens.gapTight) }
+    var spacing: CGFloat { points(DesignTokens.gapRelated) }
+    var columnGap: CGFloat { points(DesignTokens.gapGroup) }
     /// From the icon column to the text beside it: rows, cards and the search field.
-    var iconGap: CGFloat { points(MacLayout.spacing + MacLayout.tightSpacing / 2) }
+    var iconGap: CGFloat { points(DesignTokens.gapGroup) }
     /// The icon column's leading edge, and the action column's trailing edge.
-    var inset: CGFloat { points(MacLayout.inset) }
+    var inset: CGFloat { points(DesignTokens.gapSection) }
     /// The leading icon column and the trailing action column are this wide.
     var iconWidth: CGFloat { points(MacLayout.iconWidth) }
-    /// A row's or card's fill sits this far inside the panel, concentric with its corner.
+    /// A row's or card's fill sits this far inside the panel.
     var rowInset: CGFloat { spacing }
-    var rowCorner: CGFloat { MacLayout.corner - rowInset }
-    /// The card and row shape used by rows' fills, cards, the citation shelf and Peek.
-    var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: rowCorner, style: .continuous) }
+    /// The one card and row shape: rows' fills, cards, the citation shelf, Peek and the sample page.
+    var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: DesignTokens.radiusCard, style: .continuous) }
+    /// A surface inside a card's content inset uses the next smaller radius.
+    var innerCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: DesignTokens.radiusControl, style: .continuous)
+    }
     /// The text column: the search text, row titles, card words and the citation start here.
     var titleInset: CGFloat { inset + iconWidth + iconGap }
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
@@ -61,12 +64,9 @@ struct PickerScale {
     var formatChooserHeight: CGFloat { popoverWidth * 0.76 }
     /// A result's title takes a second line at the larger reading sizes, where one line holds little.
     var titleLines: Int { bodyPoints > Self.standardPoints ? 2 : 1 }
-    /// A key cap's corner, the small step inside a row's.
-    var keyCorner: CGFloat { tightSpacing }
     /// A key cap's glyph sits this far inside its cap.
     var keyInset: EdgeInsets {
-        let vertical = points(MacLayout.hairline)
-        return EdgeInsets(top: vertical, leading: tightSpacing, bottom: vertical, trailing: tightSpacing)
+        EdgeInsets(top: 0, leading: tightSpacing, bottom: 0, trailing: tightSpacing)
     }
     /// The smallest a key cap is, so single keys read as one size.
     var keyMinWidth: CGFloat { iconWidth - spacing }

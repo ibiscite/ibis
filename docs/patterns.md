@@ -311,13 +311,15 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Smallest target | 24 × 24 pt inline in rows and cards (the regular control), 28 × 28 pt in the search bar and footer; never under 20 | 32 × 32 epx with a mouse, 40 × 40 for touch | 34 × 34 px |
 | Icon in a control | SF Symbol at the control's text style, `.medium` scale | Segoe Fluent Icons 16 in a 32 button | Symbolic 16 px |
 | Icon in a list's lead column | 20 pt | 20 epx | 16 px (24 px for an app icon) |
-| Corners | window 16 (picker panel 22), controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
+| Corners | window and picker panel 16, controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
 | Hairlines | 1 px separator colour | 1 epx `DividerStrokeColorDefault` | 1 px `--border-color` |
 
 ### Rules that follow from the scale
 
-1. **Use the step, not a number.** A new gap, size or radius picks the nearest
-   step of its own system. Two neighbours share one radius and one gap.
+1. **Name the design role.** Use the generated roles for custom spacing,
+   insets and corners. Keep native defaults when they supply the spacing. The
+   engine's design-scale test scans Swift, XAML, C#, Rust and GTK CSS for
+   literals. Use the system's capsule for pills and dots.
 2. **Concentric corners.** A shape inside a rounded shape takes the outer radius
    minus the inset between them (the Mac's Liquid Glass rule; Fluent's
    "progressively rounded"; libadwaita's 12 card holding 9 buttons).

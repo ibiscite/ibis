@@ -352,8 +352,6 @@ public sealed partial class PickerWindow
         }
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
-        if (savedSettings is { } state)
-            settingsWindow?.ShowVersion(state);
     }
 
     private void ShowSettingsReadProblem(string? problem)

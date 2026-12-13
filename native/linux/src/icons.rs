@@ -36,13 +36,16 @@ const SCALED: &[(&str, &str, u32)] = &[
     (".ibis-shelf", "min-height", 44),
     (".ibis-results > row", "min-height", layout::PICKER_COMPACT_ROW),
     (".ibis-results.ibis-comfortable > row", "min-height", layout::PICKER_ROW),
-    (".ibis-results.ibis-commands > row", "min-height", layout::PICKER_PALETTE_ROW),
+    (
+        ".ibis-results.ibis-commands > row",
+        "min-height",
+        layout::PICKER_PALETTE_ROW,
+    ),
     (".ibis-row-title", "font-size", design::ROW_TITLE_TEXT as u32),
     (".ibis-row-byline", "font-size", design::BYLINE_TEXT as u32),
 ];
 
-/// The window class each text size sets (style.css), with the Mac's 0.85 and 1.5 scales.
-/// Written out because GTK 4.14 reads no CSS variables; later sizes win at equal weight.
+/// Scale the picker roles with the text size set on the window.
 fn scaled_css() -> String {
     let mut css = String::new();
     for (window, scale) in [
@@ -294,7 +297,6 @@ pub fn command_icon(id: PickerActionId) -> &'static str {
         PickerActionId::ResetPosition => "view-restore-symbolic",
     }
 }
-
 
 /// What a reference is, in Adwaita icons, matching the Mac's SF Symbols and Windows' Fluent glyphs.
 pub fn type_icon(kind: PickerRowKind, item_type: Option<&str>) -> &'static str {
