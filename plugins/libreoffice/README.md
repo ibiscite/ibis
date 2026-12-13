@@ -6,20 +6,25 @@
 setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
 installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
 settings. `ibis libreoffice status` says whether it is installed and current.
+Use Add to LibreOffice to update an earlier copy of the add-on.
 
 In Writer:
 
-- Pick a citation in the Ibis picker and press Enter. Ibis leaves the citation in a
-  private request file and asks the running LibreOffice to run the add-on's
-  `insert` macro, which puts a live citation at the cursor.
+- Pick a citation in the Ibis picker and press Enter. The add-on asks Ibis to claim
+  the citation from a private folder inside Ibis's settings folder and insert it at
+  the cursor as a live citation. Ibis waits up to 0.9 seconds for the claim, then
+  takes back an unclaimed citation and pastes it as text. If Writer reports an
+  error after the claim, you can paste the citation from the clipboard.
 - **Ibis › Add Citation…** opens the picker.
 - **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
 - **Ibis › Refresh Citations** updates every citation and the bibliography.
 
-Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
-command and answer its read and write requests on Writer's open document, the same
-steps the Word integration uses. Citations are stored as Zotero stores them, so
-Zotero's own toolbar can keep working on the same document.
+Each command is one Undo step, named as the menu names it. The macros use the
+`ibis` that built the add-on or a copy in a standard install location. They run
+the hidden `ibis libreoffice edit` command and answer its read and write requests
+on Writer's open document, the same steps the Word integration uses. Citations
+are stored as Zotero stores them, so Zotero's own toolbar can keep working on
+the same document.
 
 Flatpak and Snap LibreOffice are not covered yet.
 

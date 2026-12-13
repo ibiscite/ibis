@@ -443,8 +443,7 @@ pub(super) fn deliver(
                 false,
             );
         }
-        // A Writer window with the Ibis add-on takes a live citation, sent
-        // through LibreOffice; the text is only copied.
+        // Only a Writer claim turns the normal paste into a live send.
         if plan.action == DeliveryAction::Paste
             && bibliography.is_none()
             && word_fields
@@ -452,16 +451,23 @@ pub(super) fn deliver(
                 .destination
                 .is_some_and(|(app, _)| ibis_core::destination::is_libreoffice(app))
             && let Some(citation) = checked.citation().word_citation()
-            && crate::libreoffice::cite(&citation)
         {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::SentToApp),
-                true,
-                false,
-            );
+            let copy = match crate::libreoffice::cite(&citation) {
+                Ok(true) => Some(CopyReason::SentToApp),
+                Ok(false) => None,
+                // Writer could still claim this request. Do not also paste it.
+                Err(_) => Some(CopyReason::PriorPaste),
+            };
+            if let Some(reason) = copy {
+                plan = self::plan(
+                    context.language,
+                    context.system,
+                    context.target_label.map(str::to_owned),
+                    Some(reason),
+                    true,
+                    false,
+                );
+            }
         }
         let give_back = plan.action == DeliveryAction::Paste
             && context.system == System::Macos
