@@ -227,8 +227,8 @@ Ibis also writes org-cite, MyST, ConTeXt, `[[@key]]` wiki links and other key sy
 forms and field losses depend on the output. Numeric styles give an
 unnumbered reference entry; note styles give a full first note. Ibis cannot
 determine a document's numbering, ibid. or year-letter disambiguation.
-The picker does not inspect the document, edit live citation fields or place
-footnotes.
+These limits apply to fixed text. For editable fields and footnotes, see
+[Word and LibreOffice](#word-and-libreoffice).
 Formatted text is checked against what Zotero's own Quick Copy gives for 297
 invented records in each curated style, read from Zotero and from an exported
 CSL-JSON file; [every difference](../fixtures/zotero/quick-copy/README.md) is
@@ -267,10 +267,16 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Word, any library Ibis reads | Use the Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. The Mac picker pastes fixed text. The Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
+| Word, any library Ibis reads | Use the Mac or Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. On Mac, open the Ibis pane in the document first. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice, any library Ibis reads | **Settings › Connections › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
+
+On Mac the picker needs WordApiDesktop 1.4 to check the active window and
+document protection. If the pane is unavailable or the document is protected,
+Ibis tries to paste fixed text and says so. If focus moves, the usual paste
+checks can leave the citation on the clipboard instead. If Word might already
+have inserted a field, check the document before retrying.
 
 Word keeps an add-in it was not given from the Office Store for one session
 only: since Word's late-2026 updates, the Ibis buttons can be gone after Word

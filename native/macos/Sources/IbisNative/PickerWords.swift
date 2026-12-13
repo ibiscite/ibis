@@ -253,6 +253,7 @@ enum PickerWord {
     case startupReadFailed
     case switchLibrary
     case system
+    case timedOut
     case tipTitle
     case token
     case tryAgain
@@ -289,6 +290,7 @@ enum PickerWord {
     case wordCopiedText
     case wordFieldUnconfirmed
     case wordInsertFailed
+    case wordInserted
     case wordPasteUncertain
     case wordPastedText
     case wrongPeer
@@ -907,6 +909,9 @@ enum PickerWord {
     case settingsWelcomeZoteroOpening
     case settingsWord
     case settingsWordExpired
+    case settingsWordFields
+    case settingsWordFieldsLine
+    case settingsWordFieldsWords
     case settingsWordHelp
     case settingsWordLine
     case settingsWordMissing
@@ -1258,6 +1263,7 @@ enum PickerWords {
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
             .switchLibrary: "بدّل المكتبة…",
             .system: "النظام",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
@@ -1294,6 +1300,7 @@ enum PickerWords {
             .wordCopiedText: "نُسخ كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. الصقه أو أعد فتح المنتقي لإعادة المحاولة.",
             .wordFieldUnconfirmed: "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
             .wordInsertFailed: "تعذّر على Word إدراج استشهاد قابل للتعديل أو نسخ النص. أعد فتح المنتقي لإعادة المحاولة.",
+            .wordInserted: "Inserted an editable citation in Word.",
             .wordPasteUncertain: "تعذّر على Word إدراج استشهاد قابل للتعديل. ابحث في المستند عن لصق نصي عادي قبل إعادة المحاولة.",
             .wordPastedText: "لُصق كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. تراجع في Word قبل إعادة المحاولة.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
@@ -1912,6 +1919,9 @@ enum PickerWords {
             .settingsWelcomeZoteroOpening: "جارٍ فتح مكتبة Zotero…",
             .settingsWord: "لوحة Ibis في Word",
             .settingsWordExpired: "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
+            .settingsWordFields: "استشهادات قابلة للتعديل في Word",
+            .settingsWordFieldsLine: "يُدرج Enter استشهادات تتحدّث، كما في Zotero؛ وعند إيقافه يلصق نصًا عاديًا.",
+            .settingsWordFieldsWords: "وورد حقول تحديث تلقائي قابل للتعديل نص عادي word microsoft office fields zotero docx",
             .settingsWordHelp: "ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.",
             .settingsWordLine: "اختياري: لوحة بجانب مستندك تسرد استشهاداته.",
             .settingsWordMissing: "Word غير موجود على هذا الحاسوب",
@@ -2199,6 +2209,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
             .switchLibrary: "Switch Library…",
             .system: "System",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -2232,11 +2243,12 @@ enum PickerWords {
             .windowMenu: "Window",
             .windowShare: "Share",
             .windowShareEmpty: "Build a pack of references, a .bib file and PDFs to share.",
-            .wordCopiedText: "Copied as plain text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.",
+            .wordCopiedText: "Copied as fixed text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.",
             .wordFieldUnconfirmed: "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
             .wordInsertFailed: "Word couldn’t insert an editable citation or copy the text. Reopen the picker to retry.",
-            .wordPasteUncertain: "Word couldn’t insert an editable citation. Check the document for a plain-text paste before retrying.",
-            .wordPastedText: "Pasted as plain text because Word couldn’t insert an editable citation. Undo in Word before retrying.",
+            .wordInserted: "Inserted an editable citation in Word.",
+            .wordPasteUncertain: "Word couldn’t insert an editable citation. Check the document for a fixed citation before retrying.",
+            .wordPastedText: "Word couldn’t insert an editable citation. Check Word for the pasted text. It won’t update.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
             .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
             .zenodoOpenDraft: "Open Draft",
@@ -2318,9 +2330,9 @@ enum PickerWords {
             .demoExplainWord: "Two ways to cite in Word",
             .demoExplainWordLine: "A quick citation from the shortcut, or editable ones from the pane.",
             .demoExplainWordPane: "The Ibis pane",
-            .demoExplainWordPaneLine: "Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list",
+            .demoExplainWordPaneLine: "On Word’s Home tab, open Ibis to edit citations and insert a bibliography.",
             .demoExplainWordShortcut: "The shortcut",
-            .demoExplainWordShortcutLine: "Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac",
+            .demoExplainWordShortcutLine: "Choose a reference in Word to insert an editable citation. On Mac, open the Ibis pane first.",
             .demoExternalFailed: "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             .demoIntroLine: "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             .demoIntroTitle: "Your next citation, a shortcut away",
@@ -2853,6 +2865,9 @@ enum PickerWords {
             .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Ibis pane in Word",
             .settingsWordExpired: "The pane’s certificate is ending · Renew it and confirm the security prompt",
+            .settingsWordFields: "Editable citations in Word",
+            .settingsWordFieldsLine: "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
+            .settingsWordFieldsWords: "word microsoft office fields live update editable plain text zotero docx",
             .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
             .settingsWordLine: "Optional: a panel beside your document that lists its citations.",
             .settingsWordMissing: "Word isn’t on this computer",
@@ -3140,6 +3155,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
             .switchLibrary: "Cambiar biblioteca…",
             .system: "Sistema",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
@@ -3176,6 +3192,7 @@ enum PickerWords {
             .wordCopiedText: "Copiado como texto sin formato porque Word no pudo insertar una cita editable. Pégalo o vuelve a abrir el selector para volver a intentarlo.",
             .wordFieldUnconfirmed: "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
             .wordInsertFailed: "Word no pudo insertar una cita editable ni copiar el texto. Vuelve a abrir el selector para volver a intentarlo.",
+            .wordInserted: "Inserted an editable citation in Word.",
             .wordPasteUncertain: "Word no pudo insertar una cita editable. Antes de volver a intentarlo, comprueba si la cita se ha pegado como texto sin formato.",
             .wordPastedText: "La cita se ha pegado como texto sin formato porque Word no pudo insertarla como cita editable. Elige «Deshacer» en Word antes de volver a intentarlo.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
@@ -3794,6 +3811,9 @@ enum PickerWords {
             .settingsWelcomeZoteroOpening: "Abriendo tu biblioteca de Zotero…",
             .settingsWord: "Panel de Ibis en Word",
             .settingsWordExpired: "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
+            .settingsWordFields: "Citas editables en Word",
+            .settingsWordFieldsLine: "Pulsa Retorno para insertar citas que puedes actualizar, igual que en Zotero. Si desactivas esta opción, se pegan como texto sin formato.",
+            .settingsWordFieldsWords: "word microsoft office campos actualización en vivo texto sin formato editable zotero docx",
             .settingsWordHelp: "Ibis crea un certificado exclusivo de este equipo, te pide que confíes en él y añade el panel de Ibis a Word. Las citas se guardan en el formato de Zotero para que Zotero también pueda actualizarlas.",
             .settingsWordLine: "Puedes añadir un panel junto a tu documento para ver la lista de tus citas.",
             .settingsWordMissing: "Word no está instalado en este equipo",
@@ -4081,6 +4101,7 @@ enum PickerWords {
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
             .switchLibrary: "ライブラリを切り替え…",
             .system: "システム",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
@@ -4117,6 +4138,7 @@ enum PickerWords {
             .wordCopiedText: "Wordで編集可能な引用を挿入できなかったため、プレーンテキストをコピーしました。そのままペーストするか、ピッカーを開き直してもう一度お試しください。",
             .wordFieldUnconfirmed: "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
             .wordInsertFailed: "Wordで編集可能な引用の挿入もテキストのコピーもできませんでした。ピッカーを開き直して、もう一度お試しください。",
+            .wordInserted: "Inserted an editable citation in Word.",
             .wordPasteUncertain: "Wordで編集可能な引用を挿入できませんでした。再試行する前に、書類にプレーンテキストがペーストされていないか確認してください。",
             .wordPastedText: "Wordで編集可能な引用を挿入できなかったため、プレーンテキストをペーストしました。再試行する前に、Wordでペーストを取り消してください。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
@@ -4735,6 +4757,9 @@ enum PickerWords {
             .settingsWelcomeZoteroOpening: "Zoteroライブラリを開いています…",
             .settingsWord: "WordのIbis作業ウインドウ",
             .settingsWordExpired: "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
+            .settingsWordFields: "Wordで編集できる引用",
+            .settingsWordFieldsLine: "Enterキーで、Zoteroと同じように更新できる引用を挿入します。オフの場合はプレーンテキストをペーストします。",
+            .settingsWordFieldsWords: "Word Microsoft Office フィールド 更新可能 編集 プレーンテキスト Zotero docx",
             .settingsWordHelp: "Ibisはこのコンピュータ専用の証明書を作成し、信頼するか確認してから、WordにIbis作業ウインドウを追加します。引用はZoteroの形式で保存されるため、Zoteroでも更新できます。",
             .settingsWordLine: "必要に応じて、書類の横に引用の一覧を表示できます。",
             .settingsWordMissing: "このコンピュータにWordがありません",
@@ -5022,6 +5047,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
             .switchLibrary: "切换文献库…",
             .system: "跟随系统",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",
@@ -5058,6 +5084,7 @@ enum PickerWords {
             .wordCopiedText: "由于 Word 无法插入可编辑引用，已以纯文本拷贝。请粘贴它，或重新打开选取器以重试。",
             .wordFieldUnconfirmed: "Word 未确认插入。重试前请检查引用是否已在文稿中。",
             .wordInsertFailed: "Word 无法插入可编辑引用，也无法拷贝文本。请重新打开选取器以重试。",
+            .wordInserted: "Inserted an editable citation in Word.",
             .wordPasteUncertain: "Word 无法插入可编辑引用。重试前请检查文稿中是否已有纯文本粘贴。",
             .wordPastedText: "由于 Word 无法插入可编辑引用，已以纯文本粘贴。重试前请先在 Word 中撤销。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
@@ -5676,6 +5703,9 @@ enum PickerWords {
             .settingsWelcomeZoteroOpening: "正在打开你的 Zotero 文献库…",
             .settingsWord: "Word 中的 Ibis 窗格",
             .settingsWordExpired: "窗格的证书即将到期 · 请续期并确认安全提示",
+            .settingsWordFields: "Word 中的可编辑引用",
+            .settingsWordFieldsLine: "按 Enter 会插入可更新的引用（与 Zotero 相同）；关闭后则粘贴纯文本。",
+            .settingsWordFieldsWords: "域 实时 更新 可编辑 纯文本 word microsoft office fields live update editable plain text zotero docx",
             .settingsWordHelp: "Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。",
             .settingsWordLine: "可选：在文稿旁显示一个列出其引用的面板。",
             .settingsWordMissing: "这台电脑上没有 Word",

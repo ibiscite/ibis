@@ -31,6 +31,8 @@ error-internal = Ibis couldn’t finish this.
     .cli = Please report it at https://github.com/ibiscite/ibis/issues
     .agent = Try again.
     .app = Try again.
+error-timed-out = Ibis didn’t answer in time.
+error-already-delivered = Ibis already sent this citation for writing. Check the document before sending it again.
 error-cancelled = The request was cancelled.
 
 ## Why, when the code alone cannot say.
@@ -1752,9 +1754,9 @@ demo-explain-library-local-line = Read on your Mac; the app gets only the answer
 demo-explain-word = Two ways to cite in Word
 demo-explain-word-line = A quick citation from the shortcut, or editable ones from the pane.
 demo-explain-word-shortcut = The shortcut
-demo-explain-word-shortcut-line = Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac
+demo-explain-word-shortcut-line = Choose a reference in Word to insert an editable citation. On Mac, open the Ibis pane first.
 demo-explain-word-pane = The Ibis pane
-demo-explain-word-pane-line = Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list
+demo-explain-word-pane-line = On Word’s Home tab, open Ibis to edit citations and insert a bibliography.
 demo-explain-fit = What Ibis is, and isn’t
 demo-explain-fit-line = Ibis cites from the library you already keep. It isn’t a new place to store references.
 demo-explain-fit-library = Your library stays yours
@@ -2394,9 +2396,10 @@ picker-delivery-uncertain =
     }
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-word-insert-editable = Insert Editable Citation
-picker-word-pasted-text = Pasted as plain text because Word couldn’t insert an editable citation. Undo in Word before retrying.
-picker-word-copied-text = Copied as plain text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.
-picker-word-paste-uncertain = Word couldn’t insert an editable citation. Check the document for a plain-text paste before retrying.
+picker-word-inserted = Inserted an editable citation in Word.
+picker-word-pasted-text = Word couldn’t insert an editable citation. Check Word for the pasted text. It won’t update.
+picker-word-copied-text = Copied as fixed text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.
+picker-word-paste-uncertain = Word couldn’t insert an editable citation. Check the document for a fixed citation before retrying.
 picker-word-insert-failed = Word couldn’t insert an editable citation or copy the text. Reopen the picker to retry.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 update-title = Updating Ibis

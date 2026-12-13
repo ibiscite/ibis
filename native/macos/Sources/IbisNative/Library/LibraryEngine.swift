@@ -193,6 +193,8 @@ final class LibraryEngine: @unchecked Sendable {
         nextID += 1
         let request = Request(id: nextID, method: method, params: params)
         do {
+            guard let ms = publicDeadlines[method] else { throw LinkError.invalidFrame }
+            connection.deadline = .now + .milliseconds(ms)
             try connection.send(JSONEncoder().encode(request))
             let reply = try JSONDecoder().decode(Reply<Body>.self, from: connection.receive())
             guard reply.jsonrpc == "2.0", reply.id == nextID else { throw LinkError.invalidFrame }
@@ -200,6 +202,10 @@ final class LibraryEngine: @unchecked Sendable {
             guard let result = reply.result else { throw LinkError.invalidFrame }
             return result
         } catch let error as Rejected {
+            if error.data?.code == "timed-out" {
+                self.connection = nil
+                throw LinkError.timedOut
+            }
             throw error
         } catch {
             self.connection = nil

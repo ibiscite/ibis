@@ -240,6 +240,12 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     const replacement = newById.get(edit.id);
     if (replacement) {
       const { range, newNote } = replacement;
+      if (replacement.caret) {
+        const { field, note } = placeCitation(range, newNote, replacement.space, edit.code);
+        write(field, edit);
+        (note ? note.reference : field).select("End");
+        continue;
+      }
       const field = newNote
         ? newField(range.getRange("Start").insertFootnote("").body.getRange("Start"), "Start", edit.code)
         : newField(range, "Replace", edit.code);
@@ -320,6 +326,61 @@ export async function sections(context) {
   };
 }
 
+function placeCitation(selection, footnote, spaced, code) {
+  const space = spaced ? selection.insertText(" ", "End") : null;
+  const note = footnote ? selection.insertFootnote("") : null;
+  const field = note ? newField(note.body.getRange("Start"), "Start", code)
+    : space ? newField(space, "After", code) : newField(selection, "End", code);
+  return { field, note, space };
+}
+
+// Only the pane attached to the active, editable Word window can take an offer.
+export async function editableWindow(context) {
+  const doc = context.document;
+  const window = doc.activeWindow;
+  window.load("isActive");
+  doc.load("isReadOnly,protectionType");
+  await context.sync();
+  return window.isActive && !doc.isReadOnly && doc.protectionType === "NoProtection";
+}
+
+// Treat the caret as a zero-width clue. This uses the same document order
+// and footnote numbering as Cite All without placing a temporary field.
+async function insertCitation(context, original, notes, format, authorize) {
+  const found = await locate(context);
+  checkUnchanged(snapshot(found), original);
+  const range = context.document.getSelection().getRange("End");
+  const body = range.parentBody;
+  body.load("type");
+  const fields = found.all.filter((entry) => entry.story === found.body)
+    .map(({ result }) => result.compareLocationWith(range));
+  const marks = found.notes.map(({ reference }) => reference.compareLocationWith(range));
+  await context.sync();
+  if (!["MainDoc", "Section", "TableCell"].includes(body.type)
+      || ![...fields, ...marks].every((place) => precedes(place) || follows(place))) {
+    throw new WordActionError("actionDocumentChanged");
+  }
+  const caret = {
+    range, caret: true, story: { number: 0 },
+    key: [marks.filter(precedes).length, 0, 2 * fields.filter(precedes).length, 0],
+    footnotes: marks.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
+  };
+  const ordered = plan(found, [caret], [{ index: 0 }], notes);
+  const [replacement] = ordered.replacements;
+  const answer = await format(ordered, replacement.id);
+  if (!answer.edits.some((edit) => edit.id === replacement.id && edit.expect === PLACEHOLDER)) {
+    throw new WordActionError("actionFieldMissing");
+  }
+  const now = await locate(context);
+  checkUnchanged(snapshot(now), original);
+  replacement.space = !notes && await againstWord(context, range);
+  const same = range.compareLocationWith(context.document.getSelection().getRange("End"));
+  if (!await editableWindow(context) || same.value !== "Equal" || !await authorize()) {
+    throw new WordActionError("actionDocumentChanged");
+  }
+  return writeAll(context, now, original, answer, ordered.replacements);
+}
+
 /**
  * Put an empty Zotero field at the end of the selection, never over it, in
  * a new footnote for a note style, after a space of its own if the text
@@ -355,14 +416,8 @@ export async function placeholder(context, code, footnote, heading = null) {
     }
     if (heading && !headed) titled = titleBibliography(paragraphs.items, paragraph, heading, textBefore);
   }
-  let space = null;
-  if (!footnote && !code.includes("ZOTERO_BIBL")) {
-    // "survey" and a citation read "survey (Vale, 2024)", as when a note style turns in-text.
-    if (await againstWord(context, selection)) space = selection.insertText(" ", "End");
-  }
-  const note = footnote ? selection.insertFootnote("") : null;
-  const field = note ? newField(note.body.getRange("Start"), "Start", code)
-    : space ? placeField(space, "After", code).field : newField(selection, "End", code);
+  const spaced = !footnote && !code.includes("ZOTERO_BIBL") && await againstWord(context, selection);
+  const { field, note, space } = placeCitation(selection, footnote, spaced, code);
   await context.sync();
   const found = (await locate(context)).fields.filter((entry) => entry.field.code === code && entry.id.startsWith(note ? "n" : "b"));
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
@@ -488,6 +543,7 @@ export function document(context) {
   return {
     app: "word",
     read: () => read(context),
+    insertCitation: (...args) => insertCitation(context, ...args),
     async apply(snapshot, answer) {
       const written = await apply(context, snapshot, answer);
       // Typing goes on after a new citation, as in Zotero: after its field in

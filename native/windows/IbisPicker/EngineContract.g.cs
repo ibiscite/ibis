@@ -8,9 +8,10 @@ namespace IbisPicker;
 
 /// <summary>One engine method: its wire name, how its request and reply are encoded,
 /// and whether it only reads, so a shell may send it again after a reconnect.</summary>
-internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
+internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, int deadlineMs, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
 {
     internal string Name { get; } = name;
+    internal int DeadlineMs { get; } = deadlineMs;
     internal bool Resend { get; } = resend;
     internal JsonTypeInfo<TParams> Parameters { get; } = parameters;
     internal JsonTypeInfo<TReply> Reply { get; } = reply;
@@ -20,133 +21,133 @@ internal static class EngineMethods
 {
     /// <summary>The shell's interface language, sent first on each new connection.</summary>
     internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
-        new("picker/hello", true, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
+        new("picker/hello", true, 40000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
     /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
-        new("picker/capture-policy", true, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+        new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> LibraryOpen { get; } =
-        new("library/open", true, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new("library/open", true, 40000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
     /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
     internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
-        new("picker/editor-wait", true, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
+        new("picker/editor-wait", true, 30000, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
     /// <summary>Open the practice, apart from any library.</summary>
     internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
-        new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
+        new("picker/practice-open", true, 10000, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
     /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
-        new("picker/practice", false, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+        new("picker/practice", false, 20000, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
     /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
-        new("picker/act", false, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+        new("picker/act", false, 20000, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
     /// <summary>The session again, with the format scope its destination has now.</summary>
     internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
-        new("picker/format", true, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/format", true, 10000, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
     /// <summary>Filter the picker catalogue for the current destination.</summary>
     internal static EngineMethod<PickerFormatMenuRequest, PickerFormatMenu> PickerFormatMenu { get; } =
-        new("picker/format-menu", true, EngineContractJson.Default.PickerFormatMenuRequest, EngineContractJson.Default.PickerFormatMenu);
+        new("picker/format-menu", true, 10000, EngineContractJson.Default.PickerFormatMenuRequest, EngineContractJson.Default.PickerFormatMenu);
     /// <summary>Display the current citation in a format being considered.</summary>
     internal static EngineMethod<PickerFormatPreviewRequest, PickerFormatPreviewResult> PickerFormatPreview { get; } =
-        new("picker/format-preview", true, EngineContractJson.Default.PickerFormatPreviewRequest, EngineContractJson.Default.PickerFormatPreviewResult);
+        new("picker/format-preview", true, 10000, EngineContractJson.Default.PickerFormatPreviewRequest, EngineContractJson.Default.PickerFormatPreviewResult);
     /// <summary>Explain and compare the current format and a useful alternative.</summary>
     internal static EngineMethod<PickerWhyFormatRequest, PickerWhyFormat> PickerWhyFormat { get; } =
-        new("picker/why-format", true, EngineContractJson.Default.PickerWhyFormatRequest, EngineContractJson.Default.PickerWhyFormat);
+        new("picker/why-format", true, 10000, EngineContractJson.Default.PickerWhyFormatRequest, EngineContractJson.Default.PickerWhyFormat);
     /// <summary>Render one visible reference independently of the citation to deliver.</summary>
     internal static EngineMethod<PickerPeekRequest, PickerPeek> PickerPeek { get; } =
-        new("picker/peek", true, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
+        new("picker/peek", true, 10000, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
     /// <summary>Remember the page read in a previewed PDF and learn its printed page numbers.</summary>
     internal static EngineMethod<PickerPdfPlaceRequest, PickerPdfPlace> PickerPdfPlace { get; } =
-        new("picker/pdf-place", false, EngineContractJson.Default.PickerPdfPlaceRequest, EngineContractJson.Default.PickerPdfPlace);
+        new("picker/pdf-place", false, 20000, EngineContractJson.Default.PickerPdfPlaceRequest, EngineContractJson.Default.PickerPdfPlace);
     /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
-        new("picker/change-format", false, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/change-format", false, 20000, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
     /// <summary>The citation forms of one reference in a preview.</summary>
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
-        new("picker/forms", true, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+        new("picker/forms", true, 10000, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
-        new("picker/deliver", false, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+        new("picker/deliver", false, 2000, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
-        new("picker/delivery-receipt", true, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
+        new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
     /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
     internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
-        new("bib/run", false, EngineContractJson.Default.BibRequest, EngineContractJson.Default.BibResult);
+        new("bib/run", false, 20000, EngineContractJson.Default.BibRequest, EngineContractJson.Default.BibResult);
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
     internal static EngineMethod<ProjectUndoRequest, ProjectUndoResult> PickerProjectUndo { get; } =
-        new("picker/project-undo", false, EngineContractJson.Default.ProjectUndoRequest, EngineContractJson.Default.ProjectUndoResult);
+        new("picker/project-undo", false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineContractJson.Default.ProjectUndoResult);
     /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
-        new("settings/read", true, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/read", true, 10000, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
     /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
-        new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/change", false, 20000, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
     /// <summary>Observe local AI app connections and prepare manual setup.</summary>
     internal static EngineMethod<SettingsAiRequest, SettingsAiResult> SettingsAi { get; } =
-        new("settings/ai", true, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
+        new("settings/ai", true, 10000, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
     /// <summary>Change one AI app connection against the revision shown.</summary>
     internal static EngineMethod<SettingsAiChangeRequest, SettingsAiResult> SettingsAiChange { get; } =
-        new("settings/ai-change", false, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
+        new("settings/ai-change", false, 20000, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
     /// <summary>References, formatted citations and metadata for desktop system actions.</summary>
     internal static EngineMethod<SystemActionRequest, SystemActionResult> SystemAction { get; } =
-        new("system/action", true, EngineContractJson.Default.SystemActionRequest, EngineContractJson.Default.SystemActionResult);
+        new("system/action", true, 10000, EngineContractJson.Default.SystemActionRequest, EngineContractJson.Default.SystemActionResult);
     /// <summary>Apply a reference action the person chose in the desktop shell.</summary>
     internal static EngineMethod<SystemReferenceChange, SystemReferenceChanged> SystemReferenceChange { get; } =
-        new("system/reference-change", false, EngineContractJson.Default.SystemReferenceChange, EngineContractJson.Default.SystemReferenceChanged);
+        new("system/reference-change", false, 20000, EngineContractJson.Default.SystemReferenceChange, EngineContractJson.Default.SystemReferenceChanged);
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
-        new("system/spotlight-change", false, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
+        new("system/spotlight-change", false, 20000, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
     /// <summary>Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.</summary>
     internal static EngineMethod<MaintenanceRequest, MaintenanceResult> SystemMaintenance { get; } =
-        new("system/maintenance", false, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
+        new("system/maintenance", false, 1800000, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
-        new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
+        new("settings/search", true, 10000, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
     /// <summary>Draw one Settings detail using the actions and words owned by the engine.</summary>
     internal static EngineMethod<SettingsDetailRequest, SettingsDetailResult> SettingsDetail { get; } =
-        new("settings/detail", true, EngineContractJson.Default.SettingsDetailRequest, EngineContractJson.Default.SettingsDetailResult);
+        new("settings/detail", true, 10000, EngineContractJson.Default.SettingsDetailRequest, EngineContractJson.Default.SettingsDetailResult);
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
-        new("settings/file", true, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
+        new("settings/file", true, 10000, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
     /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
     internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
-        new("app/updates", false, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
+        new("app/updates", false, 1800000, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
     internal static EngineMethod<SettingsCatalogueRequest, SettingsCatalogueResult> SettingsCatalogue { get; } =
-        new("settings/catalogue", true, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
+        new("settings/catalogue", true, 10000, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
     /// <summary>The bundled project licence and individual third-party licences.</summary>
     internal static EngineMethod<SettingsLicencesRequest, SettingsLicencesResult> SettingsLicences { get; } =
-        new("settings/licences", true, EngineContractJson.Default.SettingsLicencesRequest, EngineContractJson.Default.SettingsLicencesResult);
+        new("settings/licences", true, 10000, EngineContractJson.Default.SettingsLicencesRequest, EngineContractJson.Default.SettingsLicencesResult);
     /// <summary>Import portable settings from a file chosen by the person.</summary>
     internal static EngineMethod<SettingsBackupRequest, SettingsBackupResult> SettingsImport { get; } =
-        new("settings/import", false, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
+        new("settings/import", false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
     /// <summary>Export portable settings to a file chosen by the person.</summary>
     internal static EngineMethod<SettingsBackupRequest, SettingsBackupResult> SettingsExport { get; } =
-        new("settings/export", false, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
+        new("settings/export", false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
     /// <summary>Cite a public DOI from Welcome using the person's online setting.</summary>
     internal static EngineMethod<WelcomeLookupRequest, WelcomeLookupResult> WelcomeLookup { get; } =
-        new("welcome/lookup", true, EngineContractJson.Default.WelcomeLookupRequest, EngineContractJson.Default.WelcomeLookupResult);
+        new("welcome/lookup", true, 10000, EngineContractJson.Default.WelcomeLookupRequest, EngineContractJson.Default.WelcomeLookupResult);
     /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
-        new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
+        new("diagnostics/report", true, 10000, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
     /// <summary>The public page for reporting a problem or suggesting an idea, filled with the version and system.</summary>
     internal static EngineMethod<FeedbackRequest, FeedbackLink> AppFeedback { get; } =
-        new("app/feedback", true, EngineContractJson.Default.FeedbackRequest, EngineContractJson.Default.FeedbackLink);
+        new("app/feedback", true, 10000, EngineContractJson.Default.FeedbackRequest, EngineContractJson.Default.FeedbackLink);
     /// <summary>The window's sections, supported files and controls.</summary>
     internal static EngineMethod<HomeReadRequest, HomeModel> HomeModel { get; } =
-        new("home/model", true, EngineContractJson.Default.HomeReadRequest, EngineContractJson.Default.HomeModel);
+        new("home/model", true, 10000, EngineContractJson.Default.HomeReadRequest, EngineContractJson.Default.HomeModel);
     /// <summary>The Library page the window starts on with no document.</summary>
     internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
-        new("home/overview", true, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
+        new("home/overview", true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
     /// <summary>The number of proposals waiting for approval. Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
-        new("home/start", false, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
+        new("home/start", false, 20000, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
     /// <summary>Read progress or the final result on the connection that started a job.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomePoll { get; } =
-        new("home/poll", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
+        new("home/poll", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
     /// <summary>Stop the running job at its next cancellation point.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
-        new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
+        new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
     internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
@@ -155,6 +156,7 @@ internal static class EngineMethods
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(BibRequest))]
 [JsonSerializable(typeof(BibResult))]
+[JsonSerializable(typeof(DeliveryAck))]
 [JsonSerializable(typeof(DeliveryReceipt))]
 [JsonSerializable(typeof(DiagnosticsReport))]
 [JsonSerializable(typeof(DiagnosticsRequest))]
@@ -880,6 +882,34 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(DeliveryAckConverter))]
+public enum DeliveryAck { Written, Declined, Held }
+
+internal sealed class DeliveryAckConverter : JsonConverter<DeliveryAck>
+{
+    internal static DeliveryAck? Parse(string? wire) => wire switch
+    {
+        "written" => DeliveryAck.Written,
+        "declined" => DeliveryAck.Declined,
+        "held" => DeliveryAck.Held,
+        _ => null,
+    };
+
+    internal static string Wire(DeliveryAck value) => value switch
+    {
+        DeliveryAck.Written => "written",
+        DeliveryAck.Declined => "declined",
+        DeliveryAck.Held => "held",
+        _ => throw new JsonException($"Unknown DeliveryAck {value}"),
+    };
+
+    public override DeliveryAck Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DeliveryAck");
+
+    public override void Write(Utf8JsonWriter writer, DeliveryAck value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(DeliveryActionConverter))]
 public enum DeliveryAction { Copy, Paste, SendToEditor }
 
@@ -911,12 +941,14 @@ internal sealed class DeliveryActionConverter : JsonConverter<DeliveryAction>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(DeliveryEffectCopied), "copied")]
 [JsonDerivedType(typeof(DeliveryEffectPasteSent), "paste-sent")]
+[JsonDerivedType(typeof(DeliveryEffectWordInserted), "word-inserted")]
 [JsonDerivedType(typeof(DeliveryEffectUnknown), "unknown")]
 [JsonDerivedType(typeof(DeliveryEffectWriteFailed), "write-failed")]
 public abstract partial record DeliveryEffect;
 public sealed partial record DeliveryEffectCopied(
     [property: JsonPropertyName("reason")] CopyReason? Reason = null) : DeliveryEffect;
 public sealed partial record DeliveryEffectPasteSent : DeliveryEffect;
+public sealed partial record DeliveryEffectWordInserted : DeliveryEffect;
 public sealed partial record DeliveryEffectUnknown(
     [property: JsonPropertyName("uncertainty"), JsonRequired] PasteUncertainty Uncertainty) : DeliveryEffect;
 public sealed partial record DeliveryEffectWriteFailed : DeliveryEffect;
@@ -1153,7 +1185,7 @@ public sealed partial record EntryFields(
     [property: JsonPropertyName("editor")] PersonName[]? Editor = null);
 
 [JsonConverter(typeof(ErrorCodeConverter))]
-public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
+public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled, TimedOut, AlreadyDelivered }
 
 internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 {
@@ -1167,6 +1199,8 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
         "newer-format" => ErrorCode.NewerFormat,
         "internal" => ErrorCode.Internal,
         "cancelled" => ErrorCode.Cancelled,
+        "timed-out" => ErrorCode.TimedOut,
+        "already-delivered" => ErrorCode.AlreadyDelivered,
         _ => null,
     };
 
@@ -1180,6 +1214,8 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
         ErrorCode.NewerFormat => "newer-format",
         ErrorCode.Internal => "internal",
         ErrorCode.Cancelled => "cancelled",
+        ErrorCode.TimedOut => "timed-out",
+        ErrorCode.AlreadyDelivered => "already-delivered",
         _ => throw new JsonException($"Unknown ErrorCode {value}"),
     };
 
@@ -2787,6 +2823,7 @@ public sealed partial record PickerDeliverResult(
 
 public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("attempted_paste"), JsonRequired] bool AttemptedPaste,
+    [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("target_label")] string? TargetLabel = null,
@@ -3499,7 +3536,6 @@ public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
 public sealed partial record PickerPresentation(
-    [property: JsonPropertyName("bound_word_document")] bool? BoundWordDocument = null,
     [property: JsonPropertyName("copy")] CopyReason? Copy = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,

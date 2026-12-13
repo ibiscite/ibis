@@ -1,6 +1,8 @@
 // The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { engineCall } from "./client.mjs";
+import { deadlineMs } from "./deadlines.generated.mjs";
 import { pickerSession } from "./session.mjs";
 
 const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
@@ -15,7 +17,7 @@ test("typing continues while a single subscription carries the opening", async (
       return change.promise;
     }
     sent.push(frame.method);
-    return { result: frame.method === "picker/act" ? { query: "vale", revision: 2 } : opening("loading", 1) };
+    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "picker/act" ? { query: "vale", revision: 2 } : opening("loading", 1) };
   };
   const session = pickerSession(() => ({}), call, "unavailable");
   session.onLibraryChange(rendered.resolve, rendered.reject);
@@ -31,7 +33,7 @@ test("a superseded subscription cannot redraw over the new library", async () =>
   const shown = [];
   const call = async (_, { frame, libraryChanged }) => {
     if (libraryChanged) return first.promise;
-    return { result: frame.id === 1 ? opening("loading", 1) : opening("missing", 2) };
+    return { jsonrpc: "2.0", id: frame.id, result: frame.id === 1 ? opening("loading", 1) : opening("missing", 2) };
   };
   const session = pickerSession(() => ({}), call, "unavailable");
   session.onLibraryChange((state) => shown.push(state), assert.fail);
@@ -40,4 +42,72 @@ test("a superseded subscription cannot redraw over the new library", async () =>
   first.resolve({ method: "ibis/libraryChanged", params: opening("ready", 1) });
   await new Promise(setImmediate);
   assert.deepEqual(shown, []);
+});
+
+test("the library subscription has no RPC turn deadline", async () => {
+  const frame = { method: "ibis/libraryChanged", params: opening("ready", 1) };
+  const { answer } = await engineCall("picker", { libraryChanged: 1 }, async (signal) => {
+    assert.equal(signal, undefined);
+    return { json: async () => frame };
+  }, "unavailable");
+  assert.deepEqual(answer, frame);
+});
+
+test("the pane releases the turn before writing, then reports the same delivery", async () => {
+  for (const uncertain of [false, true]) {
+    const events = [];
+    const call = async (_, { frame, acknowledge }) => {
+      events.push(acknowledge ?? frame.method);
+      if (acknowledge) return null;
+      if (frame.method === "picker/delivery-receipt") {
+        assert.equal(frame.params.delivery, "a".repeat(32));
+        assert.deepEqual(frame.params.effect, uncertain
+          ? { outcome: "unknown", uncertainty: "word-field" } : { outcome: "word-inserted" });
+      }
+      const result = frame.method === "library/open" ? opening("ready", 1) : { word: {} };
+      return { jsonrpc: "2.0", id: frame.id, result };
+    };
+    const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable");
+    const sent = session.deliver({ delivery: "a".repeat(32) }, async () => {
+      events.push("insert");
+      if (uncertain) throw Object.assign(new Error("lost"), { kind: "picker" });
+    });
+    if (uncertain) await assert.rejects(sent, /lost/);
+    else await sent;
+    assert.deepEqual(events, ["library/open", "picker/deliver", "held", "insert", "picker/delivery-receipt"]);
+  }
+});
+
+test("a change with a mismatched reply id is never repeated", async () => {
+  const events = [];
+  const call = async (_, { frame }) => {
+    events.push(frame.method);
+    return { jsonrpc: "2.0", id: 1, result: opening("ready", 1) };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable");
+  await assert.rejects(session.act({ intent: "add" }), { code: "invalid-frame" });
+  assert.deepEqual(events, ["library/open", "picker/act"]);
+});
+
+test("the grant and held write each spend one deadline, including their final frame", async () => {
+  let clock = 0;
+  const budgets = {};
+  const call = async (_, { frame, acknowledge }, budget) => {
+    budgets[acknowledge ?? frame.method] = budget;
+    clock += 25;
+    if (acknowledge) return null;
+    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "library/open" ? opening("ready", 1) : { word: {} } };
+  };
+  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable", { now: () => clock });
+  await session.deliver({ delivery: "b".repeat(32) }, async () => { clock += 100; });
+  assert.equal(budgets.held, deadlineMs["picker/deliver"] - 25);
+  assert.equal(budgets["picker/delivery-receipt"], deadlineMs["picker/delivery-receipt"] - 125);
+  let writes = 0;
+  delete budgets["picker/delivery-receipt"];
+  await assert.rejects(session.deliver({ delivery: "c".repeat(32) }, async () => {
+    writes += 1;
+    clock += deadlineMs["picker/delivery-receipt"];
+  }), { code: "timed-out" });
+  assert.equal(writes, 1);
+  assert.equal(budgets["picker/delivery-receipt"], undefined);
 });

@@ -927,7 +927,7 @@ mod picker {
             matches!(
                 self.inner.answer(ShellMethod::Deliver, &request, |grant| {
                     assert_eq!(grant.text, preview.text);
-                    Ok(true)
+                    Ok(ibis_core::contract::picker::DeliveryAck::Written)
                 }),
                 Ok(Turned::Delivered)
             )

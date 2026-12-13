@@ -361,6 +361,9 @@ impl Stream {
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
         self.read = read;
+        self.set_write_timeout(write)
+    }
+    pub fn set_write_timeout(&mut self, write: Duration) -> io::Result<()> {
         self.write = write;
         Ok(())
     }

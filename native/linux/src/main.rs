@@ -3248,7 +3248,7 @@ impl Picker {
                 return;
             };
             match reply {
-                Ok(Reply::Copy(grant)) => {
+                Ok(Reply::Copy(grant, delivery)) => {
                     let to_editor = grant.editor.is_some();
                     picker.editor_delivering.set(to_editor);
                     let pasting = grant.plan.action == DeliveryAction::Paste;
@@ -3337,6 +3337,7 @@ impl Picker {
                     }
                     let ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
+                            delivery,
                             effect,
                             attempted_paste: pasting,
                             target_label: grant.plan.target_label,
