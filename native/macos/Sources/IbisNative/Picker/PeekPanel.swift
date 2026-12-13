@@ -235,7 +235,7 @@ private struct PeekView: View {
                 Text(row.title).macTextStyle(.headline).fixedSize(horizontal: false, vertical: true)
                     .measured("title")
                 let byline = [row.authors.joined(separator: ", "), row.journal, row.year]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\u{00a0}·\u{00a0}")
                 if !byline.isEmpty {
                     Text(byline).macTextStyle(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

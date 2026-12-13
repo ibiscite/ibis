@@ -2831,11 +2831,11 @@ picker-native-settings-paste-ready = Permitido
 picker-native-settings-paste-access-needed = Sin permiso · Ibis copia la cita
 picker-native-library-loading = Abriendo { $name }…
 picker-native-library-loading-hint = Una biblioteca grande puede tardar un minuto en abrirse por primera vez.
-picker-native-library-missing = No se encuentra la biblioteca «{ $name }».
+picker-native-library-missing = No se encuentra { $name }
 picker-native-library-missing-hint = Es posible que se haya movido o haya cambiado de nombre.
 picker-library-gone = El archivo de la biblioteca se ha trasladado o eliminado. Localízalo para volver a citar sus referencias.
 picker-zotero-closed = Zotero se ha cerrado. Ibis muestra las referencias que leyó cuando Zotero estaba abierto.
-picker-native-library-unreadable = Ibis no ha podido leer { $name }
+picker-native-library-unreadable = No se puede leer { $name }
 picker-native-locate-file = Buscar archivo…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }.

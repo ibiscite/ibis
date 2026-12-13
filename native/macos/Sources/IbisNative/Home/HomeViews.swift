@@ -135,8 +135,9 @@ struct HomeContent: View {
             else { ProgressView().padding() }
         }
         .sheet(isPresented: $store.sharing) {
-            if let words = store.model?.words { HomeShareSheet(store: store, words: words) }
-            else { ProgressView().padding() }
+            if let model = store.model, let title = model.sections.first(where: { $0.section == .share })?.title {
+                HomeShareSheet(store: store, words: model.words, title: title)
+            } else { ProgressView().padding() }
         }
         .sheet(item: $store.reviewing) { review in
             if let words = store.model?.words {
@@ -669,9 +670,15 @@ extension HomeFinding {
 private struct HomeShareSheet: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
+    let title: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .macTextStyle(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, MacLayout.formInset)
+                .padding(.top, MacLayout.inset)
             Form {
                 HomeShareView(store: store, words: words)
                 if let report = store.reports[.share], report.saved != nil || report.link != nil {
@@ -695,6 +702,7 @@ private struct HomeShareSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .clipped()
             Divider()
             HStack(spacing: MacLayout.spacing) {
                 if store.busy { ProgressView().controlSize(.small) }
@@ -710,7 +718,7 @@ private struct HomeShareSheet: View {
             }
             .padding(MacLayout.inset)
         }
-        .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
+        .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
             if needed { store.pack(save: false) }
         }

@@ -68,7 +68,7 @@ private struct ObsidianVaultRow: View {
             case .reopen:
                 Text(PickerWords.text(.settingsObsidianReopen)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
             case let .failed(message):
-                Label(message, systemImage: "exclamationmark.triangle").macTextStyle(.subheadline).foregroundStyle(.primary)
+                SettingsWarning(message: message)
             case nil:
                 EmptyView()
             }

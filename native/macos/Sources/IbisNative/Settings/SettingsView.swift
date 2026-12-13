@@ -366,6 +366,7 @@ private struct SettingsPaneView: View {
                 .frame(minHeight: MacLayout.settingsRowHeight)
                 .padding(.leading, follows(row, in: rows) ? MacLayout.settingsDependentIndent : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
+                .anchor(.measure("settings-search-reveal"), if: ReviewState.requested == .settingsSearch && flashed?.row == row.id)
                 .background {
                     if let landing {
                         let isCurrent = { model.revealed == landing }
@@ -710,7 +711,8 @@ struct SettingsRowView: View {
         } label: {
             Text(title).macTextStyle(.body)
             if let note {
-                Text(note).macTextStyle(.subheadline).foregroundStyle(.primary)
+                SettingsWarning(message: note)
+                    .anchor(.measure("settings-shortcut-warning"), if: ReviewState.requested == .settingsShortcutConflict)
             } else if !helpLine.isEmpty {
                 Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary)
             }
@@ -805,6 +807,22 @@ struct SettingsRowView: View {
         _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
+}
+
+/// A warning beside a setting, shown in the same style across panes.
+struct SettingsWarning: View {
+    let message: String
+
+    var body: some View {
+        Label {
+            Text(message)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .accessibilityHidden(true)
+        }
+        .macTextStyle(.subheadline)
+        .foregroundStyle(supportingInk)
+    }
 }
 
 /// The light arrow beside a changed setting that puts it back as it came.

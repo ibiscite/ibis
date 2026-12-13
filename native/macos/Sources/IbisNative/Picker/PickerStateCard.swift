@@ -24,10 +24,11 @@ struct PickerStateCard: View {
     var primaryControl: PickerControl?
     /// A card that owns the panel takes the footer's control size for its actions.
     var controlSize: ControlSize?
+    var surface: PickerSurface = .card()
     var dismiss: (() -> Void)?
 
     var body: some View {
-        PickerCardLayout(symbol: symbol, name: title, controlSize: controlSize, dismiss: dismiss) {
+        PickerCardLayout(symbol: symbol, name: title, controlSize: controlSize, surface: surface, dismiss: dismiss) {
             Text(title).macTextStyle(.headline).lineLimit(1).truncationMode(.middle)
                 .measured("card.title \(title)")
                 .accessibilityAddTraits(.isHeader)
@@ -87,6 +88,7 @@ struct PickerCardLayout<Content: View>: View {
     let symbol: String
     let name: String
     var controlSize: ControlSize?
+    var surface: PickerSurface = .card()
     var dismiss: (() -> Void)?
     @ViewBuilder let content: Content
 
@@ -105,7 +107,7 @@ struct PickerCardLayout<Content: View>: View {
         }
         .controlSize(controlSize ?? scale.cardControlSize)
         .padding(.vertical, scale.spacing)
-        .pickerSurface(.card(), measured: "card \(name)")
+        .pickerSurface(surface, measured: "card \(name)")
         .accessibilityElement(children: .contain)
     }
 }

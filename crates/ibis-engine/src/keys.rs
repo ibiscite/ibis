@@ -217,7 +217,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         DeliverBibliography if mac => &["Command+Return"],
         ReopenLast if mac => &["Command+e"],
         ReopenLast => &["Control+e"],
-        RowMenu => &["Shift+F10"],
+        RowMenu if !mac => &["Shift+F10"],
         Format if mac => &["Shift+Command+f"],
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
@@ -260,7 +260,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
         | WordRestyle | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography
         | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen
-        | ResetPosition | VerifyCitations | ReferenceList => &[],
+        | ResetPosition | VerifyCitations | ReferenceList | RowMenu => &[],
     }
 }
 
@@ -366,7 +366,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
 }
 
 /// Whether Settings offers a shortcut editor for the command on `system`.
-/// Return, Tab, Shift+Tab and the row menu key keep their keys everywhere.
+/// Return, Tab, Shift+Tab and the row menu key use their default bindings.
 pub const fn rebindable(command: PickerActionId, system: System) -> bool {
     SettingsRowId::key(command).is_some() && available(command, system)
 }

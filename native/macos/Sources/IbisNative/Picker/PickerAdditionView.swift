@@ -18,18 +18,16 @@ struct PickerAdditionView: View {
                 Text(review.target)
                     .macTextStyle(.headline)
                     .measured("addition.title")
-                ScrollView {
-                    Text(review.contents.trimmingCharacters(in: .newlines))
-                        .macTextStyle(.caption, monospaced: true)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(scale.tightSpacing)
+                GroupBox {
+                    ScrollView {
+                        Text(review.contents.trimmingCharacters(in: .newlines))
+                            .macTextStyle(.caption, monospaced: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 // Leave the provenance heading and its result together below the card.
                 .frame(height: MacLayout.codePreviewHeight - 2 * MacLayout.spacing)
-                // Concentric with the card around it.
-                .background(Color(nsColor: .textBackgroundColor),
-                            in: scale.innerCardShape)
                 if let attachment = review.attachment {
                     Text("\(review.attachmentLabel) · \(attachment)")
                         .macTextStyle(.caption)

@@ -830,11 +830,11 @@ picker-native-settings-paste-ready = مسموح
 picker-native-settings-paste-access-needed = غير مسموح · ينسخ Ibis بدلًا من ذلك
 picker-native-library-loading = يُفتح { $name }…
 picker-native-library-loading-hint = قد تستغرق المكتبة الكبيرة دقيقة لتُفتح أول مرة.
-picker-native-library-missing = تعذّر العثور على المكتبة «{ $name }».
+picker-native-library-missing = تعذّر العثور على { $name }
 picker-native-library-missing-hint = ربما نُقل أو أُعيدت تسميته.
 picker-library-gone = نُقل ملف المكتبة أو حُذف. اعثر عليه لتستشهد منه مجددًا.
 picker-zotero-closed = أُغلق Zotero، لذا يعرض Ibis مراجعك كما كانت حين كان مفتوحًا.
-picker-native-library-unreadable = تعذّر على Ibis قراءة { $name }
+picker-native-library-unreadable = تعذّرت قراءة { $name }
 picker-native-locate-file = اعثر على الملف…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }.

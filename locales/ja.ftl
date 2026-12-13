@@ -2756,11 +2756,11 @@ picker-native-settings-paste-ready = 許可済み
 picker-native-settings-paste-access-needed = 未許可 · Ibisはコピーします
 picker-native-library-loading = { $name }を開いています…
 picker-native-library-loading-hint = 大きなライブラリは、初回に開くまで1分ほどかかることがあります。
-picker-native-library-missing = ライブラリ「{ $name }」が見つかりません。
+picker-native-library-missing = { $name } が見つかりません
 picker-native-library-missing-hint = 移動されたか、名前が変更された可能性があります。
 picker-library-gone = ライブラリファイルが移動または削除されました。再び引用するには、ファイルを探してください。
 picker-zotero-closed = Zoteroが閉じているため、開いていたときの参考文献を表示しています。
-picker-native-library-unreadable = { $name } を読み込めませんでした
+picker-native-library-unreadable = { $name } を読み込めません
 picker-native-locate-file = ファイルを探す…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }。
