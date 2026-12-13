@@ -41,6 +41,7 @@ impl Home {
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
             .env("XDG_CONFIG_HOME", root.join("config"))
+            .env("XDG_CACHE_HOME", root.join(".cache"))
             .env("XDG_RUNTIME_DIR", root)
             // A test home never reaches a real server.
             .env("IBIS_TEST_PROFILE", "1")
@@ -106,6 +107,29 @@ impl Home {
 
     /// An older build of the same installation: a copy beside the program, as
     /// an update in place leaves it, so both share one engine instance.
+    fn cache_web(&self, kind: &str, id: u64, title: &str) {
+        let cache = if cfg!(target_os = "macos") {
+            self.0.path().join("Library/Caches")
+        } else if cfg!(windows) {
+            self.0.path().join("cache")
+        } else {
+            self.0.path().join(".cache")
+        };
+        let web = cache.join("com.ibiscite.ibis/zotero-web");
+        std::fs::create_dir_all(&web).unwrap();
+        let library = json!({(kind): id});
+        let copy = json!({
+            "format":1, "library":library, "version":1, "versions":{"BOOK0001":1},
+            "collections":{}, "synced_at_ms":1,
+            "items":{"BOOK0001":{"key":"BOOK0001","version":1,"library":library,"data":{
+                "key":"BOOK0001","version":1,"itemType":"book","title":title,
+                "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Vale"}],
+                "date":"2026","dateModified":"2026-01-01T00:00:00Z"
+            }}}
+        });
+        std::fs::write(web.join(format!("{kind}-{id}.json")), copy.to_string()).unwrap();
+    }
+
     fn older_build(&self) -> PathBuf {
         let name = self.0.path().file_name().unwrap().to_string_lossy();
         let older = Path::new(IBIS).with_file_name(format!("older-ibis-{name}.exe"));
@@ -254,6 +278,140 @@ fn simultaneous_cli_and_mcp_clients_share_a_warm_library() {
     let after = home.connect(Path::new(IBIS));
     assert_eq!(daemon.status().pid, after.status().pid);
     assert_eq!(after.status().library_loads, 2);
+}
+
+#[test]
+fn simultaneous_headless_clients_keep_web_selections_separate() {
+    let home = Home::new();
+    let path = home.library();
+    home.cache_web("user", 42, "Invented Personal Lantern");
+    home.cache_web("group", 42, "Invented Group Lantern");
+
+    let web_choices = [None, Some("user/42"), Some("group/42")];
+    let command_for = |name, web: Option<&str>| {
+        let mut command = home.command();
+        command.args([name, "--file"]).arg(&path);
+        if let Some(web) = web {
+            command.args(["--zotero-web", web]);
+        }
+        command
+    };
+    let list = |web| {
+        command_for("libraries", web)
+            .arg("--json")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let assert_libraries = |child: Child, expected: Option<Value>| {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let libraries = result["data"]["libraries"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"));
+        let ids = libraries
+            .iter()
+            .filter_map(|library| library.get("zotero_web"))
+            .collect::<Vec<_>>();
+        assert_eq!(ids, expected.iter().collect::<Vec<_>>(), "{result}");
+        assert_eq!(libraries.len(), 1 + ids.len(), "{result}");
+    };
+    let one_shots = web_choices.map(list);
+    for (child, expected) in one_shots
+        .into_iter()
+        .zip([None, Some(json!({"user":42})), Some(json!({"group":42}))])
+    {
+        assert_libraries(child, expected);
+    }
+    // The warm file-only selection must still be file-only afterwards.
+    assert_libraries(list(None), None);
+
+    let mut clients = web_choices.map(|web| {
+        let mut command = command_for("mcp", web);
+        let mut child = Process(command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
+        let mut input = child.0.stdin.take().unwrap();
+        let (reader, replies) = mcp_replies(child.0.stdout.take().unwrap());
+        writeln!(
+            input,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":ibis::mcp::INITIALIZE_VERSIONS[0],
+                    "capabilities":{},"clientInfo":{"name":"invented","version":"1"}
+                }
+            })
+        )
+        .unwrap();
+        let ready = replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+        assert!(ready["result"].is_object(), "{ready}");
+        (child, input, reader, replies)
+    });
+
+    // Query after all three clients have opened their selections.
+    for ((_, input, _, replies), expected) in clients.iter_mut().zip([
+        &["Invented Lantern"][..],
+        &["Invented Lantern", "Invented Personal Lantern"][..],
+        &["Invented Group Lantern", "Invented Lantern"][..],
+    ]) {
+        writeln!(
+            input,
+            "{}",
+            json!({
+                "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                    "name":"search","arguments":{"query":"lantern"}
+                }
+            })
+        )
+        .unwrap();
+        let result = replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+        let hits = result["result"]["structuredContent"]["hits"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"));
+        let mut titles = hits
+            .iter()
+            .map(|hit| hit["title"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        titles.sort_unstable();
+        assert_eq!(titles, expected, "{result}");
+    }
+    let connection = home.connect(Path::new(IBIS));
+    let status = connection.status();
+    assert_eq!(status.mcp_sessions, 3);
+    assert_eq!(status.library_loads, 1);
+    for (mut child, input, reader, _) in clients {
+        drop(input);
+        assert!(child.0.wait().unwrap().success());
+        reader.join().unwrap();
+    }
+}
+
+#[test]
+fn warm_rpc_connections_own_their_libraries_and_share_file_parses() {
+    let home = Home::new();
+    let file = home.library();
+    home.cache_web("group", 42, "Invented Group Lantern");
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut first = home.connect(Path::new(IBIS));
+    let mut second = home.connect(Path::new(IBIS));
+    let list = json!({"action":"list"});
+    let open_file = json!({"action":"open-file","path":file});
+    let open_web = |libraries| json!({"action":"open-zotero-web","libraries":libraries});
+    let count = |response: Value| response["result"]["libraries"].as_array().unwrap().len();
+    assert_eq!(count(rpc(&mut first, Method::Libraries, &open_file)), 1);
+    assert_eq!(count(rpc(&mut second, Method::Libraries, &list)), 0);
+    assert_eq!(count(rpc(&mut second, Method::Libraries, &open_file)), 1);
+
+    let missing = open_web(json!([{"group":42},{"group":99}]));
+    assert!(rpc(&mut first, Method::Libraries, &missing)["error"].is_object());
+    assert_eq!(count(rpc(&mut first, Method::Libraries, &list)), 1);
+    let web = open_web(json!([{"group":42}]));
+    assert_eq!(count(rpc(&mut first, Method::Libraries, &web)), 2);
+    assert!(rpc(&mut first, Method::Libraries, &missing)["error"].is_object());
+    assert_eq!(count(rpc(&mut first, Method::Libraries, &list)), 2);
+    assert_eq!(count(rpc(&mut second, Method::Libraries, &list)), 1);
+    assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
 }
 
 #[test]
@@ -949,6 +1107,64 @@ fn a_served_connection_follows_the_app_library() {
     assert_eq!(search(), (clockwork, true));
     drop(input);
     assert!(server.0.wait().unwrap().success());
+}
+
+#[test]
+fn a_served_connection_replays_explicit_web_after_the_app_changes() {
+    let home = Home::new();
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    home.cache_web("user", 42, "Invented Personal Lantern");
+    home.cache_web("group", 42, "Invented Group Lantern");
+    std::fs::write(
+        &settings,
+        json!({
+            "schema_version":2,"library":{"zotero-web":[{"user":42}]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut child = Process(
+        home.command()
+            .args(["serve", "--stdio", "--app-libraries"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = child.0.stdin.take().unwrap();
+    let mut output = BufReader::new(child.0.stdout.take().unwrap());
+    let mut ask = |params: Value| {
+        request(&mut input, Method::Libraries, &params);
+        reply(&mut output)
+    };
+    let assert_web = |reply: Value, expected: Value| {
+        let libraries = reply["result"]["libraries"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"));
+        let ids = libraries
+            .iter()
+            .filter_map(|library| library.get("zotero_web"))
+            .collect::<Vec<_>>();
+        assert_eq!(ids, vec![&expected], "{reply}");
+        libraries.len()
+    };
+    assert_eq!(assert_web(ask(json!({"action":"list"})), json!({"user":42})), 1);
+    let explicit = ask(json!({"action":"open-zotero-web","libraries":[{"group":42}]}));
+    assert_eq!(assert_web(explicit, json!({"group":42})), 1);
+
+    let file = home.library();
+    std::fs::write(
+        &settings,
+        json!({
+            "schema_version":2,"library":{"bibtex":file}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(assert_web(ask(json!({"action":"list"})), json!({"group":42})), 2);
+    drop(input);
+    assert!(child.0.wait().unwrap().success());
 }
 
 fn mcp_replies(output: std::process::ChildStdout) -> (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<Value>) {

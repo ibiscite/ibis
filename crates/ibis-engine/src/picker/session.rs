@@ -1060,6 +1060,19 @@ impl PickerSession {
         Ok(self.state(engine))
     }
 
+    pub(super) fn set_refresh_problem(&mut self, status: Option<PickerStatus>) {
+        if status.is_some()
+            || self.opening.problem.as_ref().is_some_and(|problem| {
+                matches!(
+                    problem.cause,
+                    PickerProblemKind::LibraryRefreshFailed | PickerProblemKind::LibraryMissing
+                )
+            })
+        {
+            self.opening.problem = status;
+        }
+    }
+
     /// Search again and redraw, as after opening or a changed scope.
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
         if self.search(engine).is_err() {

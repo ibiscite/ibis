@@ -499,6 +499,7 @@ pub struct Engine {
     source_directory: Option<std::path::PathBuf>,
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
+    zotero_better_bibtex: Option<bool>,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
@@ -517,6 +518,12 @@ impl Engine {
     /// Choose the local settings profile that controls explicit online requests.
     pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
         self.online_settings = Some(path);
+        self
+    }
+
+    /// Use the Better BibTeX setting from the revision that chose the libraries.
+    pub fn with_zotero_better_bibtex(mut self, enabled: bool) -> Self {
+        self.zotero_better_bibtex = Some(enabled);
         self
     }
 
@@ -673,6 +680,7 @@ impl Engine {
             source_directory: None,
             attachment_text_outside_library: false,
             online_settings: None,
+            zotero_better_bibtex: None,
             #[cfg(test)]
             online_test_http: None,
         }

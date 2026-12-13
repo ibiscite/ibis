@@ -3,9 +3,7 @@
 
 use std::fmt;
 
-use ibis_core::contract::{
-    EngineError, ErrorCode, ErrorReason, NoRecoveryReason, Problem, Recovery as R, RecoveryInfo,
-};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 
 /// Why a library could not be read or installed: the engine's own error, kept
 /// with what was asked of it. Text is made only for the interface and the log,
@@ -20,106 +18,9 @@ pub enum LoadError {
     Zotero(EngineError),
     /// Reading zotero.org failed.
     ZoteroWeb(EngineError),
-    /// The file dialog returned something that is not a local file.
-    NotLocal,
-    /// The background load ended without a result.
-    Stopped,
 }
 
 impl LoadError {
-    /// A file has no readable snapshot.
-    pub const FILE_UNAVAILABLE: Self = Self::File(EngineError::new(ErrorCode::SourceUnavailable));
-    /// A file could not be read in time, or too many reads of it are still running.
-    pub const FILE_TIMED_OUT: Self = Self::File(EngineError::because(
-        ErrorCode::SourceUnavailable,
-        ErrorReason::FileReadTimeout,
-    ));
-    const ZOTERO_UNAVAILABLE: Self = Self::Zotero(EngineError::new(ErrorCode::SourceUnavailable));
-
-    /// The failure as a problem, whose message is the one `message_id` names.
-    pub fn problem(self) -> Problem {
-        let id = self.message_id();
-        match self {
-            Self::File(error) | Self::FileRefresh(error) => {
-                let mut problem: Problem = error.into();
-                if error.reason.is_none() && matches!(error.code, ErrorCode::BadInput | ErrorCode::ResourceLimit) {
-                    problem.info = RecoveryInfo::new(&problem.info.message.id, R::ChooseLibrary);
-                }
-                problem.info.message.id = id.into();
-                problem
-            }
-            Self::ZoteroWeb(error) => {
-                let mut problem: Problem = error.into();
-                if error.reason.is_none() {
-                    problem.info = RecoveryInfo::new(&problem.info.message.id, R::Retry);
-                }
-                problem.info.message.id = id.into();
-                problem
-            }
-            Self::Zotero(error) => {
-                let mut problem: Problem = error.into();
-                if error.reason.is_none() && error.code == ErrorCode::NotFound {
-                    problem.info = RecoveryInfo::new(&problem.info.message.id, R::ChooseLibrary);
-                }
-                problem.info.message.id = id.into();
-                problem
-            }
-            Self::NotLocal => Problem {
-                code: "not-local".into(),
-                info: RecoveryInfo::new("app-library-not-local", R::ChooseLibrary),
-            },
-            Self::Stopped => Problem {
-                code: "cancelled".into(),
-                info: RecoveryInfo::new(
-                    "app-command-cancelled",
-                    R::None {
-                        reason: NoRecoveryReason::Cancelled,
-                    },
-                ),
-            },
-        }
-    }
-
-    pub(super) fn file(error: EngineError) -> Self {
-        Self::stopped_or(error, Self::File)
-    }
-    pub(super) fn file_refresh(error: EngineError) -> Self {
-        Self::stopped_or(error, Self::FileRefresh)
-    }
-    fn stopped_or(error: EngineError, failed: fn(EngineError) -> Self) -> Self {
-        if error.code == ErrorCode::Cancelled {
-            Self::Stopped
-        } else {
-            failed(error)
-        }
-    }
-
-    /// Whether the references already loaded are still searched after this
-    /// failure. Zotero's references stay through any failure.
-    pub fn retains(self, has_references: bool, zotero: bool) -> bool {
-        has_references
-            && (zotero
-                || match self {
-                    Self::File(error) => crate::health::retains(&error, false),
-                    Self::FileRefresh(error) => crate::health::retains(&error, true),
-                    Self::Zotero(_) | Self::ZoteroWeb(_) => true,
-                    Self::NotLocal | Self::Stopped => false,
-                })
-    }
-
-    pub(super) fn with_snapshot_context(self, has_references: bool, zotero: bool) -> String {
-        if self.retains(has_references, zotero) {
-            // A reason is a whole sentence; here it leads into the rest.
-            crate::catalogue::say(
-                None,
-                "app-library-kept",
-                &[("error", self.to_string().trim_end_matches('.'))],
-            )
-        } else {
-            self.to_string()
-        }
-    }
-
     /// The catalogue message that says what went wrong.
     pub fn message_id(self) -> &'static str {
         match self {
@@ -164,17 +65,6 @@ impl LoadError {
                 (_, ErrorCode::ResourceLimit) => "app-library-zotero-work-limit",
                 _ => "app-library-zotero-web-try-again",
             },
-            Self::NotLocal => "app-library-not-local",
-            Self::Stopped => "app-library-stopped",
-        }
-    }
-
-    /// The failure a source without an answer in time reports.
-    pub(super) fn unavailable(zotero: bool) -> Self {
-        if zotero {
-            Self::ZOTERO_UNAVAILABLE
-        } else {
-            Self::FILE_TIMED_OUT
         }
     }
 }
@@ -207,15 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_an_answer_in_time_never_asks_for_a_download() {
-        // The load supervisor's deadline and its full set of stuck reads.
-        let error = LoadError::unavailable(false);
-        assert_eq!(error, LoadError::FILE_TIMED_OUT);
-        assert_eq!(error.message_id(), "app-library-file-timed-out");
-        assert!(!error.to_string().contains("online-only"), "{error}");
-    }
-
-    #[test]
     fn only_an_online_only_file_is_told_to_download_and_a_moved_one_says_it_moved() {
         let asks_download = |text: &str| text.contains("download") || text.contains("online-only");
         for code in every::<ErrorCode>() {
@@ -228,9 +109,8 @@ mod tests {
             for error in errors {
                 let online_only = error.reason == Some(ErrorReason::OnlineOnlyFile);
                 for load in [LoadError::File(error), LoadError::FileRefresh(error)] {
-                    for text in [load.to_string(), load.with_snapshot_context(true, false)] {
-                        assert_eq!(asks_download(&text), online_only, "{load:?}: {text}");
-                    }
+                    let text = load.to_string();
+                    assert_eq!(asks_download(&text), online_only, "{load:?}: {text}");
                 }
             }
         }
@@ -238,19 +118,12 @@ mod tests {
             ErrorCode::SourceUnavailable,
             ErrorReason::MissingFile,
         ));
-        assert_eq!(
-            moved.with_snapshot_context(true, false),
-            crate::catalogue::say(
-                None,
-                "app-library-kept",
-                &[("error", &crate::catalogue::say(None, "app-library-file-moved", &[]))]
-            )
-        );
+        assert_eq!(moved.message_id(), "app-library-file-moved");
     }
 
     #[test]
     fn every_library_failure_has_catalogue_words() {
-        let mut loads = vec![LoadError::NotLocal, LoadError::Stopped];
+        let mut loads = Vec::new();
         for code in every::<ErrorCode>() {
             let error = EngineError::new(code);
             loads.extend([
@@ -263,9 +136,8 @@ mod tests {
             }));
         }
         for error in loads {
-            for text in [error.to_string(), error.with_snapshot_context(true, true)] {
-                assert!(!text.is_empty() && !text.contains("app-"), "{text:?} is worded");
-            }
+            let text = error.to_string();
+            assert!(!text.is_empty() && !text.contains("app-"), "{text:?} is worded");
         }
     }
 }

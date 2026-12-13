@@ -186,6 +186,27 @@ enum UndoableSettings {
         after: Box<Settings>,
         message: &'static str,
     },
+    Library {
+        before: Box<LibraryChoice>,
+        after: Box<LibraryChoice>,
+    },
+}
+
+pub(super) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+
+#[derive(PartialEq)]
+struct LibraryChoice {
+    library: Option<settings::LibrarySetting>,
+    search_library: Option<bool>,
+}
+
+impl From<&settings::Portable> for LibraryChoice {
+    fn from(portable: &settings::Portable) -> Self {
+        Self {
+            library: portable.library.clone(),
+            search_library: portable.search_library,
+        }
+    }
 }
 
 impl Reset {
@@ -635,6 +656,28 @@ impl Owner {
         message: &'static str,
         edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
     ) -> Result<(Settings, Option<u64>), SettingsError> {
+        self.edit_with_undo(edit, |before, after| UndoableSettings::Edit {
+            before: Box::new(before),
+            after: Box::new(after.clone()),
+            message,
+        })
+    }
+
+    pub(super) fn change_library_with_undo(
+        &self,
+        edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+    ) -> Result<(Settings, Option<u64>), SettingsError> {
+        self.edit_with_undo(edit, |before, after| UndoableSettings::Library {
+            before: Box::new(LibraryChoice::from(&before.portable)),
+            after: Box::new(LibraryChoice::from(&after.portable)),
+        })
+    }
+
+    fn edit_with_undo(
+        &self,
+        edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+        undo: impl FnOnce(Settings, &Settings) -> UndoableSettings,
+    ) -> Result<(Settings, Option<u64>), SettingsError> {
         self.in_turn(|path| {
             let (after, before) = settings::transaction(path?, |settings| {
                 let before = settings.clone();
@@ -644,11 +687,7 @@ impl Owner {
             if before == after {
                 return Ok((after, None));
             }
-            let reset = Reset::new(UndoableSettings::Edit {
-                before: Box::new(before),
-                after: Box::new(after.clone()),
-                message,
-            });
+            let reset = Reset::new(undo(before, &after));
             let token = reset.token;
             *self.reset.recover_lock() = Some(reset);
             Ok((after, Some(token)))
@@ -685,6 +724,13 @@ impl Owner {
                             return Err(SettingsError::Changed);
                         }
                         *saved = before.as_ref().clone();
+                    }
+                    UndoableSettings::Library { before, after } => {
+                        if &LibraryChoice::from(&saved.portable) != after.as_ref() {
+                            return Err(SettingsError::Changed);
+                        }
+                        saved.portable.library.clone_from(&before.library);
+                        saved.portable.search_library = before.search_library;
                     }
                 }
                 Ok(())
@@ -730,13 +776,16 @@ impl Owner {
         })
     }
 
-    /// A read returns the live receipt for the exact settings a reversible edit wrote.
+    /// A read returns the live receipt while the choice a reversible edit wrote is current.
     pub(super) fn pending_edit_undo(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         let message = match &pending.change {
             UndoableSettings::Import { after, .. } if &settings.portable == after.as_ref() => "settings-import-done",
             UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
+            UndoableSettings::Library { after, .. } if &LibraryChoice::from(&settings.portable) == after.as_ref() => {
+                LIBRARY_SWITCHED
+            }
             _ => return None,
         };
         let left = pending.shown_until.checked_duration_since(std::time::Instant::now())?;

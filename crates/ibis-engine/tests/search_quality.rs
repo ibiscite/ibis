@@ -324,11 +324,11 @@ fn check_learning(fixture: &Fixture) {
         key: Preference::LearnSearch,
         value: PreferenceValue::Switch(on),
     };
-    change_settings(clear, &owner, None, |_| unreachable!()).unwrap();
+    change_settings(clear, &owner, None, |_, _| unreachable!()).unwrap();
     assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("fresh"));
-    change_settings(set(false), &owner, None, |_| unreachable!()).unwrap();
+    change_settings(set(false), &owner, None, |_, _| unreachable!()).unwrap();
     engine.record_search_citation(&first, &[id("old")]).unwrap();
-    change_settings(set(true), &owner, None, |_| unreachable!()).unwrap();
+    change_settings(set(true), &owner, None, |_, _| unreachable!()).unwrap();
     assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("fresh"));
 
     for _ in 0..2 {

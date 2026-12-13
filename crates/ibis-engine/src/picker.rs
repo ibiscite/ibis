@@ -56,17 +56,16 @@ pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> 
 }
 
 /// The library an opening reads: the file it names, else the saved one.
-pub fn open_library_setting(
+fn open_library_setting(
     request: &PickerOpenRequest,
-    path: &Path,
+    saved: Option<&settings::Settings>,
 ) -> Result<Option<settings::LibrarySetting>, EngineError> {
     let library = request
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
         .or_else(|| {
-            let loaded = settings::load(path);
-            let saved = loaded.cites().ok()?;
+            let saved = saved?;
             saved
                 .portable
                 .search_library()

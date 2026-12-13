@@ -18,7 +18,7 @@ use std::path::Path;
 
 fn change(path: &Path, request: SettingsChangeRequest, what: impl std::fmt::Debug) -> SettingsResult {
     let owner = settings::Owner::open(path.to_path_buf());
-    native::change_settings(request, &owner, None, |_| unreachable!("no library changes here"))
+    native::change_settings(request, &owner, None, |_, _| unreachable!("no library changes here"))
         .unwrap_or_else(|error| panic!("{what:?}: {error:?}"))
 }
 
