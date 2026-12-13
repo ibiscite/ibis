@@ -25,7 +25,7 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
     let scratch = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic scratch"));
     let control = control();
     let store = private_copy::Store::open(scratch.path(), &control)?;
-    store.read_with(dir, &control, &mut || Ok(()), &mut || Ok(()))
+    store.read_with(dir, &control, None, &mut || Ok(()), &mut || Ok(()))
 }
 
 #[test]
@@ -41,6 +41,54 @@ fn fixture_reader(cache: &Path) -> ClosedReader {
     ClosedReader {
         check_closed: Control::check,
         ..ClosedReader::new(cache)
+    }
+}
+
+#[test]
+fn closed_and_committed_reads_only_load_selected_library_payloads() {
+    let source = fixture();
+    edit(
+        source.path(),
+        "
+        INSERT INTO libraries VALUES(4,'group');
+        INSERT INTO groups VALUES(1234,4,'Invented Unselected Group');
+        INSERT INTO items VALUES(17,4,'',1,1,'2020-01-01','2020-01-01');
+        INSERT INTO items VALUES(18,2,'NOTE0002',1,3,'2020-01-01','2020-01-01');
+        INSERT INTO items VALUES(19,2,'FILE0002',1,4,'2020-01-01','2020-01-01');
+        INSERT INTO collections VALUES(1,1,'PERSONAL','Invented Personal Collection',NULL);
+        INSERT INTO collections VALUES(2,2,'GROUP','Invented Group Collection',NULL);
+        INSERT INTO itemNotes VALUES(13,10,'Invented personal note','');
+        INSERT INTO itemNotes VALUES(18,11,'Invented group note','');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:personal.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(19,11,0,'application/pdf','storage:group.pdf',NULL);
+        CREATE TABLE retractedItems(itemID INTEGER PRIMARY KEY);
+        INSERT INTO retractedItems VALUES(10),(11);
+        ",
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let reader = fixture_reader(cache.path());
+    let personal = reader
+        .read_selected(source.path(), vec![Library::User], Arc::new(|| false))
+        .unwrap();
+    let saved = reader
+        .read_committed(source.path(), vec![Library::Group(4321)], Arc::new(|| false))
+        .unwrap()
+        .snapshot;
+    for (snapshot, selected) in [(personal, 1), (saved, 2)] {
+        assert_eq!(snapshot.libraries.len(), 3);
+        assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
+        assert_eq!(snapshot.libraries[2].name, "Invented Unselected Group");
+        for library in snapshot.libraries {
+            let expected = usize::from(library.library_id == selected);
+            assert_eq!(library.items.len(), expected);
+            assert_eq!(library.collections.len(), expected);
+        }
+        let attachments = snapshot.attachments.unwrap();
+        assert_eq!(attachments.len(), 1);
+        assert_eq!(attachments[0].library_id, selected);
+        assert_eq!(snapshot.notes.len(), 1);
+        assert_eq!(snapshot.notes[0].library_id, selected);
+        assert_eq!(snapshot.retracted, vec![(selected, "SYNTH001".to_owned())]);
     }
 }
 

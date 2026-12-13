@@ -4,7 +4,7 @@ use super::*;
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_local::api::TransportError;
-use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroMode, ZoteroSource};
+use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroMode, ZoteroReading, ZoteroSource};
 use ibis_sources::{LoadedLibrary, SourceError, SourceRevision, SourceWatch};
 use std::{
     collections::BTreeMap,
@@ -387,11 +387,26 @@ impl Engine {
                 *info = current.clone();
             }
         }
+        // Read failures and Better BibTeX-only updates retain the holdings of
+        // the same inventory, including enrichment that finished during preparation.
+        if prepared.outcome.is_err()
+            || prepared
+                .next
+                .zotero_search
+                .as_ref()
+                .zip(prepared.base.zotero_search.as_ref())
+                .is_some_and(|((next, _), (base, _))| Arc::ptr_eq(next, base))
+        {
+            prepared.next.zotero_search = state.zotero_search.clone();
+        }
         *state = Arc::new(prepared.next);
         *source = prepared.source;
         *groups = prepared.closed_groups;
         drop(state);
         self.shared.notify()?;
+        if prepared.outcome.is_ok() {
+            self.shared.schedule_zotero_children();
+        }
         prepared.outcome
     }
 
@@ -566,6 +581,7 @@ impl Engine {
                 info.watch_warning = current.watch_warning;
             }
         }
+        read.next.zotero_search = state.zotero_search.clone();
         *state = Arc::new(read.next);
         registry.slots.insert(
             id,
@@ -939,7 +955,9 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        self.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || Ok(()))
+        self.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || Ok(()))?;
+        self.shared.schedule_zotero_children();
+        Ok(())
     }
 
     pub(crate) fn read_saved_zotero_profile(&self, profile: &str, cancel: &Cancellation) -> Result<(), EngineError> {
@@ -1045,7 +1063,7 @@ impl Engine {
                 self.shared.publish(
                     entries,
                     |old| old.kind == LibraryKind::Zotero,
-                    Some((target.reading(), port)),
+                    Some((target.search_reading(), port)),
                 )?;
                 if let Some(chosen) = chosen {
                     *source = chosen;
@@ -1157,30 +1175,79 @@ impl Owners {
             }
         };
         let port = self.zotero_port.unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT);
-        let mut read = || {
-            #[cfg(test)]
-            if let Some((found, cache)) = &self.zotero_discovery {
-                return target.refresh_discovered(
-                    port,
-                    Ok(found),
-                    Some(cache),
-                    reload,
-                    Arc::new(cancelled.clone()),
-                    on_full,
-                );
-            }
-            if self.zotero_port.is_some() {
-                target.refresh_observed(port, reload, &cancelled, on_full)
-            } else {
-                target.refresh_native(reload, Arc::new(cancelled.clone()), on_full)
-            }
-        };
-        let loaded = read()?;
-        target.prepare_search(port, &cancelled);
-        Ok(loaded)
+        #[cfg(test)]
+        if let Some((found, cache)) = &self.zotero_discovery {
+            return target.refresh_discovered(port, Ok(found), Some(cache), reload, Arc::new(cancelled), on_full);
+        }
+        if self.zotero_port.is_some() {
+            target.refresh_observed(port, reload, &cancelled, on_full)
+        } else {
+            target.refresh_native(reload, Arc::new(cancelled), on_full)
+        }
     }
 }
 impl Shared {
+    /// Call only for an accepted Zotero read. The worker owns no source or
+    /// publication locks while talking to Zotero and keeps the engine weak.
+    fn schedule_zotero_children(self: &Arc<Self>) {
+        let mut scheduled = self.zotero_children.recover_lock();
+        let Ok(state) = self.state_view() else { return };
+        let Some((reading, port)) = state
+            .zotero_search
+            .as_ref()
+            .filter(|(reading, _)| state.zotero_ready && reading.needs_child_inventory())
+        else {
+            return;
+        };
+        let expected = Arc::downgrade(reading);
+        if scheduled.ptr_eq(&expected) {
+            return;
+        }
+        let reading = reading.clone();
+        let port = *port;
+        let shared = Arc::downgrade(self);
+        if std::thread::Builder::new()
+            .name("ibis-zotero-holdings".into())
+            .spawn(move || {
+                let matches = |state: &State| {
+                    state
+                        .zotero_search
+                        .as_ref()
+                        .is_some_and(|(current, _)| Arc::ptr_eq(current, &reading))
+                };
+                let cancelled = || {
+                    shared
+                        .upgrade()
+                        .and_then(|shared| shared.state_view().ok())
+                        .is_none_or(|state| !matches(&state))
+                };
+                let enriched = (*reading).clone().with_child_inventory(port, &cancelled);
+                if let Some(shared) = shared.upgrade() {
+                    shared.finish_zotero_children(&reading, enriched, port);
+                }
+            })
+            .is_ok()
+        {
+            *scheduled = expected;
+        }
+    }
+
+    fn finish_zotero_children(&self, expected: &Arc<ZoteroReading>, enriched: ZoteroReading, port: u16) {
+        let _publication = self.publication.recover_lock();
+        let Ok(mut state) = self.state.write() else { return };
+        if state
+            .zotero_search
+            .as_ref()
+            .is_some_and(|(reading, _)| Arc::ptr_eq(reading, expected))
+        {
+            let mut next = (**state).clone();
+            next.zotero_search = Some((Arc::new(enriched), port));
+            *state = Arc::new(next);
+            drop(state);
+            let _ = self.notify();
+        }
+    }
+
     /// The bytes were checked now even when the warm parse and index still apply.
     fn file_checked(&self, library: &LibraryId) -> Result<bool, EngineError> {
         let _publication = self.publication.recover_lock();
@@ -1261,6 +1328,30 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn late_holdings_cannot_replace_a_newer_zotero_inventory() {
+        let engine = Engine::new().unwrap();
+        let source = ZoteroSource::default();
+        let earlier = Arc::new(source.search_reading());
+        let current = Arc::new(source.search_reading());
+        let ready = |reading, port| {
+            let mut state = (*engine.state().unwrap()).clone();
+            state.zotero_search = Some((reading, port));
+            state.zotero_ready = true;
+            *engine.shared.state.write().unwrap() = Arc::new(state);
+        };
+        ready(earlier.clone(), 1);
+        ready(current.clone(), 2);
+
+        engine
+            .shared
+            .finish_zotero_children(&earlier, source.search_reading(), 1);
+        let published = engine.state().unwrap();
+        let (reading, port) = published.zotero_search.as_ref().unwrap();
+        assert!(Arc::ptr_eq(reading, &current));
+        assert_eq!(*port, 2);
+    }
+
     #[test]
     fn incompatible_newer_zotero_schema_names_only_the_fixed_table_in_json() {
         let failure = zotero_error(ZoteroError::Closed(ibis_sources::zotero_source::ClosedError::TooNew {

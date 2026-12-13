@@ -61,6 +61,7 @@ fn a_key_file_changing_during_the_copy_is_copied_again() {
         .read_with(
             dir.path(),
             &control(),
+            None,
             &mut || {
                 attempts += 1;
                 if attempts == 1 {

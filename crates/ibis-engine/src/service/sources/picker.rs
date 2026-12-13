@@ -129,18 +129,19 @@ impl Cache {
         let update = Some(ErrorReason::ZoteroUpdateNeeded);
         let checking_update = base.libraries.values().any(|info| info.refresh_reason == update);
         let check = || -> Result<_, EngineError> {
-            // Matching inventories skip the candidate, mapping and child requests.
+            // Depending on the selection, compare the Zotero inventories or
+            // prepare a read that also checks Better BibTeX's independent keys.
             let mut transport = ibis_sources::zotero_source::LocalZotero::on_port(engine.zotero_port());
             if !checking_update
+                && !source.check_better_bibtex()
                 && source
                     .picker_unchanged(&mut transport, &|| cancel.is_cancelled())
                     .map_err(zotero_error)?
             {
                 return Ok(None);
             }
-            // A closed copy or independent Better BibTeX keys can skip the
-            // inventory probe. Before starting over, check the API root for
-            // an older Zotero without reading the library again.
+            // Before starting over, check the API root for an older Zotero
+            // without reading the library again.
             let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| {
                 cancel.check()?;
                 if presence(&mut transport) == Presence::TooOld {
