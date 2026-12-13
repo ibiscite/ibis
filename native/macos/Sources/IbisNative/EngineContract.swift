@@ -906,7 +906,6 @@ enum CopyReason: String, Codable, Hashable, Sendable {
     case selectionNotShown = "selection-not-shown"
     case citationNotSelected = "citation-not-selected"
     case priorPaste = "prior-paste"
-    case sentToApp = "sent-to-app"
 }
 
 enum DeliveryAck: String, Codable, Hashable, Sendable {
@@ -925,12 +924,15 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
     case copied(reason: CopyReason?)
     case pasteSent
     case wordInserted
+    case destinationSent(copied: Bool, send: DestinationSend)
     case unknown(uncertainty: PasteUncertainty)
     case writeFailed
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
         case reason = "reason"
+        case copied = "copied"
+        case send = "send"
         case uncertainty = "uncertainty"
     }
 
@@ -940,6 +942,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case "copied": self = .copied(reason: try container.decodeIfPresent(CopyReason.self, forKey: .reason))
         case "paste-sent": self = .pasteSent
         case "word-inserted": self = .wordInserted
+        case "destination-sent": self = .destinationSent(copied: try container.decode(Bool.self, forKey: .copied), send: try container.decode(DestinationSend.self, forKey: .send))
         case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
         case "write-failed": self = .writeFailed
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
@@ -956,6 +959,10 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
             try container.encode("paste-sent", forKey: .outcome)
         case .wordInserted:
             try container.encode("word-inserted", forKey: .outcome)
+        case let .destinationSent(copied, send):
+            try container.encode("destination-sent", forKey: .outcome)
+            try container.encode(copied, forKey: .copied)
+            try container.encode(send, forKey: .send)
         case let .unknown(uncertainty):
             try container.encode("unknown", forKey: .outcome)
             try container.encode(uncertainty, forKey: .uncertainty)
@@ -1076,6 +1083,11 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
 enum Density: String, Codable, Hashable, Sendable {
     case comfortable = "comfortable"
     case compact = "compact"
+}
+
+enum DestinationSend: String, Codable, Hashable, Sendable {
+    case confirmed = "confirmed"
+    case unconfirmed = "unconfirmed"
 }
 
 struct DiagnosticCheck: Codable, Hashable, Sendable {
@@ -2524,6 +2536,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let destinationSend: DestinationSend?
     let editor: PickerEditorDelivery?
     let giveBack: Bool
     let html: String?
@@ -2535,6 +2548,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
+        case destinationSend = "destination_send"
         case editor = "editor"
         case giveBack = "give_back"
         case html = "html"
@@ -2554,7 +2568,7 @@ struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
     let language: Language
     let targetLabel: String?
     let wordAutomationDenied: Bool?
-    let wordFallback: Bool?
+    let wordRefused: Bool?
 
     enum CodingKeys: String, CodingKey {
         case attemptedPaste = "attempted_paste"
@@ -2563,7 +2577,7 @@ struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
         case language = "language"
         case targetLabel = "target_label"
         case wordAutomationDenied = "word_automation_denied"
-        case wordFallback = "word_fallback"
+        case wordRefused = "word_refused"
     }
 }
 
@@ -2584,7 +2598,7 @@ struct PickerEditorWaitRequest: Codable, Hashable, Sendable {
 
 struct PickerEditorWaitResult: Codable, Hashable, Sendable {
     let generation: UInt64
-    let request: UInt64?
+    let request: String?
 }
 
 enum PickerEffect: Codable, Hashable, Sendable {
@@ -3163,7 +3177,7 @@ enum PickerNoticePlacement: String, Codable, Hashable, Sendable {
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let appRun: String?
-    let editor: UInt64?
+    let editor: String?
     let file: String?
     let historyDocument: PickerHistoryDocument?
     let identity: String?
@@ -3796,18 +3810,18 @@ struct PickerWordCitation: Codable, Hashable, Sendable {
 }
 
 struct PickerWordReference: Codable, Hashable, Sendable {
-    let item: ItemRef
+    let identity: String
+    let itemData: String
     let locator: Locator?
     let prefix: String?
-    let record: String?
     let suffix: String?
     let suppressAuthor: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case item = "item"
+        case identity = "identity"
+        case itemData = "item_data"
         case locator = "locator"
         case prefix = "prefix"
-        case record = "record"
         case suffix = "suffix"
         case suppressAuthor = "suppress_author"
     }
@@ -5868,5 +5882,18 @@ enum ZoteroRead: String, Codable, Hashable, Sendable {
     case live = "live"
     case closed = "closed"
     case cached = "cached"
+}
+
+extension PickerIntent {
+    func replacesAdjacent(_ earlier: PickerIntent) -> Bool {
+        switch (self, earlier) {
+        case (.type, .type): true
+        case let (.details(_, next_item, next_keepSearch, next_occurrence), .details(_, prior_item, prior_keepSearch, prior_occurrence)):
+            next_item == prior_item && next_occurrence == prior_occurrence && next_keepSearch == prior_keepSearch
+        case (.noticeContext, .noticeContext): true
+        case (.presentation, .presentation): true
+        default: false
+        }
+    }
 }
 

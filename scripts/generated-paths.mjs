@@ -20,6 +20,7 @@ export const OUTPUTS = Object.freeze({
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
   wordDeadlines: "plugins/word/deadlines.generated.mjs",
+  wordPickerInputs: "plugins/word/picker-inputs.generated.mjs",
   wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 

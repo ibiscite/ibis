@@ -190,9 +190,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         show()
     }
 
-    private var endedEditor: UInt64?
+    private var endedEditor: String?
 
-    func summonForEditor(_ request: UInt64) -> Bool {
+    func summonForEditor(_ request: String) -> Bool {
         guard !store.isDelivering, !choosingLibrary, !store.isCapturingScreen else { return false }
         endedEditor = nil
         dismiss()
@@ -202,7 +202,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         return true
     }
 
-    func editorRequestEnded(_ request: UInt64) {
+    func editorRequestEnded(_ request: String) {
         guard shown, store.editorRequest == request else { return }
         if store.isDelivering { endedEditor = request } else { dismiss() }
     }
@@ -298,6 +298,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let pid = app.processIdentifier
         let focus = ibis_native_opening_focus(pid)
+        let wordDestination = AccessibilityWindow.WordDestination(app)
         var bytes = [UInt8](repeating: 0, count: 64)
         let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
         let identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
@@ -310,12 +311,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             let current = NSWorkspace.shared.frontmostApplication
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
             present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil,
-                    choice: sameApp ? choice : nil, takeFocus: takeFocus)
+                    choice: sameApp ? choice : nil, wordDestination: sameApp ? wordDestination : nil,
+                    takeFocus: takeFocus)
         }
     }
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
-                         takeFocus: Bool) {
+                         wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool) {
         place(on: PickerPlacement.targetScreen(for: app))
         let appID = app?.bundleIdentifier
         let policy: IbisCaptureChoice = switch choice {
@@ -330,7 +332,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let file = app.flatMap(AccessibilityWindow.documentURL)
         let document = store.historyEnabled ? file.map(AccessibilityWindow.historyDocument) : nil
         store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier,
-                      identity: identity, historyDocument: document) {
+                      identity: identity, historyDocument: document, wordDestination: wordDestination) {
             let site = withUtf8(appID) { id in
                 withUtf8(identity) { identity in
                     ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)

@@ -19,7 +19,7 @@ pub struct PickerCapturePolicyRequest {
 pub struct PickerOpenRequest {
     /// An editor's request, received on the separate editor wait connection.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub editor: Option<u64>,
+    pub editor: Option<String>,
     pub file: Option<String>,
     /// A local document's display name and an opaque identity, if the shell knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,7 +71,7 @@ pub struct PickerEditorWaitResult {
     /// An unchanged generation is a timeout. Keep any editor already open.
     pub generation: u64,
     /// A request still available for the picker to claim.
-    pub request: Option<u64>,
+    pub request: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -578,6 +578,9 @@ pub struct PickerDeliverResult {
     pub plan: DeliveryPlan,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+    /// Writer or LyX may have received the citation before the clipboard write.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination_send: Option<DestinationSend>,
     /// An editor delivery has a second reply to this turn after the shell's
     /// acknowledgement: true on completion, or a refusal.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -616,7 +619,7 @@ pub struct ProjectUndoResult {
     pub message: String,
 }
 
-/// A formatted citation as Zotero's Word fields hold it (decision 0073).
+/// A resolved citation to format in the destination document.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerWordCitation {
@@ -628,10 +631,10 @@ pub struct PickerWordCitation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerWordReference {
-    pub item: ItemRef,
-    /// Share-safe CSL-JSON for a reference looked up but not yet saved.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub record: Option<String>,
+    /// Stable Zotero field URI, shared by all citations of this record.
+    pub identity: String,
+    /// Share-safe CSL-JSON captured from the preview’s immutable snapshot.
+    pub item_data: String,
     #[serde(default)]
     pub locator: Option<Locator>,
     #[serde(default)]
@@ -716,6 +719,13 @@ pub enum DeliveryAck {
     Held,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DestinationSend {
+    Confirmed,
+    Unconfirmed,
+}
+
 /// Observed native effects. Sending the paste keys does not prove insertion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
@@ -723,6 +733,7 @@ pub enum DeliveryEffect {
     Copied { reason: Option<CopyReason> },
     PasteSent {},
     WordInserted {},
+    DestinationSent { send: DestinationSend, copied: bool },
     Unknown { uncertainty: PasteUncertainty },
     WriteFailed {},
 }
@@ -744,8 +755,8 @@ pub struct PickerDeliveryReceiptRequest {
     pub attempted_paste: bool,
     pub language: Language,
     #[serde(default)]
-    pub word_fallback: bool,
-    /// The system refused to let Ibis control Word, so the citation went in as text.
+    pub word_refused: bool,
+    /// macOS denied automation permission before Word could write.
     #[serde(default)]
     pub word_automation_denied: bool,
 }
@@ -1331,6 +1342,38 @@ pub enum PickerIntent {
     Dismiss,
     /// Discard the whole citation and return to a fresh search.
     StartOver,
+}
+
+// The fields listed for each variant must agree before the newest queued
+// intent can replace the previous one. Commands, deliveries, relative moves
+// and highlights (which can be refused by the current rows) stay in order.
+macro_rules! adjacent_picker_inputs {
+    ($($variant:ident as $wire:literal [$($field:ident => $previous:ident),*]),+ $(,)?) => {
+        impl PickerIntent {
+            pub const ADJACENT_REPLACEMENTS: &[(&str, &[&str])] = &[
+                $(($wire, &[$(stringify!($field)),*])),+
+            ];
+
+            pub fn replaces_adjacent(&self, earlier: &Self) -> bool {
+                match (self, earlier) {
+                    $((Self::$variant { $($field,)* .. }, Self::$variant { $($field: $previous,)* .. }) =>
+                        adjacent_picker_inputs!(@same $($field, $previous);*),)+
+                    _ => false,
+                }
+            }
+        }
+    };
+    (@same) => { true };
+    (@same $field:ident, $previous:ident $(; $other:ident, $prior:ident)*) => {
+        $field == $previous $(&& $other == $prior)*
+    };
+}
+
+adjacent_picker_inputs! {
+    Type as "type" [],
+    Details as "details" [item => prior_item, occurrence => prior_occurrence, keep_search => prior_keep_search],
+    NoticeContext as "notice-context" [],
+    Presentation as "presentation" [],
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

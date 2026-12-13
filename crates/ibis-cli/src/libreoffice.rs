@@ -13,7 +13,7 @@ use crate::word::{
 use crate::{Defaults, Failure};
 use clap::{ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
-use ibis_engine::{Engine, FieldCite, FieldsApp, FieldsResult, libreoffice, request::ItemSelector};
+use ibis_engine::{Engine, FieldsApp, libreoffice};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -150,20 +150,7 @@ fn change(
                     _ => citation.style.clone(),
                 },
             );
-            Edit::Insert(
-                citation
-                    .references
-                    .into_iter()
-                    .map(|reference| FieldCite {
-                        item: ItemSelector::Id(reference.item),
-                        record: reference.record,
-                        locator: reference.locator,
-                        prefix: reference.prefix,
-                        suffix: reference.suffix,
-                        suppress_author: reference.suppress_author,
-                    })
-                    .collect(),
-            )
+            Edit::InsertResolved(citation.references)
         }
         // A new document takes APA, as Word's does; one with a style keeps it.
         "bibliography" => {
@@ -173,12 +160,7 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        let data = libraries
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| Problem::Engine)?;
-        serde_json::from_value::<FieldsResult>(data).map_err(|_| Problem::Engine)
-    };
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
     let mut writer = Writer {
         input,
         output,

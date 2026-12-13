@@ -82,7 +82,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let kind: NoticeHUD.Kind = switch effect {
             case .copied: copied == nil ? .info : .copy
             case .pasteSent: copied == nil ? .info : .confirmation
-            case .wordInserted: .confirmation
+            case .wordInserted, .destinationSent(_, .confirmed): .confirmation
+            case .destinationSent: .info
             case .unknown, .writeFailed: .info
             }
             if kind == .copy {

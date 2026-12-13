@@ -4,8 +4,8 @@ use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, PickerDeliverRequest,
-    PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
+    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
+    PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{
@@ -241,7 +241,7 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
         target_label,
         attempted_paste,
         language,
-        word_fallback,
+        word_refused,
         word_automation_denied,
     } = request;
     let target = target_label.as_deref();
@@ -270,6 +270,16 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
             counts_for_login = true;
             crate::catalogue::say(language, "picker-word-inserted", &[])
         }
+        DeliveryEffect::DestinationSent { send, copied } => {
+            counts_for_login = send == DestinationSend::Confirmed;
+            let id = match (send, copied) {
+                (DestinationSend::Confirmed, true) => "picker-delivery-sent-to-app",
+                (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
+                (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed",
+                (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
+            };
+            delivery_words(language, system, target, id, "")
+        }
         DeliveryEffect::PasteSent {} => {
             counts_for_login = true;
             delivery_words(language, system, target, "picker-delivery-paste-sent", "")
@@ -286,26 +296,13 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
         }
         DeliveryEffect::WriteFailed {} => crate::catalogue::say(language, "picker-delivery-write-failed", &[]),
     };
-    if word_fallback
-        && word_automation_denied
-        && system == System::Macos
-        && !matches!(effect, DeliveryEffect::WriteFailed {})
-    {
-        // macOS keeps Ibis from controlling Word until the person allows it.
-        fix = Some(PickerFix::AllowAutomation);
-        text = crate::catalogue::say(language, "picker-word-automation-denied", &[]);
-    } else if word_fallback {
-        text = crate::catalogue::say(
-            language,
-            match effect {
-                DeliveryEffect::WordInserted {} => "picker-word-inserted",
-                DeliveryEffect::PasteSent {} => "picker-word-pasted-text",
-                DeliveryEffect::Copied { .. } => "picker-word-copied-text",
-                DeliveryEffect::Unknown { .. } => "picker-word-paste-uncertain",
-                DeliveryEffect::WriteFailed {} => "picker-word-insert-failed",
-            },
-            &[],
-        );
+    if word_refused && matches!(effect, DeliveryEffect::WriteFailed {}) {
+        if word_automation_denied && system == System::Macos {
+            fix = Some(PickerFix::AllowAutomation);
+            text = crate::catalogue::say(language, "picker-word-automation-denied", &[]);
+        } else {
+            text = crate::catalogue::say(language, "picker-word-insert-failed", &[]);
+        }
     }
     DeliveryReceipt {
         effect,
@@ -424,62 +421,6 @@ pub(super) fn deliver(
         {
             return Err(ErrorCode::AlreadyDelivered.into());
         }
-        // LyX makes a real citation from its server pipe; when that is on,
-        // the keys go there and the text is only copied.
-        if plan.action == DeliveryAction::Paste
-            && bibliography.is_none()
-            && let Some((app, _)) = context
-                .destination
-                .filter(|(app, _)| ibis_core::destination::is_lyx(app))
-            && let Some(keys) = citation_keys(engine, &items)
-            && crate::lyx::cite(&keys, &app.id)
-        {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::SentToApp),
-                true,
-                false,
-            );
-        }
-        // A Writer window with the Ibis add-on takes a live citation, sent
-        // through LibreOffice; the text is only copied.
-        if plan.action == DeliveryAction::Paste
-            && bibliography.is_none()
-            && word_fields
-            && context
-                .destination
-                .is_some_and(|(app, _)| ibis_core::destination::is_libreoffice(app))
-            && let Some(citation) = checked.citation().word_citation()
-            && crate::libreoffice::cite(&citation)
-        {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::SentToApp),
-                true,
-                false,
-            );
-        }
-        let give_back = plan.action == DeliveryAction::Paste
-            && context.system == System::Macos
-            && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        // A paste into Word, or the Office pane's own write, carries the
-        // citation for a live field, unless the person turned editable Word
-        // citations off.
-        let word = (bibliography.is_none() && into_word)
-            .then(|| checked.citation().word_citation())
-            .flatten();
-        if word.is_some() {
-            label_word_field(&mut plan, context.language);
-        }
-        let plain_bibliography = (bibliography.is_some()
-            || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
-            && saved.is_some_and(|saved| {
-                saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
-            });
         let mut project_append = None;
         let mut project_notice = None;
         let cancel = crate::Cancellation::default();
@@ -504,6 +445,47 @@ pub(super) fn deliver(
                 _ => {}
             }
         }
+        let destination_send = if plan.action == DeliveryAction::Paste && bibliography.is_none() {
+            match context.destination {
+                Some((app, _)) if ibis_core::destination::is_lyx(app) => {
+                    citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, &app.id))
+                }
+                Some((app, _)) if word_fields && ibis_core::destination::is_libreoffice(app) => checked
+                    .citation()
+                    .word_citation()
+                    .and_then(|citation| crate::libreoffice::cite(&citation)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if destination_send.is_some() {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                None,
+                true,
+                false,
+            );
+        }
+        let give_back = plan.action == DeliveryAction::Paste
+            && context.system == System::Macos
+            && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
+        // A paste into Word, or the Office pane's own write, carries the
+        // citation for a live field, unless the person turned editable Word
+        // citations off.
+        let word = (bibliography.is_none() && into_word)
+            .then(|| checked.citation().word_citation())
+            .flatten();
+        if word.is_some() {
+            label_word_field(&mut plan, context.language);
+        }
+        let plain_bibliography = (bibliography.is_some()
+            || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
+            && saved.is_some_and(|saved| {
+                saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
+            });
         let undo = project_append.as_ref().map(|notice| notice.token.clone());
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
@@ -512,6 +494,7 @@ pub(super) fn deliver(
             plan,
             give_back,
             editor: context.editor,
+            destination_send,
             word,
             project_append,
             project_notice,
@@ -519,7 +502,8 @@ pub(super) fn deliver(
         drop(guard);
         // A missing acknowledgement is ambiguous. Roll back only a declined
         // native effect, and only while this exact append is still current.
-        if matches!(result, Ok(DeliveryAck::Declined))
+        if destination_send.is_none()
+            && matches!(result, Ok(DeliveryAck::Declined))
             && let Some(token) = undo
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
             && let Ok(store) = engine.project_store()
@@ -532,7 +516,15 @@ pub(super) fn deliver(
                 .finish(&request.delivery, DeliveryEffect::WriteFailed {})
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
-        Ok((result, items))
+        // The optional clipboard write cannot undo a send already handed off.
+        let completed = result.map(|ack| {
+            if destination_send.is_some() && ack == DeliveryAck::Declined {
+                DeliveryAck::Written
+            } else {
+                ack
+            }
+        });
+        Ok((completed, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }

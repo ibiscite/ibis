@@ -4,7 +4,7 @@ use ibis_engine::{Cancellation, Deadline, protocol};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
@@ -190,25 +190,25 @@ impl Endpoint {
     }
 
     fn open(&self, mode: Mode, build: &Build) -> io::Result<Connection> {
-        Self::handshake(self.0.connect()?, &mode, build, HELLO_TIMEOUT)
+        let until = Instant::now() + HELLO_TIMEOUT;
+        Self::handshake(self.0.connect()?, &mode, build, until)
     }
 
-    fn handshake(stream: Stream, mode: &Mode, build: &Build, timeout: Duration) -> io::Result<Connection> {
-        let until = Instant::now() + timeout;
-        let mut framed = Framed::hello_with_timeout(stream, timeout)?;
-        let hello = serde_json::to_value(Hello {
+    fn handshake(stream: Stream, mode: &Mode, build: &Build, until: Instant) -> io::Result<Connection> {
+        let mut framed = Framed::new(stream)?;
+        let hello = Hello {
             build: build.clone(),
             mode,
-        })?;
-        picker::send_by(&mut framed.writer, &hello, until)?;
-        match serde_json::from_value(framed.response_by(until)?)? {
+        };
+        send_frame_by(&mut framed.writer, &hello, until)?;
+        match framed.response_by(until)? {
             Welcome::Ready(status) => {
                 framed.session()?;
                 Ok(Connection { framed, status })
             }
             Welcome::DifferentBuild(server) if build.newer_than(&server) => {
-                picker::send_by(&mut framed.writer, &Value::from("drain"), until)?;
-                if !matches!(serde_json::from_value(framed.response_by(until)?)?, Welcome::Draining) {
+                send_frame_by(&mut framed.writer, &Value::from("drain"), until)?;
+                if !matches!(framed.response_by(until)?, Welcome::Draining) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 Err(io::ErrorKind::WouldBlock.into())
@@ -246,12 +246,10 @@ impl Endpoint {
         let mut launches = 0;
         let result = (|| {
             loop {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
+                remaining(deadline)?;
+                let until = deadline.min(Instant::now() + HELLO_TIMEOUT);
                 match self.0.connect() {
-                    Ok(stream) => match Self::handshake(stream, &mode, build, remaining.min(HELLO_TIMEOUT)) {
+                    Ok(stream) => match Self::handshake(stream, &mode, build, until) {
                         Ok(connection) => return Ok(connection),
                         Err(error) if unavailable(&error) => {}
                         Err(error) => return Err(error),
@@ -332,8 +330,8 @@ impl Connection {
         let until = Instant::now() + budget.duration();
         #[cfg(unix)]
         let _operation = self.framed.writer.settle_on_interrupt()?;
-        picker::send_by(&mut self.framed.writer, &serde_json::to_value(request)?, until)?;
-        serde_json::from_value(self.framed.response_by(until)?).map_err(io::Error::other)
+        send_frame_by(&mut self.framed.writer, &request, until)?;
+        self.framed.response_by(until)
     }
 }
 
@@ -343,12 +341,7 @@ struct Framed {
 }
 
 impl Framed {
-    fn hello(stream: Stream) -> io::Result<Self> {
-        Self::hello_with_timeout(stream, HELLO_TIMEOUT)
-    }
-
-    fn hello_with_timeout(mut stream: Stream, timeout: Duration) -> io::Result<Self> {
-        stream.set_timeouts(Some(timeout), timeout)?;
+    fn new(stream: Stream) -> io::Result<Self> {
         Ok(Self {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
@@ -358,8 +351,8 @@ impl Framed {
     /// A session can sit idle between turns (and MCP notifications). Picker
     /// request budgets start at the first frame byte.
     fn session(&mut self) -> io::Result<()> {
-        self.reader.get_mut().set_timeouts(None, WRITE_TIMEOUT)?;
-        self.writer.set_timeouts(None, WRITE_TIMEOUT)
+        self.reader.get_mut().set_read_timeout(None)?;
+        self.writer.set_write_timeout(WRITE_TIMEOUT)
     }
 
     fn send(&mut self, message: &impl Serialize) -> io::Result<()> {
@@ -367,17 +360,158 @@ impl Framed {
     }
 
     fn receive<T: DeserializeOwned>(&mut self) -> io::Result<T> {
-        decode(protocol::read_response_frame(&mut self.reader))?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+        read_started(&mut self.reader)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 
-    fn request<T: DeserializeOwned>(&mut self) -> io::Result<Option<T>> {
-        decode(protocol::read_frame(&mut self.reader))
+    fn response_by<T: DeserializeOwned>(&mut self, until: Instant) -> io::Result<T> {
+        read_frame_by(&mut self.reader, FrameSize::Response, until)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    }
+
+    fn request_by<T: DeserializeOwned>(&mut self, until: Instant) -> io::Result<Option<T>> {
+        read_frame_by(&mut self.reader, FrameSize::Request, until)
+    }
+}
+
+fn remaining(until: Instant) -> io::Result<Duration> {
+    until
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| io::ErrorKind::TimedOut.into())
+}
+
+enum FrameSize {
+    Request,
+    Response,
+}
+
+fn first_frame_byte(reader: &mut BufReader<Stream>) -> io::Result<bool> {
+    if reader.buffer().is_empty() {
+        reader.get_mut().set_read_timeout(None)?;
+    }
+    Ok(!reader.fill_buf()?.is_empty())
+}
+
+/// Idle sessions can wait indefinitely for the next frame. The first byte
+/// starts the deadline for completing its header and body.
+fn read_started<T: DeserializeOwned>(reader: &mut BufReader<Stream>) -> io::Result<Option<T>> {
+    if !first_frame_byte(reader)? {
+        return Ok(None);
+    }
+    read_frame_by(reader, FrameSize::Response, Instant::now() + Deadline::Read.duration())
+}
+
+fn read_frame_by<T: DeserializeOwned>(
+    reader: &mut BufReader<Stream>,
+    size: FrameSize,
+    until: Instant,
+) -> io::Result<Option<T>> {
+    let mut reader = ReadBy {
+        reader,
+        until,
+        error: None,
+    };
+    let frame = match size {
+        FrameSize::Request => protocol::read_frame(&mut reader),
+        FrameSize::Response => protocol::read_response_frame(&mut reader),
+    };
+    remaining(until)?;
+    if let Some(error) = reader.error {
+        return Err(error.into());
+    }
+    let frame = decode(frame)?;
+    remaining(until)?;
+    Ok(frame)
+}
+
+struct ReadBy<'a> {
+    reader: &'a mut BufReader<Stream>,
+    until: Instant,
+    error: Option<io::ErrorKind>,
+}
+
+impl Read for ReadBy<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(bytes)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl BufRead for ReadBy<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let left = remaining(self.until)?;
+        if self.reader.buffer().is_empty() {
+            self.reader
+                .get_mut()
+                .set_read_timeout(Some(left))
+                .map_err(|error| remember(&mut self.error, error))?;
+        }
+        self.reader.fill_buf().map_err(|error| remember(&mut self.error, error))
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.reader.consume(count);
     }
 }
 
 fn send_frame(writer: &mut Stream, message: &impl Serialize) -> io::Result<()> {
+    send_frame_by(writer, message, Instant::now() + WRITE_TIMEOUT)
+}
+
+fn send_frame_by(writer: &mut Stream, message: &impl Serialize, until: Instant) -> io::Result<()> {
+    remaining(until)?;
     let message = serde_json::to_value(message).map_err(io::Error::other)?;
-    protocol::write_frame(writer, &message).map_err(frame_error)
+    send_value_by(writer, &message, until)
+}
+
+fn send_value_by(writer: &mut Stream, message: &Value, until: Instant) -> io::Result<()> {
+    remaining(until)?;
+    let mut writer = WriteBy {
+        writer,
+        until,
+        error: None,
+    };
+    let result = protocol::write_frame(&mut writer, message);
+    remaining(until)?;
+    if let Some(error) = writer.error {
+        return Err(error.into());
+    }
+    result.map_err(frame_error)
+}
+
+struct WriteBy<'a> {
+    writer: &'a mut Stream,
+    until: Instant,
+    error: Option<io::ErrorKind>,
+}
+
+impl Write for WriteBy<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = remaining(self.until)?;
+        self.writer
+            .set_write_timeout(left)
+            .and_then(|()| self.writer.write(bytes))
+            .map_err(|error| remember(&mut self.error, error))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        remaining(self.until)?;
+        self.writer.flush().map_err(|error| remember(&mut self.error, error))
+    }
+}
+
+/// Framing errors omit transport details. Keep the underlying error kind for
+/// fallback decisions without retaining the peer's data in diagnostics.
+fn remember(stored: &mut Option<io::ErrorKind>, error: io::Error) -> io::Error {
+    let kind = match error.kind() {
+        io::ErrorKind::WouldBlock => io::ErrorKind::TimedOut,
+        // The standard library retries Interrupted in read_exact/write_all.
+        kind => kind,
+    };
+    if kind != io::ErrorKind::Interrupted {
+        *stored = Some(kind);
+    }
+    kind.into()
 }
 
 fn decode<T: DeserializeOwned>(frame: Result<Option<Value>, protocol::FrameError>) -> io::Result<Option<T>> {
@@ -554,11 +688,12 @@ fn accept_failure(operation: &str, error: &io::Error) {
 }
 
 fn reject_busy(stream: Stream) -> io::Result<()> {
-    let mut framed = Framed::hello(stream)?;
-    if framed.request::<Hello>()?.is_some() {
-        framed.send(&Welcome::Busy)?;
+    let until = Instant::now() + HELLO_TIMEOUT;
+    let mut framed = Framed::new(stream)?;
+    if framed.request_by::<Hello>(until)?.is_some() {
+        send_frame_by(&mut framed.writer, &Welcome::Busy, until)?;
         // On Windows closing the server end can discard unread pipe bytes.
-        let _ = framed.request::<Value>();
+        let _ = framed.request_by::<Value>(until);
     }
     Ok(())
 }
@@ -569,31 +704,33 @@ fn serve(
     connections: &Connections,
     delivery: &Mutex<()>,
 ) -> io::Result<()> {
-    let mut framed = Framed::hello(stream)?;
-    let Some(hello): Option<Hello<Value>> = framed.request()? else {
+    let until = Instant::now() + HELLO_TIMEOUT;
+    let mut framed = Framed::new(stream)?;
+    let Some(hello): Option<Hello<Value>> = framed.request_by(until)? else {
         return Ok(());
     };
     let local = Build::here();
     if connections.draining.load(Ordering::Acquire) {
-        return framed.send(&Welcome::Draining);
+        return send_frame_by(&mut framed.writer, &Welcome::Draining, until);
     }
     if hello.build != *local {
-        framed.send(&Welcome::DifferentBuild(local.clone()))?;
+        send_frame_by(&mut framed.writer, &Welcome::DifferentBuild(local.clone()), until)?;
         // Keep the pipe alive while either client reads the mismatch reply.
-        let next = framed.request::<String>()?;
+        let next = framed.request_by::<String>(until)?;
         if hello.build.newer_than(local) && next.as_deref() == Some("drain") {
-            framed.send(&Welcome::Draining)?;
+            send_frame_by(&mut framed.writer, &Welcome::Draining, until)?;
             connections.drain();
         }
         return Ok(());
     }
     let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
-    framed.send(&Welcome::Ready(Status {
+    let ready = Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
         cli_connections: connections.cli_connections.load(Ordering::Relaxed),
         mcp_sessions: connections.mcp_sessions.load(Ordering::Relaxed),
-    }))?;
+    });
+    send_frame_by(&mut framed.writer, &ready, until)?;
     framed.session()?;
     match mode {
         Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
@@ -765,12 +902,17 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
                     io::ErrorKind::TimedOut => ErrorCode::TimedOut,
                     _ => ErrorCode::SourceUnavailable,
                 };
-                if lease.limit().is_some() || code != ErrorCode::SourceUnavailable {
-                    relay.send(&refusal(code), until)?;
-                }
-                if lease.limit().is_some() && !receipt {
+                if let Some(limit) = lease.limit()
+                    && !receipt
+                {
+                    // The upstream turn is over. Keep the Word fence while the
+                    // shell finishes its native write and sends the receipt.
                     relay.lost = true;
+                    relay.send(&refusal(code), limit.min(Instant::now() + WRITE_TIMEOUT))?;
                     continue;
+                }
+                if code != ErrorCode::SourceUnavailable || receipt {
+                    relay.send(&refusal(code), until)?;
                 }
                 return Err(error);
             }
@@ -833,7 +975,7 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
                 Ok(())
             })?;
         let input = loop {
-            match decode(protocol::read_response_frame(&mut reader)) {
+            match read_started(&mut reader) {
                 Ok(Some(Intent::StartMcp(options))) => break Ok(Some(options)),
                 Ok(Some(request)) => {
                     if requests.try_send(request).is_err() {
@@ -853,7 +995,9 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
     })?;
     if let Some(options) = switch {
         connections.mcp_sessions.fetch_add(1, Ordering::Relaxed);
-        mcp::serve(engine, Framed { reader, writer }, options, &connections.draining)?;
+        let mut framed = Framed { reader, writer };
+        framed.session()?;
+        mcp::serve(engine, framed, options, &connections.draining)?;
     }
     Ok(())
 }

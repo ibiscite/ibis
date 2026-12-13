@@ -26,7 +26,7 @@ function unique(scope, wires, name = pascal) {
   });
 }
 
-export function csharpBindings(schemas) {
+export function csharpBindings(schemas, adjacent) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
@@ -208,6 +208,20 @@ export function csharpBindings(schemas) {
     "internal sealed partial class EngineContractJson : JsonSerializerContext;",
     "",
     declarations.join("\n\n"),
+    "",
+    "public abstract partial record PickerIntent",
+    "{",
+    "    internal bool ReplacesAdjacent(PickerIntent earlier) => (this, earlier) switch",
+    "    {",
+    ...adjacent.map(({ wire, keys }) => {
+      const name = "PickerIntent" + pascal(wire);
+      const condition = keys.length ? " next, " + name + " prior) => " + keys.map((key) =>
+        `next.${pascal(key)} == prior.${pascal(key)}`).join(" && ") : `, ${name}) => true`;
+      return `        (${name}${condition},`;
+    }),
+    "        _ => false,",
+    "    };",
+    "}",
     "",
   ].join("\n");
 }

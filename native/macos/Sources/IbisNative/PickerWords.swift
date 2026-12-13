@@ -71,9 +71,17 @@ enum PickerWord {
     case copyMode
     case copyVersion
     case dark
+    case deliveryAppConfirmedGeneric
+    case deliveryAppUnconfirmedCopyFailed
+    case deliveryAppUnconfirmedGeneric
     case deliveryClipboardChanged
+    case deliveryCtrlAndVHeld
+    case deliveryCtrlHeld
+    case deliveryPartialInput
     case deliveryPasteSent
     case deliveryPriorPaste
+    case deliverySentCopyFailed
+    case deliveryVHeld
     case density
     case details
     case detailsAdd
@@ -287,12 +295,9 @@ enum PickerWord {
     case windowMenu
     case windowShare
     case windowShareEmpty
-    case wordCopiedText
     case wordFieldUnconfirmed
     case wordInsertFailed
     case wordInserted
-    case wordPasteUncertain
-    case wordPastedText
     case wrongPeer
     case zenodoAttachmentHelp
     case zenodoOpenDraft
@@ -1081,9 +1086,17 @@ enum PickerWords {
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .copyVersion: "انسخ الإصدار",
             .dark: "داكن",
+            .deliveryAppConfirmedGeneric: "أُدرج الاستشهاد في التطبيق.",
+            .deliveryAppUnconfirmedCopyFailed: "أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.",
+            .deliveryAppUnconfirmedGeneric: "أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.",
             .deliveryClipboardChanged: "تغيّرت الحافظة. انسخ الاستشهاد مجددًا.",
+            .deliveryCtrlAndVHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.",
+            .deliveryCtrlHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.",
+            .deliveryPartialInput: "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
             .deliveryPasteSent: "أُرسل اللصق.",
             .deliveryPriorPaste: "ربما أُرسل لصقٌ بالفعل.",
+            .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
+            .deliveryVHeld: "أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.",
             .density: "كثافة الصفوف",
             .details: "تفاصيل الاستشهاد",
             .detailsAdd: "أضف مرجعًا",
@@ -1297,12 +1310,9 @@ enum PickerWords {
             .windowMenu: "نافذة",
             .windowShare: "المشاركة",
             .windowShareEmpty: "أنشئ حزمة من المراجع وملف \u{200e}.bib وملفات PDF لمشاركتها.",
-            .wordCopiedText: "نُسخ كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. الصقه أو أعد فتح المنتقي لإعادة المحاولة.",
             .wordFieldUnconfirmed: "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
-            .wordInsertFailed: "تعذّر على Word إدراج استشهاد قابل للتعديل أو نسخ النص. أعد فتح المنتقي لإعادة المحاولة.",
+            .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
             .wordInserted: "Inserted an editable citation in Word.",
-            .wordPasteUncertain: "تعذّر على Word إدراج استشهاد قابل للتعديل. ابحث في المستند عن لصق نصي عادي قبل إعادة المحاولة.",
-            .wordPastedText: "لُصق كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. تراجع في Word قبل إعادة المحاولة.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
             .zenodoAttachmentHelp: "استبعد أي ملف PDF لا تملك إذنًا بنشره.",
             .zenodoOpenDraft: "افتح المسودة",
@@ -2027,9 +2037,17 @@ enum PickerWords {
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
+            .deliveryAppConfirmedGeneric: "Cited in the app.",
+            .deliveryAppUnconfirmedCopyFailed: "Citation sent. Check your document. Ibis couldn’t copy the citation.",
+            .deliveryAppUnconfirmedGeneric: "Citation sent. Check your document before trying again.",
             .deliveryClipboardChanged: "The clipboard changed. Copy the citation again.",
+            .deliveryCtrlAndVHeld: "Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.",
+            .deliveryCtrlHeld: "Ibis sent paste. Press and release Ctrl before typing.",
+            .deliveryPartialInput: "Ibis couldn’t finish sending paste. Check your document before retrying.",
             .deliveryPasteSent: "Paste sent.",
             .deliveryPriorPaste: "A paste may already have been sent.",
+            .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
+            .deliveryVHeld: "Ibis sent paste. Press and release V, then delete the v it types.",
             .density: "Row density",
             .details: "Citation Details",
             .detailsAdd: "Add Reference",
@@ -2243,12 +2261,9 @@ enum PickerWords {
             .windowMenu: "Window",
             .windowShare: "Share",
             .windowShareEmpty: "Build a pack of references, a .bib file and PDFs to share.",
-            .wordCopiedText: "Copied as fixed text because Word couldn’t insert an editable citation. Paste it or reopen the picker to retry.",
             .wordFieldUnconfirmed: "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
-            .wordInsertFailed: "Word couldn’t insert an editable citation or copy the text. Reopen the picker to retry.",
+            .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
             .wordInserted: "Inserted an editable citation in Word.",
-            .wordPasteUncertain: "Word couldn’t insert an editable citation. Check the document for a fixed citation before retrying.",
-            .wordPastedText: "Word couldn’t insert an editable citation. Check Word for the pasted text. It won’t update.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
             .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
             .zenodoOpenDraft: "Open Draft",
@@ -2973,9 +2988,17 @@ enum PickerWords {
             .copyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
             .copyVersion: "Copiar versión",
             .dark: "Oscuro",
+            .deliveryAppConfirmedGeneric: "Cita insertada en la aplicación.",
+            .deliveryAppUnconfirmedCopyFailed: "Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.",
+            .deliveryAppUnconfirmedGeneric: "Cita enviada. Revisa el documento antes de volver a intentarlo.",
             .deliveryClipboardChanged: "El portapapeles cambió. Copia la cita de nuevo.",
+            .deliveryCtrlAndVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.",
+            .deliveryCtrlHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.",
+            .deliveryPartialInput: "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
             .deliveryPasteSent: "Se ha enviado el comando Pegar.",
             .deliveryPriorPaste: "Es posible que Ibis ya haya enviado el comando Pegar.",
+            .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
+            .deliveryVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.",
             .density: "Densidad de las filas",
             .details: "Detalles de la cita",
             .detailsAdd: "Añadir referencia",
@@ -3189,12 +3212,9 @@ enum PickerWords {
             .windowMenu: "Ventana",
             .windowShare: "Compartir",
             .windowShareEmpty: "Crea un paquete de referencias, un archivo .bib y archivos PDF para compartir.",
-            .wordCopiedText: "Copiado como texto sin formato porque Word no pudo insertar una cita editable. Pégalo o vuelve a abrir el selector para volver a intentarlo.",
             .wordFieldUnconfirmed: "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
-            .wordInsertFailed: "Word no pudo insertar una cita editable ni copiar el texto. Vuelve a abrir el selector para volver a intentarlo.",
+            .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
             .wordInserted: "Inserted an editable citation in Word.",
-            .wordPasteUncertain: "Word no pudo insertar una cita editable. Antes de volver a intentarlo, comprueba si la cita se ha pegado como texto sin formato.",
-            .wordPastedText: "La cita se ha pegado como texto sin formato porque Word no pudo insertarla como cita editable. Elige «Deshacer» en Word antes de volver a intentarlo.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
             .zenodoAttachmentHelp: "Excluye los PDF que no tengas permiso para publicar.",
             .zenodoOpenDraft: "Abrir borrador",
@@ -3919,9 +3939,17 @@ enum PickerWords {
             .copyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
             .copyVersion: "バージョンをコピー",
             .dark: "ダーク",
+            .deliveryAppConfirmedGeneric: "アプリに引用を挿入しました。",
+            .deliveryAppUnconfirmedCopyFailed: "引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。",
+            .deliveryAppUnconfirmedGeneric: "引用を送信しました。再試行する前に書類を確認してください。",
             .deliveryClipboardChanged: "クリップボードが変更されました。引用をもう一度コピーしてください。",
+            .deliveryCtrlAndVHeld: "ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。",
+            .deliveryCtrlHeld: "ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。",
+            .deliveryPartialInput: "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
             .deliveryPasteSent: "ペーストの操作を送信しました。",
             .deliveryPriorPaste: "ペーストの操作はすでに送信されている可能性があります。",
+            .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
+            .deliveryVHeld: "ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。",
             .density: "行の間隔",
             .details: "引用の詳細",
             .detailsAdd: "参考文献を追加",
@@ -4135,12 +4163,9 @@ enum PickerWords {
             .windowMenu: "ウインドウ",
             .windowShare: "共有",
             .windowShareEmpty: "参考文献、.bibファイル、PDFをまとめて、共有用のパックを作成できます。",
-            .wordCopiedText: "Wordで編集可能な引用を挿入できなかったため、プレーンテキストをコピーしました。そのままペーストするか、ピッカーを開き直してもう一度お試しください。",
             .wordFieldUnconfirmed: "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
-            .wordInsertFailed: "Wordで編集可能な引用の挿入もテキストのコピーもできませんでした。ピッカーを開き直して、もう一度お試しください。",
+            .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
             .wordInserted: "Inserted an editable citation in Word.",
-            .wordPasteUncertain: "Wordで編集可能な引用を挿入できませんでした。再試行する前に、書類にプレーンテキストがペーストされていないか確認してください。",
-            .wordPastedText: "Wordで編集可能な引用を挿入できなかったため、プレーンテキストをペーストしました。再試行する前に、Wordでペーストを取り消してください。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
             .zenodoAttachmentHelp: "公開する権限のないPDFは除外してください。",
             .zenodoOpenDraft: "下書きを開く",
@@ -4865,9 +4890,17 @@ enum PickerWords {
             .copyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
             .copyVersion: "拷贝版本",
             .dark: "深色",
+            .deliveryAppConfirmedGeneric: "已在应用中插入引用。",
+            .deliveryAppUnconfirmedCopyFailed: "已发送引用。请检查文稿。Ibis 未能拷贝引用。",
+            .deliveryAppUnconfirmedGeneric: "已发送引用。重试前请检查文稿。",
             .deliveryClipboardChanged: "剪贴板已更改。请重新拷贝引用。",
+            .deliveryCtrlAndVHeld: "Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。",
+            .deliveryCtrlHeld: "Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。",
+            .deliveryPartialInput: "Ibis 未能完成粘贴。重试前请检查文稿。",
             .deliveryPasteSent: "已发送粘贴。",
             .deliveryPriorPaste: "可能已经发送过一次粘贴。",
+            .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",
+            .deliveryVHeld: "Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。",
             .density: "行密度",
             .details: "引用详细信息",
             .detailsAdd: "添加参考文献",
@@ -5081,12 +5114,9 @@ enum PickerWords {
             .windowMenu: "窗口",
             .windowShare: "共享",
             .windowShareEmpty: "打包参考文献、.bib 文件和 PDF 以便共享。",
-            .wordCopiedText: "由于 Word 无法插入可编辑引用，已以纯文本拷贝。请粘贴它，或重新打开选取器以重试。",
             .wordFieldUnconfirmed: "Word 未确认插入。重试前请检查引用是否已在文稿中。",
-            .wordInsertFailed: "Word 无法插入可编辑引用，也无法拷贝文本。请重新打开选取器以重试。",
+            .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
             .wordInserted: "Inserted an editable citation in Word.",
-            .wordPasteUncertain: "Word 无法插入可编辑引用。重试前请检查文稿中是否已有纯文本粘贴。",
-            .wordPastedText: "由于 Word 无法插入可编辑引用，已以纯文本粘贴。重试前请先在 Word 中撤销。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
             .zenodoAttachmentHelp: "请排除你无权发布的 PDF。",
             .zenodoOpenDraft: "打开草稿",

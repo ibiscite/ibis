@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
-// Drive the active Word document through COM. See README.md for commands.
+// Real Word checks for Windows. Read and Edit use COM. See README.md.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { desktop, desktopSnapshot, PREF, WordActionError } from "./client.mjs";
 
 const SCRIPT = String.raw`
@@ -70,84 +69,6 @@ function Find-Field($doc, $id) {
   }
 }
 
-function Add-Placeholder($doc, $request) {
-  $range = $doc.ActiveWindow.Selection.Range
-  if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
-  $range.Collapse(0) # wdCollapseEnd
-  try {
-    if ($request.footnote) {
-      $note = $doc.Footnotes.Add($range)
-      $range = $note.Range
-      $range.Collapse(0)
-    } elseif ($request.code.Contains('ZOTERO_BIBL')) {
-      # The bibliography's hanging indent formats its whole paragraph, so it
-      # gets a paragraph of its own.
-      if ($range.Start -gt $range.Paragraphs.Item(1).Range.Start) {
-        $range.InsertAfter([string][char]13)
-        $range.Collapse(0)
-      }
-      if ($range.Paragraphs.Item(1).Range.End - 1 -gt $range.Start) {
-        $range.InsertBefore([string][char]13)
-        $range.Collapse(1) # wdCollapseStart
-      }
-    }
-    # A new ADDIN lacks a writable result range on Windows. Start with a
-    # QUOTE result, then set the ADDIN code, as Zotero does.
-    $quoted = '"' + $request.placeholderText + '"'
-    $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
-    $field.Code.Text = $request.code
-    if ($note) {
-      $after = $note.Reference.Duplicate
-      $after.Collapse(0)
-      $after.Select()
-      return "n$($note.Index).1"
-    }
-    $start = $field.Code.Start
-    $after = $field.Result.Duplicate
-    $after.SetRange($after.End + 1, $after.End + 1)
-    $after.Select()
-    for ($i = 1; $i -le $doc.Fields.Count; $i++) {
-      if ($doc.Fields.Item($i).Code.Start -eq $start) { return "b$i" }
-    }
-    throw 'Word did not keep the new field.'
-  } catch {
-    if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
-    throw
-  }
-}
-
-function Find-Placeholder($doc, $request) {
-  # Edits since the insert can renumber fields and notes, so match the
-  # placeholder's unique text rather than its position.
-  $stories = @(@{ fields = $doc.Fields })
-  foreach ($notes in $doc.Footnotes, $doc.Endnotes) {
-    for ($j = 1; $j -le $notes.Count; $j++) {
-      $note = $notes.Item($j)
-      $stories += @{ fields = $note.Range.Fields; note = $note }
-    }
-  }
-  foreach ($story in $stories) {
-    for ($i = 1; $i -le $story.fields.Count; $i++) {
-      $field = $story.fields.Item($i)
-      if ($field.Code.Text -ceq $request.code -and $field.Result.Text -ceq $request.placeholderText) {
-        return @{ field = $field; note = $story.note }
-      }
-    }
-  }
-}
-
-function Remove-Placeholder($doc, $request) {
-  $entry = Find-Placeholder $doc $request
-  if (!$entry) { return }
-  $note = $entry.note
-  if ($note -and $note.Range.Fields.Count -eq 1 -and
-      ($note.Range.Text -replace '^[\s\x02]+|[\s\x02]+$') -ceq $request.placeholderText) {
-    $note.Delete()
-  } else {
-    $entry.field.Delete()
-  }
-}
-
 function Write-Preferences($doc, $pref, $pieces) {
   $properties = Property-Member $doc CustomDocumentProperties GetProperty
   $wanted = @{}
@@ -183,9 +104,9 @@ function Write-Edits($doc, $edits) {
     $result = $field.Result
     $result.Font.Italic = 0
     $result.Font.Bold = 0
-    if ($edit.hanging) {
-      $result.ParagraphFormat.LeftIndent = 36
-      $result.ParagraphFormat.FirstLineIndent = -36
+    if ($null -ne $edit.indent) {
+      $result.ParagraphFormat.LeftIndent = $edit.indent.left_points
+      $result.ParagraphFormat.FirstLineIndent = $edit.indent.first_line_points
     }
     $base = $result.Start
     $spanRange = $result.Duplicate
@@ -214,8 +135,6 @@ try {
   $data = $null
   switch ($request.action) {
     'read' { $data = Read-Document $doc $request.pref }
-    'placeholder' { $data = Add-Placeholder $doc $request }
-    'remove' { Remove-Placeholder $doc $request }
     'write' {
       if ($null -ne $request.pieces) {
         Write-Preferences $doc $request.pref $request.pieces
@@ -238,7 +157,6 @@ try {
 
 const encoded = Buffer.from(SCRIPT, "utf16le").toString("base64");
 let identity = null;
-const placeholderText = randomUUID();
 
 function word(action, data = {}) {
   let reply;
@@ -269,7 +187,5 @@ await desktop({
     identity ??= snapshot.identity;
     return desktopSnapshot(snapshot.name, snapshot.pieces.map(({ name, value }) => [name, value]), snapshot.fields);
   },
-  placeholder: (_name, code, footnote) => word("placeholder", { code, footnote, placeholderText }),
-  remove: (_name, _id, code) => word("remove", { code, placeholderText }),
   write: (_name, pieces, edits) => word("write", { pieces, edits }),
 });

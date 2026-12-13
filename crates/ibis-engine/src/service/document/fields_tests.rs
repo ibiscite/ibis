@@ -130,7 +130,13 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
         r#" ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY "#
     );
     assert_eq!(bibliography.paragraphs.len(), 2);
-    assert!(bibliography.hanging_indent);
+    assert_eq!(
+        bibliography.indent,
+        Some(FieldIndent {
+            left_points: 36,
+            first_line_points: -36
+        })
+    );
     assert!(bibliography.text.starts_with("Fen, R. (2023)."));
 
     // Written back, the document is settled: a second refresh, with no

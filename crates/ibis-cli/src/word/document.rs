@@ -4,7 +4,9 @@
 //! changed meanwhile. The document side is a [`Document`]: Apple Events on the
 //! Mac, COM on Windows, and a stand-in in tests.
 use ibis_core::contract::{DisplayRun, Script};
-use ibis_engine::{Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult};
+use ibis_engine::{
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult,
+};
 use serde::Serialize;
 
 /// The code of a citation field before the engine fills it in.
@@ -76,7 +78,7 @@ pub(crate) struct Edit {
     pub code: String,
     pub text: String,
     pub spans: Vec<(usize, usize, String)>,
-    pub hanging: bool,
+    pub indent: Option<FieldIndent>,
     pub code_only: bool,
     /// The engine's edit as it came, for a client that writes runs itself.
     pub source: FieldEdit,
@@ -114,7 +116,7 @@ impl Edit {
                     .join("\r")
             },
             spans,
-            hanging: edit.hanging_indent,
+            indent: edit.indent,
             code_only: edit.code_only,
             source: edit.clone(),
         }
@@ -205,6 +207,9 @@ impl Problem {
 /// The front document in Word.
 pub(crate) trait Document {
     fn read(&mut self) -> Result<Snapshot, Problem>;
+    fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
+        Ok(())
+    }
     /// Adds an empty field with `code` at the end of the selection, in a new
     /// footnote when `footnote`, and returns its id. A bibliography with a
     /// `heading` gets its own paragraph under that heading, unless one the
@@ -238,6 +243,7 @@ fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
 pub(crate) enum Command {
     /// A citation at the selection.
     Insert(Vec<FieldCite>),
+    InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
     Bibliography,
     Refresh,
 }
@@ -291,6 +297,9 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
+    if !matches!(command, Command::Refresh) {
+        document.capture_placement(matches!(command, Command::Bibliography))?;
+    }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
@@ -338,13 +347,14 @@ fn run_steps(
             return store(document, &moved, &answer, None);
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
+        Command::InsertResolved(references) => (PLACEHOLDER, FieldSet::ResolvedCitation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
     let code = match app {
         FieldsApp::Word => code,
         FieldsApp::Libreoffice => code.trim().trim_start_matches("ADDIN "),
     };
-    let notes = if matches!(set, FieldSet::Citation(_)) {
+    let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
         // Resolve the new references before Word can change the selection or
         // add a space. The final formatting still uses the field's actual
         // position because it can change what the citation style prints.

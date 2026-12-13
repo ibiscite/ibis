@@ -59,10 +59,11 @@ pub(crate) use document::OnlineDocument;
 pub(crate) use document::bibliography_heading;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
-    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
     MissingHelp, Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, SetOffer, Which, missing_work, own_bibliography,
+    ReferenceSetResult, SetOffer, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep,
+    missing_work, own_bibliography, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{

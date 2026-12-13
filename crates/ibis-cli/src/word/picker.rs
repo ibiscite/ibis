@@ -149,7 +149,7 @@ impl Shells {
             };
             return Some(subscription.changed.recv().unwrap_or(Value::Null));
         }
-        let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
+        let (mut frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if frame.is_object() => (frame.clone(), true),
             (None, Some(ack)) => {
                 serde_json::from_value::<DeliveryAck>(ack.clone()).ok()?;
@@ -160,6 +160,14 @@ impl Shells {
         // Only an opening starts an engine: a turn for one that ended, or let
         // go while idle, is refused so the pane opens again.
         let opening = frame.get("method").and_then(Value::as_str) == Some("library/open");
+        if opening && let Some(params) = frame["params"].as_object_mut() {
+            let presentation = params.entry("presentation").or_insert(Value::Null);
+            if presentation.is_null() {
+                *presentation = serde_json::json!({"word_pane": true});
+            } else if let Some(presentation) = presentation.as_object_mut() {
+                presentation.insert("word_pane".into(), Value::Bool(true));
+            }
+        }
         let shell = self.shell(session, opening)?;
         let reply = shell.lock().ok()?.turn(frame, answered);
         if reply.is_none() {

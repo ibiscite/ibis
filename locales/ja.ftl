@@ -1947,7 +1947,6 @@ picker-paste-refusal =
         [selection-not-shown] Ibisは表示したテキストだけを置き換えます。
         [citation-not-selected] 引用を置き換えるには、その引用を選択してください。
         [prior-paste] { picker-delivery-prior-paste }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] ペースト先を確認できませんでした。
     }
 picker-delivery-copied =
@@ -1962,7 +1961,6 @@ picker-delivery-copied =
            *[no] コピーしました。アプリは管理者として実行されています。{ $key } を押してペーストしてください。
         }
         [prior-paste] コピーしました。{ picker-paste-refusal } { picker-delivery-check }
-        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] コピーしました。{ picker-paste-refusal } { $key }を押してペーストしてください。
     }
 picker-delivery-paste-sent =
@@ -1980,18 +1978,24 @@ picker-delivery-check =
     }
 picker-delivery-uncertain =
     { $reason ->
-        [ctrl-held] ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。
-        [v-held] ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
-        [ctrl-and-v-held] ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
+        [ctrl-held] { picker-delivery-ctrl-held }
+        [v-held] { picker-delivery-v-held }
+        [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
+picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
+picker-delivery-app-unconfirmed = 引用を送信しました。{ picker-delivery-check }
+picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。
+picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
+picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
+picker-delivery-partial-input = Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。
+picker-delivery-ctrl-held = ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。
+picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
+picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-word-insert-editable = 編集可能な引用を挿入
-picker-word-pasted-text = Wordで編集可能な引用を挿入できなかったため、プレーンテキストをペーストしました。再試行する前に、Wordでペーストを取り消してください。
-picker-word-copied-text = Wordで編集可能な引用を挿入できなかったため、プレーンテキストをコピーしました。そのままペーストするか、ピッカーを開き直してもう一度お試しください。
-picker-word-paste-uncertain = Wordで編集可能な引用を挿入できませんでした。再試行する前に、書類にプレーンテキストがペーストされていないか確認してください。
-picker-word-insert-failed = Wordで編集可能な引用の挿入もテキストのコピーもできませんでした。ピッカーを開き直して、もう一度お試しください。
+picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
 picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
 update-title = Ibisをアップデート中
 app-newer-installed = 新しいバージョンのIbisがインストールされています。Ibisを終了して開き直してください。
@@ -2817,7 +2821,7 @@ picker-native-restart-ibis = Ibisを再起動
 picker-allow-automation = オートメーション設定を開く
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = 「ファイルとフォルダ」の設定を開く
-picker-word-automation-denied = macOSでIbisにWordの操作が許可されていないため、プレーンテキストを使用しました。「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にある Microsoft Wordをオンにしてください。
+picker-word-automation-denied = 「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。ピッカーを開き直し、「コピー」を選んでプレーンテキストを使うこともできます。
 picker-settings-unreadable = Ibisの設定ファイルを読み込めませんでした
 picker-settings-unreadable-hint = 「設定」を開いて原因を確認するか、設定をリセットしてください。ライブラリは変更されていません。
 picker-native-copied-screenshot = コピーしたスクリーンショットから読み取りました。

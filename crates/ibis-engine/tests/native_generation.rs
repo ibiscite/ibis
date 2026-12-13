@@ -31,6 +31,10 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         directory.join("picker-schema.json"),
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
+    fs::write(
+        directory.join("picker-adjacent-inputs.json"),
+        serde_json::to_vec(ibis_core::contract::picker::PickerIntent::ADJACENT_REPLACEMENTS)?,
+    )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
     let public: BTreeMap<_, _> = ibis_engine::Method::ALL
         .into_iter()

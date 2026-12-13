@@ -8,8 +8,6 @@
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
 import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
 
-const HANGING = 36;
-
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
 const PART = "http://schemas.openxmlformats.org";
@@ -199,10 +197,10 @@ function write(field, edit) {
   // The hanging indent goes on the field's paragraph before the text, so each
   // entry's new paragraph takes it on and Word keeps the whole write as one Undo step.
   const indent = (paragraph) => {
-    paragraph.leftIndent = HANGING;
-    paragraph.firstLineIndent = -HANGING;
+    paragraph.leftIndent = edit.indent.left_points;
+    paragraph.firstLineIndent = edit.indent.first_line_points;
   };
-  if (edit.hanging_indent) indent(field.result.paragraphs.getFirst());
+  if (edit.indent) indent(field.result.paragraphs.getFirst());
   let first = true;
   edit.paragraphs.forEach((runs, paragraph) => {
     runs.forEach((run, index) => {
@@ -214,7 +212,7 @@ function write(field, edit) {
     });
   });
   if (first) field.result.insertText(editText(edit), "Replace");
-  if (edit.hanging_indent) {
+  if (edit.indent) {
     indent(field.result.paragraphs.getFirst());
     indent(field.result.paragraphs.getLast());
   }
@@ -241,7 +239,7 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     if (replacement) {
       const { range, newNote } = replacement;
       if (replacement.caret) {
-        const { field, note } = placeCitation(range, newNote, replacement.space, edit.code);
+        const { field, note } = placeSteps(range, replacement.paragraph, replacement.steps);
         write(field, edit);
         (note ? note.reference : field).select("End");
         continue;
@@ -298,13 +296,6 @@ function plan(found, clues, selected, notes) {
 // Whether text ends in a word or punctuation that a citation after it needs a space after.
 export const spaceAfter = (text) => /[^\s\u0002-\u000e([{“‘"'/–—-]$/.test(text);
 
-async function againstWord(context, selection) {
-  const before = selection.paragraphs.getFirst().getRange("Start").expandTo(selection.getRange("End"));
-  before.load("text");
-  await context.sync();
-  return spaceAfter(before.text);
-}
-
 export async function sections(context) {
   const found = await locate(context);
   const paragraphs = context.document.body.paragraphs;
@@ -326,100 +317,158 @@ export async function sections(context) {
   };
 }
 
-function placeCitation(selection, footnote, spaced, code) {
-  const space = spaced ? selection.insertText(" ", "End") : null;
-  const note = footnote ? selection.insertFootnote("") : null;
-  const field = note ? newField(note.body.getRange("Start"), "Start", code)
-    : space ? newField(space, "After", code) : newField(selection, "End", code);
-  return { field, note, space };
+function paragraphFacts(paragraph) {
+  return {
+    text: paragraph.text,
+    style: paragraph.styleBuiltIn,
+    outline_level: /^Heading[1-9]$/.test(paragraph.styleBuiltIn) ? Number(paragraph.styleBuiltIn.slice(7)) : null,
+  };
 }
 
-// Only the pane attached to the active, editable Word window can take an offer.
-export async function editableWindow(context) {
+function loadEditable(context, window = context.document.activeWindow) {
   const doc = context.document;
-  const window = doc.activeWindow;
   window.load("isActive");
   doc.load("isReadOnly,protectionType");
+  return () => window.isActive && !doc.isReadOnly && doc.protectionType === "NoProtection";
+}
+
+function locateCaret(found, range) {
+  const fields = found.all.filter((entry) => entry.story === found.body)
+    .map(({ result }) => result.compareLocationWith(range));
+  const marks = found.notes.map(({ reference }) => reference.compareLocationWith(range));
+  return () => {
+    if (![...fields, ...marks].every((place) => precedes(place) || follows(place))) {
+      throw new WordActionError("actionDocumentChanged");
+    }
+    return {
+      caret: true, story: { number: 0 },
+      key: [marks.filter(precedes).length, 0, 2 * fields.filter(precedes).length, 0],
+      footnotes: marks.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
+    };
+  };
+}
+
+async function captureInsertion(context, bibliography, original, found) {
+  const doc = context.document;
+  const window = original?.window ?? doc.activeWindow;
+  const selection = doc.getSelection();
+  const range = selection.getRange("End");
+  const body = range.parentBody;
+  body.load("type");
+  const same = original?.selection.compareLocationWith(selection);
+  const collapsed = selection.compareLocationWith(range);
+  const editable = loadEditable(context, window);
   await context.sync();
-  return window.isActive && !doc.isReadOnly && doc.protectionType === "NoProtection";
+  if (!editable() || (same && same.value !== "Equal") || !["MainDoc", "Section", "TableCell"].includes(body.type)) {
+    throw new WordActionError("actionDocumentChanged");
+  }
+  const paragraph = range.paragraphs.getFirst();
+  const paragraphs = bibliography ? doc.body.paragraphs : null;
+  const previous = bibliography ? paragraph.getPreviousOrNullObject() : null;
+  const next = bibliography ? paragraph.getNextOrNullObject() : null;
+  const preceding = paragraph.getRange("Start").expandTo(range);
+  paragraph.load("text,styleBuiltIn");
+  previous?.load("isNullObject,text,styleBuiltIn");
+  next?.load("isNullObject,text,styleBuiltIn");
+  preceding.load("text");
+  paragraphs?.load("items/text,items/styleBuiltIn");
+  const stillSelected = selection.compareLocationWith(doc.getSelection());
+  const stillEditable = loadEditable(context, window);
+  const caret = found && !bibliography ? locateCaret(found, range) : null;
+  await context.sync();
+  if (!stillEditable() || stillSelected.value !== "Equal") throw new WordActionError("actionDocumentChanged");
+  const facts = {
+    selection: collapsed.value === "Equal" ? "caret" : "range",
+    paragraph: paragraphFacts(paragraph),
+    previous: previous && !previous.isNullObject ? paragraphFacts(previous) : null,
+    next: next && !next.isNullObject ? paragraphFacts(next) : null,
+    outline: paragraphs ? paragraphs.items.map(paragraphFacts).filter((entry) => entry.outline_level) : [],
+    preceding: preceding.text,
+  };
+  if (original && JSON.stringify(facts) !== JSON.stringify(original.facts)) throw new WordActionError("actionDocumentChanged");
+  return { window, selection, range, paragraph, facts, bibliography, caret: caret?.() };
+}
+
+// Ask for any asynchronous work before the final comparison in Word.
+async function readyToInsert(context, placement, target, original, insert) {
+  const steps = await placement(target.facts, insert);
+  if (!steps) throw new WordActionError("actionDocumentChanged");
+  const found = await locate(context);
+  checkUnchanged(snapshot(found), original);
+  const current = await captureInsertion(context, target.bibliography, target, found);
+  return { ...current, found, steps };
+}
+
+function placeSteps(range, paragraph, steps) {
+  const titled = [];
+  let field, note, space;
+  for (const step of steps) {
+    switch (step.step) {
+      case "paragraph-after":
+        paragraph = paragraph.insertParagraph("", "After");
+        range = paragraph.getRange("Start");
+        break;
+      case "paragraph-before": {
+        const made = paragraph.insertParagraph(step.text, "Before");
+        made.styleBuiltIn = step.style === -1 ? "Normal" : `Heading${-step.style - 1}`;
+        titled.push({ paragraph: made, text: step.text, style: made.styleBuiltIn });
+        break;
+      }
+      case "set-style":
+        paragraph.styleBuiltIn = step.id === -1 ? "Normal" : `Heading${-step.id - 1}`;
+        range = paragraph.getRange("Start");
+        break;
+      case "insert-text":
+        space = range.insertText(step.text, "End");
+        break;
+      case "insert-field":
+        note = step.footnote ? range.insertFootnote("") : null;
+        field = note ? newField(note.body.getRange("Start"), "Start", step.code)
+          : space ? newField(space, "After", step.code) : newField(range, "End", step.code);
+        break;
+    }
+  }
+  return { field, note, space, titled };
+}
+
+export async function editableWindow(context) {
+  const editable = loadEditable(context);
+  await context.sync();
+  return editable();
 }
 
 // Treat the caret as a zero-width clue. This uses the same document order
 // and footnote numbering as Cite All without placing a temporary field.
-async function insertCitation(context, original, notes, format, authorize) {
+async function insertCitation(context, placement, target, original, notes, format, beginWrite) {
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
-  const range = context.document.getSelection().getRange("End");
-  const body = range.parentBody;
-  body.load("type");
-  const fields = found.all.filter((entry) => entry.story === found.body)
-    .map(({ result }) => result.compareLocationWith(range));
-  const marks = found.notes.map(({ reference }) => reference.compareLocationWith(range));
+  const { range } = target;
+  const position = locateCaret(found, range);
   await context.sync();
-  if (!["MainDoc", "Section", "TableCell"].includes(body.type)
-      || ![...fields, ...marks].every((place) => precedes(place) || follows(place))) {
-    throw new WordActionError("actionDocumentChanged");
-  }
-  const caret = {
-    range, caret: true, story: { number: 0 },
-    key: [marks.filter(precedes).length, 0, 2 * fields.filter(precedes).length, 0],
-    footnotes: marks.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
-  };
+  const caret = position();
   const ordered = plan(found, [caret], [{ index: 0 }], notes);
   const [replacement] = ordered.replacements;
   const answer = await format(ordered, replacement.id);
-  if (!answer.edits.some((edit) => edit.id === replacement.id && edit.expect === PLACEHOLDER)) {
-    throw new WordActionError("actionFieldMissing");
-  }
-  const now = await locate(context);
-  checkUnchanged(snapshot(now), original);
-  replacement.space = !notes && await againstWord(context, range);
-  const same = range.compareLocationWith(context.document.getSelection().getRange("End"));
-  if (!await editableWindow(context) || same.value !== "Equal" || !await authorize()) {
+  const edit = answer.edits.find((edit) => edit.id === replacement.id && edit.expect === PLACEHOLDER);
+  if (!edit) throw new WordActionError("actionFieldMissing");
+  const { found: current, range: currentRange, paragraph, steps, caret: currentCaret } = await readyToInsert(context, placement, target, original,
+    { kind: "citation", code: edit.code, footnote: notes });
+  if (caret.footnotes !== currentCaret.footnotes || caret.key.some((part, at) => part !== currentCaret.key[at])) {
     throw new WordActionError("actionDocumentChanged");
   }
-  return writeAll(context, now, original, answer, ordered.replacements);
+  Object.assign(replacement, { range: currentRange, paragraph, steps });
+  beginWrite();
+  return writeAll(context, current, original, answer, ordered.replacements);
 }
 
-/**
- * Put an empty Zotero field at the end of the selection, never over it, in
- * a new footnote for a note style, after a space of its own if the text
- * before it needs one. Returns the field's id and the Word
- * objects made, which `remove` takes away by identity, not by number.
- */
-export async function placeholder(context, code, footnote, heading = null) {
-  let selection = context.document.getSelection();
-  let titled = null;
-  if (!footnote && code.includes("ZOTERO_BIBL")) {
-    // The bibliography's hanging indent formats its whole paragraph, so it
-    // gets a paragraph of its own after the one holding the cursor.
-    // Read everything first: Word makes one undo step per sync that changes
-    // the document, so the heading and the field go in together.
-    let paragraph = selection.paragraphs.getFirst();
-    paragraph.load("text,styleBuiltIn");
-    const before = paragraph.getPreviousOrNullObject();
-    before.load("isNullObject,text,styleBuiltIn");
-    const paragraphs = context.document.body.paragraphs;
-    if (heading) paragraphs.load("items/styleBuiltIn");
-    await context.sync();
-    const own = !paragraph.text.trim();
-    // A bibliography heading the person wrote at or just above the cursor
-    // stays the only one; any other heading, such as a last section's, does not count.
-    const titles = (one) => /^Heading[1-9]$/.test(one.styleBuiltIn) &&
-      one.text.trim().toLocaleLowerCase() === String(heading ?? "").trim().toLocaleLowerCase();
-    const headed = titles(paragraph) || (own && !before.isNullObject && titles(before));
-    // Text before the list's own paragraph gets a blank line above the heading.
-    const textBefore = !own || (!before.isNullObject && Boolean(before.text.trim()));
-    if (!own) {
-      paragraph = paragraph.insertParagraph("", "After");
-      selection = paragraph.getRange("Start");
-    }
-    if (heading && !headed) titled = titleBibliography(paragraphs.items, paragraph, heading, textBefore);
-  }
-  const spaced = !footnote && !code.includes("ZOTERO_BIBL") && await againstWord(context, selection);
-  const { field, note, space } = placeCitation(selection, footnote, spaced, code);
+/** Put the bibliography's placeholder at the verified selection. */
+async function placeholder(context, placement, code, heading, target, original, beginWrite) {
+  const { range, paragraph, steps } = await readyToInsert(context, placement, target, original,
+    { kind: "bibliography", code, heading });
+  beginWrite();
+  const { field, note, space, titled } = placeSteps(range, paragraph, steps);
   await context.sync();
-  const found = (await locate(context)).fields.filter((entry) => entry.field.code === code && entry.id.startsWith(note ? "n" : "b"));
+  const found = (await locate(context)).fields.filter((entry) => entry.field.code === code);
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
@@ -427,39 +476,21 @@ export async function placeholder(context, code, footnote, heading = null) {
   return { id: found[at].id, made: { field, note, space, code, titled } };
 }
 
-/**
- * Put the bibliography's heading above its paragraph, at the level of the
- * document's own top sections, after a blank line when text comes before it.
- * Returns the paragraphs made, for `remove`. Changes only: the caller syncs.
- */
-function titleBibliography(existing, paragraph, heading, textBefore) {
-  const levels = existing.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
-  const level = levels.length ? Math.min(...levels) : 1;
-  const title = paragraph.insertParagraph(heading, "Before");
-  title.styleBuiltIn = `Heading${level}`;
-  const made = [title];
-  if (textBefore) {
-    const blank = title.insertParagraph("", "Before");
-    blank.styleBuiltIn = "Normal";
-    made.unshift(blank);
-  }
-  // The list itself keeps the body's look, not the heading's.
-  paragraph.styleBuiltIn = "Normal";
-  return made;
-}
-
 /** Take away a placeholder Ibis made, and its footnote, if it still holds only the empty field. */
 export async function remove(context, made) {
   made.field.load("code");
   made.field.result.load("text");
   made.note?.body.load("text");
+  for (const { paragraph } of made.titled) paragraph.load("text,styleBuiltIn");
   await context.sync();
   if (made.field.code !== made.code || made.field.result.text !== "") return;
   // A note's text starts with its reference mark.
   const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();
   made.space?.delete();
-  for (const paragraph of made.titled ?? []) paragraph.delete();
+  for (const { paragraph, text, style } of made.titled) {
+    if (paragraph.text.trim() === text.trim() && paragraph.styleBuiltIn === style) paragraph.delete();
+  }
   await context.sync();
 }
 
@@ -538,23 +569,29 @@ export async function convert(context, notes) {
 }
 
 /** The document side for `client.mjs`, inside one `Word.run`. */
-export function document(context) {
+export function document(context, placement) {
   const placed = new Map();
   return {
     app: "word",
     read: () => read(context),
-    insertCitation: (...args) => insertCitation(context, ...args),
-    async apply(snapshot, answer) {
-      const written = await apply(context, snapshot, answer);
-      // Typing goes on after a new citation, as in Zotero: after its field in
-      // the text, or after its note's reference mark.
-      const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id))?.[1];
-      if (made) {
-        if (made.note) made.note.reference.select("End");
-        else made.field.select("End");
-        await context.sync();
+    captureInsertion: (bibliography) => captureInsertion(context, bibliography),
+    insertCitation: (...args) => insertCitation(context, placement, ...args),
+    async apply(original, answer) {
+      const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id));
+      if (!made) return apply(context, original, answer);
+      const [id, { field, code }] = made;
+      const found = await locate(context);
+      const entry = found.fields.find((entry) => entry.id === id);
+      const same = entry?.result.compareLocationWith(field.result);
+      field.load("code");
+      field.result.load("text");
+      await context.sync();
+      if (same?.value !== "Equal" || field.code !== code || field.result.text !== "") {
+        throw new WordActionError("actionPlaceholderChanged");
       }
-      return written;
+      checkUnchanged(snapshot(found), original);
+      field.select("End");
+      return writeAll(context, found, original, answer, []);
     },
     async clues() {
       const { clues, revision } = await locateClues(context);
@@ -576,8 +613,8 @@ export function document(context) {
       }
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },
-    async placeholder(code, footnote, heading) {
-      const { id, made } = await placeholder(context, code, footnote, heading);
+    async placeholder(code, _footnote, heading, target, original, beginWrite) {
+      const { id, made } = await placeholder(context, placement, code, heading ?? "", target, original, beginWrite);
       placed.set(id, made);
       return id;
     },
@@ -594,22 +631,21 @@ export function document(context) {
     },
     convert: (notes) => convert(context, notes),
     sections: () => sections(context),
-    // Whether Word records changes now, so a rewrite of every citation would
-    // show as tracked changes. Word without WordApi 1.4 cannot say: false.
+    // A bulk rewrite can show as tracked changes.
     async tracking() {
-      try {
-        context.document.load("changeTrackingMode");
-        await context.sync();
-        return Boolean(context.document.changeTrackingMode) && context.document.changeTrackingMode !== "Off";
-      } catch {
-        return false;
-      }
+      context.document.load("changeTrackingMode");
+      await context.sync();
+      return context.document.changeTrackingMode !== "Off";
     },
     // Text typed at the cursor, as a quotation before its citation; never over a selection.
-    async type(text) {
-      const selection = context.document.getSelection();
-      const spaced = await againstWord(context, selection) ? ` ${text}` : text;
-      const typed = selection.insertText(spaced, "End");
+    async type(text, beginWrite = () => {}) {
+      const target = await captureInsertion(context, false);
+      const steps = await placement(target.facts, { kind: "citation", code: "", footnote: false });
+      if (!steps) throw new WordActionError("actionDocumentChanged");
+      const { range } = await captureInsertion(context, false, target);
+      const prefix = steps.find((step) => step.step === "insert-text")?.text ?? "";
+      beginWrite();
+      const typed = range.insertText(prefix + text, "End");
       typed.select("End");
       await context.sync();
       return {

@@ -132,3 +132,74 @@ fn key_collision_refuses_keys_but_not_formatted_citations() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[test]
+fn granted_word_items_keep_their_identity_and_data_after_library_publication() -> Result<(), Box<dyn std::error::Error>>
+{
+    use ibis_engine::{Field, FieldSet, FieldsApp, FieldsRequest, FieldsResult};
+
+    let mut fixture = case()?;
+    fixture.request.output = OutputSpec::Csl { style: "apa".into() };
+    let engine = Engine::from_snapshot(Arc::new(fixture.library.clone()));
+    let cancel = Cancellation::default();
+    let describe = |error: EngineError| format!("{:?}", error.code);
+    let citation = engine
+        .prepare_citation(&fixture.request, &cancel)
+        .map_err(describe)?
+        .word_citation()
+        .ok_or("Word citation")?;
+    let LibraryObject::Record(mut record) = fixture.library.objects()[0].object.clone() else {
+        return Err("record".into());
+    };
+    record.csl.insert("title".into(), json!("Changed synthetic title"));
+    engine
+        .publish_library(&ibis_sources::LoadedLibrary::new(
+            record.id.library.clone(),
+            LibraryKind::Snapshot,
+            ibis_engine::SourceCapability::SNAPSHOT,
+            Snapshot::new(vec![LibraryObject::Record(record)])?,
+        ))
+        .map_err(describe)?;
+
+    let render = |engine: &Engine, app, style: &str, note| -> Result<(), Box<dyn std::error::Error>> {
+        let request = FieldsRequest {
+            app,
+            prefs: None,
+            style: Some(style.into()),
+            fields: vec![
+                Field {
+                    id: "citation".into(),
+                    code: String::new(),
+                    text: String::new(),
+                    note,
+                    set: Some(FieldSet::ResolvedCitation(citation.references.clone())),
+                },
+                Field {
+                    id: "bibliography".into(),
+                    code: String::new(),
+                    text: String::new(),
+                    note: 0,
+                    set: Some(FieldSet::Bibliography),
+                },
+            ],
+        };
+        assert!(!request.needs_library());
+        let FieldsResult::Refreshed(answer) = engine.document_fields(&request, &cancel).map_err(describe)? else {
+            return Err("formatting was refused".into());
+        };
+        assert_eq!(answer.notes, note > 0);
+        assert_eq!(answer.edits.len(), 2);
+        assert!(answer.edits[0].code.contains(&citation.references[0].identity));
+        assert!(answer.edits[0].code.contains("Synthetic signals"));
+        assert!(!answer.edits[0].code.contains("Changed synthetic title"));
+        assert!(answer.edits[1].text.contains("Synthetic signals"));
+        Ok(())
+    };
+    render(&engine, FieldsApp::Word, "ieee", 0)?;
+    render(
+        &Engine::new().map_err(describe)?,
+        FieldsApp::Libreoffice,
+        "chicago-notes-bibliography",
+        1,
+    )
+}

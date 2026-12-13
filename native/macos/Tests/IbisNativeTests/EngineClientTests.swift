@@ -38,7 +38,7 @@ final class EngineClientTests: XCTestCase {
         let result = try await client.deliver(request, write: { grant in
             XCTAssertNotNil(grant.word)
             return WordPane.held
-        }, paste: { _ in XCTFail("A held write must not paste again"); return 0 })
+        })
         XCTAssertEqual(result?.effect, .wordInserted)
         XCTAssertEqual(try String(contentsOf: document, encoding: .utf8), "Vale")
         // Only Held followed by a matching receipt updates this entry.
@@ -60,47 +60,16 @@ final class EngineClientTests: XCTestCase {
         }
     }
 
-    func testWordHandoffReceivesRawRepliesAcrossAnIdleDeadline() throws {
-        let engine = try EngineProcess(binary: URL(fileURLWithPath: "/bin/cat"), configuration: nil, arguments: [])
-        engine.deadline = .now + .milliseconds(25)
-        XCTAssertThrowsError(try engine.receive()) {
-            XCTAssertEqual($0 as? LinkError, .timedOut)
-        }
-        engine.deadline = .now + .seconds(1)
-        try engine.send(JSONEncoder().encode("ready"))
-        XCTAssertEqual(try JSONDecoder().decode(String.self, from: engine.receive()), "ready")
-    }
-
-    func testWordRechecksFocusBeforeWritingAndDoesNotPasteAfterALostConfirmation() throws {
-        final class Pane: EngineLink {
-            var deadline = ContinuousClock.now
-            var replies: [String] = []
-            var sent: [Data] = []
-            var peerIsOpen = true
-            func send(_ body: Data) { sent.append(body) }
-            func receive() throws -> Data {
-                guard !replies.isEmpty else { throw LinkError.disconnected }
-                return try JSONEncoder().encode(replies.removeFirst())
-            }
-        }
-        let citation = PickerWordCitation(references: [], style: "apa")
-        let cases: [([String], Bool, WordPane.Insertion)] = [
-            ([], true, .refused),
-            (["refused"], true, .refused),
-            (["ready", "refused"], false, .refused),
-            (["ready", "written"], true, .written),
-            (["ready"], true, .unconfirmed),
+    func testWordInsertionRequiresAnExplicitOutcome() {
+        let cases: [(Int32, String, WordPane.Insertion)] = [
+            (0, #"{"outcome":"written"}"#, .written),
+            (3, #"{"outcome":"refused"}"#, .refused),
+            (3, #"{"outcome":"unconfirmed"}"#, .unconfirmed),
+            (3, "", .unconfirmed),
+            (0, "malformed", .unconfirmed),
         ]
-        for (replies, front, expected) in cases {
-            let pane = Pane()
-            pane.replies = replies
-            let result = WordPane.insert(citation, over: pane, inFront: { front }, disconnect: { pane.peerIsOpen = false })
-            XCTAssertEqual(result, expected)
-            XCTAssertEqual(try JSONDecoder().decode(PickerWordCitation.self, from: pane.sent[0]), citation)
-            XCTAssertEqual(pane.sent.count, replies.first == "ready" ? 2 : 1)
-            if pane.sent.count == 2 {
-                XCTAssertEqual(try JSONDecoder().decode(Bool.self, from: pane.sent[1]), front)
-            }
+        for (status, json, expected) in cases {
+            XCTAssertEqual(WordPane.insertion(status: status, output: Data(json.utf8)), expected)
         }
     }
 

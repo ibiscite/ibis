@@ -481,7 +481,6 @@ impl From<CopyReason> for IbisDelivery {
             CopyReason::UnsupportedSystem
             | CopyReason::ElevatedApp
             | CopyReason::PriorPaste
-            | CopyReason::SentToApp
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }

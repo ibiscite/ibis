@@ -35,6 +35,7 @@ internal static class WordPane
                 var start = new ProcessStartInfo(Program)
                 {
                     RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
@@ -46,12 +47,46 @@ internal static class WordPane
                 start.ArgumentList.Add(LanguageConverter.Wire(SettingsDeclaration.Language));
                 // The redirected input stays open while the app runs.
                 server = Process.Start(start);
+                if (server is { } child) _ = WatchServerAsync(child);
             }
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
                 or InvalidOperationException)
             {
                 server = null;
             }
+        }
+    }
+
+    private static async Task WatchServerAsync(Process child)
+    {
+        string? status = null;
+        try
+        {
+            using var startup = new CancellationTokenSource(EngineMethods.PickerDeliveryReceipt.DeadlineMs);
+            var output = child.StandardOutput;
+            string? header = await output.ReadLineAsync(startup.Token);
+            if (header is not null && header.StartsWith("Content-Length: ", StringComparison.Ordinal) &&
+                int.TryParse(header.AsSpan(16), out int size) && size is > 0 and <= 32 &&
+                await output.ReadLineAsync(startup.Token) == "")
+            {
+                char[] body = new char[size];
+                await output.ReadBlockAsync(body.AsMemory(), startup.Token);
+                status = JsonSerializer.Deserialize<string>(new string(body));
+            }
+            if (status == "unavailable") return;
+            if (status == "ready") await child.WaitForExitAsync();
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException or
+            InvalidOperationException or JsonException)
+        {
+            // A stopped or superseded child is checked under Gate below.
+        }
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        lock (Gate)
+        {
+            if (server != child) return;
+            StopServer();
+            StartServer();
         }
     }
 
@@ -117,10 +152,12 @@ internal static class WordPane
     internal const uint Held = PickerEngine.WordHeld;
 
     /// <summary>Only an explicit refusal permits a text fallback.</summary>
-    internal static async Task<DeliveryEffect?> InsertAsync(PickerWordCitation citation, CancellationToken cancellation)
+    internal static async Task<DeliveryEffect?> InsertAsync(PickerWordCitation citation, nint window, CancellationToken cancellation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
-        var (status, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app");
+        // Word's COM property exposes the HWND as a signed 32-bit integer.
+        string hwnd = unchecked((int)window).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var (status, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app", "--window-handle", hwnd);
         try
         {
             using var outcome = JsonDocument.Parse(output);

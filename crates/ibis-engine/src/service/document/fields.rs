@@ -70,6 +70,17 @@ pub struct FieldsRequest {
     pub fields: Vec<Field>,
 }
 
+impl FieldsRequest {
+    pub fn needs_library(&self) -> bool {
+        self.fields.iter().any(|field| {
+            matches!(
+                field.set,
+                Some(FieldSet::Citation(_) | FieldSet::Revise { item: Some(_), .. })
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Field {
@@ -94,6 +105,8 @@ pub struct Field {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum FieldSet {
     Citation(Vec<FieldCite>),
+    /// Share-safe items held by a delivery grant. Never reread their source.
+    ResolvedCitation(Vec<ibis_core::contract::picker::PickerWordReference>),
     Bibliography,
     /// Rewrite one reference in an existing citation. A null locator removes it.
     Revise {
@@ -160,13 +173,19 @@ pub struct FieldEdit {
     /// The same text, plain, paragraphs ended by `\n`. A citation's must be
     /// exactly what the field then shows, or Zotero calls it edited by hand.
     pub text: String,
-    /// Hang each bibliography paragraph's later lines.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hanging_indent: bool,
+    /// Indentation to apply to the field's paragraphs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<FieldIndent>,
     /// Write only the code: the field keeps the text the person gave it,
     /// and `paragraphs` is empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code_only: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FieldIndent {
+    pub left_points: i16,
+    pub first_line_points: i16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -279,10 +298,12 @@ fn refresh(
                 json: json!({"uncited": [], "omitted": [], "custom": []}),
                 suffix: random_suffix(request.app),
             },
-            Some(FieldSet::Citation(_)) if field.code.trim().is_empty() => Read::Citation {
-                json: Map::new(),
-                suffix: random_suffix(request.app),
-            },
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) if field.code.trim().is_empty() => {
+                Read::Citation {
+                    json: Map::new(),
+                    suffix: random_suffix(request.app),
+                }
+            }
             _ => match Read::parse(&field.code) {
                 Some(read) => read,
                 None => return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone()))),
@@ -299,6 +320,7 @@ fn refresh(
         .zip(&reads)
         .map(|(field, read)| match (&field.set, read) {
             (Some(FieldSet::Citation(cites)), _) => cites.len(),
+            (Some(FieldSet::ResolvedCitation(cites)), _) => cites.len(),
             (_, Read::Citation { json, .. }) => json.get("citationItems").and_then(Value::as_array).map_or(0, Vec::len),
             _ => 0,
         })
@@ -484,7 +506,7 @@ fn refresh(
                             code: citation_code(request.app, &json, &suffix)?,
                             paragraphs: Vec::new(),
                             text: field.text.clone(),
-                            hanging_indent: false,
+                            indent: None,
                             code_only: true,
                         });
                     }
@@ -509,7 +531,7 @@ fn refresh(
                         code,
                         paragraphs: vec![runs.clone()],
                         text: plain,
-                        hanging_indent: false,
+                        indent: None,
                         code_only: false,
                     });
                 }
@@ -557,7 +579,10 @@ fn refresh(
                         code,
                         paragraphs,
                         text,
-                        hanging_indent,
+                        indent: hanging_indent.then_some(FieldIndent {
+                            left_points: 36,
+                            first_line_points: -36,
+                        }),
                         code_only: false,
                     });
                 }
@@ -601,8 +626,12 @@ fn revise(
     json: &mut Map<String, Value>,
 ) -> Result<Vec<(String, Value)>, Result<EngineError, KeyProblem>> {
     let new = match set {
-        FieldSet::Citation(cites) => {
-            let new = new_items(engine, cites)?;
+        FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) => {
+            let new = match set {
+                FieldSet::Citation(cites) => new_items(engine, cites)?,
+                FieldSet::ResolvedCitation(cites) => resolved_items(cites)?,
+                _ => unreachable!(),
+            };
             json.insert("citationItems".into(), Value::Array(new.clone()));
             json.insert("properties".into(), json!({}));
             new
@@ -677,32 +706,86 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
         let LibraryObject::Record(record) = &selected.object else {
             return Err(Err(KeyProblem::Invalid));
         };
-        let identity = serde_json::to_vec(&record.id).map_err(|_| Ok(error(ErrorCode::Internal)))?;
-        let uri = format!("urn:ibis:{}", Fingerprint::of_bytes(&identity).as_str());
-        let mut data = match serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())) {
-            Ok(Value::Object(data)) => data,
-            _ => return Err(Ok(error(ErrorCode::Internal))),
-        };
-        data.insert("id".into(), Value::String(uri.clone()));
-        let mut item = Map::new();
-        item.insert("id".into(), Value::String(uri.clone()));
-        item.insert("uris".into(), json!([uri]));
-        item.insert("itemData".into(), Value::Object(data));
-        if let Some(locator) = &cite.locator {
-            item.insert("locator".into(), Value::String(locator.value.clone()));
-            item.insert("label".into(), Value::String(label_name(locator.term)));
-        }
-        for (key, text) in [("prefix", &cite.prefix), ("suffix", &cite.suffix)] {
-            if !text.is_empty() {
-                item.insert(key.into(), Value::String(text.clone()));
-            }
-        }
-        if cite.suppress_author {
-            item.insert("suppress-author".into(), Value::Bool(true));
-        }
-        items.push(Value::Object(item));
+        let (identity, data) = field_record(record).map_err(Ok)?;
+        items.push(field_item(
+            identity,
+            data,
+            cite.locator.as_ref(),
+            &cite.prefix,
+            &cite.suffix,
+            cite.suppress_author,
+        ));
     }
     Ok(items)
+}
+
+/// The same identity and projection for key-based and granted citations.
+pub(crate) fn field_record(record: &ibis_core::contract::Record) -> Result<(String, Map<String, Value>), EngineError> {
+    let identity = serde_json::to_vec(&record.id).map_err(|_| error(ErrorCode::Internal))?;
+    let uri = format!("urn:ibis:{}", Fingerprint::of_bytes(&identity).as_str());
+    let mut data = match serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())) {
+        Ok(Value::Object(data)) => data,
+        _ => return Err(error(ErrorCode::Internal)),
+    };
+    data.insert("id".into(), Value::String(uri.clone()));
+    Ok((uri, data))
+}
+
+fn resolved_items(
+    cites: &[ibis_core::contract::picker::PickerWordReference],
+) -> Result<Vec<Value>, Result<EngineError, KeyProblem>> {
+    if cites.is_empty() {
+        return Err(Ok(error(ErrorCode::BadInput)));
+    }
+    cites
+        .iter()
+        .map(|cite| {
+            let data: Map<String, Value> =
+                serde_json::from_str(&cite.item_data).map_err(|_| Err(KeyProblem::Invalid))?;
+            if !cite.identity.starts_with("urn:ibis:") || data.get("id").and_then(Value::as_str) != Some(&cite.identity)
+            {
+                return Err(Err(KeyProblem::Invalid));
+            }
+            let projected =
+                serde_json::to_value(CitableFields::for_shared_file(data)).map_err(|_| Err(KeyProblem::Invalid))?;
+            let Value::Object(mut data) = projected else {
+                return Err(Err(KeyProblem::Invalid));
+            };
+            data.insert("id".into(), Value::String(cite.identity.clone()));
+            Ok(field_item(
+                cite.identity.clone(),
+                data,
+                cite.locator.as_ref(),
+                &cite.prefix,
+                &cite.suffix,
+                cite.suppress_author,
+            ))
+        })
+        .collect()
+}
+
+fn field_item(
+    uri: String,
+    data: Map<String, Value>,
+    locator: Option<&Locator>,
+    prefix: &str,
+    suffix: &str,
+    suppress_author: bool,
+) -> Value {
+    let mut item = json!({"id": uri, "uris": [uri], "itemData": data});
+    if let Some(locator) = locator {
+        item["locator"] = json!(locator.value);
+        item["label"] = json!(label_name(locator.term));
+    }
+    for (key, text) in [("prefix", prefix), ("suffix", suffix)] {
+        if !text.is_empty() {
+            item[key] = json!(text);
+        }
+    }
+    if suppress_author {
+        item["suppress-author"] = json!(true);
+    }
+    item
 }
 
 /// The URI a citation item's work is known by: its first, as Zotero matches them.

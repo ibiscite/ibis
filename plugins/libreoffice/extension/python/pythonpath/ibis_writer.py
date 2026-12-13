@@ -255,10 +255,11 @@ class Writer:
                 obj.dispose()
             self.write_text(cursor, edit["paragraphs"])
             if bibliography:
-                hanging = edit.get("hanging_indent")
+                indent = edit.get("indent", {})
                 cursor.ParaIsAutoFirstLineIndent = False
-                cursor.ParaLeftMargin = 1270 if hanging else 0  # Half an inch in 1/100 mm, as Word hangs it.
-                cursor.ParaFirstLineIndent = -1270 if hanging else 0
+                # UNO uses hundredths of a millimetre; the engine uses points.
+                cursor.ParaLeftMargin = round(indent.get("left_points", 0) * 2540 / 72)
+                cursor.ParaFirstLineIndent = round(indent.get("first_line_points", 0) * 2540 / 72)
         self.attach(cursor, edit["code"], bibliography)
 
     def write_text(self, cursor, paragraphs):

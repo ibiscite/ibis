@@ -1614,9 +1614,12 @@ fn editor_transcript() -> Vec<Value> {
     editor.shutdown(std::net::Shutdown::Write).unwrap();
     let waiting = shell_turn(&mut wait, "picker/editor-wait", json!({"after":idle["generation"]}));
     let request = &waiting[1]["engine"]["result"];
-    assert!(request["request"].is_u64(), "{request}");
+    assert!(request["request"].is_string(), "{request}");
     assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
     let open = json!({"language":"en-US","editor":request["request"]});
+    let mut private = PrivateEngine::start_with_mode(&home, "__picker_stdio");
+    let wrong_daemon = private.reply("library/open", open.clone());
+    assert_eq!(wrong_daemon["error"]["data"]["code"], "not-found");
     let opened = picker.call("library/open", open.clone());
     let plan = &opened["state"]["screen"]["delivery_plan"];
     assert_eq!(plan["action"], "send-to-editor");
@@ -1709,7 +1712,7 @@ fn editor_transcript() -> Vec<Value> {
     let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
     let mut revoked = editor_http(port, "format=pandoc", "");
     let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
-    assert!(pending["request"].is_u64());
+    assert!(pending["request"].is_string());
     let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
     assert_eq!(saved["editor_endpoint"]["on"], false);
     assert!(saved["editor_endpoint"]["address"].is_null());
@@ -4091,6 +4094,46 @@ fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
     assert_eq!(restored["state"]["citation"][0]["added"], true);
     assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
     picker.close();
+}
+
+#[test]
+fn word_pane_drafts_stay_in_their_own_sessions() {
+    let home = Home::new();
+    let library = home.library();
+    let open = json!({"file":library,"language":"en-US","resume":true});
+    let mut desktop = PrivateEngine::start(&home);
+    desktop.call("library/open", open.clone());
+    desktop.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
+    desktop.call("picker/act", json!({"intent":"add"}));
+    desktop.close();
+
+    let path = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    let saved = std::fs::read(&path).unwrap();
+    let mut pane_open = open.clone();
+    pane_open["presentation"] = json!({"word_pane":true});
+    let mut cite = PrivateEngine::start(&home);
+    let initial = cite.call("library/open", pane_open.clone());
+    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    cite.call("picker/act", json!({"intent":"type","query":"lantern 27"}));
+    cite.call("picker/act", json!({"intent":"add"}));
+    let warm = cite.call("library/open", pane_open.clone());
+    assert_eq!(warm["state"]["citation"][0]["note"], "p. 27");
+
+    let mut swap = PrivateEngine::start(&home);
+    pane_open["resume"] = json!(false);
+    let initial = swap.call("library/open", pane_open);
+    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    swap.call("picker/act", json!({"intent":"type","query":"lantern 31"}));
+    swap.call("picker/act", json!({"intent":"add"}));
+    swap.call("picker/act", json!({"intent":"start-over"}));
+    swap.close();
+    cite.close();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+
+    let mut desktop = PrivateEngine::start(&home);
+    let restored = desktop.call("library/open", open);
+    assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
+    desktop.close();
 }
 
 #[test]

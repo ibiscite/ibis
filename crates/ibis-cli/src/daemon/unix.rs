@@ -196,8 +196,11 @@ impl Stream {
         }))
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
-        socket_option(self.0.set_read_timeout(read))?;
+        self.set_read_timeout(read)?;
         self.set_write_timeout(write)
+    }
+    pub fn set_read_timeout(&mut self, read: Option<Duration>) -> io::Result<()> {
+        socket_option(self.0.set_read_timeout(read))
     }
     pub fn set_write_timeout(&mut self, write: Duration) -> io::Result<()> {
         socket_option(self.0.set_write_timeout(Some(write)))
@@ -274,6 +277,42 @@ mod tests {
     }
 
     #[test]
+    fn a_trickling_frame_spends_one_read_budget() {
+        use super::super::{FrameSize, read_frame_by};
+        use std::io::{BufReader, Write};
+        use std::time::Instant;
+
+        let (client, mut peer) = UnixStream::pair().unwrap();
+        let sending = std::thread::spawn(move || {
+            for byte in b"Content-Length: 2\r\n\r\n{}" {
+                if peer.write_all(&[*byte]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        });
+        let mut reader = BufReader::new(Stream(client));
+        let until = Instant::now() + Duration::from_millis(100);
+        let error = read_frame_by::<serde_json::Value>(&mut reader, FrameSize::Request, until).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        drop(reader);
+        sending.join().unwrap();
+    }
+
+    #[test]
+    fn an_unread_response_spends_one_write_budget() {
+        use super::super::send_value_by;
+        use std::time::Instant;
+
+        let (client, _peer) = UnixStream::pair().unwrap();
+        let mut client = Stream(client);
+        let message = serde_json::Value::String("x".repeat(4 * 1024 * 1024));
+        let until = Instant::now() + Duration::from_millis(100);
+        let error = send_value_by(&mut client, &message, until).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
     fn losing_the_daemon_does_not_release_a_held_word_write() {
         use super::super::{Endpoint, Framed, picker::Relay, relay_picker};
         use serde_json::{Value, json};
@@ -283,7 +322,7 @@ mod tests {
         let endpoint = Endpoint(address.clone());
         let pair = || {
             let (a, b) = UnixStream::pair().unwrap();
-            (Framed::hello(Stream(a)).unwrap(), Framed::hello(Stream(b)).unwrap())
+            (Framed::new(Stream(a)).unwrap(), Framed::new(Stream(b)).unwrap())
         };
         let (mut picker, shell) = pair();
         let (mut daemon, engine) = pair();

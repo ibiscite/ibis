@@ -446,6 +446,8 @@ pub struct Connection<'a> {
     /// the connection keeps that language and refuses another.
     greeted: bool,
     drafts: Drafts,
+    /// The Word pane keeps its citation on this connection only.
+    memory_only_draft: bool,
     /// The citation last saved to `picker-draft.json`, and when, so typing
     /// alone writes nothing until the saved copy nears its expiry. None
     /// writes at the next turn.
@@ -482,6 +484,7 @@ impl<'a> Connection<'a> {
             services,
             access,
             drafts: Drafts::beside(&settings),
+            memory_only_draft: false,
             settings,
             source: None,
             checked: None,
@@ -789,13 +792,19 @@ impl<'a> Connection<'a> {
                     crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some((_, _, delivered)) = self.pending.take()
-                        && !matches!(
-                            request.effect,
-                            DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {}
-                        )
-                    {
-                        self.record_delivery(delivered);
+                    if let Some((_, _, delivered)) = self.pending.take() {
+                        match request.effect {
+                            DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
+                            DeliveryEffect::Unknown { .. } => {
+                                self.session.delivered();
+                                self.keep();
+                            }
+                            _ => {
+                                self.record_delivery(delivered);
+                                self.session.delivered();
+                                self.keep();
+                            }
+                        }
                     }
                 }
                 Ok(delivery::receipt(crate::SYSTEM, request))
@@ -1157,7 +1166,7 @@ impl<'a> Connection<'a> {
         if let Some(request) = self.editor.take()
             && let Some(editors) = self.editors()
         {
-            editors.cancel(request.id);
+            editors.cancel(&request.id);
         }
     }
 
@@ -1270,9 +1279,10 @@ impl<'a> Connection<'a> {
         let continuing_editor = self
             .editor
             .as_ref()
-            .is_some_and(|editor| request.editor == Some(editor.id));
+            .is_some_and(|editor| request.editor.as_ref() == Some(&editor.id));
         let editor = request
             .editor
+            .as_deref()
             .map(|id| {
                 self.editors()
                     .and_then(|editors| editors.claim(id, continuing_editor))
@@ -1298,6 +1308,10 @@ impl<'a> Connection<'a> {
         };
         self.history_document = request.history_document;
         self.rows_first = request.rows_first;
+        self.memory_only_draft |= request
+            .presentation
+            .as_ref()
+            .is_some_and(|presentation| presentation.word_pane);
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
         let saved = settings::load(&self.settings);
         let profile = saved.cites().ok().and_then(|saved| saved.device.zotero_profile.clone());
@@ -1322,7 +1336,7 @@ impl<'a> Connection<'a> {
                 .flatten()
         } else if self.source.is_some() && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
-        } else if request.resume && self.history().enabled(&self.settings) {
+        } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
@@ -1341,7 +1355,7 @@ impl<'a> Connection<'a> {
                 resumed.query = query.to_owned();
             }
         }
-        if editor.is_none() && resume.is_none() {
+        if !self.memory_only_draft && editor.is_none() && resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
         if fresh {
@@ -2297,7 +2311,7 @@ impl<'a> Connection<'a> {
             .and_then(|request| self.editors().map(|editors| (request, editors)));
         if editor
             .as_ref()
-            .is_some_and(|(request, editors)| !editors.waiting(request.id))
+            .is_some_and(|(request, editors)| !editors.waiting(&request.id))
         {
             self.end_editor_delivery();
             return refuse(self, ErrorCode::Cancelled.into());
@@ -2352,7 +2366,7 @@ impl<'a> Connection<'a> {
             |result: PickerDeliverResult| -> io::Result<DeliveryAck> {
                 if let Some((request, editors)) = &editor {
                     // The request may have ended between checking the ticket and the grant.
-                    if !editors.waiting(request.id) {
+                    if !editors.waiting(&request.id) {
                         editor_finished = true;
                         return Ok(DeliveryAck::Declined);
                     }
@@ -2366,20 +2380,20 @@ impl<'a> Connection<'a> {
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
                     return Ok(
-                        if accepted == DeliveryAck::Written && editors.answer(request.id, result.text) {
+                        if accepted == DeliveryAck::Written && editors.answer(&request.id, result.text) {
                             DeliveryAck::Written
                         } else {
                             DeliveryAck::Declined
                         },
                     );
                 }
-                pasting = result.plan.action == DeliveryAction::Paste;
+                pasting = result.plan.action == DeliveryAction::Paste || result.destination_send.is_some();
                 // The shell keeps the restart fence until its last native effect.
                 let accepted = grant(&result)?;
                 if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                if accepted != DeliveryAck::Declined && remember_citation {
+                if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
                     citation_text = Some(SystemCitation {
                         text: result.text,
                         html: result.html,
@@ -2441,9 +2455,9 @@ impl<'a> Connection<'a> {
                         ));
                     } else {
                         self.record_delivery(delivered);
+                        self.session.delivered();
+                        self.keep();
                     }
-                    self.session.delivered();
-                    self.keep();
                 } else {
                     // The write failed after its ticket was spent: render again.
                     self.session.forget_preview();
@@ -2506,7 +2520,11 @@ impl<'a> Connection<'a> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
-        if self.loading.is_some() || !self.session.keeps_draft() || self.session.has_prepared_reference_list() {
+        if self.memory_only_draft
+            || self.loading.is_some()
+            || !self.session.keeps_draft()
+            || self.session.has_prepared_reference_list()
+        {
             return;
         }
         let draft = if self.history().enabled(&self.settings) {

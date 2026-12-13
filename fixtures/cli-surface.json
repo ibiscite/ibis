@@ -18933,7 +18933,7 @@
           "insert": {
             "aliases": [],
             "arguments": {
-              "demo-document": {
+              "document": {
                 "action": "Set",
                 "allowHyphenValues": false,
                 "allowNegativeNumbers": false,
@@ -18951,14 +18951,14 @@
                 "ignoreCase": false,
                 "index": null,
                 "last": false,
-                "long": "demo-document",
+                "long": "document",
                 "longAliases": [],
                 "possibleValues": {},
                 "requireEquals": false,
                 "required": false,
                 "short": null,
                 "shortAliases": [],
-                "spelling": "--demo-document DEMO-DOCUMENT",
+                "spelling": "--document DOCUMENT",
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []
@@ -19057,6 +19057,38 @@
                   "KEY"
                 ]
               },
+              "page": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Page locator for the cited references",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "page",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--page PAGE",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": [
+                  "PAGE"
+                ]
+              },
               "source": {
                 "action": "Append",
                 "allowHyphenValues": false,
@@ -19120,6 +19152,66 @@
                 "valueNames": [
                   "STYLE"
                 ]
+              },
+              "window-handle": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": true,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": null,
+                "hidden": true,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "window-handle",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--window-handle WINDOW-HANDLE",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "window-title": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": null,
+                "hidden": true,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "window-title",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--window-title WINDOW-TITLE",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
               },
               "with-app": {
                 "action": "SetTrue",

@@ -29,7 +29,7 @@ final class EditorRequestsTests: XCTestCase {
 
         let opened = expectation(description: "the editor's request reaches the Mac client")
         let ended = expectation(description: "the Mac client learns the request ended")
-        var request: UInt64?
+        var request: String?
         let listener = EditorRequests(engine: waiting, open: { id in
             request = id
             opened.fulfill()

@@ -208,8 +208,9 @@ final class PickerStore: ObservableObject {
     private struct ReturnDelivery {
         let copyOnly: Bool
         let shown: DeliveryPlan?
+        let started = Diagnostics.timingStart()
     }
-    private var outbox: [(intent: PickerIntent, delivery: ReturnDelivery?)] = []
+    private var outbox: [(intent: PickerIntent, delivery: ReturnDelivery?, searchStarted: ContinuousClock.Instant?)] = []
     private var pump: Task<Void, Never>?
     private var inFlight: PickerIntent?
     private var pendingReturn: (query: String, delivery: ReturnDelivery, runAction: Bool)?
@@ -222,6 +223,7 @@ final class PickerStore: ObservableObject {
     private var projectDeliveryNotice: String?
     private var targetName: String?
     private var targetPID: Int32?
+    private var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
     @Published private(set) var selectionSeed = false
@@ -261,7 +263,7 @@ final class PickerStore: ObservableObject {
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     private var requestedHighlight: ItemRef? {
-        for case let (.highlight(item), _) in outbox.reversed() { return item }
+        for case let (.highlight(item), _, _) in outbox.reversed() { return item }
         if case let .highlight(item)? = inFlight { return item }
         return highlight
     }
@@ -557,6 +559,7 @@ final class PickerStore: ObservableObject {
     /// short text selected there, which becomes the search (K5).
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  historyDocument: PickerHistoryDocument? = nil,
+                 wordDestination: AccessibilityWindow.WordDestination? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
@@ -571,6 +574,7 @@ final class PickerStore: ObservableObject {
         failure = nil
         targetName = name
         targetPID = pid
+        self.wordDestination = wordDestination
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: app, appRun: Self.appRun, editor: nil, file: file?.path, historyDocument: historyDocument, identity: identity, language: PickerWords.language,
@@ -578,9 +582,9 @@ final class PickerStore: ObservableObject {
                                reload: nil, resume: true, rowsFirst: true, site: site, summoned: true))
     }
 
-    var editorRequest: UInt64? { opening?.editor }
+    var editorRequest: String? { opening?.editor }
 
-    func presentForEditor(_ request: UInt64) {
+    func presentForEditor(_ request: String) {
         dismiss()
         copyPreservingSelection = false
         query = ""
@@ -589,6 +593,7 @@ final class PickerStore: ObservableObject {
         failure = nil
         targetName = nil
         targetPID = nil
+        wordDestination = nil
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: nil, appRun: nil, editor: request, file: file?.path, historyDocument: nil, identity: nil,
@@ -737,6 +742,10 @@ final class PickerStore: ObservableObject {
                 isOpening = false
                 libraryLoading = false
                 pendingReturn = nil
+                if let editor = request.editor, editorRequest == editor {
+                    panel?.editorRequestEnded(editor)
+                    return
+                }
                 failure = .operation(error)
             }
         }
@@ -897,6 +906,7 @@ final class PickerStore: ObservableObject {
         copyPreservingSelection = false
         targetName = nil
         targetPID = nil
+        wordDestination = nil
         pasteTargetChanged = false
         pasteDecision = nil
         opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: PickerWords.language,
@@ -1170,10 +1180,11 @@ final class PickerStore: ObservableObject {
         // Passive notice changes carry no new search or delivery intent.
         if !intent.isNoticeFeedback { pendingReturn = nil }
         if case let .details(details, _, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
-        if let last = outbox.last, intent.replaces(last.intent) {
-            outbox[outbox.count - 1] = (intent, delivery)
+        let searchStarted: ContinuousClock.Instant? = if case .type = intent { Diagnostics.timingStart() } else { nil }
+        if let last = outbox.last, intent.replacesAdjacent(last.intent) {
+            outbox[outbox.count - 1] = (intent, delivery, searchStarted)
         } else {
-            outbox.append((intent, delivery))
+            outbox.append((intent, delivery, searchStarted))
         }
         guard pump == nil else { return }
         pump = Task { [weak self] in await self?.drain() }
@@ -1189,9 +1200,9 @@ final class PickerStore: ObservableObject {
                 guard !askedForPreview, opening != nil, !isOpening, !practicing,
                       state?.screen.previewPending == true else { break }
                 askedForPreview = true
-                outbox.append((.preview, nil))
+                outbox.append((.preview, nil, nil))
             }
-            let (intent, delivery) = outbox.removeFirst()
+            let (intent, delivery, searchStarted) = outbox.removeFirst()
             // A later turn supersedes Return, including while its reply is in flight.
             if delivery != nil, !outbox.isEmpty || opening == nil || isOpening || isSearchingScreen { continue }
             if case .preview = intent {} else { askedForPreview = false }
@@ -1237,6 +1248,10 @@ final class PickerStore: ObservableObject {
                     } else { intent }
                     if next.revision >= (state?.revision ?? 0) || practicing {
                         apply(next, after: appliedIntent)
+                        if next.query == query {
+                            Diagnostics.timing("input-to-rows", since: searchStarted,
+                                               word: opening?.app?.lowercased() == "com.microsoft.word")
+                        }
                     }
                     // What the palette or Return asks waits until the search settles on the
                     // same query and highlight; a row menu's copy or open happens now.
@@ -1260,7 +1275,7 @@ final class PickerStore: ObservableObject {
                     if let delivery, next.deliver, outbox.isEmpty {
                         pump = nil
                         refreshPeek()
-                        deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
+                        deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown, started: delivery.started)
                         return
                     }
                 }
@@ -1590,7 +1605,7 @@ final class PickerStore: ObservableObject {
         guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         let delivery = ReturnDelivery(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan)
         if (choosingForHome && screen?.enterAction == .deliver) || (settled && !practicing && !runAction) {
-            deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
+            deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown, started: delivery.started)
         } else if isOpening || libraryLoading || practicing {
             pendingReturn = (query, delivery, runAction)
             consumePracticeReturn()
@@ -1604,7 +1619,8 @@ final class PickerStore: ObservableObject {
         enqueue(.enter(clicked: clicked, page: page, runAction: runAction, seen: seen), returning: delivery)
     }
 
-    private func deliverCitation(copyOnly: Bool, shown: DeliveryPlan?, bibliography: Bool = false) {
+    private func deliverCitation(copyOnly: Bool, shown: DeliveryPlan?, bibliography: Bool = false,
+                                 started: ContinuousClock.Instant? = Diagnostics.timingStart()) {
         guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         if choosingForHome {
             guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
@@ -1627,9 +1643,9 @@ final class PickerStore: ObservableObject {
             .return(refusal: refusal, shown: action, shownReason: shown?.reason)
         }
         let writeCitation = toEditor ? nil : beginCitationWrite()
-        guard toEditor || writeCitation != nil else { return }
         var copied = bibliography ? preview.entry?.text : preview.text
         let attempt = UUID()
+        let wordDestination = self.wordDestination
         delivery = attempt
         projectDeliveryNotice = nil
         isDelivering = true
@@ -1640,7 +1656,10 @@ final class PickerStore: ObservableObject {
         Task { [self] in
             var reopen = false
             do {
-                let result = try await engine.deliver(request, write: { [weak self] grant in
+                let result = try await engine.deliver(request, started: started, wordDestination: { [weak self] in
+                    guard self?.delivery == attempt else { return nil }
+                    return wordDestination?.active
+                }, write: { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.screen.preview?.ticket == request.ticket else { return 0 }
                     let receipt: UInt32
@@ -1657,16 +1676,13 @@ final class PickerStore: ObservableObject {
                         } else {
                             receipt = writeCitation?(grant) ?? 0
                         }
-                        if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
+                        if receipt != 0 || grant.destinationSend != nil { self.panel?.dismiss(forDelivery: true) }
                     }
-                    if receipt != 0 {
+                    if receipt != 0 || grant.destinationSend != nil {
                         if let append = grant.projectAppend { self.didAppendProject?(append) }
                         self.projectDeliveryNotice = grant.projectNotice
                     }
                     return receipt
-                }, paste: { [weak self] grant in
-                    // A fresh write, since the held one's time to paste has run.
-                    self?.beginCitationWrite()?(grant) ?? 0
                 })
                 guard delivery == attempt else { return }
                 guard let result else {
@@ -1681,6 +1697,10 @@ final class PickerStore: ObservableObject {
                 loginOffer?.recordCitationDelivery(result)
                 if case .writeFailed = result.effect {
                     failure = .copy(result.text)
+                    if result.fix == .allowAutomation, !Self.showedAutomation {
+                        Self.showedAutomation = true
+                        Self.openPrivacy("Privacy_Automation")
+                    }
                     if panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect, nil) }
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
@@ -2151,15 +2171,6 @@ private extension PickerIntent {
         return nil
     }
 
-    /// Typing, and typing in one reference's details, keep only the newest text.
-    func replaces(_ earlier: PickerIntent) -> Bool {
-        switch (self, earlier) {
-        case (.type, .type), (.noticeContext, .noticeContext), (.presentation, .presentation): true
-        case let (.details(_, _, keepSearch, _), .details(_, _, keptSearch, _)):
-            detailsTarget == earlier.detailsTarget && keepSearch == keptSearch
-        default: false
-        }
-    }
 }
 
 extension PickerDetails {

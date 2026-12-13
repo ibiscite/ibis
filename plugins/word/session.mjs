@@ -2,6 +2,7 @@
 
 import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
+import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
 /**
  * One picker session on the engine, opened the way the desktop pickers open
@@ -17,8 +18,7 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
   let latestState = 0;
   let queue = Promise.resolve();
   let waiting = 0;
-  let typed = null;
-  let typing = null;
+  let tail = null;
   function remaining(until) {
     if (until === undefined) return undefined;
     const left = until - now();
@@ -70,14 +70,25 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
       throw error;
     }
   }
-  function enqueue(work) {
+  function enqueue(work, intent = null) {
+    if (intent && tail?.intent && replacesAdjacentPickerInput(intent, tail.intent)) {
+      tail.intent = intent;
+      return tail.reply;
+    }
+    const pending = { intent, reply: null };
+    tail = pending;
     waiting += 1;
-    const turn = queue.then(() => opens(work)).finally(() => {
+    const turn = queue.then(() => {
+      if (tail === pending) tail = null;
+      return opens(() => work(pending.intent));
+    }).finally(() => {
       waiting -= 1;
     });
+    pending.reply = turn;
     queue = turn.catch(() => {});
     return turn;
   }
+  const act = (intent) => enqueue((input) => send("picker/act", input), intent);
   return {
     onLibraryChange(render, error) {
       changed = render;
@@ -90,20 +101,8 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
       opened = await open({ ...opening(), resume: true });
       return opened.state;
     }),
-    act: (intent) => enqueue(() => send("picker/act", intent)),
-    // Typing goes as the latest query once the turn before it ends.
-    type(query) {
-      const first = typed === null;
-      typed = query;
-      if (first) {
-        typing = enqueue(() => {
-          const intent = { intent: "type", query: typed };
-          typed = null;
-          return send("picker/act", intent);
-        });
-      }
-      return typing;
-    },
+    act,
+    type: (query) => act({ intent: "type", query }),
     idle: () => waiting === 0,
     // Free the turn before asking for fields. The relay still fences
     // the write until this exact delivery reports its outcome.
@@ -114,15 +113,24 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
       await call("picker", { session, acknowledge: deliveryAck.held }, remaining(grantUntil));
       remaining(grantUntil);
       let effect = { outcome: "unknown", uncertainty: "word-field" };
+      let writeStarted = false;
+      // The adapter calls this immediately before it queues a mutation.
+      const beginWrite = () => {
+        remaining(until);
+        writeStarted = true;
+      };
       let timer;
       try {
-        // Office can commit even if it never resolves the promise. Leave the
-        // durable outcome unknown if the lease expires, and never retry.
+        // Office can commit even if it never resolves the promise. Once it
+        // starts writing, only a successful reply proves what happened.
         const expired = new Promise((_, reject) => {
           timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(until));
         });
-        await Promise.race([write(grant), expired]);
+        await Promise.race([write(grant, beginWrite), expired]);
         effect = { outcome: grant.word ? "word-inserted" : "paste-sent" };
+      } catch (error) {
+        if (!writeStarted) effect = { outcome: "write-failed" };
+        throw error;
       } finally {
         clearTimeout(timer);
         await send("picker/delivery-receipt", {
@@ -133,32 +141,7 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
   };
 }
 
-/** The grant's references as the Word client takes them, including unsaved lookups. */
+/** The grant carries share-safe records for local document formatting. */
 export function citationValues(word) {
-  return {
-    style: word.style,
-    references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author: suppressAuthor }) =>
-      ({ id: item, record, locator, prefix, suffix, suppressAuthor })),
-  };
-}
-
-/** Take a desktop offer once. After permission to write, a lost Word response
- * cannot safely be followed by a paste. Never retry a write or its claim. */
-export async function desktopCitation(call, id, insert) {
-  const send = (action, outcome) => call("desktop-citation", { action, id, outcome });
-  const word = await send("take");
-  if (!word) return;
-  let outcome = "refused";
-  try {
-    const authorize = async () => {
-      if (!await send("ready")) return false;
-      outcome = "unconfirmed";
-      return true;
-    };
-    const result = await insert({ ...citationValues(word), authorize });
-    outcome = "written";
-    return result;
-  } finally {
-    await send("finish", outcome);
-  }
+  return { style: word.style, resolvedReferences: word.references };
 }

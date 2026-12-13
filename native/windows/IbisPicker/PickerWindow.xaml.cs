@@ -15,7 +15,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
-    private readonly Queue<Func<PickerEngine, Task>> turns = new();
+    private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
@@ -39,18 +39,11 @@ public sealed partial class PickerWindow : Window
     private string inputQuery = "";
     /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
     private bool composing;
-    private PendingSearch? pendingSearch;
     private PickerRequestException? searchRefusal;
     private long shownInputRevision = -1;
     private long inputRevision;
     private long libraryRevision;
     private bool InputPending => shownInputRevision != inputRevision;
-
-    private sealed class PendingSearch(string text, long input)
-    {
-        public string Text = text;
-        public long Input = input;
-    }
 
     public PickerWindow()
     {
@@ -169,7 +162,7 @@ public sealed partial class PickerWindow : Window
         PickerState? state = null;
         string? problem = null;
         NativeCapture? captured = capture;
-        ulong? editor = editorRequest;
+        string? editor = editorRequest;
         // Keys typed while it opens are newer than the open's reply, which then gives way to their search.
         long input = inputRevision;
         long source = libraryRevision;
@@ -205,8 +198,16 @@ public sealed partial class PickerWindow : Window
             return;
 
         opening = false;
-        if (editor is not null && editor != editorRequest)
-            return;
+        if (editor is not null)
+        {
+            if (editor != editorRequest)
+                return;
+            if (opened is null)
+            {
+                HidePopup();
+                return;
+            }
+        }
         bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
 
         if (captured != capture)
@@ -384,22 +385,10 @@ public sealed partial class PickerWindow : Window
         }
         long input = ++inputRevision;
         InvalidatePreview();
-        if (pendingSearch is { } queued)
-        {
-            queued.Text = inputQuery;
-            queued.Input = input;
-            return;
-        }
-
-        // Coalesce consecutive edits, preserving the query a later Add or Move acts on.
         long source = libraryRevision;
-        var search = pendingSearch = new PendingSearch(inputQuery, input);
-        Enqueue(client =>
-        {
-            if (pendingSearch == search)
-                pendingSearch = null;
-            return Act(client, new PickerIntentType(search.Text), source, search.Input);
-        });
+        var intent = new PickerIntentType(inputQuery);
+        long? started = PickerEngine.TimingStart();
+        Enqueue(client => Act(client, intent, source, input, started), intent);
     }
 
     private void SetSearchText(string text)
@@ -436,7 +425,6 @@ public sealed partial class PickerWindow : Window
         if (!Search.IsEnabled)
             return;
 
-        pendingSearch = null;
         long source = libraryRevision;
         long input = ++inputRevision;
         InvalidatePreview();
@@ -527,7 +515,6 @@ public sealed partial class PickerWindow : Window
 
     private long BeginInput()
     {
-        pendingSearch = null;
         InvalidatePreview();
         return ++inputRevision;
     }
@@ -541,10 +528,10 @@ public sealed partial class PickerWindow : Window
         long source = libraryRevision;
         if (clearSearch)
             SetSearchText("");
-        Enqueue(engine => Act(engine, intent, source, input));
+        Enqueue(engine => Act(engine, intent, source, input), intent);
     }
 
-    private async Task Act(PickerEngine engine, PickerIntent intent, long source, long input)
+    private async Task Act(PickerEngine engine, PickerIntent intent, long source, long input, long? searchStarted = null)
     {
         if (Practicing)
         {
@@ -566,6 +553,8 @@ public sealed partial class PickerWindow : Window
             ApplyReply(state, source, input, intent);
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
+                PickerEngine.Timing("input-to-rows", searchStarted,
+                    openedFor?.Target?.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase) == true);
                 if (state.Effect is { } effect and not PickerEffectRun)
                     await PerformEffect(effect);
             }
@@ -638,16 +627,16 @@ public sealed partial class PickerWindow : Window
         if (!Search.IsEnabled)
             return;
 
-        pendingSearch = null;
         long input = inputRevision;
         long source = libraryRevision;
         // The highlight counts as seen only when the rows shown are for the typed text.
         var seen = InputPending ? null : shownState?.Highlight;
         var shownPlan = shownState?.Screen.DeliveryPlan;
-        Enqueue(engine => Copy(engine, source, input, copyOnly, seen, shownPlan));
+        long? started = PickerEngine.TimingStart();
+        Enqueue(engine => Copy(engine, source, input, copyOnly, seen, shownPlan, started: started));
     }
 
-    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, ItemRef? seen, DeliveryPlan? shownPlan, ItemRef? clicked = null)
+    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, ItemRef? seen, DeliveryPlan? shownPlan, ItemRef? clicked = null, long? started = null)
     {
         if (!IsCurrent(source, input))
             return;
@@ -656,11 +645,11 @@ public sealed partial class PickerWindow : Window
         var answer = await engine.ActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
         ApplyReply(answer, source, input);
         if (answer.Deliver && preview is { } selected)
-            await DeliverPreview(engine, source, input, selected, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver);
+            await DeliverPreview(engine, source, input, selected, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver, started);
     }
 
     private async Task DeliverPreview(PickerEngine engine, long source, long input, PickerPreviewResult selected,
-        DeliveryPlan? shownPlan, PickerActionId action)
+        DeliveryPlan? shownPlan, PickerActionId action, long? started = null)
     {
         if (!IsCurrent(source, input) || preview?.Ticket != selected.Ticket)
             return;
@@ -672,6 +661,7 @@ public sealed partial class PickerWindow : Window
         // A summon since the engine opened retargets the picker: until it
         // reopens for the new app, Return only copies.
         bool sameCapture = openedFor is not null && openedFor == capture;
+        var openingCapture = sameCapture ? openedFor : null;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         var shown = shownPlan?.Action ?? DeliveryAction.Copy;
         DeliveryIntent intent = action switch
@@ -690,7 +680,7 @@ public sealed partial class PickerWindow : Window
                     return 0;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
                 // An app that took the citation itself (LibreOffice, LyX) gets the keyboard back, as after a paste.
-                bool sent = grant.Plan.Reason == CopyReason.SentToApp;
+                bool sent = grant.DestinationSend is not null;
                 if (grant.Editor is { } editor)
                 {
                     editorDelivering = true;
@@ -702,7 +692,7 @@ public sealed partial class PickerWindow : Window
                 }
                 // Word may take it as a live citation: the clipboard waits.
                 uint receipt = pasting && grant.Word is not null ? WordPane.Held : NativePaste.Write(request, grant, pasting);
-                if (receipt == 0)
+                if (receipt == 0 && !sent)
                     return 0;
 
                 RememberAppend(grant.ProjectAppend);
@@ -721,14 +711,25 @@ public sealed partial class PickerWindow : Window
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
             async (grant, token) =>
             {
-                if (grant.Word is { } citation && await WordPane.InsertAsync(citation, token) is { } effect)
-                    return effect;
-                token.ThrowIfCancellationRequested();
-                if (!engine.Running) return new DeliveryEffectWriteFailed();
-                // A fresh write, since the held one's time to paste has run.
-                uint late = NativePaste.Write(NativePaste.Begin(openedFor), grant, true);
-                return late == 0 ? new DeliveryEffectWriteFailed() : await Task.Run(() => NativePaste.Paste(late, () => engine.Running));
-            });
+                if (openingCapture is not { Window: var window } || window == 0 || grant.Word is not { } citation)
+                    return new DeliveryEffectWriteFailed();
+                // Activation crosses the input queue. Wait only while the picker is giving
+                // up focus, and never reclaim it from a different window.
+                long deadline = Environment.TickCount64 + 1000;
+                while (capture == openingCapture && !AppWindow.IsVisible && engine.Running)
+                {
+                    token.ThrowIfCancellationRequested();
+                    nint foreground = GetForegroundWindow();
+                    if (foreground == window)
+                        return await WordPane.InsertAsync(citation, window, token) ?? new DeliveryEffectWriteFailed();
+                    if ((foreground != 0 && foreground != Handle) || Environment.TickCount64 >= deadline)
+                        break;
+                    await Task.Delay(20, token);
+                }
+                // The receipt offers Copy after an explicit refusal. A failed check
+                // never writes to the clipboard and never sends Ctrl+V.
+                return new DeliveryEffectWriteFailed();
+            }, started);
         }
         catch (PickerRequestException refusalReply)
         {
@@ -810,7 +811,7 @@ public sealed partial class PickerWindow : Window
         {
             _ when kept.Receipt.Fix is not null => InfoBarSeverity.Warning,
             // Not a copy confirmation, which the next reply clears: it waits for the next search.
-            DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied => InfoBarSeverity.Informational,
+            DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied or DeliveryEffectDestinationSent => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Warning,
         });
     }
@@ -836,12 +837,15 @@ public sealed partial class PickerWindow : Window
 
     private bool askedForPreview;
 
-    private async void Enqueue(Func<PickerEngine, Task> turn)
+    private async void Enqueue(Func<PickerEngine, Task> turn, PickerIntent? intent = null)
     {
         if (engine is null || closing.IsCancellationRequested)
             return;
 
-        turns.Enqueue(turn);
+        if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) == true)
+            tail.Value = (turn, intent);
+        else
+            turns.AddLast((turn, intent));
         if (running)
             return;
 
@@ -850,8 +854,13 @@ public sealed partial class PickerWindow : Window
         {
             while (!closing.IsCancellationRequested && engine is { } connected)
             {
-                if (turns.TryDequeue(out var next))
+                Func<PickerEngine, Task>? next;
+                if (turns.First is { } first)
+                {
+                    next = first.Value.Run;
+                    turns.RemoveFirst();
                     askedForPreview = false;
+                }
                 else if (!NextPreviewTurn(out next))
                     break;
                 try
@@ -1064,7 +1073,7 @@ public sealed partial class PickerWindow : Window
             var intent = new PickerIntentNoticeFeedback(NoticeFeedback.Shown, notice.Opening, prompt);
             long source = libraryRevision;
             long input = inputRevision;
-            Enqueue(client => Act(client, intent, source, input));
+            Enqueue(client => Act(client, intent, source, input), intent);
         }
         // A remark, and a removal's Undo, last 8 seconds.
         if (notice is { Kind: PickerNoticeKind.Remark or PickerNoticeKind.Removal or PickerNoticeKind.ResumedDraft }

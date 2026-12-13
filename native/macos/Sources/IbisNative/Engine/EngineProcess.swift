@@ -118,7 +118,7 @@ private final class EngineInbox: @unchecked Sendable {
         do {
             while true {
                 let data = try frames.receive()
-                // The Word handoff uses raw JSON frames on the same transport.
+                // The Word server sends its startup status as a raw JSON frame.
                 if let changed, try decoder.decode(Header.self, from: data).id == nil {
                     changed(.success(data))
                     continue
@@ -221,6 +221,14 @@ final class EngineProcess: EngineLink {
     func send(_ body: Data) throws { try frames.send(body) }
 
     func receive() throws -> Data { try inbox.receive(until: deadline) }
+
+    func receiveInBackground(until: ContinuousClock.Instant) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async { [inbox] in
+                continuation.resume(with: Result { try inbox.receive(until: until) })
+            }
+        }
+    }
 
     var peerIsOpen: Bool { process.isRunning }
 }

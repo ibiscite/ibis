@@ -495,28 +495,33 @@ final class EngineClient: @unchecked Sendable {
     /// A paste into Word that can be a live citation is held: `write` gets the
     /// grant first and only closes the picker (`WordPane.held`), the daemon is
     /// told it can release the turn, and then the citation goes into the document.
-    /// Word insertion can ask the daemon for the field. A refused insertion
-    /// pastes the formatted text and reports that outcome separately.
+    /// A definite refusal keeps the draft available for Copy.
     func deliver(
         _ request: PickerDeliverRequest,
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32,
-        paste: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32 = { _ in 0 }
+        started: ContinuousClock.Instant? = Diagnostics.timingStart(),
+        wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Binding? = { nil },
+        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
     ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
             do {
                 var heldUntil: ContinuousClock.Instant?
+                var effectAt: ContinuousClock.Instant?
+                var isWord = false
                 let facts = try { () throws -> PickerDeliveryReceiptRequest? in
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
+                    isWord = grant.word != nil
+                    Diagnostics.timing("return-to-grant", since: started, word: isWord)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
-                    var wordFallback = false
+                    var wordRefused = false
                     var automationDenied = false
                     var unconfirmedWord = false
                     var result: IbisDelivery? = receipt == 0 || held ? nil
                         : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
+                    if !held { effectAt = Diagnostics.timingStart() }
                     do {
                         let ack: DeliveryAck = held ? .held : receipt == 0 ? .declined : .written
                         if held { heldUntil = .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs) }
@@ -534,42 +539,46 @@ final class EngineClient: @unchecked Sendable {
                         self.lastOpening = nil
                         return nil
                     }
-                    // Release the turn before the pane asks the engine to format the field.
                     if held, let deadline = heldUntil, let citation = grant.word {
-                        func inFront() -> Bool {
-                            ContinuousClock.now < deadline && socket.peerIsOpen && DispatchQueue.main.sync {
-                                guard let app else { return false }
-                                return self.frontApp()?.lowercased() == app.lowercased()
-                            }
+                        let insertion: WordPane.Insertion
+                        if ContinuousClock.now >= deadline || !socket.peerIsOpen {
+                            insertion = .refused
+                        } else if let insert = self.insertWord {
+                            // Demo binds the disposable document itself.
+                            let front = DispatchQueue.main.sync { self.frontApp()?.lowercased() }
+                            insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused
+                        } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
+                            insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
+                                                        destination: destination, until: deadline)
+                        } else {
+                            insertion = .refused
                         }
-                        let insertion: WordPane.Insertion = inFront()
-                            ? (self.insertWord?(citation, self.lastOpening?.file) ?? WordPane.insert(citation, until: deadline, inFront: inFront))
-                            : .refused
-                        switch ContinuousClock.now < deadline ? insertion : .unconfirmed {
-                        case .written:
-                            result = IbisPasted
-                        case .unconfirmed:
-                            unconfirmedWord = true
+                        effectAt = Diagnostics.timingStart()
+                        switch insertion {
+                        case .written: result = IbisPasted
+                        case .unconfirmed: unconfirmedWord = true
                         case .refused, .denied:
-                            wordFallback = true
+                            wordRefused = true
                             automationDenied = insertion == .denied
-                            let late = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < deadline ? paste(grant) : 0 }
-                            result = late == 0 ? nil : Self.paste(late, on: socket, native: self.nativePaste)
                         }
                     }
                     self.deliveries.record(app: app, result: result)
                     let effect: DeliveryEffect
-                    switch result {
-                    case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
-                    case nil: effect = .writeFailed
-                    case IbisPasted: effect = held && !wordFallback ? .wordInserted : .pasteSent
-                    case let result?:
-                        effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                    if let sent = grant.destinationSend {
+                        effect = .destinationSent(copied: receipt != 0, send: sent)
+                    } else {
+                        switch result {
+                        case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
+                        case nil: effect = .writeFailed
+                        case IbisPasted: effect = held ? .wordInserted : .pasteSent
+                        case let result?:
+                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                        }
                     }
                     return PickerDeliveryReceiptRequest(attemptedPaste: pasting, delivery: request.delivery, effect: effect,
                                                         language: self.lastOpening?.language ?? PickerWords.language,
                                                         targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
-                                                        wordFallback: wordFallback)
+                                                        wordRefused: wordRefused)
                 }()
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
@@ -580,22 +589,26 @@ final class EngineClient: @unchecked Sendable {
                 // Only this connection owns the fence. Never repeat a native
                 // effect when its receipt or the daemon was lost.
                 do {
-                    return try self.exchange(PickerDeliveryReceiptMethod.self, facts, on: socket, until: heldUntil)
+                    let receipt = try self.exchange(PickerDeliveryReceiptMethod.self, facts, on: socket, until: heldUntil)
+                    Diagnostics.timing("effect-to-receipt", since: effectAt, word: isWord)
+                    return receipt
                 } catch {
                     self.socket = nil
                     let word: PickerWord
-                    switch (facts.wordFallback == true, facts.effect) {
+                    switch (facts.wordRefused == true, facts.effect) {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
                     case (_, .copied(.priorPaste)): word = .deliveryPriorPaste
                     case (_, .unknown(.wordField)): word = .wordFieldUnconfirmed
                     case (_, .wordInserted): word = .wordInserted
-                    case (true, .pasteSent): word = .wordPastedText
-                    case (true, .copied): word = .wordCopiedText
+                    case (_, .destinationSent(false, .confirmed)): word = .deliverySentCopyFailed
+                    case (_, .destinationSent(_, .confirmed)): word = .deliveryAppConfirmedGeneric
+                    case (_, .destinationSent(false, .unconfirmed)): word = .deliveryAppUnconfirmedCopyFailed
+                    case (_, .destinationSent(_, .unconfirmed)): word = .deliveryAppUnconfirmedGeneric
+                    case (_, .pasteSent): word = .deliveryPasteSent
+                    case (_, .copied): word = .copied
                     case (true, .writeFailed): word = .wordInsertFailed
-                    case (true, .unknown): word = .wordPasteUncertain
-                    case (false, .pasteSent): word = .deliveryPasteSent
-                    case (false, .copied): word = .copied
-                    case (false, .writeFailed), (false, .unknown): throw error
+                    case (_, .unknown): word = .deliveryPartialInput
+                    case (false, .writeFailed): throw error
                     }
                     return DeliveryReceipt(countsForLogin: false, effect: facts.effect, fix: nil, text: PickerWords.text(word))
                 }
