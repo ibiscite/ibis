@@ -289,6 +289,12 @@ impl Host {
         self.files.parses()
     }
 
+    pub(super) fn wake_picker_watches(&self) {
+        for profile in locked(&self.settings).values() {
+            profile.owner.wake_picker_watches();
+        }
+    }
+
     fn scope(&self, selection: Selection) -> Result<Engine, EngineError> {
         let mut scopes = locked(&self.scopes);
         let engine = if let Some(index) = scopes.iter().position(|(key, _)| *key == selection) {

@@ -1,7 +1,8 @@
 use super::problem_status;
+use super::session::surface::Surface;
 use crate::outputs;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{TextSize as Size, ZoteroPresence};
+use ibis_core::contract::settings::{PickerSize, TextSize as Size, ZoteroPresence};
 use ibis_core::contract::{ItemRef, Language, LibraryKind};
 use ibis_core::destination::FormatFrom;
 
@@ -43,6 +44,8 @@ pub(super) struct ScreenInput<'a> {
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub online: &'a [PickerActionId],
     pub text_size: Size,
+    pub surface: &'a Surface,
+    pub size: PickerSize,
 }
 
 impl ScreenInput<'_> {
@@ -472,8 +475,14 @@ impl ScreenInput<'_> {
                     }),
             )
             .collect();
+        let (escape_steps, stay_rules, keep_open, size) = self.surface.project(self.size);
         PickerScreen {
             actions,
+            escape_steps,
+            stay_rules,
+            keep_open,
+            size,
+            has_draft: self.entries.iter().any(|entry| entry.added) || self.held,
             reference_list,
             empty,
             sections: Vec::new(),

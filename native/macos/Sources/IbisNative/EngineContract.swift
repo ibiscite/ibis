@@ -86,6 +86,14 @@ enum PickerEditorWaitMethod: ReconnectableRPC {
     typealias Reply = PickerEditorWaitResult
 }
 
+/// Wait for the setup library list to change.
+enum LibraryWatchMethod: ReconnectableRPC {
+    static let name = "library/watch"
+    static let deadlineMs = 30000
+    typealias Parameters = WatchRequest
+    typealias Reply = LibraryWatchResult
+}
+
 /// Open the practice, apart from any library.
 enum PickerPracticeOpenMethod: ReconnectableRPC {
     static let name = "picker/practice-open"
@@ -214,6 +222,14 @@ enum SettingsReadMethod: ReconnectableRPC {
     typealias Reply = SettingsResult
 }
 
+/// Wait for new settings.
+enum SettingsWatchMethod: ReconnectableRPC {
+    static let name = "settings/watch"
+    static let deadlineMs = 30000
+    typealias Parameters = WatchRequest
+    typealias Reply = SettingsWatchResult
+}
+
 /// Change one setting or the library.
 enum SettingsChangeMethod: PickerRPC {
     static let name = "settings/change"
@@ -244,6 +260,14 @@ enum SystemActionMethod: ReconnectableRPC {
     static let deadlineMs = 10000
     typealias Parameters = SystemActionRequest
     typealias Reply = SystemActionResult
+}
+
+/// Wait for the first page of AI additions to change.
+enum SystemAiAdditionsWatchMethod: ReconnectableRPC {
+    static let name = "system/ai-additions-watch"
+    static let deadlineMs = 30000
+    typealias Parameters = WatchRequest
+    typealias Reply = AiAdditionsWatchResult
 }
 
 /// Apply a reference action the person chose in the desktop shell.
@@ -404,6 +428,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerCapturePolicyMethod.self,
     LibraryOpenMethod.self,
     PickerEditorWaitMethod.self,
+    LibraryWatchMethod.self,
     PickerPracticeOpenMethod.self,
     PickerPracticeMethod.self,
     PickerActMethod.self,
@@ -420,10 +445,12 @@ let pickerMethods: [any PickerRPC.Type] = [
     BibRunMethod.self,
     PickerProjectUndoMethod.self,
     SettingsReadMethod.self,
+    SettingsWatchMethod.self,
     SettingsChangeMethod.self,
     SettingsAiMethod.self,
     SettingsAiChangeMethod.self,
     SystemActionMethod.self,
+    SystemAiAdditionsWatchMethod.self,
     SystemReferenceChangeMethod.self,
     SystemSpotlightChangeMethod.self,
     SystemMaintenanceMethod.self,
@@ -543,6 +570,11 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case receipt = "receipt"
         case unreviewed = "unreviewed"
     }
+}
+
+struct AiAdditionsWatchResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let snapshot: AiAdditionState?
 }
 
 enum AnsweringEngine: String, Codable, Hashable, Sendable {
@@ -2158,6 +2190,11 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case zoteroWeb = "zotero-web"
 }
 
+struct LibraryWatchResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let snapshot: SettingsResult?
+}
+
 struct Locator: Codable, Hashable, Sendable {
     let term: LocatorTerm
     let value: String
@@ -2685,6 +2722,16 @@ struct PickerEntry: Codable, Hashable, Sendable {
     let row: PickerRow
 }
 
+enum PickerEscapeStep: String, Codable, Hashable, Sendable {
+    case popover = "popover"
+    case details = "details"
+    case peek = "peek"
+    case palette = "palette"
+    case query = "query"
+    case draft = "draft"
+    case dismiss = "dismiss"
+}
+
 struct PickerFilter: Codable, Hashable, Sendable {
     let label: String
     let start: UInt64
@@ -2887,6 +2934,11 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case cancelLookupPreview
     case dismissOnlineResult
     case clearSearch
+    case clearDraft
+    case setKeepOpen(on: Bool)
+    case toggleLargerPicker
+    case refreshNotice
+    case noticeInteraction(id: UInt64, paused: Bool)
     case referenceList
     case runPalette(item: ItemRef?)
     case noticeContext(completedDeliveries: UInt64?, crashReport: UInt64?, offers: [NoticePrompt])
@@ -2921,6 +2973,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case path = "path"
         case text = "text"
         case confirm = "confirm"
+        case paused = "paused"
         case completedDeliveries = "completed_deliveries"
         case crashReport = "crash_report"
         case offers = "offers"
@@ -3033,6 +3086,19 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("dismiss-online-result", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .clearDraft:
+            try container.encode("clear-draft", forKey: .intent)
+        case let .setKeepOpen(on):
+            try container.encode("set-keep-open", forKey: .intent)
+            try container.encode(on, forKey: .on)
+        case .toggleLargerPicker:
+            try container.encode("toggle-larger-picker", forKey: .intent)
+        case .refreshNotice:
+            try container.encode("refresh-notice", forKey: .intent)
+        case let .noticeInteraction(id, paused):
+            try container.encode("notice-interaction", forKey: .intent)
+            try container.encode(id, forKey: .id)
+            try container.encode(paused, forKey: .paused)
         case .referenceList:
             try container.encode("reference-list", forKey: .intent)
         case let .runPalette(item):
@@ -3115,10 +3181,12 @@ struct PickerNotice: Codable, Hashable, Sendable {
     let assistantOutput: PickerAssistantOutput?
     let command: PickerActionId?
     let dismissible: Bool
+    let id: UInt64
     let kind: PickerNoticeKind
     let opening: UInt64
     let placement: PickerNoticePlacement
     let prompt: NoticePrompt?
+    let remainingMs: UInt64?
     let status: PickerStatus?
     let text: String
 
@@ -3128,10 +3196,12 @@ struct PickerNotice: Codable, Hashable, Sendable {
         case assistantOutput = "assistant_output"
         case command = "command"
         case dismissible = "dismissible"
+        case id = "id"
         case kind = "kind"
         case opening = "opening"
         case placement = "placement"
         case prompt = "prompt"
+        case remainingMs = "remaining_ms"
         case status = "status"
         case text = "text"
     }
@@ -3552,12 +3622,15 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let empty: PickerEmpty?
     let emptySearchHint: String?
     let enterAction: PickerEnterAction?
+    let escapeSteps: [PickerEscapeStep]
     let expanded: Bool
     let filters: [PickerFilter]
     let formatAccessibilityLabel: String
     let formatContext: String?
     let formatName: String
     let formatOwner: String?
+    let hasDraft: Bool
+    let keepOpen: Bool
     let keys: [PickerKey]
     let noMatchActions: [PickerAction]
     let notice: PickerNotice?
@@ -3572,8 +3645,10 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let sections: [PickerSection]
     let showActionRow: Bool
     let shownPreview: PickerShownPreview?
+    let size: PickerSize
     let sort: PickerSort
     let sortOptions: [PickerSortOption]
+    let stayRules: [PickerStayRule]
     let tokens: [PickerCitationToken]
     let typedAdd: PickerKeyChord?
 
@@ -3586,12 +3661,15 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case empty = "empty"
         case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
+        case escapeSteps = "escape_steps"
         case expanded = "expanded"
         case filters = "filters"
         case formatAccessibilityLabel = "format_accessibility_label"
         case formatContext = "format_context"
         case formatName = "format_name"
         case formatOwner = "format_owner"
+        case hasDraft = "has_draft"
+        case keepOpen = "keep_open"
         case keys = "keys"
         case noMatchActions = "no_match_actions"
         case notice = "notice"
@@ -3606,8 +3684,10 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case sections = "sections"
         case showActionRow = "show_action_row"
         case shownPreview = "shown_preview"
+        case size = "size"
         case sort = "sort"
         case sortOptions = "sort_options"
+        case stayRules = "stay_rules"
         case tokens = "tokens"
         case typedAdd = "typed_add"
     }
@@ -3718,6 +3798,14 @@ struct PickerStatus: Codable, Hashable, Sendable {
 enum PickerStatusKind: String, Codable, Hashable, Sendable {
     case library = "library"
     case citation = "citation"
+}
+
+enum PickerStayRule: String, Codable, Hashable, Sendable {
+    case keepOpen = "keep-open"
+    case reviewingAddition = "reviewing-addition"
+    case readingScreen = "reading-screen"
+    case chooserOpen = "chooser-open"
+    case ownWindowActive = "own-window-active"
 }
 
 struct PickerSuggestion: Codable, Hashable, Sendable {
@@ -5329,6 +5417,11 @@ struct SettingsUndo: Codable, Hashable, Sendable {
     let token: UInt64
 }
 
+struct SettingsWatchResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let snapshot: SettingsResult?
+}
+
 struct SettingsZoteroSelection: Codable, Hashable, Sendable {
     let groups: [UInt64]
     let personal: Bool
@@ -5802,6 +5895,10 @@ enum UpdatesState: String, Codable, Hashable, Sendable {
 struct WarningCount: Codable, Hashable, Sendable {
     let code: DiagnosticToken
     let count: UInt64
+}
+
+struct WatchRequest: Codable, Hashable, Sendable {
+    let after: UInt64
 }
 
 struct WelcomeLookupRequest: Codable, Hashable, Sendable {

@@ -78,6 +78,116 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
+    use ibis_core::contract::settings::PickerSize;
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let initial = picker.state(&engine).screen;
+    let base_size = initial.size;
+    assert_eq!(
+        initial.escape_steps,
+        [
+            PickerEscapeStep::Popover,
+            PickerEscapeStep::Details,
+            PickerEscapeStep::Peek,
+            PickerEscapeStep::Palette,
+            PickerEscapeStep::Query,
+            PickerEscapeStep::Draft,
+            PickerEscapeStep::Dismiss,
+        ]
+    );
+    assert_eq!(
+        initial.stay_rules,
+        [
+            PickerStayRule::KeepOpen,
+            PickerStayRule::ReviewingAddition,
+            PickerStayRule::ReadingScreen,
+            PickerStayRule::ChooserOpen,
+            PickerStayRule::OwnWindowActive,
+        ]
+    );
+    assert!(!initial.keep_open);
+    picker.act(&engine, PickerIntent::SetKeepOpen { on: true }).unwrap();
+    let large = picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap().screen;
+    assert!(large.keep_open);
+    assert_eq!(large.size, PickerSize::Large);
+    picker
+        .act(
+            &engine,
+            PickerIntent::UseFormat {
+                id: Some("pandoc".into()),
+            },
+        )
+        .unwrap();
+    let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap().screen;
+    assert!(hidden.keep_open && hidden.has_draft);
+    assert_eq!(hidden.size, base_size);
+    let resume = picker.take_resume(false);
+    let reopened = picker.open(
+        &engine,
+        ready_library(),
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    assert!(reopened.screen.keep_open && reopened.screen.has_draft);
+    assert!(!picker.act(&engine, PickerIntent::ClearDraft).unwrap().screen.has_draft);
+    picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap();
+    picker.delivery_closed();
+    let delivered = picker.state(&engine).screen;
+    assert!(delivered.keep_open);
+    assert_eq!(delivered.size, base_size);
+    assert!(
+        !picker
+            .act(&engine, PickerIntent::SetKeepOpen { on: false })
+            .unwrap()
+            .screen
+            .keep_open
+    );
+}
+
+#[test]
+fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
+    let (_dir, engine) = two_books();
+    let mut picker = PickerSession::default();
+    let enter = || PickerIntent::Enter {
+        seen: None,
+        clicked: None,
+        page: None,
+        run_action: true,
+    };
+    let screen = picker.state(&engine).screen;
+    let recovery = screen.empty.unwrap().primary.unwrap().id;
+    let state = picker.act(&engine, enter()).unwrap();
+    assert!(matches!(state.effect, Some(PickerEffect::Run { action }) if action == recovery));
+
+    let mut picker = session(&engine, "pandoc");
+    picker
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "lanterns".into(),
+            },
+        )
+        .unwrap();
+    picker
+        .act(
+            &engine,
+            PickerIntent::NoticeContext {
+                offers: vec![NoticePrompt::RestartToUpdate],
+                completed_deliveries: 0,
+                crash_report: None,
+            },
+        )
+        .unwrap();
+    let decided = picker.act(&engine, enter()).unwrap();
+    assert!(decided.deliver);
+    picker.delivery_closed();
+    assert!(!picker.act(&engine, enter()).unwrap().deliver);
+}
+
+#[test]
 fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     let (_dir, engine) = two_books();
     let recognized = || PickerIntent::ScreenText {

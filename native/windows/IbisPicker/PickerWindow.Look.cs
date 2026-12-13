@@ -19,7 +19,6 @@ public sealed partial class PickerWindow
     private int sizeStep;
     // Results or a draft have shown since the fresh open.
     private bool expanded;
-    private bool largerPicker;
     private ItemsPresenter? resultsPresenter;
     private double fittedHeight;
 
@@ -42,7 +41,7 @@ public sealed partial class PickerWindow
         if (pickerDialog is not null)
             return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight + grow);
         double least = LayoutTokens.PickerEmptyHeight + grow;
-        if (largerPicker || pickerSize == PickerSize.Large)
+        if (pickerSize == PickerSize.Large)
             return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));
         int width = pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
         return (width, expanded || formatOpen || detailsOpen ? Fitted(LayoutTokens.PickerResultsHeight + grow, least) : least);
@@ -93,17 +92,13 @@ public sealed partial class PickerWindow
     /// <summary>Results or a draft have appeared: take the full height and hold it until Start Over.</summary>
     private void ApplyHeightStep(PickerScreen next)
     {
-        if (expanded == next.Expanded)
-            return;
+        bool resize = expanded != next.Expanded || pickerSize != next.Size;
         expanded = next.Expanded;
-        Resize();
+        pickerSize = next.Size;
+        if (resize)
+            Resize();
     }
 
-    private void ToggleLargerPicker()
-    {
-        largerPicker = !largerPicker;
-        Resize();
-    }
     private void ConfigureLook()
     {
         // Windows 11 draws the frame's edge and rounds the corners; Windows 10 gets a drawn 1 px edge.
@@ -125,10 +120,9 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>The saved size and density, from an opening or from Settings.</summary>
-    private void ApplyLook(TextSize size, Density rows, PickerSize? preset = null)
+    private void ApplyLook(TextSize size, Density rows)
     {
-        bool resize = textSize != size || density != rows || (preset is { } next && next != pickerSize);
-        pickerSize = preset ?? pickerSize;
+        bool resize = textSize != size || density != rows;
         if (density != rows)
         {
             density = rows;

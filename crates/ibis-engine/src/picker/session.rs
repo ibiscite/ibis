@@ -9,7 +9,7 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
@@ -21,10 +21,11 @@ pub(crate) mod palette;
 mod peek;
 mod row_menu;
 mod suggestion;
+pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::palette_input;
 use ibis_core::search::query::picker_filter_tokens;
-use notice::{NoticeCandidates, NoticeOpening};
+use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
 pub use notice::{NoticeMemory, today};
 use suggestion::{SuggestionCard, SuggestionRead};
 
@@ -122,7 +123,6 @@ pub struct PickerSession {
     revision: u64,
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
-    resumed_in_other_app: Option<Instant>,
     sort: PickerSort,
     expanded: bool,
     notice_opening: NoticeOpening,
@@ -131,12 +131,14 @@ pub struct PickerSession {
     /// When the crash report the shell offers was written, if it offers one.
     notice_crash_report: Option<u64>,
     notice_tip: Option<(NoticePrompt, String)>,
-    remark: Option<(Instant, String)>,
     notice_completed_deliveries: u64,
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
-    removal_notice: Option<(Instant, String)>,
+    notices: notice::Notices,
+    pub(super) assistant_notice: Option<PickerNotice>,
+    pub(super) shown_output: Option<Fingerprint>,
     choices: PickerChoices,
+    surface: surface::Surface,
     online: online::Online,
 }
 
@@ -205,6 +207,9 @@ impl PickerSession {
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
         let choices = std::mem::take(&mut self.choices);
+        let surface = std::mem::take(&mut self.surface);
+        let mut notices = std::mem::take(&mut self.notices);
+        notices.opening();
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
@@ -227,6 +232,8 @@ impl PickerSession {
             notice_generation,
             revision,
             choices,
+            surface,
+            notices,
             next_occurrence: self.next_occurrence,
             ..Self::default()
         };
@@ -262,15 +269,17 @@ impl PickerSession {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
         });
-        self.resumed_in_other_app = resume
-            .dismissed_for
-            .filter(|_| {
-                !resume.citation.is_empty()
-                    && resume.destination.is_some()
-                    && self.opening.target_app.is_some()
-                    && resume.destination != self.opening.target_app
-            })
-            .map(|_| Instant::now());
+        if resume.dismissed_for.is_some()
+            && !resume.citation.is_empty()
+            && resume.destination.is_some()
+            && self.opening.target_app.is_some()
+            && resume.destination != self.opening.target_app
+        {
+            self.notices.set_resumed(
+                crate::catalogue::say(self.language, "picker-native-resumed-other-app", &[]),
+                Instant::now(),
+            );
+        }
         self.restore_citation(engine, resume.citation);
     }
 
@@ -392,11 +401,22 @@ impl PickerSession {
     }
 
     pub(super) fn set_remark(&mut self, text: String) {
-        self.remark = Some((Instant::now(), text));
+        self.notices.set_remark(text, Instant::now());
+    }
+
+    pub(super) fn delivery_closed(&mut self) {
+        self.surface.close();
+        self.delivered();
+    }
+
+    pub(super) fn set_receipt(&mut self, receipt: &DeliveryReceipt) {
+        if matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
+            self.notices.set_receipt(receipt, Instant::now());
+        }
     }
 
     pub(super) fn has_remark(&self) -> bool {
-        self.remark.is_some()
+        self.notices.remark(Instant::now()).is_some()
     }
 
     fn teach(&mut self, action: PickerActionId) {
@@ -459,6 +479,8 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        self.surface.close();
+        self.notices.shown(None, Instant::now());
         self.clear_suggestion();
         let moved_highlight = self
             .highlight
@@ -540,8 +562,7 @@ impl PickerSession {
         self.held = None;
         self.dismissed_at = None;
         self.resumed = None;
-        self.resumed_in_other_app = None;
-        self.removal_notice = None;
+        self.notices.clear_draft();
         self.expanded = false;
         self.palette_from_key = false;
         self.online.reset();
@@ -784,8 +805,7 @@ impl PickerSession {
                 self.clear_suggestion();
                 self.palette_feedback = None;
                 self.notice_tip = None;
-                self.remark = None;
-                self.resumed_in_other_app = None;
+                self.notices.typed();
                 let was_palette = self.palette_input().is_some();
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
@@ -966,7 +986,7 @@ impl PickerSession {
                 }
             }
             Undo => {
-                self.removal_notice = None;
+                self.notices.clear_removal();
                 if let Some(undo) = self.undo.take() {
                     self.redo = self.apply_edit(undo);
                 }
@@ -1026,12 +1046,16 @@ impl PickerSession {
             }
             AssistantOutput { .. } => return Err(ErrorCode::BadInput.into()),
             Dismiss => self.dismiss_at(SystemTime::now()),
-            StartOver => {
+            ClearDraft | StartOver => {
                 self.delivered();
                 self.last_search.clear();
                 self.palette_feedback = None;
                 self.search(engine)?;
             }
+            SetKeepOpen { on } => self.surface.keep_open = on,
+            ToggleLargerPicker {} => self.surface.larger = !self.surface.larger,
+            RefreshNotice {} => {}
+            NoticeInteraction { id, paused } => self.notices.interact(id, paused, Instant::now()),
         }
         Ok(self.state(engine))
     }
@@ -1218,7 +1242,7 @@ impl PickerSession {
     }
 
     fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
-        self.removal_notice = None;
+        self.notices.clear_removal();
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
@@ -1474,7 +1498,7 @@ impl PickerSession {
         let row = &entry.row;
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = crate::catalogue::say(self.language, "undo-removed", &[("reference", &name)]);
-        self.removal_notice = Some((Instant::now(), text));
+        self.notices.set_removal(text, Instant::now());
         PickerUndo::Removal {
             index,
             entry: Box::new(entry),
@@ -1832,50 +1856,47 @@ impl PickerSession {
         } else {
             &self.query
         };
-        let online_notice = || {
-            if input.is_none() {
-                self.online.notice(language, &online)
-            } else {
-                None
-            }
-        };
-        let mut notice = if self.opening.loading() && self.rows().next().is_some() {
-            Some(notice::remark(crate::catalogue::say(language, "delight-loading", &[])))
-        } else if !self.opening.ready() {
-            online_notice()
-        } else {
-            reload
-                .or_else(|| self.screen_problem.clone().map(notice::problem).or_else(online_notice))
-                .or_else(|| {
-                    self.notice_opening.choose(
-                        NoticeCandidates {
-                            problem: problem.clone().map(notice::problem).or_else(|| {
-                                let (at, text) = self.removal_notice.as_ref()?;
-                                (at.elapsed() < Duration::from_secs(8)).then(|| notice::removal(text.clone()))
-                            }),
-                            copy,
-                            resumed: self
-                                .resumed_in_other_app
-                                .filter(|at| at.elapsed() < Duration::from_secs(8))
-                                .map(|_| {
-                                    notice::resumed(crate::catalogue::say(
-                                        language,
-                                        "picker-native-resumed-other-app",
-                                        &[],
-                                    ))
-                                }),
-                            remark: self.remark.as_ref().and_then(|(at, text)| {
-                                (at.elapsed() < Duration::from_secs(8)).then(|| notice::remark(text.clone()))
-                            }),
-                            offers,
-                            tip,
-                        },
-                        notice_query,
-                        &self.notice_memory,
-                    )
-                })
-                .or(warnings)
-        };
+        let now = Instant::now();
+        let assistant = self
+            .assistant_notice
+            .as_ref()
+            .filter(|notice| {
+                notice
+                    .assistant_output
+                    .as_ref()
+                    .is_some_and(|output| self.can_review_output(output.kind))
+            })
+            .cloned();
+        let mut notice = self.notice_opening.project(
+            NoticeProjection {
+                loading: (self.opening.loading() && self.rows().next().is_some())
+                    .then(|| notice::remark(crate::catalogue::say(language, "delight-loading", &[]))),
+                library_ready: self.opening.ready(),
+                reload,
+                screen_problem: self.screen_problem.clone().map(notice::problem),
+                online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
+                ordinary: NoticeCandidates {
+                    problem: problem
+                        .clone()
+                        .map(notice::problem)
+                        .or_else(|| self.notices.removal(now)),
+                    copy: copy.or_else(|| self.notices.receipt(now)),
+                    resumed: self.notices.resumed(now),
+                    remark: self.notices.remark(now),
+                    assistant,
+                    offers,
+                    tip,
+                },
+                warnings,
+                query: notice_query,
+            },
+            &self.notice_memory,
+        );
+        self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
+        self.shown_output = notice
+            .as_ref()
+            .and_then(|notice| notice.assistant_output.as_ref())
+            .map(|output| output.id.clone());
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
@@ -1949,6 +1970,8 @@ impl PickerSession {
             keys: &self.choices.keys,
             online: &online,
             text_size: self.choices.text_size,
+            surface: &self.surface,
+            size: self.choices.picker_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);

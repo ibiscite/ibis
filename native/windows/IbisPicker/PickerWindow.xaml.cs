@@ -1,8 +1,11 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
@@ -26,6 +29,7 @@ public sealed partial class PickerWindow : Window
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
+    private PasteChoice? openedChoice;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
     private PickerLibrary? openedLibrary;
@@ -103,7 +107,7 @@ public sealed partial class PickerWindow : Window
             engine?.Dispose();
             practiceEngine?.Dispose();
         };
-        StartPollingSettings();
+        StartSettingsWatch();
         _ = WaitForEditors();
     }
 
@@ -178,6 +182,7 @@ public sealed partial class PickerWindow : Window
             openedFor = captured;
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
+            openedChoice = choice;
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
             CopyReason? reason = target is null ? CopyReason.NoTarget :
@@ -192,7 +197,7 @@ public sealed partial class PickerWindow : Window
                 return;
             if (source != libraryRevision)
                 return;
-            state = editor is null && opened.Libraries.Length == 0
+            state = editor is null && AppWindow.IsVisible && opened.Libraries.Length == 0
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }
@@ -221,7 +226,7 @@ public sealed partial class PickerWindow : Window
             catalog = opened;
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
-            ApplyLook(opened.TextSize, opened.Density, opened.PickerSize);
+            ApplyLook(opened.TextSize, opened.Density);
             showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
@@ -231,8 +236,6 @@ public sealed partial class PickerWindow : Window
             ApplyReply(state, source, input);
             if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
                 _ = ShowLibraryChange(client, change, source, opened.Revision);
-            if (summoned)
-                ShowKeptReceipt();
         }
         else
         {
@@ -644,12 +647,25 @@ public sealed partial class PickerWindow : Window
         // The highlight counts as seen only when the rows shown are for the typed text.
         var seen = InputPending ? null : shownState?.Highlight;
         var shownPlan = shownState?.Screen.DeliveryPlan;
-        Enqueue(engine => Copy(engine, source, input, copyOnly, seen, shownPlan));
+        string query = inputQuery;
+        Enqueue(engine => Copy(engine, source, input, query, copyOnly, seen, shownPlan));
     }
 
-    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, ItemRef? seen, DeliveryPlan? shownPlan, ItemRef? clicked = null)
+    private async Task<bool> ValidateDeliveryInput(PickerEngine engine, long source, long input, string query)
     {
-        if (!IsCurrent(source, input))
+        // Recovery can restore the prior query without advancing the input revision.
+        if (!IsCurrent(source, input) || query != inputQuery || !AppWindow.IsVisible)
+            return false;
+        if (searchRefusal is not { } refused)
+            return true;
+        await RecoverPicker(engine, source, input, refused);
+        return false;
+    }
+
+    private async Task Copy(PickerEngine engine, long source, long input, string query, bool copyOnly, ItemRef? seen,
+        DeliveryPlan? shownPlan, ItemRef? clicked = null)
+    {
+        if (!await ValidateDeliveryInput(engine, source, input, query))
             return;
         // The engine formats the citation and decides whether Enter delivers it: a decided
         // citation, or one that cites the highlight already shown when Enter was pressed.
@@ -671,7 +687,7 @@ public sealed partial class PickerWindow : Window
         bool toEditor = editorRequest is not null;
         // A summon since the engine opened retargets the picker: until it
         // reopens for the new app, Return only copies.
-        bool sameCapture = openedFor is not null && openedFor == capture;
+        bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         var shown = shownPlan?.Action ?? DeliveryAction.Copy;
         DeliveryIntent intent = action switch
@@ -711,9 +727,9 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (pasting || sent)
+                if (pasting || sent || screen?.KeepOpen == true)
                 {
-                    // The paste waits for the captured window to come back in front.
+                    // Delivery gives the captured window focus. A pinned picker comes back unfocused.
                     hidden = true;
                     HidePopup(returnFocus: true, forDelivery: true);
                 }
@@ -739,24 +755,24 @@ public sealed partial class PickerWindow : Window
                     ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
             }
             if (!closing.IsCancellationRequested && input == inputRevision)
-            {
-                SetNotice(null);
                 SetStatus(refusalReply.Error.Text);
-            }
             return;
         }
         finally
         {
             editorDelivering = false;
+            if (hidden && IsCurrent(source, input))
+                ReopenPinnedPicker();
         }
 
-        // A paste happened in the other app whatever the picker does next: its receipt is
-        // owed even after a new summon or search, and stays in reach for a little while.
-        if (hidden && delivered is not null && !closing.IsCancellationRequested)
-            KeepReceipt(delivered);
+        // A copy receipt belongs to the reopened picker when it can show it.
+        if (hidden && delivered is not null && !closing.IsCancellationRequested &&
+            (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied ||
+                savedSettings?.Preferences.ShowCopyReceipt == false))
+            notificationArea?.Notify(delivered.Text);
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
-            ReadSettings(discover: false);
+            Enqueue(ReadSetupSettings);
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)
@@ -778,41 +794,7 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested)
             return;
         if (!hidden && input == inputRevision && active)
-        {
-            SetNoticeBar(delivered.Text, InfoBarSeverity.Success);
-            ClearReceiptLater(delivered.Text);
             Search.Focus(FocusState.Programmatic);
-        }
-    }
-
-    // The last receipt of a paste made while the picker was hidden, and when it came.
-    private (DeliveryReceipt Receipt, DateTime At)? keptReceipt;
-    private static readonly TimeSpan ReceiptKept = TimeSpan.FromMinutes(1);
-
-    /// <summary>
-    /// Say what a paste did from the notification area, as the Mac's notice does beside the app,
-    /// and show it again in the picker if it opens within a minute.
-    /// </summary>
-    private void KeepReceipt(DeliveryReceipt delivered)
-    {
-        keptReceipt = (delivered, DateTime.UtcNow);
-        notificationArea?.Notify(delivered.Text);
-    }
-
-    private void ShowKeptReceipt()
-    {
-        if (keptReceipt is not { } kept)
-            return;
-        keptReceipt = null;
-        if (DateTime.UtcNow - kept.At > ReceiptKept || notice is not null || NoticeBar.Visibility == Visibility.Visible)
-            return;
-        SetNoticeBar(kept.Receipt.Text, kept.Receipt.Effect switch
-        {
-            _ when kept.Receipt.Fix is not null => InfoBarSeverity.Warning,
-            // Not a copy confirmation, which the next reply clears: it waits for the next search.
-            DeliveryEffectPasteSent or DeliveryEffectWordInserted or DeliveryEffectCopied => InfoBarSeverity.Informational,
-            _ => InfoBarSeverity.Warning,
-        });
     }
 
     /// <summary>The engine sent the rows and left the highlighted citation to format next.</summary>
@@ -925,6 +907,7 @@ public sealed partial class PickerWindow : Window
             {
                 applying = false;
             }
+            ApplyPin(state.Screen);
             ApplyHeightStep(state.Screen);
             if (state.Screen.Addition?.Review is { } review)
                 _ = ReviewAddition(review, source, input);
@@ -1051,14 +1034,15 @@ public sealed partial class PickerWindow : Window
     {
         preview = null;
         palette = null;
-        ClearCopyConfirmation();
     }
 
     private void SetNotice(PickerNotice? notice)
     {
-        var previous = this.notice;
+        if (this.notice?.Id != notice?.Id)
+            SetNoticePaused(null);
         this.notice = notice;
-        if (notice is { Prompt: { } prompt } && reportedNotice != (notice.Opening, prompt))
+        if (AppWindow.IsVisible && !LibraryScreen && notice is { Prompt: { } prompt } &&
+            reportedNotice != (notice.Opening, prompt))
         {
             reportedNotice = (notice.Opening, prompt);
             var intent = new PickerIntentNoticeFeedback(NoticeFeedback.Shown, notice.Opening, prompt);
@@ -1066,60 +1050,107 @@ public sealed partial class PickerWindow : Window
             long input = inputRevision;
             Enqueue(client => Act(client, intent, source, input));
         }
-        // A remark, and a removal's Undo, last 8 seconds.
-        if (notice is { Kind: PickerNoticeKind.Remark or PickerNoticeKind.Removal or PickerNoticeKind.ResumedDraft }
-            && previous != notice)
-        {
-            var timer = dispatcher.CreateTimer();
-            timer.Interval = TimeSpan.FromSeconds(8);
-            timer.IsRepeating = false;
-            timer.Tick += (_, _) =>
-            {
-                if (this.notice == notice)
-                    SetNotice(null);
-            };
-            timer.Start();
-        }
+        SetNoticeTimer(notice);
         var action = NoticeButton();
         string? message = notice?.Text;
         string? subject = notice?.Status?.Subject;
         if (action is not null)
             AutomationProperties.SetHelpText(action, subject ?? "");
-        bool warning = notice?.Kind == PickerNoticeKind.Problem;
+        var severity = notice?.Kind switch
+        {
+            PickerNoticeKind.Problem => InfoBarSeverity.Warning,
+            PickerNoticeKind.Copy => notice?.Status?.Fix is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+            _ => InfoBarSeverity.Informational,
+        };
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
         // A library screen's body owns its message; the bar would only repeat it.
-        SetNoticeBar(LibraryScreen ? null : message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
+        var visibleMessage = LibraryScreen ? null : message;
+        bool newNotice = visibleMessage is not null && notice is { } displayed && announcedNotices.Add(displayed.Id);
+        SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: newNotice);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
         NoticeBar.IsClosable = notice?.Dismissible == true;
+        if (!NoticeBar.IsOpen)
+            pointerOnNotice = false;
+        NoticeInteractionChanged();
     }
 
-    /// <summary>A copy's receipt, which names the paste key, stays 3 seconds.</summary>
-    private void ClearReceiptLater(string text)
+    private DispatcherQueueTimer? noticeTimer;
+    private readonly HashSet<ulong> announcedNotices = [];
+    private ulong? pausedNotice;
+    private bool pointerOnNotice;
+
+    private void SetNoticeTimer(PickerNotice? current)
     {
-        var timer = dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(3);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) =>
+        noticeTimer?.Stop();
+        if (!AppWindow.IsVisible || current?.RemainingMs is not { } ms || pausedNotice == current.Id)
+            return;
+
+        if (noticeTimer is null)
         {
-            if (NoticeBar.Severity == InfoBarSeverity.Success && NoticeBar.Message == text)
-                SetNoticeBar(null);
-        };
-        timer.Start();
+            noticeTimer = dispatcher.CreateTimer();
+            noticeTimer.IsRepeating = false;
+            noticeTimer.Tick += (_, _) =>
+            {
+                if (notice is { } shown && pausedNotice != shown.Id && AppWindow.IsVisible)
+                    RefreshNotice(new PickerIntentRefreshNotice());
+            };
+        }
+        noticeTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1UL, ms));
+        noticeTimer.Start();
     }
 
-    private void ClearCopyConfirmation()
+    private void NoticeInteractionChanged()
     {
-        if (NoticeBar.Severity == InfoBarSeverity.Success)
-            SetNoticeBar(null);
+        bool focused = false;
+        if (Layout.XamlRoot is { } root)
+        {
+            for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node is not null;
+                node = VisualTreeHelper.GetParent(node))
+            {
+                if (node != NoticeBar)
+                    continue;
+                focused = true;
+                break;
+            }
+        }
+        SetNoticePaused(AppWindow.IsVisible && NoticeBar.IsOpen && (pointerOnNotice || focused) &&
+            notice is { Kind: PickerNoticeKind.Removal } shown
+            ? shown.Id : null);
+    }
+
+    private void SetNoticePaused(ulong? next)
+    {
+        if (next == pausedNotice)
+            return;
+        if (pausedNotice is { } previous)
+            RefreshNotice(new PickerIntentNoticeInteraction(previous, false));
+        pausedNotice = next;
+        if (next is { } current)
+            RefreshNotice(new PickerIntentNoticeInteraction(current, true));
+        SetNoticeTimer(notice);
+    }
+
+    private void RefreshNotice(PickerIntent intent)
+    {
+        long source = libraryRevision;
+        Enqueue(async client =>
+        {
+            if (source != libraryRevision || Practicing)
+                return;
+            long input = inputRevision;
+            var state = await client.ActAsync(intent, closing.Token);
+            if (!opening)
+                ApplyReply(state, source, input, intent);
+        });
     }
 
     // Segoe Fluent Icons' Lightbulb.
     private static readonly FontIconSource TipIcon = new() { Glyph = "\uEA80" };
 
     private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
-        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null, string? title = null)
+        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null, string? title = null, bool announceReplacement = true)
     {
         if (message is null)
         {
@@ -1141,7 +1172,7 @@ public sealed partial class PickerWindow : Window
         // The InfoBar announces its opening. Send replacements through the same activity.
         if (!NoticeBar.IsOpen)
             NoticeBar.IsOpen = true;
-        else if (changed && AppWindow.IsVisible)
+        else if (changed && announceReplacement && AppWindow.IsVisible)
             peer?.RaiseNotificationEvent(AutomationNotificationKind.Other,
                 AutomationNotificationProcessing.CurrentThenMostRecent,
                 title is null ? message : $"{title}, {message}", "InfoBarOpenedActivityId");
@@ -1152,6 +1183,7 @@ public sealed partial class PickerWindow : Window
 
     private void ResetPickerState()
     {
+        announcedNotices.Clear();
         shownState = null;
         SetMode(PickerMode.Results);
         ClosePeek();

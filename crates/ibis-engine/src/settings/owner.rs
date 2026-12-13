@@ -39,6 +39,7 @@ struct WatchState {
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
+    changes: Arc<crate::picker::watches::Changes>,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
     let view = Arc::new(settings::load(path));
@@ -51,6 +52,21 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
                 && old.problem.as_ref().map(ToString::to_string) == view.problem.as_ref().map(ToString::to_string)
         }) {
             return;
+        }
+        state.changes.settings.advance();
+        if state.view.as_ref().is_none_or(|old| {
+            old.settings.device.pause_ai != view.settings.device.pause_ai
+                || old.settings.device.ai_grants != view.settings.device.ai_grants
+                || old.problem.is_some() != view.problem.is_some()
+        }) {
+            state.changes.ai.advance();
+        }
+        if state.view.as_ref().is_none_or(|old| {
+            old.settings.portable.library != view.settings.portable.library
+                || old.settings.device.zotero_profile != view.settings.device.zotero_profile
+                || old.problem.is_some() != view.problem.is_some()
+        }) {
+            state.changes.libraries.advance();
         }
         state.view = Some(Arc::clone(&view));
         state.published.clone()
@@ -496,6 +512,16 @@ impl Owner {
     }
     pub fn path(&self) -> &Path {
         &self.path
+    }
+    pub(crate) fn changes(&self) -> Arc<crate::picker::watches::Changes> {
+        self.watch.recover_lock().changes.clone()
+    }
+    /// Wake long reads so a draining daemon can close their connections.
+    pub fn wake_picker_watches(&self) {
+        let changes = self.changes();
+        changes.settings.wake();
+        changes.libraries.wake();
+        changes.ai.wake();
     }
     /// Call `published` when a turn or an outside edit changes the loaded view.
     /// One listener; a later call replaces it, and closing drops it.
@@ -1083,6 +1109,28 @@ mod tests {
         assert_eq!(saved.settings.portable.density, Some(Density::Compact));
         density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(owner.read().settings.portable.density, Some(Density::Comfortable));
+    }
+
+    #[test]
+    fn an_external_settings_edit_advances_the_published_watch() {
+        let (_directory, owner) = owner();
+        density(&owner, Density::Compact).unwrap();
+        let _watching = owner.watch(|_, _| {}).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let library = changes.libraries.wait(0, Duration::ZERO, None);
+        let saved = Settings {
+            portable: crate::settings::Portable {
+                density: Some(Density::Comfortable),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
+        assert_ne!(changes.settings.wait(initial, CHANNEL_LIMIT, None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+        assert_eq!(changes.libraries.wait(0, Duration::ZERO, None), library);
     }
 
     #[test]

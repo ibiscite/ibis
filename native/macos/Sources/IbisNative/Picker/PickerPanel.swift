@@ -22,8 +22,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let visibleFrame: (NSScreen) -> NSRect
     private var placement: PickerPlacement
     private var shown = false
+    private var awaitingStayRules = false
     private var focusReaderWhenReady = false
-    private var largerPicker = false
     private var verificationOnly = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
@@ -145,6 +145,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.$pickerSize.removeDuplicates().dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.fitHeight() }
         }.store(in: &preferences)
+        store.$state.map { $0?.screen.size }.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitHeight() }
+        }.store(in: &preferences)
         // The shortcut guide raises the height cap; closing it lowers the cap again.
         store.$keyboardHelpOpen.removeDuplicates().dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.fitHeight() }
@@ -152,6 +155,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func followStore() {
+        if awaitingStayRules, !store.isOpening {
+            awaitingStayRules = false
+            if !isKeyWindow { dismissUnlessCompanion() }
+        }
         if store.citationVerification != nil {
             peek.hide()
             return
@@ -348,7 +355,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         show(takeFocus: takeFocus)
     }
 
-    private func show(takeFocus: Bool = true) {
+    func show(takeFocus: Bool = true) {
         surface.refresh()
         host.layoutSubtreeIfNeeded()
         // Draw once before showing, so the glass never appears empty.
@@ -376,13 +383,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         opening = nil
         guard shown else { return }
         shown = false
+        awaitingStayRules = false
         pickingReferences = false
-        if !forDelivery { store.keepOpen = false }
         focusReaderWhenReady = false
         verificationOnly = false
         store.citationVerification = nil
         quickLookPanel?.orderOut(nil)
-        largerPicker = false
         commandHold?.cancel()
         commandHold = nil
         store.setOptionHeld(false)
@@ -416,15 +422,17 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         keyboardFocus?.wrappedValue = nil
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { store.panelKeyChanged(true) }
+    func windowDidBecomeKey(_ notification: Notification) {
+        awaitingStayRules = false
+        store.panelKeyChanged(true)
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
         commandHold?.cancel()
         commandHold = nil
         store.showNumbers(false)
-        if peek.reader == nil { dismissUnlessCompanion() }
-        else { dismissIfUnfocused() }
+        dismissIfUnfocused()
     }
 
     private func dismissIfUnfocused() {
@@ -436,9 +444,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func dismissUnlessCompanion() {
-        guard shown, !store.keepOpen, !peek.isKeyWindow, quickLookPanel?.isVisible != true,
-              !choosingLibrary, attachedSheet == nil, !store.isCapturingScreen, store.editing == nil,
-              store.explainingFormat == nil, !store.formatMenuOpen, !store.citationDetailsOpen else { return }
+        guard shown, !store.isDelivering, !peek.isKeyWindow, quickLookPanel?.isVisible != true,
+              attachedSheet == nil, store.editing == nil, store.explainingFormat == nil,
+              !store.formatMenuOpen, !store.citationDetailsOpen else { return }
+        if store.screen == nil, store.isOpening {
+            awaitingStayRules = true
+            return
+        }
+        for rule in store.screen?.stayRules ?? [] {
+            let stay = switch rule {
+            case .keepOpen: store.keepOpen
+            case .reviewingAddition: store.screen?.addition != nil
+            case .readingScreen: store.isSearchingScreen || store.isCapturingScreen
+            case .chooserOpen: choosingLibrary
+            case .ownWindowActive: NSApp.isActive && NSApp.keyWindow != nil
+            }
+            if stay { return }
+        }
         dismiss()
     }
 
@@ -461,7 +483,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private var preset: PickerSize { largerPicker ? .large : store.pickerSize }
+    private var preset: PickerSize { store.effectiveSize }
 
     private func size(on display: PickerPlacement.Display, height: CGFloat) -> CGSize {
         let available = PickerPlacement.openingLimit(in: display.visible, inset: MacLayout.inset)
@@ -508,11 +530,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         setFrame(next, display: false)
         surface.layoutSubtreeIfNeeded()
         displayIfNeeded()
-    }
-
-    func toggleLargerPicker() {
-        largerPicker.toggle()
-        fitHeight()
     }
 
     func rememberPosition() {
@@ -628,11 +645,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let key = event.specialKey
         let isReturn = key == .carriageReturn || key == .enter
         let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
+        let searchFocused = store.searchField?.hasFocus == true
+        if modifiers.isEmpty, character == "\u{1b}" {
+            if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
+            return true
+        }
         if store.formatMenuOpen {
-            if modifiers.isEmpty, character == "\u{1b}" {
-                if !event.isARepeat { _ = store.escape() }
-                return true
-            }
             switch store.matchingAction(character, modifiers: modifiers) {
             case .format:
                 if !event.isARepeat { store.closeFormatMenu() }
@@ -647,17 +665,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
         }
         if store.citationDetailsOpen {
-            if modifiers.isEmpty, character == "\u{1b}" {
-                if !event.isARepeat { _ = store.escape() }
-                return true
-            }
             // The references take arrows, Delete and typing; commands still run.
             guard modifiers.contains(.command), let command = store.matchingAction(character, modifiers: modifiers) else {
                 return false
             }
             return store.run(command, repeating: event.isARepeat)
         }
-        let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // The engine says when Tab adds (typed search, highlight, no palette or practice), as on
             // Windows, GNOME and in the Word pane; the field's own text is checked live. ⇧↩ adds too.
@@ -677,6 +690,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return true
         }
         if isReturn {
+            if modifiers.isEmpty, !searchFocused, keyboardFocus?.wrappedValue != nil {
+                return false
+            }
             if modifiers == [.shift], searchFocused {
                 // The engine adds what it highlights once earlier keys are answered, so a quick
                 // ↓ ⇧↩ ↩ adds the row the person moved to.
@@ -692,10 +708,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 if !event.isARepeat { submit() }
                 return true
             }
-        }
-        if modifiers.isEmpty, character == "\u{1b}" {
-            if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
-            return true
         }
         if searchFocused, modifiers.isEmpty {
             if key == .upArrow || key == .downArrow {

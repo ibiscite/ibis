@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,8 +11,10 @@ public sealed partial class PickerWindow
 {
     private WelcomeWindow? welcomeWindow;
     private SettingsWindow? settingsWindow;
-    private DispatcherQueueTimer? settingsPoll;
+    private CancellationTokenSource? libraryWatch;
+    private ulong settingsEdition;
     private SettingsResult? savedSettings;
+    private SettingsResult? libraryDiscovery;
     private ulong toldNewerSettings;
     private string? settingsReadProblem;
     private bool summonPending;
@@ -110,10 +111,15 @@ public sealed partial class PickerWindow
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, WelcomePractice, ShowZoteroWeb);
         welcomeWindow = window;
         ApplyAppearance(window);
-        window.Closed += (_, _) => welcomeWindow = null;
-        UpdateSettingsRows();
+        window.DiscoveryPageChanged += UpdateLibraryWatch;
+        window.Closed += (_, _) =>
+        {
+            welcomeWindow = null;
+            UpdateLibraryWatch();
+        };
+        UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
-        ReadSettings(discover: true);
+        UpdateLibraryWatch();
     }
 
     private void OpenSettings(Control? origin = null)
@@ -138,9 +144,11 @@ public sealed partial class PickerWindow
             if (args.WindowActivationState == WindowActivationState.Deactivated)
                 dispatcher.TryEnqueue(HideIfInactive);
         };
+        window.DiscoveryPageChanged += UpdateLibraryWatch;
         window.Closed += (_, _) =>
         {
             settingsWindow = null;
+            UpdateLibraryWatch();
             if (closing.IsCancellationRequested)
                 return;
 
@@ -162,57 +170,190 @@ public sealed partial class PickerWindow
                     FocusPicker();
             });
         };
-        UpdateSettingsRows();
+        UpdateSettingsRows(discovered: libraryDiscovery is not null);
         window.Activate();
-        ReadSettings(discover: true);
+        UpdateLibraryWatch();
     }
 
-    private void StartPollingSettings()
+    private void StartSettingsWatch()
     {
-        settingsPoll = dispatcher.CreateTimer();
-        settingsPoll.Interval = TimeSpan.FromSeconds(2);
-        settingsPoll.Tick += (_, _) =>
+        Clipboard.ContentChanged += ClipboardChanged;
+        _ = WatchSetup(libraries: false, closing.Token);
+        if (notificationArea is { } tray)
+            _ = WatchTrayAi(tray);
+    }
+
+    private void ClipboardChanged(object? sender, object args) =>
+        dispatcher.TryEnqueue(() => IbisWindow.ReleaseCopiedPack());
+
+    private void UpdateLibraryWatch()
+    {
+        bool discover = !closing.IsCancellationRequested &&
+            (welcomeWindow?.ShowsLibrarySetup == true || settingsWindow?.ShowsLibrarySetup == true);
+        if (discover && libraryWatch is null)
         {
-            IbisWindow.ReleaseCopiedPack();
-            if (!running)
-                ReadSettings(discover: welcomeWindow is not null || settingsWindow is not null);
-        };
-        settingsPoll.Start();
+            var watch = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            libraryWatch = watch;
+            _ = WatchLibrarySetup(watch);
+        }
+        else if (!discover && libraryWatch is { } watch)
+        {
+            libraryWatch = null;
+            watch.Cancel();
+        }
+    }
+
+    private async Task WatchLibrarySetup(CancellationTokenSource watch)
+    {
+        using (watch)
+            await WatchSetup(libraries: true, watch.Token);
+    }
+
+    private async Task WatchSetup(bool libraries, CancellationToken cancellation)
+    {
+        while (!cancellation.IsCancellationRequested)
+        {
+            try
+            {
+                using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                    interfaceLanguage: SettingsDeclaration.Language);
+                ulong generation = 0;
+                while (!cancellation.IsCancellationRequested)
+                {
+                    ulong edition = settingsEdition;
+                    SettingsResult? snapshot;
+                    if (libraries)
+                    {
+                        var update = await watcher.WatchLibrariesAsync(generation, cancellation);
+                        generation = update.Generation;
+                        snapshot = update.Snapshot;
+                    }
+                    else
+                    {
+                        var update = await watcher.WatchSettingsAsync(generation, cancellation);
+                        generation = update.Generation;
+                        snapshot = update.Snapshot;
+                    }
+
+                    if (cancellation.IsCancellationRequested || snapshot is null)
+                        continue;
+                    if (libraries)
+                    {
+                        ApplyLibraryDiscovery(snapshot);
+                        continue;
+                    }
+                    // A local read or write may have completed while this independent stream was waiting.
+                    if (edition != settingsEdition)
+                    {
+                        generation = 0;
+                        continue;
+                    }
+                    if (!EnsureEngine())
+                        throw new IOException(SettingsDeclaration.Text("noEngine"));
+                    ConfirmSettings(snapshot, watched: true);
+                    SettingsUpdated();
+                }
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                if (cancellation.IsCancellationRequested)
+                    return;
+                if (!libraries && error is PickerRequestException refusal)
+                    ShowSettingsReadProblem(refusal.Error.Text);
+                if (!await RetryWatch(cancellation))
+                    return;
+            }
+        }
+    }
+
+    private async Task WatchTrayAi(NotificationArea tray)
+    {
+        var cancellation = closing.Token;
+        while (!cancellation.IsCancellationRequested)
+        {
+            try
+            {
+                using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                    interfaceLanguage: SettingsDeclaration.Language);
+                ulong generation = 0;
+                while (!cancellation.IsCancellationRequested)
+                {
+                    var update = await watcher.WatchAiAdditionsAsync(generation, cancellation);
+                    generation = update.Generation;
+                    if (cancellation.IsCancellationRequested || update.Snapshot is not { } state)
+                        continue;
+                    tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
+                    await RefreshTrayAsync(watcher, tray);
+                }
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                if (!await RetryWatch(cancellation))
+                    return;
+            }
+        }
+    }
+
+    private static async Task<bool> RetryWatch(CancellationToken cancellation)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private void CloseSetupWindows()
     {
-        settingsPoll?.Stop();
+        UpdateLibraryWatch();
+        Clipboard.ContentChanged -= ClipboardChanged;
         IbisWindow.ReleaseCopiedPack(exiting: true);
         welcomeWindow?.Close();
         settingsWindow?.Close();
         ibisWindow?.Close();
     }
 
-    private void ReadSettings(bool discover)
+    private void SettingsUpdated()
     {
-        if (EnsureEngine())
-            Enqueue(async client =>
-            {
-                await ReadSetupSettings(client, discover);
-                if (notificationArea is { } tray && !AppWindow.IsVisible && !closing.IsCancellationRequested)
-                    await RefreshTrayAsync(client, tray);
-                if (!closing.IsCancellationRequested && !opening && !choosingLibraryFile && AppWindow.IsVisible &&
-                    settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
-                    savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
-                    saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
-                {
-                    BeginLibraryOpen();
-                    await OpenLibrary(client, reload: true, summoned: false);
-                }
-            });
+        if (notificationArea is { } tray && !AppWindow.IsVisible)
+            Enqueue(client => RefreshTrayAsync(client, tray));
+        LibrarySettingsChanged();
     }
 
-    private async Task ReadSetupSettings(PickerEngine client, bool discover = false)
+    private void ApplyLibraryDiscovery(SettingsResult discovery)
+    {
+        libraryDiscovery = discovery;
+        // Discovery can finish after a settings write. Apply only the source details and
+        // refresh the selected library's status if the selection is still the same.
+        if (savedSettings is { } current &&
+            current.Libraries.Select(library => (library.File, library.Name))
+                .SequenceEqual(discovery.Libraries.Select(library => (library.File, library.Name))))
+            savedSettings = current with { Libraries = discovery.Libraries };
+        UpdateSettingsRows(discovered: true);
+        LibrarySettingsChanged();
+    }
+
+    private void LibrarySettingsChanged()
+    {
+        if (!opening && !choosingLibraryFile && AppWindow.IsVisible &&
+            settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
+            savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
+            saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
+        {
+            BeginLibraryOpen();
+            Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
+        }
+    }
+
+    private async Task ReadSetupSettings(PickerEngine client)
     {
         try
         {
-            ConfirmSettings(await client.ReadSettingsAsync(closing.Token, discover), discovered: discover);
+            ConfirmSettings(await client.ReadSettingsAsync(closing.Token));
         }
         catch (PickerRequestException refusal)
         {
@@ -301,14 +442,17 @@ public sealed partial class PickerWindow
             };
     }
 
-    private void ConfirmSettings(SettingsResult state, bool discovered = false)
+    private void ConfirmSettings(SettingsResult state, bool watched = false)
     {
         if (closing.IsCancellationRequested)
             return;
+        if (!watched)
+            settingsEdition++;
+        bool firstSnapshot = savedSettings is null;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
-        ApplyLook(state.Preferences.TextSize, state.Preferences.Density, state.Preferences.PickerSize);
+        ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
         showItemType = state.Preferences.ShowItemType;
         if (previewPanel != state.Preferences.PreviewPanel)
         {
@@ -323,7 +467,7 @@ public sealed partial class PickerWindow
             settingsWindow?.Rows.ShowProblem(null);
             welcomeWindow?.Rows.ShowProblem(null);
         }
-        UpdateSettingsRows(discovered);
+        UpdateSettingsRows(discovered: firstSnapshot && libraryDiscovery is not null);
         TellNewerSettings(state);
     }
 
@@ -350,8 +494,24 @@ public sealed partial class PickerWindow
             tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
             tray.RecentLabels = savedSettings?.RecentPickerCitations?.Select(citation => citation.Label).ToArray() ?? [];
         }
-        settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
-        welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
+        SettingsResult? rows = savedSettings;
+        if (rows is { } current && libraryDiscovery is { } discovery)
+        {
+            var sources = discovery.LibrarySources;
+            if (current.Libraries.Length > 0 && sources is not null)
+                sources = sources with
+                {
+                    Sources = sources.Sources.Where(source => source.Id != SettingsLibrarySourceId.PreviousZotero).ToArray(),
+                };
+            rows = current with
+            {
+                FoundLibraries = discovery.FoundLibraries,
+                LibrarySources = sources,
+                ZoteroPresence = discovery.ZoteroPresence,
+            };
+        }
+        settingsWindow?.Rows.Show(rows, canEdit, engine is not null, discovered);
+        welcomeWindow?.Rows.Show(rows, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)
             settingsWindow?.ShowVersion(state);
     }

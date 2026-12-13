@@ -167,6 +167,19 @@ final class EngineClient: @unchecked Sendable {
         try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
+    func waitForAiAdditions(after generation: UInt64) async throws -> AiAdditionsWatchResult {
+        try await onQueue {
+            let request = WatchRequest(after: self.socket == nil ? 0 : generation)
+            let link = try self.connect(restoring: false)
+            // A replacement daemon's generations belong to a different stream.
+            return try self.homeTurn(SystemAiAdditionsWatchMethod.self, request, on: link)
+        }
+    }
+
+    func closeAiAdditionsWatch() async {
+        try? await onQueue(cancellable: false) { self.socket = nil }
+    }
+
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
         try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }

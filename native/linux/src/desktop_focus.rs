@@ -186,29 +186,49 @@ impl Focus {
         display: &gdk::Display,
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
+        keep_target: bool,
         still_hidden: impl Fn() -> bool,
     ) -> Paste {
-        let target = self.target.take();
+        let Some(target) = self.target.take() else {
+            return Paste::Refused(CopyReason::NoTarget);
+        };
+        let result = self.paste_to(&target, display, keyboard, until, &still_hidden).await;
+        // A pinned picker can cite again into the same window. Every paste still checks
+        // that actual focus returned to this exact target before it sends any keys.
+        if result == Paste::Sent && keep_target && still_hidden() && self.target.borrow().is_none() {
+            self.target.replace(Some(target));
+        }
+        result
+    }
+
+    async fn paste_to(
+        &self,
+        target: &Target,
+        display: &gdk::Display,
+        keyboard: Option<&crate::portal::Keyboard>,
+        until: Instant,
+        still_hidden: impl Fn() -> bool,
+    ) -> Paste {
         match target {
-            Some(Target::X11(target)) => {
+            Target::X11(target) => {
                 let Some(connection) = connect_x11(display) else {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 // The window manager can move focus after GTK unmaps the picker.
                 while still_hidden() && Instant::now() < until {
-                    if current_x11(&connection) == Some(target) {
-                        return paste_x11(&connection, target);
+                    if current_x11(&connection) == Some(*target) {
+                        return paste_x11(&connection, *target);
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            Some(target @ (Target::AtSpi(..) | Target::Kwin(_))) => {
+            Target::AtSpi(..) | Target::Kwin(_) => {
                 let Some(keyboard) = keyboard else {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 let until = until - crate::portal::KEYBOARD_WRITE_BUDGET;
-                let focused = || still_hidden() && Instant::now() < until && self.still_active(&target);
+                let focused = || still_hidden() && Instant::now() < until && self.still_active(target);
                 while still_hidden() && Instant::now() < until {
                     if focused() {
                         return keyboard.paste(focused).await;
@@ -217,11 +237,12 @@ impl Focus {
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            Some(Target::Hyprland(address)) => {
+            Target::Hyprland(address) => {
                 // Wait for the compositor to return focus after hiding. The
                 // Hyprland dispatcher checks the same address again when it runs.
                 while still_hidden() && Instant::now() < until {
-                    if crate::hyprland::active().is_some_and(|front| front.address == address) {
+                    if crate::hyprland::active().is_some_and(|front| front.address == *address) {
+                        let address = address.clone();
                         let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
                         return if sent.unwrap_or(false) {
                             Paste::Sent
@@ -233,7 +254,6 @@ impl Focus {
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            None => Paste::Refused(CopyReason::NoTarget),
         }
     }
 }

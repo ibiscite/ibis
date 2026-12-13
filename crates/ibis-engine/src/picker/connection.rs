@@ -2,6 +2,7 @@
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
 use super::editors::{self, Attached, Editors};
+use super::watches;
 use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
@@ -460,7 +461,9 @@ pub struct Connection<'a> {
     loading: Option<Loading>,
     editor: Option<editors::Request>,
     waiting_for_editors: Option<Attached>,
-    shown_output: Option<Fingerprint>,
+    last_delivery: Option<DeliveryId>,
+    ai_files: Option<watches::Files>,
+    library_files: Option<watches::Files>,
     /// The PDFs Peek showed lately, and whether each has verified page labels.
     shown_pdfs: Vec<(Fingerprint, bool)>,
 }
@@ -504,7 +507,9 @@ impl<'a> Connection<'a> {
             loading: None,
             editor: None,
             waiting_for_editors: None,
-            shown_output: None,
+            last_delivery: None,
+            ai_files: None,
+            library_files: None,
             shown_pdfs: Vec::new(),
         })
     }
@@ -798,7 +803,15 @@ impl<'a> Connection<'a> {
                         self.record_delivery(delivered);
                     }
                 }
-                Ok(delivery::receipt(crate::SYSTEM, request))
+                let observed = self.last_delivery.as_ref() == Some(&request.delivery);
+                let receipt = delivery::receipt(crate::SYSTEM, request);
+                if observed {
+                    self.last_delivery = None;
+                    if self.owner().view().settings.portable.show_copy_receipt() {
+                        self.session.set_receipt(&receipt);
+                    }
+                }
+                Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
                 let engine = self.home.addition_engine(&request).unwrap_or(&self.engine);
@@ -838,6 +851,9 @@ impl<'a> Connection<'a> {
                 }
                 Ok(editors.wait(request.after, draining))
             }),
+            ShellMethod::LibraryWatch => {
+                answer::<shell_methods::LibraryWatch>(params, |request| self.watch_libraries(request.after))
+            }
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
             }
@@ -878,14 +894,20 @@ impl<'a> Connection<'a> {
                     ErrorCode::Cancelled.into()
                 })
             }),
-            ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
-                let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
-                saved.recent_picker_citations = self.history().citations(&self.settings);
-                if let Some(editors) = self.editors() {
-                    saved.editor_endpoint = editors.status();
-                }
-                Ok(saved)
+            ShellMethod::SettingsRead => {
+                answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
+            }
+            ShellMethod::SettingsWatch => answer::<shell_methods::SettingsWatch>(params, |request| {
+                use ibis_core::contract::settings::{SettingsReadRequest, SettingsWatchResult};
+                let generation = self.watch(&self.owner().changes().settings, request.after, method);
+                let snapshot = (generation != request.after)
+                    .then(|| self.read_settings(SettingsReadRequest::Read {}))
+                    .transpose()?;
+                Ok(SettingsWatchResult { generation, snapshot })
             }),
+            ShellMethod::AiAdditionsWatch => {
+                answer::<shell_methods::AiAdditionsWatch>(params, |request| self.watch_ai_additions(request.after))
+            }
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // The zotero.org key goes to the password store, never the settings file.
@@ -1144,6 +1166,95 @@ impl<'a> Connection<'a> {
 
     fn owner(&self) -> Arc<Owner> {
         (self.services.settings)(self.settings.clone())
+    }
+
+    fn read_settings(
+        &self,
+        request: ibis_core::contract::settings::SettingsReadRequest,
+    ) -> Result<ibis_core::contract::settings::SettingsResult, EngineError> {
+        let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+        saved.recent_picker_citations = self.history().citations(&self.settings);
+        if let Some(editors) = self.editors() {
+            saved.editor_endpoint = editors.status();
+        }
+        Ok(saved)
+    }
+
+    fn watch(&self, changes: &watches::Generation, after: u64, method: ShellMethod) -> u64 {
+        let draining = match self.access {
+            Access::Warm { draining, .. } => Some(draining),
+            Access::Private { .. } => None,
+        };
+        // Leave time in the transport deadline to read the snapshot and send it.
+        changes.wait(
+            after,
+            method.deadline().duration() - std::time::Duration::from_secs(5),
+            draining,
+        )
+    }
+
+    fn watch_libraries(
+        &mut self,
+        after: u64,
+    ) -> Result<ibis_core::contract::settings::LibraryWatchResult, EngineError> {
+        use ibis_core::contract::settings::{LibraryWatchResult, SettingsReadRequest};
+        let owner = self.owner();
+        let changes = owner.changes().libraries.clone();
+        let chosen = |view: &settings::Loaded| match &view.settings.portable.library {
+            Some(settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
+            _ => None,
+        };
+        let mut paths: Vec<_> = chosen(&owner.view()).into_iter().collect();
+        if self.library_files.is_none() {
+            self.library_files = watches::Files::new(changes.clone(), false).ok();
+            if let Some(files) = &mut self.library_files {
+                files.bind(paths.clone(), false);
+            }
+        }
+        let generation = self.watch(&changes, after, ShellMethod::LibraryWatch);
+        let snapshot = if generation != after {
+            let snapshot = self.read_settings(SettingsReadRequest::Discover {})?;
+            paths.extend(chosen(&owner.view()));
+            paths.extend(
+                snapshot
+                    .found_libraries
+                    .iter()
+                    .flatten()
+                    .map(|library| PathBuf::from(&library.file)),
+            );
+            if let Some(files) = &mut self.library_files {
+                files.bind(paths, false);
+            }
+            Some(snapshot)
+        } else {
+            None
+        };
+        Ok(LibraryWatchResult { generation, snapshot })
+    }
+
+    fn watch_ai_additions(
+        &mut self,
+        after: u64,
+    ) -> Result<ibis_core::contract::system_actions::AiAdditionsWatchResult, EngineError> {
+        use ibis_core::contract::system_actions::AiAdditionsWatchResult;
+        let changes = self.owner().changes().ai.clone();
+        let store = crate::write::Proposals::beside(&self.settings);
+        if self.ai_files.is_none() {
+            self.ai_files = watches::Files::new(changes.clone(), true).ok();
+        }
+        if let Some(files) = &mut self.ai_files {
+            files.bind([store.dir().to_owned()], true);
+        }
+        let generation = self.watch(&changes, after, ShellMethod::AiAdditionsWatch);
+        let snapshot = if generation != after {
+            if let Some(files) = &mut self.ai_files {
+                files.bind([store.dir().to_owned()], true);
+            }
+            Some(crate::write::review_state(&self.settings, self.language, 0)?)
+        } else {
+            None
+        };
+        Ok(AiAdditionsWatchResult { generation, snapshot })
     }
 
     fn editors(&self) -> Option<Arc<Editors>> {
@@ -1666,8 +1777,9 @@ impl<'a> Connection<'a> {
             }
             self.keep();
         }
-        if self.session.has_remark() {
-            result.state = self.session.refresh(&self.engine);
+        self.session.assistant_notice = self.assistant_notice();
+        if self.session.has_remark() || self.session.assistant_notice.is_some() {
+            result.state = self.session.state(&self.engine);
         }
         // Over Zotero, or in the Word pane, the picker offers what was just
         // highlighted in Zotero's reader. The pane cites it in the document's
@@ -1698,7 +1810,6 @@ impl<'a> Connection<'a> {
             };
             result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
         }
-        self.show_assistant_output(&mut result.state);
         result
     }
 
@@ -1804,7 +1915,6 @@ impl<'a> Connection<'a> {
         };
         let dismissing = matches!(intent, PickerIntent::Dismiss);
         if dismissing {
-            self.shown_output = None;
             self.leave_editor();
         }
         // What these intents teach or forget of answered notices is saved, so
@@ -1863,6 +1973,7 @@ impl<'a> Connection<'a> {
             Some(PickerIntent::UseFormat { id }) => id.clone(),
             _ => None,
         };
+        self.session.assistant_notice = if dismissing { None } else { self.assistant_notice() };
         let state = match intent {
             Some(PickerIntent::ReopenLast) => self
                 .history()
@@ -1874,7 +1985,7 @@ impl<'a> Connection<'a> {
         };
         // A refused intent leaves nothing deferred for the next reply.
         self.session.defer_preview(false);
-        let mut state = state?;
+        let state = state?;
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }
@@ -1896,41 +2007,14 @@ impl<'a> Connection<'a> {
             }
         }
         self.keep();
-        if !dismissing
-            && !matches!(
-                state.screen.notice.as_ref().map(|notice| notice.kind),
-                Some(PickerNoticeKind::Remark)
-            )
-        {
-            self.show_assistant_output(&mut state);
-        }
         Ok(state)
     }
 
-    fn show_assistant_output(&mut self, state: &mut PickerState) {
-        self.shown_output = None;
-        if state.screen.notice.as_ref().is_some_and(|notice| {
-            matches!(
-                notice.kind,
-                PickerNoticeKind::Problem | PickerNoticeKind::Removal | PickerNoticeKind::OnlineResult
-            )
-        }) {
-            return;
-        }
-        let Some(proposal) = assistant::next(&self.engine, &self.settings)
-            .filter(|proposal| self.session.can_review_output(proposal.kind))
-        else {
-            return;
-        };
-        let Ok(rows) = self.session.prepare_output_insert(&self.engine, &proposal.items) else {
-            return;
-        };
-        let Some(title) = rows.first().map(|row| row.title.as_str()) else {
-            return;
-        };
-        let Some(app) = crate::agent_apps::label(&proposal.app) else {
-            return;
-        };
+    fn assistant_notice(&self) -> Option<PickerNotice> {
+        let proposal = assistant::next(&self.engine, &self.settings)?;
+        let rows = self.session.prepare_output_insert(&self.engine, &proposal.items).ok()?;
+        let title = &rows.first()?.title;
+        let app = crate::agent_apps::label(&proposal.app)?;
         let text = crate::catalogue::say(
             self.language,
             if rows.len() == 1 {
@@ -1948,20 +2032,9 @@ impl<'a> Connection<'a> {
             },
             &[],
         );
-        for action in &mut state.screen.actions {
-            if matches!(
-                action.id,
-                PickerActionId::RespondToNotice | PickerActionId::DismissNotice
-            ) {
-                action.enabled = true;
-                action.refusal = None;
-                if action.id == PickerActionId::RespondToNotice {
-                    action.label.clone_from(&action_label);
-                }
-            }
-        }
-        self.shown_output = Some(proposal.id.clone());
-        state.screen.notice = Some(PickerNotice {
+        Some(PickerNotice {
+            id: 0,
+            remaining_ms: None,
             text,
             kind: PickerNoticeKind::Offer,
             placement: PickerNoticePlacement::Banner,
@@ -1976,7 +2049,7 @@ impl<'a> Connection<'a> {
                 id: proposal.id,
                 kind: proposal.kind,
             }),
-        });
+        })
     }
 
     fn decide_assistant_output(
@@ -1985,7 +2058,8 @@ impl<'a> Connection<'a> {
         decision: PickerOutputDecision,
         file: Option<String>,
     ) -> Result<PickerState, EngineError> {
-        if self.shown_output.as_ref() != Some(&id) || decision == PickerOutputDecision::Reject && file.is_some() {
+        if self.session.shown_output.as_ref() != Some(&id) || decision == PickerOutputDecision::Reject && file.is_some()
+        {
             return Err(ErrorCode::BadInput.into());
         }
         let approved = assistant::decide(&self.settings, &id, decision, |proposal| {
@@ -2034,11 +2108,8 @@ impl<'a> Connection<'a> {
             )),
             None => {}
         }
-        let mut state = self.session.state(&self.engine);
-        self.shown_output = None;
-        if !exported {
-            self.show_assistant_output(&mut state);
-        }
+        self.session.assistant_notice = if exported { None } else { self.assistant_notice() };
+        let state = self.session.state(&self.engine);
         self.keep();
         Ok(state)
     }
@@ -2395,6 +2466,7 @@ impl<'a> Connection<'a> {
         match delivered {
             Ok((completed, _)) if editor.is_some() => {
                 if completed? == DeliveryAck::Written {
+                    self.session.delivery_closed();
                     Ok(Turned::Reply(Ok(Value::Bool(true))))
                 } else {
                     refuse(self, ErrorCode::Cancelled.into())
@@ -2404,7 +2476,7 @@ impl<'a> Connection<'a> {
                 // A paste granted but never acknowledged may have happened:
                 // it is not offered again after a restart.
                 if pasting && copied.is_err() {
-                    self.session.delivered();
+                    self.session.delivery_closed();
                     self.keep();
                 }
                 let ack = copied?;
@@ -2433,6 +2505,7 @@ impl<'a> Connection<'a> {
                         name: self.session.captured_name().map(str::to_owned),
                         document: self.history_document.clone(),
                     };
+                    self.last_delivery = Some(delivery.clone());
                     if ack == DeliveryAck::Held {
                         self.pending = Some((
                             delivery,
@@ -2442,7 +2515,7 @@ impl<'a> Connection<'a> {
                     } else {
                         self.record_delivery(delivered);
                     }
-                    self.session.delivered();
+                    self.session.delivery_closed();
                     self.keep();
                 } else {
                     // The write failed after its ticket was spent: render again.

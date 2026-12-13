@@ -27,6 +27,8 @@ public sealed partial class SettingsWindow : Window
     private NavigationViewItem? displayedPageItem;
     private long searchRevision;
     internal SettingsRows Rows { get; }
+    internal event Action? DiscoveryPageChanged;
+    internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
@@ -250,6 +252,7 @@ public sealed partial class SettingsWindow : Window
         PageTitle.Text = titles[id];
         Layout.Content = pages[id].Content;
         Layout.ChangeView(null, 0, null, disableAnimation: true);
+        DiscoveryPageChanged?.Invoke();
     }
 
     private void DismissSearch()
