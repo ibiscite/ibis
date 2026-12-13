@@ -52,7 +52,7 @@ final class ContractFixtureTests: XCTestCase {
                 if method == PickerDeliverMethod.name, reply["result"] != nil {
                     // The shell acknowledges a grant once its write is done, as `deliver` sends it.
                     let acknowledgement = try XCTUnwrap(frames.popFirst()?["shell"])
-                    XCTAssertEqual(acknowledgement as? Bool, true, file.lastPathComponent)
+                    XCTAssertEqual(acknowledgement as? String, DeliveryAck.written.rawValue, file.lastPathComponent)
                 }
                 turns.append(Turn(file: file.lastPathComponent, index: turns.count, method: method,
                                   id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,

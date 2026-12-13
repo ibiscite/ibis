@@ -706,12 +706,23 @@ pub enum PasteUncertainty {
     WordField,
 }
 
+/// Ends the grant turn. Held releases the RPC connection while the
+/// delivery fence stays with the shell through the matching receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveryAck {
+    Written,
+    Declined,
+    Held,
+}
+
 /// Observed native effects. Sending the paste keys does not prove insertion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum DeliveryEffect {
     Copied { reason: Option<CopyReason> },
     PasteSent {},
+    WordInserted {},
     Unknown { uncertainty: PasteUncertainty },
     WriteFailed {},
 }
@@ -727,6 +738,7 @@ pub struct DeliveryReceipt {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerDeliveryReceiptRequest {
+    pub delivery: DeliveryId,
     pub effect: DeliveryEffect,
     pub target_label: Option<String>,
     pub attempted_paste: bool,
@@ -749,9 +761,6 @@ pub struct PickerPresentation {
     /// The shell has the native ability to attempt paste for this opening.
     #[serde(default)]
     pub paste_ready: bool,
-    /// The Mac shell can insert a field into a specific Word document it owns.
-    #[serde(default)]
-    pub bound_word_document: bool,
     /// The Office pane: it writes the granted `word` citation into its own
     /// document, so a delivery neither pastes nor copies.
     #[serde(default)]

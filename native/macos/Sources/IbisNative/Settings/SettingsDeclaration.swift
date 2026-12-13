@@ -2505,6 +2505,19 @@ enum SettingsDeclaration {
                             searchWords: ["settings-word-words"],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .wordFields),
+                            capability: .wordPane,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-word-fields-line",
+                            helpLine: "settings-word-fields-line",
+                            id: .wordFields,
+                            label: "settings-word-fields",
+                            searchWords: ["settings-word-fields-words"],
+                            settingsKey: "word_fields",
+                            target: nil
                         )
                     ],
                     title: nil
@@ -2695,6 +2708,7 @@ enum SettingsDeclaration {
     static let aboutLinks = pages[5].groups[2].rows[0]
     static let wordPage = pages[6]
     static let wordPane = pages[6].groups[0].rows[0]
+    static let wordFields = pages[6].groups[0].rows[1]
     static let editorsPage = pages[7]
     static let editorEndpoint = pages[7].groups[0].rows[0]
     static let editorPermission = pages[7].groups[0].rows[1]
@@ -3967,6 +3981,9 @@ enum SettingsDeclaration {
         "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
         "settings-word-expired": .settingsWordExpired,
+        "settings-word-fields": .settingsWordFields,
+        "settings-word-fields-line": .settingsWordFieldsLine,
+        "settings-word-fields-words": .settingsWordFieldsWords,
         "settings-word-help": .settingsWordHelp,
         "settings-word-line": .settingsWordLine,
         "settings-word-missing": .settingsWordMissing,

@@ -3,13 +3,13 @@
 //! its Cite tab shows the picker's rows, preview, keys and actions.
 
 use std::collections::HashMap;
-use std::io::{BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use ibis_engine::protocol::{read_response_frame, write_frame};
+use ibis_core::contract::picker::DeliveryAck;
+use ibis_engine::{ShellMethod, protocol::PipeClient};
 use serde_json::Value;
 
 /// Panes open at once; the one quiet longest makes way for a new one.
@@ -18,9 +18,9 @@ pub(super) const MOST: usize = 8;
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
 struct Shell {
-    child: Child,
-    input: ChildStdin,
-    output: mpsc::Receiver<Value>,
+    child: Arc<Mutex<Child>>,
+    pipe: PipeClient,
+    grant: Option<Instant>,
     change: Arc<Mutex<Option<Subscription>>>,
     used: Instant,
 }
@@ -43,70 +43,76 @@ impl Shell {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = command
+        let child = command
             .arg("__picker_daemon")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-        let mut reader = BufReader::new(child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
-        let (replies, output) = mpsc::sync_channel(1);
+        let child = Arc::new(Mutex::new(child));
         let change = Arc::new(Mutex::new(None));
         let pending = change.clone();
-        std::thread::spawn(move || {
-            let mut notify: Option<mpsc::Sender<Value>> = None;
-            while let Ok(Some(frame)) = read_response_frame(&mut reader) {
-                if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
-                    if let Some(sender) = notify.take() {
+        let mut notify: Option<(u64, mpsc::Sender<Value>)> = None;
+        let pipe = PipeClient::observing(child.clone(), move |frame| {
+            if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
+                if let Some((revision, sender)) = notify.take() {
+                    if frame["params"]["revision"].as_u64() == Some(revision) {
                         let _ = sender.send(frame);
-                    }
-                    continue;
-                }
-                // Register before publishing the opening. A fast read may
-                // already have completed by the time the pane subscribes.
-                if let Some(revision) = frame["result"]["revision"].as_u64()
-                    && frame["result"]["libraries"].is_array()
-                {
-                    notify = None;
-                    let mut slot = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    *slot = None;
-                    if frame["result"]["libraries"][0]["condition"] == "loading" {
-                        let (sender, changed) = mpsc::channel();
-                        *slot = Some(Subscription { revision, changed });
-                        notify = Some(sender);
+                    } else {
+                        notify = Some((revision, sender));
                     }
                 }
-                if replies.send(frame).is_err() {
-                    break;
+                return None;
+            }
+            // Register before publishing the opening so a fast completion is retained.
+            if let Some(revision) = frame["result"]["revision"].as_u64()
+                && frame["result"]["libraries"].is_array()
+            {
+                notify = None;
+                let mut slot = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                *slot = None;
+                if frame["result"]["libraries"][0]["condition"] == "loading" {
+                    let (sender, changed) = mpsc::channel();
+                    *slot = Some(Subscription { revision, changed });
+                    notify = Some((revision, sender));
                 }
             }
-        });
+            Some(frame)
+        })?;
         Ok(Self {
+            pipe,
             child,
-            input,
-            output,
             change,
             used: Instant::now(),
+            grant: None,
         })
     }
 
-    /// One frame to the engine and, when it answers one, its reply.
-    fn turn(&mut self, frame: &Value, answered: bool) -> Option<Value> {
+    fn turn(&mut self, frame: Value, answered: bool) -> Option<Value> {
         self.used = Instant::now();
-        write_frame(&mut self.input, frame).ok()?;
-        self.input.flush().ok()?;
-        if !answered {
-            return Some(Value::Null);
+        let method = frame.get("method").and_then(Value::as_str).and_then(ShellMethod::parse);
+        let until = match method {
+            Some(method) => self.used + method.deadline().duration(),
+            None => self.grant.take()?,
+        };
+        let id = frame["id"].clone();
+        let reply = self.pipe.turn(frame, answered, until).ok()?;
+        if answered && method.is_some() && (reply["id"] != id || reply["jsonrpc"] != "2.0") {
+            return None;
         }
-        self.output.recv().ok()
+        if method == Some(ShellMethod::Deliver) && reply.get("result").is_some() {
+            self.grant = Some(until);
+        }
+        Some(reply)
     }
 }
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.pipe.close();
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.wait();
+        }
     }
 }
 
@@ -128,9 +134,9 @@ impl Shells {
     }
 
     /// `{"session", "frame"}`: a picker request, answered with its reply.
-    /// `{"session", "acknowledge"}`: the pane's word that its write into the
-    /// document ended, as every shell gives after a granted delivery; a grant
-    /// with an `editor` then answers whether the editor took it.
+    /// `{"session", "acknowledge"}`: ends the grant turn. Held keeps the
+    /// restart fence for the later Word receipt. A grant with an `editor`
+    /// then answers whether the editor took it.
     /// `None` when the pane's session cannot go on; the pane opens again.
     pub(crate) fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
@@ -145,14 +151,17 @@ impl Shells {
         }
         let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if frame.is_object() => (frame.clone(), true),
-            (None, Some(Value::Bool(done))) => (Value::Bool(*done), params.get("editor") == Some(&Value::Bool(true))),
+            (None, Some(ack)) => {
+                serde_json::from_value::<DeliveryAck>(ack.clone()).ok()?;
+                (ack.clone(), params.get("editor") == Some(&Value::Bool(true)))
+            }
             _ => return None,
         };
         // Only an opening starts an engine: a turn for one that ended, or let
         // go while idle, is refused so the pane opens again.
         let opening = frame.get("method").and_then(Value::as_str) == Some("library/open");
         let shell = self.shell(session, opening)?;
-        let reply = shell.lock().ok()?.turn(&frame, answered);
+        let reply = shell.lock().ok()?.turn(frame, answered);
         if reply.is_none() {
             // The engine ended: the pane's next opening starts another.
             self.lock().remove(session);

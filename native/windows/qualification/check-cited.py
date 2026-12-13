@@ -67,7 +67,7 @@ def seed_history(cli, environment, app, query, key):
             if not grant["text"]:
                 raise AssertionError(f"The engine did not prepare the invented citation {key}")
             # Acknowledge the grant only on the private test connection.
-            write(True)
+            write("written")
             call(5, "settings/read", operation="read")
             engine.stdin.close()
             if engine.wait(timeout=20):

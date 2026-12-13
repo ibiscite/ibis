@@ -340,7 +340,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -2203,7 +2205,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -4119,7 +4123,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -5525,7 +5531,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -7451,7 +7459,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -11715,7 +11725,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -13197,7 +13209,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -16129,7 +16143,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -17661,7 +17677,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -20140,7 +20158,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -21272,7 +21292,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -22364,7 +22386,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -23418,7 +23442,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -24739,7 +24765,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -25823,7 +25851,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -26907,7 +26937,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -28057,7 +28089,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -29285,7 +29319,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -34541,7 +34577,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },

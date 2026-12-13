@@ -118,7 +118,7 @@ final class DemoSession: ObservableObject {
         panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: DemoPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect, _ in
-            if case .pasteSent = effect { NoticeHUD.shared.show(text, kind: .confirmation) }
+            if effect == .pasteSent || effect == .wordInserted { NoticeHUD.shared.show(text, kind: .confirmation) }
             else if self?.deliveringToWord == true { NoticeHUD.shared.show(text) }
         }
         store.$state.sink { [weak self] state in
@@ -224,7 +224,6 @@ final class DemoSession: ObservableObject {
         if let word = foregroundWord {
             if panel.pickerIsOpen { panel.dismiss() }
             deliveringToWord = true
-            store.boundWordDocument = true
             let name = word.localizedName ?? wordDocument.lastPathComponent
             store.pinnedDestination = (name: name, decision: IbisPasted)
             panel.pinned = (app: DemoExternal.word, name: name, screen: PickerPlacement.targetScreen(for: word))
@@ -234,7 +233,6 @@ final class DemoSession: ObservableObject {
         guard let tab = document.selectedTab, let app = tab.app else { return }
         if panel.pickerIsOpen { panel.dismiss() }
         deliveringToWord = false
-        store.boundWordDocument = false
         let name = SettingsDeclaration.text(tab.title)
         document.target = tab.id
         store.pinnedDestination = (name: name, decision: IbisPasted)
