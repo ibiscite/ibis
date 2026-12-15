@@ -30,10 +30,40 @@ const transcripts = text => text.trim().split(/\n(?=\$ )/).map(block => {
   const [command, ...output] = block.split("\n"), line = command.slice(2);
   return `<div class="code terminal"><pre><code><span class="prompt" aria-hidden="true">$ </span>${words(line)}${output.map(line => "\n" + (line.startsWith("ibis: ") ? `<span class="stderr">${escape(line)}</span>` : escape(line))).join("")}</code></pre>${copyButton(line)}</div>`;
 }).join("\n");
+
+// Stories replay real Ibis output. Every step is a finished picture, stacked in one grid cell so the
+// panel reserves its tallest height; the player only chooses which one shows and types the search text.
+const svg = (name, size = "tile") => `<svg class="ui-icon" data-size="${size}" viewBox="${art.viewBox}" fill="currentColor" aria-hidden="true">${art.body[name]}</svg>`;
+const storyButton = (button, extra = "") => `<span class="picker-static-control${button.primary ? " picker-primary" : ""}"${button.press ? ` data-press="${escape(button.press)}"` : ""}>${escape(button.label)}</span>${extra}`;
+const storyRow = (row, selected) => `<li><div class="pick${selected ? " is-selected" : ""}"><span class="tile${row.added ? " is-added" : ""}">${row.added ? svg("check") : svg(selected ? "plus" : "article")}</span><span class="ref"><strong${row.flag ? ' class="flagged"' : ""}><span>${escape(row.title)}</span>${row.flag ? svg("warning", "control") : ""}</strong><span class="sub">${escape(row.sub)}${row.note ? ` · <em>${escape(row.note)}</em>` : ""}</span></span></div></li>`;
+function storyScene(scene) {
+  const empty = scene.empty && `<div class="story-empty">${svg("find")}<strong>${escape(scene.empty.title)}</strong><p>${escape(scene.empty.text)}</p><div class="story-buttons">${scene.empty.buttons.map(button => storyButton(button)).join("")}</div></div>`;
+  const heading = scene.heading && `<p class="picker-meta"><span>${escape(scene.heading)}</span></p>`;
+  const card = scene.card && `<div class="story-card">${scene.card.title ? `<strong>${escape(scene.card.title)}</strong>` : ""}<p>${escape(scene.card.text)}</p><div class="story-buttons">${scene.card.buttons.map(button => storyButton(button)).join("")}${scene.confirm ? `<span class="picker-status">${svg("check", "control")}<span>${escape(scene.confirm)}</span></span>` : ""}</div></div>`;
+  const rows = scene.rows && `<ul class="picker-results">${scene.rows.map((row, index) => storyRow(row, index === (scene.selected ?? 0))).join("")}</ul>`;
+  // A looked-up reference arrives above its row; a notice sits below the row it is about.
+  return [empty, heading, ...(scene.cardFirst ? [card, rows] : [rows, card])].filter(Boolean).join("");
+}
+function storyPicker(story, chrome) {
+  const scenes = story.scenes.map(scene => scene.same === undefined ? scene : { ...story.scenes[scene.same], ...scene });
+  const last = scenes.length - 1, query = scene => scene.type ?? scene.paste, text = query(scenes.findLast(query));
+  const attrs = scene => [query(scene) !== undefined ? `data-${scene.paste !== undefined ? "paste" : "type"}="${escape(query(scene))}"` : "", scene.select ? "data-select" : "", scene.press ? `data-press-prev="${escape(scene.press)}"` : ""].filter(Boolean).join(" ");
+  const keys = scene => scene.keys ? `${scene.keys.map(key => `<kbd>${escape(key)}</kbd>`).join(" ")}${scene.paste !== undefined ? ` <span class="story-cue">${escape(chrome.pasted)}</span>` : ""}` : "";
+  return `<div class="story-panel picker" aria-hidden="true"><div class="picker-panel" data-app-tokens data-platform="macos">
+<div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="/assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="/assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><span class="picker-query story-query" data-placeholder="${escape(chrome.placeholder)}"><span class="story-text">${escape(text)}</span></span></div></div>
+<div class="picker-middle story-stage">${scenes.map((scene, index) => `<div class="story-scene${index === last ? " is-current" : ""}" ${attrs(scene)}>${storyScene(scene)}</div>`).join("")}</div>
+<div class="story-shelves">${scenes.map((scene, index) => `<div class="story-layer${index === last ? " is-current" : ""}">${scene.citation ? `<div class="picker-shelf" data-copied><div class="picker-citation"><span class="picker-beak"></span><code dir="ltr">${escape(scene.citation)}</code><span class="picker-beak picker-beak-end"></span></div>${scene.badge ? `<span class="story-badge">${escape(scene.badge)}</span>` : ""}</div>` : ""}</div>`).join("")}</div>
+<div class="picker-foot"><span class="picker-static-control picker-format-static"><span>${escape(chrome.format)}</span>${svg("chevrons", "control")}</span><div class="picker-actions"><span class="picker-static-control picker-more"><span class="picker-action-label">${escape(chrome.commands)}</span><span class="key-caps"><kbd>⌘K</kbd></span></span><span class="picker-static-control picker-primary"><span class="picker-action-label">${escape(chrome.paste)}</span><span class="key-caps"><span class="key-cap"><kbd data-single data-label="↵">↵</kbd></span></span></span></div></div>
+</div><div class="story-keys">${scenes.map((scene, index) => `<div class="story-layer${index === last ? " is-current" : ""}">${keys(scene)}</div>`).join("")}</div></div><p class="story-summary">${escape(story.summary)}</p>`;
+}
+const storyChat = story => `<div class="story-panel story-chat" aria-hidden="true">${story.lines.map(line => line.kind === "tool"
+  ? `<p class="chat-line chat-tool is-current"><span class="chat-name">${escape(line.name)}</span><span class="chat-text">${escape(line.text)}</span></p>`
+  : `<p class="chat-line chat-${line.kind} is-current"${line.kind === "answer" ? ` data-stream="${escape(line.text)}"` : ""}>${escape(line.text)}</p>`).join("")}</div><p class="story-summary">${escape(story.summary)}</p>`;
 export async function content(html, page = pages[0], input = new URL(".", import.meta.url)) {
   const read = path => readFile(input instanceof URL ? new URL(path, input) : join(input, path), "utf8");
   const headline = JSON.parse(await text("../brand/settings.json")).words.tagline;
   const apps = JSON.parse(await read("content/writing-apps.json"));
+  const { picker: chrome, stories } = JSON.parse(await read("content/stories.json"));
   // Invisible variants share a grid cell with the live draft, reserving the largest
   // sentence and explanation at the current width, including before scripts load.
   const draft = (output, reserve = false) => `<p class="draft${reserve ? " draft-reserve" : ""}"${reserve ? ' aria-hidden="true"' : ""}>DNA is a double helix <code class="key"${reserve ? "" : " data-out"}>${escape(output)}</code><span class="draft-end">&#8288;<span class="caret" aria-hidden="true"></span>.</span></p>`;
@@ -50,6 +80,7 @@ export async function content(html, page = pages[0], input = new URL(".", import
     "agent-any-prompt": codeBlock("Set up Ibis for me: https://ibiscite.org/setup"),
     "agent-claude-command": codeBlock("claude mcp add --scope user ibis -- ibis mcp --app-libraries --settings-client claude-code"),
     "agent-codex-command": codeBlock("codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex"),
+    ...Object.fromEntries(Object.entries(stories).map(([name, story]) => [`story-${name}`, story.lines ? storyChat(story) : storyPicker(story, chrome)])),
     "shorthand-result": escape(apps[0].output),
     "picker-shortcut": escape(keys.DEFAULT_PICKER_SHORTCUT),
     "shortcut-mac": escape(keys.keyLabel(keys.DEFAULT_PICKER_SHORTCUT, true)),

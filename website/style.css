@@ -320,6 +320,8 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   .rows a[href*="/releases/download/"]:active .arrow path:first-child { translate: 0 calc(var(--space-1) / 2); scale: var(--website-press); }
   .rows .arrow .tray { display: inline; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--dur-2) var(--ease-out); }
   .rows a:hover .arrow .tray { stroke-dashoffset: 0; }
+  .clip-play { transition: opacity var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), scale var(--dur-1) var(--ease-out); }
+  .clip-play:active { scale: var(--website-press); }
   .appearance-thumb { transition: translate var(--dur-1) var(--ease-out); }
   section:target h2 { animation: land-text var(--dur-2) var(--ease-out); }
   .reveal { animation: reveal var(--dur-2) var(--ease-out) both; }
@@ -340,7 +342,18 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
 .shot .logo-dark { display: none; }
 .shot.window-shot img { border-radius: 0; filter: drop-shadow(0 .5rem 1.5rem rgb(0 0 0 / 18%)); }
 .shot figcaption { margin-top: var(--space-3); }
-.shot-pair { display: grid; gap: 0 var(--space-5); margin: var(--website-block-gap) 0; }
-.shot-pair .shot { margin: 0; }
-@media (min-width: 40rem) { .shot-pair { grid-template-columns: 1fr 1fr; align-items: start; } }
+/* Clips: real app recordings. They are light captures, so a hairline and soft shadow set them on the dark page. */
+.clip { position: relative; }
+.clip video { display: block; width: 100%; height: auto; border-radius: var(--r-win); background: var(--fill-control); box-shadow: 0 0 0 var(--border-width) var(--separator), 0 .5rem 1.5rem rgb(0 0 0 / 12%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .clip video { box-shadow: 0 0 0 var(--border-width) var(--separator), 0 .5rem 1.5rem rgb(0 0 0 / 40%); } }
+:root[data-theme="dark"] .clip video { box-shadow: 0 0 0 var(--border-width) var(--separator), 0 .5rem 1.5rem rgb(0 0 0 / 40%); }
+.clip-play { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; padding: 0; border: 0; border-radius: 50%; background: rgb(20 20 20 / 72%); color: #fff; cursor: pointer; opacity: 0; pointer-events: none; }
+.clip-play svg { inline-size: 1rem; block-size: 1rem; fill: currentColor; }
+.clip-play::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--touch-target)) / 2)); }
+.clip[data-state="ended"] .clip-play, .clip[data-state="ready"] .clip-play, .clip:hover .clip-play, .clip:focus-within .clip-play { opacity: 1; pointer-events: auto; }
+.clip-play:hover { background: rgb(20 20 20 / 88%); }
+.clip[data-state="ready"] .clip-play { inset: 50% auto auto 50%; translate: -50% -50%; inline-size: 3.5rem; block-size: 3.5rem; }
+.clip[data-state="ready"] .clip-play svg { inline-size: 1.5rem; block-size: 1.5rem; }
+.clip-play:focus-visible { outline: calc(2 * var(--border-width)) solid var(--scarlet); outline-offset: var(--border-width); }
+@media (forced-colors: active) { .clip-play { background: ButtonFace; color: ButtonText; border: var(--border-width) solid ButtonText; } }
 
