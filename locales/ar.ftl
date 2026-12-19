@@ -767,7 +767,7 @@ picker-chosen-references = المراجع المختارة
 picker-keyboard-help = اختصارات لوحة المفاتيح
 picker-key-move = حرّك التمييز
 picker-key-run-action = نفّذ الإجراء
-picker-key-next-control = أضف نتيجة البحث المحدّدة إن وُجدت، وإلا فانتقل إلى عنصر التحكم التالي
+picker-key-next-control = أضف المراجع المعلّقة إن وُجدت، وإلا فانتقل إلى عنصر التحكم التالي
 picker-key-previous-control = عنصر التحكم السابق
 picker-key-close = أغلق أو امسح
 picker-key-remove-last = أزل آخر مرجع
@@ -3617,6 +3617,7 @@ libreoffice-addon-no-ibis = لم يُثبّت Ibis أو تعذّر على الإ
 libreoffice-addon-no-picker = تعذّر على Ibis فتح المنتقي. افتح Ibis ثم اضغط اختصاره.
 libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
 libreoffice-addon-selection = ضع المؤشر في المتن أو في حاشية سفلية ثم حاول مجددًا.
+libreoffice-addon-on-clipboard = الاستشهاد في الحافظة، لذا يمكنك لصقه بدلًا من ذلك.
 
 home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم

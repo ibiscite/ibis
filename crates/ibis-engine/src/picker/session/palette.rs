@@ -57,10 +57,7 @@ impl PickerSession {
             }
             action => {
                 self.palette_feedback = match action {
-                    Action::Peek | Action::Page => self
-                        .highlight
-                        .as_ref()
-                        .and_then(|item| self.rows().find(|row| &row.id == item).map(|row| row.title.clone())),
+                    Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
                     _ => {
                         let label = crate::catalogue::say(self.language, crate::keys::label_id(action), &[]);
                         Some(crate::catalogue::say(

@@ -248,7 +248,7 @@ public sealed partial class PickerFooter : Panel
         double rowHeight = 0;
         double height = 0;
         rows.Clear();
-        foreach (FrameworkElement child in Children)
+        foreach (var child in Children.OfType<FrameworkElement>())
         {
             if (child.Visibility != Visibility.Visible)
                 continue;

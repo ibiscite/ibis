@@ -774,6 +774,51 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
 }
 
 #[test]
+fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    for word_pane in [false, true] {
+        let mut picker = session(&engine, "apa");
+        let presentation = PickerPresentation {
+            word_pane,
+            ..Default::default()
+        };
+        picker
+            .act(&engine, PickerIntent::Presentation { presentation })
+            .unwrap();
+        let query = "vale p12; fen ch3";
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(typed.highlight.as_ref(), Some(&fen));
+        let toggle = json!({"intent":"toggle-highlighted"});
+        let staged = act(&mut picker, &engine, toggle.clone());
+        assert_eq!(staged.query, query);
+        assert_eq!(staged.citation.iter().filter(|entry| entry.added).count(), 1);
+        let one = &staged.citation[0];
+        assert_eq!(one.row.id, fen);
+        assert_eq!(one.details.locator.as_ref().unwrap().value, "3");
+        let removed = act(&mut picker, &engine, toggle);
+        assert_eq!(removed.query, query);
+        assert!(removed.citation.iter().all(|entry| !entry.added));
+        let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert_eq!(restored.citation[0].occurrence, one.occurrence);
+        assert!(restored.screen.typed_add.is_some());
+        let both = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert!(both.query.is_empty() && both.citation.iter().all(|entry| entry.added));
+        assert_eq!(both.citation.len(), 2);
+        assert_eq!(both.citation[0].occurrence, one.occurrence);
+        assert_eq!(both.citation[1].row.id, vale);
+        assert_eq!(both.citation[1].note.as_deref(), Some("p. 12"));
+        act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+        let again = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert!(again.query.is_empty());
+        assert_eq!(again.citation.len(), 2, "Tab never removes a duplicate");
+        let undo = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert_eq!(undo.citation.len(), 1);
+        assert_eq!(undo.citation[0].occurrence, one.occurrence);
+    }
+}
+
+#[test]
 fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -840,11 +885,19 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(single.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 12)");
     let item = &single.citation[0].row.id;
     let original = single.citation[0].occurrence.unwrap();
+    assert_eq!(
+        single.screen.shelf,
+        Some(PickerShelf::Edit {
+            item: item.clone(),
+            occurrence: Some(original)
+        })
+    );
     let pair = add("rivera");
     let rivera = pair.citation[1].occurrence.unwrap();
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
     let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
     let later = repeated.citation[2].occurrence.unwrap();
+    assert_eq!(repeated.screen.shelf, Some(PickerShelf::References {}));
     assert_ne!(original, later);
     assert_eq!(repeated.citation[2].row.id, *item);
     assert_eq!(repeated.citation[2].details, PickerDetails::default());
@@ -888,6 +941,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     }
     let reorder = |occurrence, step| json!({"intent":"reorder","item":item,"occurrence":occurrence,"step":step});
     let moved = act(&mut picker, &engine, reorder(later, -1));
+    assert_eq!(moved.screen.shelf, Some(PickerShelf::References {}));
     assert_eq!(ids(&moved), [original, later, rivera]);
     assert_eq!(
         moved.screen.preview.unwrap().text,
@@ -910,6 +964,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(stale.citation[0].note.as_deref(), Some("p. 47"));
     act(&mut picker, &engine, page(later, "48"));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.screen.shelf, Some(PickerShelf::References {}));
     assert_eq!(ids(&restored), [later, rivera, original]);
     assert_eq!(
         restored.screen.preview.unwrap().text,
@@ -1124,11 +1179,84 @@ fn why_format_offers_a_one_time_choice_and_a_guarded_default_without_a_destinati
 }
 
 #[test]
+fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "chicago-notes-bibliography");
+    let first = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let vale = first.highlight.unwrap();
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let second = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let fen = second.highlight.unwrap();
+    let read = |picker: &PickerSession, revision, item| picker.drag(&engine, PickerDragRequest { revision, item });
+
+    let row = read(&picker, second.revision, Some(fen.clone())).unwrap();
+    assert!(row.text.to_lowercase().contains("invented bridges"), "{}", row.text);
+    assert!(!row.text.contains("Vale"));
+    assert!(row.html.as_deref().is_some_and(|html| html.contains("<i>")));
+    assert!(row.rtf.as_deref().is_some_and(|rtf| rtf.contains("\\i")));
+    let current = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(
+        read(&picker, current.revision, Some(fen.clone())).is_err(),
+        "hidden row"
+    );
+    let shelf = read(&picker, current.revision, None).unwrap();
+    let preview = current.screen.preview.unwrap();
+    assert!(
+        shelf.text.contains("Vale") && shelf.text.contains("Fen"),
+        "{}",
+        shelf.text
+    );
+    assert_eq!(shelf.text, preview.text);
+    assert_eq!(shelf.html, preview.html);
+    assert_eq!(shelf.rtf, preview.rtf);
+    assert!(
+        engine
+            .citations()
+            .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+            .is_ok()
+    );
+    assert!(read(&picker, second.revision, Some(fen)).is_err());
+    assert!(read(&picker, second.revision, None).is_err());
+    let visible = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let row = read(&picker, visible.revision, Some(vale)).unwrap();
+    assert!(row.text.contains("Vale") && row.text.contains("12"), "{}", row.text);
+    assert!(!row.text.contains("Fen"));
+}
+
+#[test]
+fn plain_drag_uses_only_plain_text() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    for item in [state.highlight, None] {
+        let payload = picker
+            .drag(
+                &engine,
+                PickerDragRequest {
+                    revision: state.revision,
+                    item,
+                },
+            )
+            .unwrap();
+        assert_eq!(payload.text, "(Vale, 2024, p. 12)");
+        assert!(payload.html.is_none() && payload.rtf.is_none());
+    }
+}
+
+#[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
     let item = state.highlight.unwrap();
+    assert_eq!(state.screen.peek_target.as_ref().map(|row| &row.id), Some(&item));
+    assert_eq!(
+        state.screen.shelf,
+        Some(PickerShelf::Edit {
+            item: item.clone(),
+            occurrence: None
+        })
+    );
     let request = |revision| PickerPeekRequest {
         item: item.clone(),
         revision,
@@ -1170,6 +1298,16 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let peek = show(&mut picker, sharing.revision).unwrap();
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
     assert!(peek.entry.is_some());
+
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert_ne!(commands.highlight.as_ref(), Some(&item));
+    assert_eq!(commands.screen.peek_target.as_ref().map(|row| &row.id), Some(&item));
+    assert!(commands.screen.shelf.is_none());
+    assert!(picker.peek(&engine, request(sharing.revision)).is_err());
+    assert!(show(&mut picker, commands.revision).unwrap().entry.is_some());
+    let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    assert_eq!(closed.screen.peek_target.as_ref().map(|row| &row.id), Some(&item));
+    assert!(picker.peek(&engine, request(commands.revision)).is_err());
 }
 
 #[test]
@@ -1327,7 +1465,7 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
             .all(|section| section.kind != PickerSectionKind::Chosen),
         "the citation card holds what is chosen, not a list"
     );
-    assert_eq!(state.highlight.as_ref(), Some(&state.citation[0].row.id));
+    assert!(state.highlight.is_none());
     assert!(state.citation.iter().all(|entry| entry.added));
     assert!(decided(&state), "an added citation cites no guessed row");
 }
@@ -1421,6 +1559,88 @@ fn removing_the_highlight_clears_the_choice_kept_for_resume() {
     let resume = picker.take_resume(true).unwrap();
     assert!(resume.highlight.is_none());
     assert!(resume.chosen.is_none());
+}
+
+#[test]
+fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_visible_result() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone(), fen.clone()]);
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(shelf.highlight.is_none());
+    assert_eq!(shelf.screen.sections[0].rows[0].id, fen);
+    assert_eq!(shelf.screen.peek_target.as_ref().unwrap().id, vale);
+    assert_eq!(shelf.screen.row_menu_target.as_ref(), Some(&vale));
+    for id in [PickerActionId::Peek, PickerActionId::RowMenu] {
+        assert!(
+            shelf
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == id && action.enabled)
+        );
+    }
+    assert!(
+        picker
+            .peek(
+                &engine,
+                PickerPeekRequest {
+                    item: vale.clone(),
+                    revision: shelf.revision,
+                    include_pdf: None
+                }
+            )
+            .is_ok()
+    );
+    let enter = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+    assert!(enter.deliver && enter.citation_decided);
+    assert_eq!(enter.screen.preview.unwrap().text, "(Vale, 2024, p. 12)");
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let command = commands
+        .screen
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .find(|row| row.command == Some(PickerActionId::RowMenu))
+        .unwrap();
+    let returned = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+    assert!(matches!(
+        returned.effect,
+        Some(PickerEffect::Run {
+            action: PickerActionId::RowMenu
+        })
+    ));
+    assert_eq!(returned.screen.row_menu_target.as_ref(), Some(&vale));
+    assert!(returned.screen.row_menus.iter().any(|menu| {
+        menu.items.contains(&vale)
+            && menu
+                .commands
+                .iter()
+                .any(|command| command.id == PickerRowAction::CopyKey)
+    }));
+    let copy = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                item: vale.clone(),
+                action: PickerRowAction::CopyKey,
+            },
+        )
+        .unwrap();
+    assert!(matches!(copy.effect, Some(PickerEffect::Copy { text }) if text == "vale2024"));
+    let moved = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_eq!(moved.highlight.as_ref(), Some(&fen));
+    assert_eq!(moved.screen.peek_target.as_ref().unwrap().id, fen);
+    assert_eq!(moved.screen.row_menu_target.as_ref(), Some(&fen));
+    assert_eq!(moved.citation.len(), 2);
+    // A delayed poll must not retarget the new revision to the old shelf work.
+    let stale = PickerPeekRequest {
+        item: vale,
+        revision: moved.revision,
+        include_pdf: None,
+    };
+    assert!(picker.peek(&engine, stale).is_err());
 }
 
 #[test]
@@ -2562,7 +2782,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 }
 
 #[test]
-fn tab_adds_only_in_a_typed_search_with_a_highlight() {
+fn tab_adds_pending_references_even_when_there_is_no_highlight() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let empty = act(&mut picker, &engine, json!({"intent":"type","query":""}));
@@ -2579,7 +2799,7 @@ fn tab_adds_only_in_a_typed_search_with_a_highlight() {
                 .any(|chord| chord.key == "Tab" && chord.modifiers.is_empty())
         })
         .expect("Tab is in keyboard help");
-    assert!(tab.label.contains("search result") && tab.label.contains("next control"));
+    assert!(tab.label.contains("pending references") && tab.label.contains("next control"));
     assert_eq!(tab.keys.len(), 1, "Shift-Tab never adds a reference");
     assert_eq!(
         typed.screen.typed_add.map(|chord| chord.key).as_deref(),
@@ -2597,6 +2817,13 @@ fn tab_adds_only_in_a_typed_search_with_a_highlight() {
         json!({"intent":"type","query":"zzzz no such book"}),
     );
     assert!(nothing.highlight.is_none() && nothing.screen.typed_add.is_none());
+    let complete = act(&mut picker, &engine, json!({"intent":"type","query":"vale;"}));
+    assert!(complete.highlight.is_none() && complete.screen.typed_add.is_some());
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(added.query.is_empty());
+    assert_eq!(added.citation.len(), 1);
+    assert!(added.citation[0].added);
+    assert_eq!(added.citation[0].row.id, ids(&engine).0);
 }
 
 #[test]

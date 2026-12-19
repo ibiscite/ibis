@@ -222,7 +222,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                         return None
                     return wait(focused_frame, "reopening did not focus Search")
 
-                drive(frame, citation, reopen)
+                drive(frame, citation, reopen, app)
                 if restart:
                     recover(binary, app, window, frame, environment, citation, reopen)
                 relays = engine_child(app)
@@ -247,7 +247,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     app.wait(timeout=5)
 
 
-def single_result(frame, citation, _reopen):
+def single_result(frame, citation, _reopen, _app):
     expected = citation("Example2026")
     search_label = say("picker-search-label")
 
@@ -310,7 +310,7 @@ def single_result(frame, citation, _reopen):
     print(f"Copy button and preview matched the engine: {expected}")
 
 
-def row_menu_keys(frame, _citation, _reopen):
+def row_menu_keys(frame, _citation, _reopen, _app):
     # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
@@ -338,9 +338,54 @@ def row_menu_keys(frame, _citation, _reopen):
     wait(lambda: clipboard() == b"Example2026", "Return did not copy the citation key")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
     print("The row menu exposed named actions and returned focus to Search.")
+    key("Tab")
+    search = named(frame, say("picker-search-label"))
+    wait(lambda: search.queryText().getText(0, -1) == "", "Tab did not add the work to the shelf")
+    key("F9")
+    wait(lambda: named(frame, say("picker-peek-entry")), "Peek did not follow the added work")
+    click(frame, say("picker-commands"))
+    wait(lambda: named(frame, say("palette-search-actions")), "Commands did not open")
+    type_text(say("picker-row-menu"))
+    wait(lambda: selected(frame, say("picker-row-menu")) and named(frame, say("picker-peek-entry")),
+         "Peek lost the shelf target in Commands")
+    key("Return")
+    wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and node.getState().contains(pyatspi.STATE_FOCUSED)
+                     for node in walk(app)), "Reference Actions did not open the shelf menu")
+    key("Escape")
+    print("The row menu copied a citation key, and Peek and Reference Actions followed the shelf.")
 
 
-def move_then_copy(frame, citation, _reopen):
+def delayed_adds(frame, _citation, _reopen, app):
+    first = "Lantern gardens and the rhythm of imaginary cities"
+    second = "Maps of islands that drift"
+    search = named(frame, say("picker-search-label"))
+    type_text("Vale")
+    wait(lambda: selected(frame, first) or selected(frame, second), "the Vale results did not open")
+    expected_year = "2025" if selected(frame, first) else "2024"
+    key("ctrl+a", "BackSpace")
+    wait(lambda: not selected(frame, first) and not selected(frame, second), "Search did not reset")
+    stopped = []
+    try:
+        # Hold this disposable picker's relays so neither Add has a reply while typing.
+        for pid in engine_child(app):
+            os.kill(int(pid), signal.SIGSTOP)
+            stopped.append(int(pid))
+        type_text("Vale")
+        key("Down", "Tab")
+        type_text("Clockwork clouds")
+        wait(lambda: search.queryText().getText(0, -1) == "Clockwork clouds",
+             "typing before the first Add reply did not replace the query", seconds=1)
+        key("Tab")
+    finally:
+        for pid in stopped:
+            os.kill(pid, signal.SIGCONT)
+    wait(lambda: search.queryText().getText(0, -1) == "" and any(
+        node.getRole() == pyatspi.ROLE_PUSH_BUTTON and expected_year in plain(node.name)
+        and "2023" in plain(node.name) for node in walk(frame)),
+        "delayed replies lost the Down selection or the second addition")
+
+
+def move_then_copy(frame, citation, _reopen, _app):
     type_text("Vale")
     first = "Lantern gardens and the rhythm of imaginary cities"
     second = "Maps of islands that drift"
@@ -420,6 +465,9 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     key("Down")
     wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
          "Down did not preview unbracketed Pandoc with focus in Search")
+    key("BackSpace")
+    wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
+         "broadening the filter did not retain the highlighted unbracketed Pandoc")
     key("Up")
     wait(lambda: focused() and showing(frame, pandoc), "Up did not return to Pandoc with focus in Search")
     key("ctrl+a")
@@ -544,7 +592,7 @@ def enable_paste(desktop, app_id, environment):
     return settings
 
 
-def verify_citations(frame, _citation, _reopen):
+def verify_citations(frame, _citation, _reopen, _app):
     original = "Café [@vale2024lanterns].\nFen, O. (2020). Clockwork clouds."
 
     def put(text):
@@ -572,7 +620,7 @@ def verify_citations(frame, _citation, _reopen):
     print("Check Citations kept its clipboard snapshot and copied the selected correction.")
 
 
-def bibliography_delivery(frame, citation, reopen):
+def bibliography_delivery(frame, citation, reopen, _app):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
@@ -616,14 +664,23 @@ def bibliography_delivery(frame, citation, reopen):
         print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
 
 
-def details_and_headings(frame, _citation, _reopen):
+def details_and_headings(frame, _citation, _reopen, _app):
     search = named(frame, say("picker-search-label"))
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
     # A lone list of matches stands without a heading, as the engine says.
     assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
-    key("ctrl+l")
+    key("shift+Return")
+    wait(lambda: search.queryText().getText(0, -1) == "lantern"
+         and search.queryText().getNSelections() and tuple(search.queryText().getSelection(0)) == (0, len("lantern")),
+         "Shift+Return did not select the retained search")
+    wait(lambda: named(frame, say("key-remove-from-citation"), pyatspi.ROLE_PUSH_BUTTON),
+         "Shift+Return did not mark the highlighted result as added")
+    shelf_button = wait(lambda: next((node for node in walk(frame)
+                                    if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "Vale" in plain(node.name)), None),
+                        "the single-reference shelf did not appear")
+    assert shelf_button.queryAction().doAction(0)
     wait(lambda: any(plain(node.name) == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
                      for node in walk(frame)),
          "Edit Page or Locator did not focus the locator")
@@ -636,8 +693,7 @@ def details_and_headings(frame, _citation, _reopen):
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Return in details did not return to Search")
     wait(lambda: any("417" in plain(node.name) and "emphasis added" in plain(node.name) and "see" in plain(node.name) for node in walk(frame)),
          "the citation preview did not incorporate locator, before and after")
-    key("shift+Return")
-    wait(lambda: search.queryText().getText(0, -1) == "", "adding the first reference did not clear Search")
+    key("ctrl+a")
     type_text("maps of islands")
     wait(lambda: selected(frame, "Maps of islands that drift"), "the second reference was not selected")
     key("Tab")
@@ -687,7 +743,7 @@ def resume_draft(binary):
                     frame = frame_for(app)
                     type_text("Synthetic signals 417")
                     wait(lambda: selected(frame, "Synthetic signals"), "the invented reference was not selected")
-                    key("shift+Return")
+                    key("Tab")
                     search = named(frame, say("picker-search-label"))
                     draft = lambda: named(frame, "(Taylor, 2026, p. 417)", pyatspi.ROLE_PUSH_BUTTON)
                     wait(lambda: search.queryText().getText(0, -1) == "" and draft(), "the draft was not added")
@@ -1099,6 +1155,7 @@ if __name__ == "__main__":
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
                 exercise(build, "website/sample.bib", verify_citations, "app.quit")
+                exercise(build, "website/sample.bib", delayed_adds, "app.quit")
                 exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 resume_draft(build)
@@ -1107,7 +1164,7 @@ if __name__ == "__main__":
             x11_paste(build)
             exercise(
                 build, "website/sample.bib",
-                lambda frame, citation, reopen: format_once(
+                lambda frame, citation, reopen, _app: format_once(
                     frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
                 ),
                 "Escape",
@@ -1116,7 +1173,7 @@ if __name__ == "__main__":
             review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
             scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
             exercise(build, ROOT / review["fixture"],
-                     lambda frame, citation, reopen: bundled_format(
+                     lambda frame, citation, reopen, _app: bundled_format(
                          frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
                      "app.quit")
             if not args.first_citation:

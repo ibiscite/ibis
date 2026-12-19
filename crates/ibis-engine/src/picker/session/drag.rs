@@ -1,0 +1,59 @@
+use super::PickerSession;
+use crate::picker::citation_draft;
+use crate::{Cancellation, Engine};
+use ibis_core::contract::picker::{PickerDetails, PickerDragRequest, PickerDragResult};
+use ibis_core::contract::{CitationResult, EngineError, ErrorCode};
+
+impl PickerSession {
+    pub(in crate::picker) fn drag(
+        &self,
+        engine: &Engine,
+        request: PickerDragRequest,
+    ) -> Result<PickerDragResult, EngineError> {
+        if request.revision != self.revision
+            || !self.opening.ready()
+            || self.practice
+            || self.is_editor()
+            || self.palette_input().is_some()
+        {
+            return Err(ErrorCode::BadInput.into());
+        }
+
+        if let Some(item) = request.item {
+            let row = self.rows().find(|row| row.id == item).ok_or(ErrorCode::BadInput)?;
+            let (entries, _) = self.pending_decided();
+            let mut matches = entries.iter().filter(|entry| entry.row.id == item);
+            let defaults = PickerDetails::default();
+            let details = matches
+                .next()
+                .filter(|_| matches.next().is_none())
+                .map_or(&defaults, |entry| &entry.details);
+            let format = self.format().ok_or(ErrorCode::BadInput)?;
+            let mut draft = citation_draft([(row, details)], &format, false);
+            draft.output_locale.clone_from(&self.choices.citation_locale);
+            let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
+            let prepared = engine.prepare_picker_citation(&request, self.online.lookup(), &Cancellation::default())?;
+            return payload(prepared.result(), 1);
+        }
+
+        let cached = self.rendered.as_ref().ok_or(ErrorCode::BadInput)?;
+        let shown = &cached.result.as_ref().map_err(|_| ErrorCode::BadInput)?.shown;
+        if self.last_shown.is_none() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let prepared = engine
+            .citations()
+            .prepared(crate::citations::SessionId::PICKER, &shown.ticket, &shown.content_hash)
+            .map_err(|_| ErrorCode::BadInput)?;
+        payload(prepared.result(), cached.entries.len())
+    }
+}
+
+fn payload(result: &CitationResult, count: usize) -> Result<PickerDragResult, EngineError> {
+    let content = result.copy_content(count).ok_or(ErrorCode::BadInput)?;
+    Ok(PickerDragResult {
+        text: content.text.to_owned(),
+        html: content.html.map(str::to_owned),
+        rtf: content.rtf.map(str::to_owned),
+    })
+}

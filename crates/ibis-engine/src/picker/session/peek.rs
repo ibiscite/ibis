@@ -36,13 +36,12 @@ impl PickerSession {
         engine: &Engine,
         request: PickerPeekRequest,
     ) -> Result<PickerPeek, EngineError> {
-        if self.revision != request.revision || !self.opening.ready() {
+        if self.revision != request.revision {
             return Err(ErrorCode::BadInput.into());
         }
         let row = self
-            .rows()
-            .chain(self.added().map(|(row, _)| row))
-            .find(|row| row.id == request.item)
+            .reference_target()
+            .filter(|row| row.id == request.item)
             .cloned()
             .ok_or(ErrorCode::BadInput)?;
         let lang = self.language;

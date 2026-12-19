@@ -407,58 +407,118 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     );
 }
 
-#[test]
-fn windows_runs_every_available_picker_command() {
-    // The last Windows gap closed. Check the runners directly instead of requiring
-    // an empty "not built" arm. Row menus and notices have their own controls.
-    let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
-    let missing = missing_windows_runners(source);
-    assert!(missing.is_empty(), "Windows needs picker runners for {missing:?}");
+const WINDOWS_PICKER: &str = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
+const GNOME_PICKER: &str = include_str!("../../../native/linux/src/main.rs");
+const MAC_PICKER: &str = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerCommands.swift");
+
+fn shell_method<'a>(source: &'a str, signature: &str) -> &'a str {
+    source
+        .split_once(signature)
+        .unwrap_or_else(|| panic!("Missing native method {signature}"))
+        .1
+        .split_once("\n    }")
+        .unwrap_or_else(|| panic!("Missing end of native method {signature}"))
+        .0
 }
 
-fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
-    let (_, source) = source
-        .split_once("private void Execute(")
-        .expect("Windows dispatches picker commands");
-    let (source, _) = source
-        .split_once("\n    }")
-        .expect("the picker dispatcher has a closing brace");
-    let cases = regex::Regex::new(r"case PickerActionId\.([A-Za-z]+)\b").unwrap();
-    let runners: BTreeSet<_> = cases.captures_iter(source).map(|case| case[1].to_owned()).collect();
+fn missing_runners(system: System, mut runs: impl FnMut(PickerActionId) -> bool) -> Vec<PickerActionId> {
     keys::COMMANDS
         .into_iter()
-        .filter(|&command| {
-            keys::available(command, System::Windows)
-                && !matches!(command, PickerActionId::RowMenu | PickerActionId::RespondToNotice)
-                && !runners.contains(&format!("{command:?}"))
-        })
+        .filter(|&command| keys::available(command, system) && !runs(command))
         .collect()
 }
 
 #[test]
+fn windows_runs_every_available_picker_command() {
+    let missing = missing_windows_runners(WINDOWS_PICKER);
+    assert!(missing.is_empty(), "Windows needs picker runners for {missing:?}");
+}
+
+fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
+    let execute = shell_method(source, "private void Execute(");
+    let notice = shell_method(source, "private void ActOnNotice(");
+    let cases = regex::Regex::new(r"(?m)^[ \t]*case (?:PickerActionId\.([A-Za-z]+)\b)?[^:\n]*:").unwrap();
+    let mut runners = BTreeSet::new();
+    for method in [execute, notice] {
+        let last_statement = method.rfind('}').unwrap();
+        let mut end = last_statement;
+        let mut has_body = false;
+        for case in cases.captures_iter(method).collect::<Vec<_>>().into_iter().rev() {
+            let label = case.get(0).unwrap();
+            let mut lines = method[label.end()..end]
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with("//"));
+            if let Some(first) = lines.next() {
+                has_body = !matches!(first, "break;" | "return;" | "{}");
+            }
+            if let Some(command) = case.get(1).filter(|_| has_body) {
+                runners.insert(command.as_str());
+            }
+            end = label.start();
+        }
+    }
+    missing_runners(System::Windows, |command| {
+        let variant = format!("{command:?}");
+        runners.contains(variant.as_str())
+    })
+}
+
+#[test]
 fn an_available_command_needs_a_handler_in_the_dispatcher() {
-    let source = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
-    let missing_handler = source.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
+    let missing_handler = WINDOWS_PICKER.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
     assert_eq!(missing_windows_runners(&missing_handler), [PickerActionId::KeepOpen]);
+    let no_op = WINDOWS_PICKER.replace("SubmitAct(new PickerIntentSetKeepOpen(screen?.KeepOpen != true));", "");
+    assert_eq!(missing_windows_runners(&no_op), [PickerActionId::KeepOpen]);
+}
+
+fn gnome_runners(method: &str) -> BTreeSet<String> {
+    let arms = regex::Regex::new(r"(?m)^\s*([A-Z][A-Za-z]+(?:\s*\|\s*[A-Z][A-Za-z]+)*)\s*=>\s*").unwrap();
+    arms.captures_iter(method)
+        .filter(|arm| {
+            !method[arm.get(0).unwrap().end()..]
+                .strip_prefix('{')
+                .is_some_and(|body| body.trim_start().starts_with('}'))
+        })
+        .flat_map(|arm| arm.get(1).unwrap().as_str().split('|'))
+        .map(|variant| variant.trim().to_owned())
+        .collect()
 }
 
 #[test]
 fn gnome_runs_every_available_picker_command() {
-    let source = include_str!("../../../native/linux/src/main.rs");
-    let (_, commands) = source.split_once("fn run_command(").unwrap();
-    let (commands, _) = commands.split_once("\n    }").unwrap();
-    assert!(!commands.contains("=> {}"), "empty GNOME picker command");
-    let arms = regex::Regex::new(r"(?m)^            ([A-Z][a-zA-Z]*(?:\s*\|\s*[A-Z][a-zA-Z]*)*) =>").unwrap();
-    let runners: BTreeSet<_> = arms
-        .captures_iter(commands)
-        .flat_map(|arm| arm.get(1).unwrap().as_str().split('|').map(str::trim))
-        .collect();
-    for command in keys::COMMANDS {
-        if keys::available(command, System::Linux) {
-            assert!(
-                runners.contains(format!("{command:?}").as_str()),
-                "GNOME needs a runner for {command:?}"
-            );
-        }
+    let commands = shell_method(GNOME_PICKER, "fn run_command(");
+    let effects = shell_method(GNOME_PICKER, "fn run_effect_command(");
+    let mut runners = gnome_runners(commands);
+    runners.extend(gnome_runners(effects));
+    // The Actions shortcut is installed on the application and opens the palette.
+    let app_keys = include_str!("../../../native/linux/src/keys.rs");
+    if app_keys.contains(r#"(PickerActionId::Actions, "app.actions")"#)
+        && GNOME_PICKER.contains("window.picker.toggle_commands(false)")
+    {
+        runners.insert("Actions".into());
     }
+    let missing = missing_runners(System::Linux, |command| runners.contains(&format!("{command:?}")));
+    assert!(missing.is_empty(), "GNOME needs picker runners for {missing:?}");
+}
+
+#[test]
+fn mac_runs_every_available_picker_command() {
+    let run = shell_method(MAC_PICKER, "func run(_ command:");
+    let cases = regex::Regex::new(r"(?m)^\s*case (\.[a-z][A-Za-z]+(?:,\s*\.[a-z][A-Za-z]+)*):\s*").unwrap();
+    let runners: BTreeSet<_> = cases
+        .captures_iter(run)
+        .filter(|case| !run[case.get(0).unwrap().end()..].starts_with("return false"))
+        .flat_map(|case| case.get(1).unwrap().as_str().split(','))
+        .map(|variant| variant.trim().trim_start_matches('.').to_owned())
+        .collect();
+    let missing = missing_runners(System::Macos, |command| {
+        if command == PickerActionId::RespondToNotice {
+            return run.contains("notice.command == command {\n            actOnNotice(notice)");
+        }
+        let variant = format!("{command:?}");
+        let native = variant[..1].to_ascii_lowercase() + &variant[1..];
+        runners.contains(&native)
+    });
+    assert!(missing.is_empty(), "Mac needs picker runners for {missing:?}");
 }

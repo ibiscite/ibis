@@ -177,11 +177,13 @@ pub struct PickerFormatSample {
 pub struct PickerFormatMenuRequest {
     pub query: String,
     pub revision: u64,
+    pub selection: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatMenu {
     pub groups: Vec<PickerFormatGroup>,
+    pub preferred_selection: Option<String>,
     pub remembered_format: Option<String>,
     pub remember_label: Option<String>,
     pub projects: Vec<String>,
@@ -235,6 +237,22 @@ pub struct PickerWhyOption {
 pub struct PickerUseOnce {
     /// None returns to the chosen format for the destination.
     pub id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerDragRequest {
+    pub revision: u64,
+    /// A result row. Omit for the whole citation on the shelf.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemRef>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerDragResult {
+    pub text: String,
+    pub html: Option<String>,
+    pub rtf: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -799,6 +817,12 @@ pub struct PickerScreen {
     pub stay_rules: Vec<PickerStayRule>,
     pub keep_open: bool,
     pub size: PickerSize,
+    /// The work Peek tracks, even when Commands replaces its result row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peek_target: Option<PickerRow>,
+    /// Where the citation shelf opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<PickerShelf>,
     /// Explicitly added references or a format held for this draft.
     pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -829,6 +853,9 @@ pub struct PickerScreen {
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
+    /// The work for the keyboard and Commands reference menu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_menu_target: Option<ItemRef>,
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
@@ -836,10 +863,8 @@ pub struct PickerScreen {
     /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
     /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
-    /// The key that adds the highlighted row and clears the search, present
-    /// only while it would: a typed search with a highlight, no palette and
-    /// no practice. A shell sends `add` on it while its own field still has
-    /// text; otherwise the key keeps its native meaning, such as moving focus.
+    /// The key that adds pending references and clears a typed search.
+    /// When the settled search has no match, the key moves focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
@@ -852,6 +877,17 @@ pub struct PickerScreen {
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
     pub copy_short_title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PickerShelf {
+    References {},
+    Edit {
+        item: ItemRef,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        occurrence: Option<u64>,
+    },
 }
 
 /// The surfaces to try in order after native controls pass Escape to Ibis.
@@ -1265,11 +1301,8 @@ pub enum PickerIntent {
         /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
-    /// Tab: what is typed and highlighted joins the citation, and the field clears.
+    /// Tab stages all pending references and clears the search.
     Add,
-    /// Toggle the highlighted reference or stage a multi-part query as one edit,
-    /// leaving Search available for another choice.
-    TogglePending,
     ReopenLast,
     RowAction {
         item: ItemRef,
@@ -1281,6 +1314,8 @@ pub enum PickerIntent {
     Toggle {
         item: ItemRef,
     },
+    /// Shift+Return: toggle the visible highlight after earlier input, retaining search.
+    ToggleHighlighted,
     /// Add another occurrence of a staged reference with its own details.
     Repeat {
         occurrence: u64,
@@ -1496,6 +1531,7 @@ pub struct PickerState {
     /// How many references the citation holds, in words, once it holds more
     /// than one: worded by the engine, which knows each language's plurals.
     pub added_label: Option<String>,
+    /// A visible result or command. A shelf-only selection leaves this empty.
     pub highlight: Option<ItemRef>,
     pub suggestion: Option<PickerSuggestion>,
     /// The opening started a suggestion read that can appear in a later state.

@@ -250,7 +250,7 @@ final class PickerScreenTests: XCTestCase {
         store.add()
         store.type("bridges")
         try await eventually { store.settled && store.highlight != nil && store.added.count == 1 }
-        store.add()
+        store.toggleHighlighted()
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.query, "bridges")
         store.clearSearch()

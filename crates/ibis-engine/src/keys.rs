@@ -189,8 +189,8 @@ pub enum Target {
     Command(PickerActionId),
 }
 
-/// In a typed search, every system and the Word pane add the highlighted
-/// reference on Tab and clear the search; with nothing typed, Tab moves on.
+/// Tab adds the pending references and clears the search on every system
+/// and in the Word pane. With nothing typed, Tab moves on.
 pub const TYPED_ADD: &str = "Tab";
 
 /// Each command's default keys on one system, primary first. A command
@@ -217,7 +217,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         DeliverBibliography if mac => &["Command+Return"],
         ReopenLast if mac => &["Command+e"],
         ReopenLast => &["Control+e"],
-        RowMenu if !mac => &["Shift+F10"],
+        RowMenu => &["Shift+F10"],
         Format if mac => &["Shift+Command+f"],
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
@@ -260,7 +260,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
         | WordRestyle | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography
         | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen
-        | ResetPosition | VerifyCitations | ReferenceList | RowMenu => &[],
+        | ResetPosition | VerifyCitations | ReferenceList => &[],
     }
 }
 

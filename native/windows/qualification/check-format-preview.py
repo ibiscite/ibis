@@ -241,6 +241,8 @@ def exercise(app, environment, module, driver, pictures):
         press(0x28)
         preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
                        "References", query=SCENARIO["formatQuery"], shots=False)
+        preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
+                       "References", query="chicag", shots=False)
         press(check.ENTER)  # Enter uses the highlighted format once.
 
         def applied_edition():
@@ -262,12 +264,12 @@ def exercise(app, environment, module, driver, pictures):
         press(check.ENTER)
         wait(process, lambda: read(window).get("preview") == APA, "APA restored for the two-reference preview")
         wait(process, lambda: read(window).get("focus") == "Search", "search focus after closing the popover")
-        press(check.SHIFT, check.ENTER)
+        press(check.TAB)
         wait(process, lambda: read(window, reviewQuery="").get("reviewQuery"), "the first reference to be chosen")
         require_foreground()
         driver.text("lantern gardens")
         wait(process, lambda: read(window).get("preview") == PAIR, "the two-reference APA citation")
-        press(check.SHIFT, check.ENTER)
+        press(check.TAB)
         wait(process, lambda: read(window).get("references") == 2, "both references to be chosen")
 
         open_popover()

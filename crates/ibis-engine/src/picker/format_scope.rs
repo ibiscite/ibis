@@ -3,7 +3,8 @@ use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{
-    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatOption, PickerFormatScope,
+    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatOption,
+    PickerFormatScope,
 };
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
@@ -129,21 +130,30 @@ pub(super) fn menu_choices(
 
 pub(super) fn menu(
     language: Language,
-    query: &str,
+    request: &PickerFormatMenuRequest,
     choices: PickerFormatChoices,
     scope: &PickerFormatScope,
+    current_format: Option<&str>,
     saved: &Settings,
     can_select_project: bool,
 ) -> PickerFormatMenu {
     use ibis_core::search::normalize;
+    let query = &request.query;
     let mut groups: Vec<PickerFormatGroup> = Vec::new();
     let mut formats = super::picker_formats(language);
-    for id in choices.pinned.iter().chain(&choices.recent).chain(&scope.format) {
-        if !formats.iter().any(|format| &format.id == id)
+    for id in choices
+        .pinned
+        .iter()
+        .chain(&choices.recent)
+        .chain(&scope.format)
+        .map(String::as_str)
+        .chain(current_format)
+    {
+        if !formats.iter().any(|format| format.id == id)
             && let Some(entry) = outputs::find(id).filter(|entry| is_picker_format(entry))
         {
             formats.push(ibis_core::contract::picker::PickerFormat {
-                id: id.clone(),
+                id: id.to_owned(),
                 name: super::output_name(&entry, language),
                 forms: entry.forms.clone(),
                 group: crate::catalogue::say(language, "picker-formatted-styles", &[]),
@@ -223,8 +233,16 @@ pub(super) fn menu(
             );
         }
     }
+    let options = || groups.iter().flat_map(|group| &group.formats);
+    let preferred_selection = [request.selection.as_deref(), current_format]
+        .into_iter()
+        .flatten()
+        .find(|id| options().any(|option| option.id == *id))
+        .or_else(|| options().next().map(|option| option.id.as_str()))
+        .map(str::to_owned);
     PickerFormatMenu {
         groups,
+        preferred_selection,
         projects: if can_select_project {
             saved
                 .device

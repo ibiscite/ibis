@@ -790,6 +790,8 @@ rows! {
         WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { turn: Read, deadline: Read }
         /// Render one visible reference independently of the citation to deliver.
         Peek "picker/peek": PickerPeekRequest => PickerPeek { turn: Read, deadline: Read }
+        /// Read the native drag representations for a row or the whole citation on this revision.
+        Drag "picker/drag": PickerDragRequest => PickerDragResult { turn: Read, deadline: Read }
         /// Remember the page read in a previewed PDF and learn its printed page numbers.
         PdfPlace "picker/pdf-place": PickerPdfPlaceRequest => PickerPdfPlace { turn: Change, deadline: Change }
         /// Remember or forget the format for the captured destination.

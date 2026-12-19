@@ -357,7 +357,7 @@ public sealed partial class PickerWindow
     /// </summary>
     private bool QuickPick(int number)
     {
-        if (!Search.IsEnabled || palette is not null || Practicing)
+        if (!Search.IsEnabled || palette is not null || Practicing || InputPending)
             return false;
         var visible = VisibleRows();
         if (number > visible.Count)
@@ -401,7 +401,7 @@ public sealed partial class PickerWindow
     {
         if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
             return;
-        if (shownState?.Highlight == result.Row.Id)
+        if (shownState?.Screen.PeekTarget?.Id == result.Row.Id)
             TogglePeek();
         else
         {

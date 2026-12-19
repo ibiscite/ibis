@@ -4,6 +4,21 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+/** Map browser keys to the edits offered by the picker. */
+export function pickerEdit(event, screen, text) {
+  const key = event.key === "Enter" ? "Return" : event.key;
+  function pressed(chord) {
+    if (chord?.key !== key) return false;
+    const held = new Set(chord.modifiers);
+    return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+      && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+  }
+  if (text?.trim() && pressed(screen?.typed_add)) return "add";
+  const toggle = screen?.actions.find(({ id }) => id === "toggle");
+  if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
+  return null;
+}
+
 /**
  * One picker session on the engine, opened the way the desktop pickers open
  * theirs: the pane sends what the person does, one turn at a time and in

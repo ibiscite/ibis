@@ -40,13 +40,12 @@ final class PickerFormatMode: ObservableObject {
     func load(_ request: Read) async {
         if !request.query.isEmpty { try? await Task.sleep(for: .milliseconds(90)) }
         guard !Task.isCancelled,
-              let reply = try? await store?.formatMenu(PickerFormatMenuRequest(query: request.query, revision: request.revision)),
+              let reply = try? await store?.formatMenu(PickerFormatMenuRequest(
+                query: request.query, revision: request.revision, selection: selection
+              )),
               !Task.isCancelled, read == request else { return }
         loaded = (request, reply)
-        if selected == nil {
-            selection = request.query.isEmpty && formats.contains(where: { $0.id == store?.state?.format })
-                ? store?.state?.format : formats.first?.id
-        }
+        selection = reply.preferredSelection
     }
 
     func render(_ request: Preview) async {

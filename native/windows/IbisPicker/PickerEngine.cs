@@ -133,6 +133,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerPeek> PeekAsync(PickerPeekRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerPeek, request, cancellation);
 
+    public Task<PickerDragResult> DragAsync(PickerDragRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerDrag, request, cancellation);
+
     public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerForms, request, cancellation);
 
@@ -432,7 +435,9 @@ internal sealed class PickerEngine : IDisposable
         string? tag = typeof(TReply) == typeof(DeliveryReceipt) || typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
             || typeof(TReply) == typeof(SystemActionResult) ? "outcome"
             : typeof(TReply) == typeof(SettingsDetailResult) ? "kind"
-            : typeof(TReply) == typeof(PickerState) && result.TryGetProperty("effect", out _) ? "effect"
+            : typeof(TReply) == typeof(PickerOpenResult) || typeof(TReply) == typeof(PickerPracticeResult) ? "effect"
+            : typeof(TReply) == typeof(PickerState) && (result.TryGetProperty("effect", out _) ||
+                (result.TryGetProperty("screen", out var screen) && screen.TryGetProperty("shelf", out _))) ? "effect"
             : null;
         return (tag is null ? result.Deserialize(method.Reply) : ReadDiscriminated(result, method.Reply, tag))
             ?? throw InvalidResponse("empty-result");
@@ -474,7 +479,8 @@ internal sealed class PickerEngine : IDisposable
                 writer.WritePropertyName(property.Name);
                 // A Home result is tagged with outcome, but each finding carries
                 // its own fix discriminator after fields such as file or before.
-                string nested = tag == "outcome" && property.NameEquals("fix") ? "fix" : tag;
+                string nested = tag == "outcome" && property.NameEquals("fix") ? "fix"
+                    : tag == "effect" && property.NameEquals("shelf") ? "kind" : tag;
                 WriteDiscriminated(writer, property.Value, nested);
             }
             writer.WriteEndObject();
@@ -531,7 +537,7 @@ internal sealed class PickerEngine : IDisposable
                 if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var method)
                     && method.GetString() == "ibis/libraryChanged")
                 {
-                    var opened = root.GetProperty("params").Deserialize(EngineMethods.LibraryOpen.Reply)
+                    var opened = ReadDiscriminated(root.GetProperty("params"), EngineMethods.LibraryOpen.Reply, "effect")
                         ?? throw InvalidResponse("library-change");
                     loading?.TrySetResult(opened);
                     continue;

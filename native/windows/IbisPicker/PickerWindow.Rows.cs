@@ -16,70 +16,147 @@ public sealed partial class PickerWindow
     private void ConfigureRows()
     {
         TrackFlyout(rowMenu);
-        Results.CanDragItems = true;
-        Results.DragItemsStarting += (_, args) =>
+        CitationPreviewButton.CanDrag = true;
+        CitationPreviewButton.DragStarting += (_, args) => StartCitationDrag(args, null);
+        CitationPreviewButton.ContextRequested += (_, args) =>
         {
-            if (args.Items.FirstOrDefault() is PickerResult { Toggles: true } result)
+            if (mode != PickerMode.Results || InputPending || palette is not null ||
+                shownState is not { Highlight: null, Screen.RowMenuTarget: { } item } ||
+                !CanRun(PickerActionId.RowMenu))
+                return;
+            args.Handled = true;
+            ShowTargetRowMenu(item);
+        };
+    }
+
+    private void StartCitationDrag(DragStartingEventArgs args, ItemRef? item)
+    {
+        if (engine is null || closing.IsCancellationRequested || running || InputPending || Practicing || palette is not null
+            || opening || shownState is not { } state || (item is null && state.Screen.Preview is null))
+        {
+            args.Cancel = true;
+            return;
+        }
+        long source = libraryRevision;
+        long input = inputRevision;
+        var request = new PickerDragRequest(state.Revision, item);
+        var deferral = args.GetDeferral();
+        bool Current() => IsCurrent(source, input) && AppWindow.IsVisible && shownState?.Revision == state.Revision;
+        Enqueue(async client =>
+        {
+            try
             {
-                args.Data.SetText(result.Row.Cite);
+                if (!Current())
+                {
+                    args.Cancel = true;
+                    return;
+                }
+                var payload = await client.DragAsync(request, closing.Token);
+                if (!Current())
+                {
+                    args.Cancel = true;
+                    return;
+                }
+                args.Data.SetText(payload.Text);
+                if (payload.Html is { } html)
+                    args.Data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+                if (payload.Rtf is { } rtf)
+                    args.Data.SetRtf(rtf);
                 args.Data.RequestedOperation = DataPackageOperation.Copy;
             }
-            else
+            catch (PickerRequestException)
+            {
                 args.Cancel = true;
-        };
-        CitationPreviewButton.CanDrag = true;
-        CitationPreviewButton.DragStarting += (_, args) =>
-        {
-            args.Data.SetText(Preview.Text);
-            args.Data.RequestedOperation = DataPackageOperation.Copy;
-        };
+            }
+            catch (Exception error) when (IsEngineError(error))
+            {
+                args.Cancel = true;
+                throw;
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        });
     }
 
     private void TrackRowMenu(ListViewItem container)
     {
+        container.Tapped += (_, args) =>
+        {
+            if (container.Content is not PickerResult { Toggles: false } command ||
+                palette is null || shownState?.Query != Search.Text || !Search.IsEnabled)
+                return;
+            args.Handled = true;
+            SubmitCommand(command.Row.Id);
+        };
+        container.CanDrag = true;
+        container.DragStarting += (_, args) =>
+        {
+            if (container.Content is PickerResult { Toggles: true } result)
+                StartCitationDrag(args, result.Row.Id);
+            else
+                args.Cancel = true;
+        };
         container.ContextRequested += (_, args) =>
         {
             args.Handled = true;
-            ShowRowMenu(container);
+            if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+                return;
+            // Let ResultSelected highlight the pointer's row before reading its menu.
+            Results.SelectedItem = result;
+            ShowTargetRowMenu(result.Row.Id);
         };
     }
 
-    private void ShowHighlightedRowMenu()
+    private void ShowTargetRowMenu(ItemRef? requested = null)
     {
-        if (!AppWindow.IsVisible || Results.SelectedItem is not PickerResult { Toggles: true } result)
-            return;
-        // Returning from the palette replaces the list. Realize the row before anchoring the flyout.
-        Results.ScrollIntoView(result);
-        Results.UpdateLayout();
-        if (Results.ContainerFromItem(result) is ListViewItem row)
-            ShowRowMenu(row);
+        if (palette is not null)
+        {
+            requested = screen?.RowMenuTarget;
+            SubmitAct(new PickerIntentClosePalette());
+        }
+        long source = libraryRevision;
+        long input = inputRevision;
+        // Wait for a queued highlight, then let Shift+F10 finish before showing its flyout.
+        Enqueue(_ =>
+        {
+            dispatcher.TryEnqueue(() =>
+            {
+                if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && mode == PickerMode.Results &&
+                    palette is null && CanRun(PickerActionId.RowMenu) && screen?.RowMenuTarget is { } item &&
+                    (requested is null || item == requested))
+                    ShowRowMenu(item);
+            });
+            return Task.CompletedTask;
+        });
     }
 
-    /// <summary>The row is highlighted first, so the engine's row commands act on it; then its menu opens.</summary>
-    private void ShowRowMenu(ListViewItem container)
+    private void ShowRowMenu(ItemRef item)
     {
-        if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
-            return;
-        if (!ReferenceEquals(Results.SelectedItem, result))
-            Results.SelectedItem = result;
-
         rowMenu.Items.Clear();
         foreach (var id in new[] { PickerActionId.Toggle, PickerActionId.Page, PickerActionId.Peek })
-            if (Action(id) is { } action)
+            if (Action(id) is { Enabled: true } action)
                 rowMenu.Items.Add(CommandItem(action));
         rowMenu.Items.Add(new MenuFlyoutSeparator());
         if (Action(PickerActionId.Copy) is { Enabled: true } copy)
             rowMenu.Items.Add(CommandItem(copy));
-        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(result.Row.Id))?.Commands ?? [];
+        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item))?.Commands ?? [];
         foreach (var command in commands)
-            rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, result.Row.Id))));
+            rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, item))));
         // Open PDF, Open at Page and Reveal in Zotero above belong to this specific row.
         if (Action(PickerActionId.OpenSource) is { Enabled: true } open)
         {
             rowMenu.Items.Add(new MenuFlyoutSeparator());
             rowMenu.Items.Add(CommandItem(open));
         }
-        rowMenu.ShowAt(container);
+        // A palette command can return before WinUI realizes the selected container.
+        FrameworkElement anchor = Search;
+        if (Results.SelectedItem is PickerResult result && result.Row.Id == item)
+            anchor = Results.ContainerFromItem(result) as ListViewItem ?? anchor;
+        else if (CitationPreviewButton.Visibility == Visibility.Visible)
+            anchor = CitationPreviewButton;
+        rowMenu.ShowAt(anchor);
     }
 
     private static void CopyText(string text)

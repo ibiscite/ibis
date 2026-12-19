@@ -678,7 +678,7 @@ picker-chosen-references = 已选参考文献
 picker-keyboard-help = 键盘快捷键
 picker-key-move = 移动高亮
 picker-key-run-action = 运行操作
-picker-key-next-control = 添加高亮的搜索结果。若无高亮结果，则移至下一个控件
+picker-key-next-control = 添加待加入的参考文献。若没有，则移至下一个控件
 picker-key-previous-control = 上一个控件
 picker-key-close = 关闭或清除
 picker-key-remove-last = 移除最后一条参考文献
@@ -3269,6 +3269,7 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
+libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
 home-check-library = 检查文献库
 home-pack-numbered = 编号

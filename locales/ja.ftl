@@ -2700,7 +2700,7 @@ picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット
 picker-key-move = 選択位置を移動
 picker-key-run-action = アクションを実行
-picker-key-next-control = 選択中の検索結果を追加します。選択がなければ次のコントロールに移動します。
+picker-key-next-control = 追加待ちの文献を追加します。なければ次のコントロールに移動します。
 picker-key-previous-control = 前のコントロール
 picker-key-close = 閉じるか消去
 picker-key-remove-last = 最後の参考文献を削除
@@ -3471,6 +3471,7 @@ libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbi
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
+libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 
 home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き

@@ -40,7 +40,7 @@ pub(super) enum Change {
 impl From<&PickerIntent> for Change {
     fn from(intent: &PickerIntent) -> Self {
         match intent {
-            PickerIntent::Add | PickerIntent::TogglePending => Self::Add,
+            PickerIntent::Add | PickerIntent::ToggleHighlighted => Self::Add,
             PickerIntent::StartOver => Self::StartOver,
             PickerIntent::Undo => Self::Undo,
             PickerIntent::Redo => Self::Redo,

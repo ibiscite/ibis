@@ -25,7 +25,7 @@ final class PeekPDFPlaceTests: XCTestCase {
         let picker = try await peekedPicker(fixture, query: "Lanterns")
         let item = try XCTUnwrap(picker.highlight)
         picker.togglePeek()
-        picker.add(clearing: true)
+        picker.add()
         try await eventually { picker.settled && picker.isAdded(item) && picker.query.isEmpty }
         XCTAssertFalse(picker.rows.contains { $0.id == item })
         try await openAtPage(2, in: picker)

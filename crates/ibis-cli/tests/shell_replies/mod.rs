@@ -178,6 +178,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
                 ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
                 ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
+                ShellMethod::Drag => decode::<PickerDragRequest, PickerDragResult>(turn),
                 ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
                 ShellMethod::PdfPlace => decode::<PickerPdfPlaceRequest, PickerPdfPlace>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
@@ -268,7 +269,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     );
     assert_eq!(settings.version, ibis_core::VERSION);
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
-    let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
+    let opened: PickerOpenResult = serde_json::from_value(reply("library-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     // An unlisted app takes keys, except on Linux, which lists no apps yet.
     let (one, two) = if cfg!(target_os = "linux") {

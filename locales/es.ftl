@@ -2773,7 +2773,7 @@ picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
 picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
-picker-key-next-control = Añadir el resultado de búsqueda resaltado o, si no hay ninguno, pasar al siguiente control
+picker-key-next-control = Añadir las referencias pendientes o, si no hay ninguna, pasar al siguiente control
 picker-key-previous-control = Control anterior
 picker-key-close = Cerrar o borrar
 picker-key-remove-last = Eliminar la última referencia
@@ -3570,6 +3570,7 @@ libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuen
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
 libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
+libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 
 home-check-library = Comprobar biblioteca
 home-pack-numbered = Numerado

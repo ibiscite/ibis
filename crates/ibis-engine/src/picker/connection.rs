@@ -874,6 +874,9 @@ impl<'a> Connection<'a> {
                 }
                 Ok(reply)
             }),
+            ShellMethod::Drag => {
+                answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
+            }
             ShellMethod::PdfPlace => {
                 answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
             }
@@ -2200,9 +2203,10 @@ impl<'a> Connection<'a> {
         let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
         Ok(super::format_scope::menu(
             self.language,
-            &request.query,
+            &request,
             self.format_choices(&saved.portable.pinned_styles),
             scope,
+            self.session.format().as_deref(),
             saved,
             self.target
                 .as_ref()

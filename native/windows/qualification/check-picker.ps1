@@ -384,7 +384,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             }
                         }
                     }
-                    { $_ -cin @('StartOver', 'Deliver Bibliography Entry') } {
+                    { $_ -cin @('StartOver', 'Deliver Bibliography Entry', 'Reference Actions') } {
                         $label = if ($Action -ceq 'StartOver') { 'Start Over' } else { $Action }
                         $item = Find-PopupItem $label ([System.Windows.Automation.ControlType]::MenuItem)
                         $invoke = $null
@@ -398,6 +398,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
+                    }
+                    'ReadReferenceMenu' {
+                        $copy = Find-PopupItem 'Copy Citation Key' ([System.Windows.Automation.ControlType]::MenuItem)
+                        $chosen = [bool]($copy -and $copy.Current.IsEnabled)
                     }
                     'ReadBibliographyPalette' {
                         $command = Find-Named 'Deliver Bibliography Entry'
@@ -461,7 +465,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $evidence.search = $true
             $pattern = $null
             if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller')) {
+                if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller', 'reference actions')) {
                     $evidence.query = $pattern.Current.Value
                 }
                 if ($null -ne $ReviewQuery) {
@@ -490,7 +494,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
-        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps')
+        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

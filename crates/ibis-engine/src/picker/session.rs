@@ -14,6 +14,7 @@ use std::time::{Instant, SystemTime};
 use super::actions::ScreenInput;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
+mod drag;
 mod enter;
 mod notice;
 mod online;
@@ -104,7 +105,7 @@ pub struct PickerSession {
     local_pdfs: Option<row_menu::LocalPdfs>,
     file_page: Option<row_menu::FilePage>,
     pdf_places: Option<super::PdfPlaces>,
-    /// The row the person highlighted, until a search moves the highlight.
+    /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
     added: Vec<Added>,
     next_occurrence: u64,
@@ -885,15 +886,8 @@ impl PickerSession {
                     }
                 }
             }
-            Add if self.palette_input().is_none() => self.add_pending(engine, true, false)?,
-            TogglePending if self.palette_input().is_none() => {
-                if let Some(index) = self.highlight.as_ref().and_then(|item| self.added_index(item, None)) {
-                    self.remove_added(index);
-                } else {
-                    self.add_pending(engine, true, true)?;
-                }
-            }
-            Add | TogglePending => {}
+            Add if self.palette_input().is_none() => self.add_pending(engine, false)?,
+            Add => {}
             RunPalette { item } if self.palette_input().is_some() => {
                 return self.run_palette(engine, item.as_ref());
             }
@@ -907,20 +901,12 @@ impl PickerSession {
                     self.keep_order = false;
                 }
             }
-            Toggle { item } => {
-                if self.lookup_item(&item) {
-                    self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
-                    return Ok(self.state(engine));
-                }
-                if let Some(index) = self.added_index(&item, None) {
-                    self.remove_added(index);
-                } else {
-                    let Some(row) = self.rows().find(|row| row.id == item).cloned() else {
-                        return Ok(self.state(engine));
-                    };
-                    self.save_undo();
-                    let details = self.typed_details(&row.id);
-                    self.stage(row, details);
+            Toggle { item } => self.toggle(&item),
+            ToggleHighlighted => {
+                if self.palette_input().is_none()
+                    && let Some(item) = self.highlight.clone()
+                {
+                    self.toggle(&item);
                 }
             }
             Repeat { occurrence } => {
@@ -968,7 +954,7 @@ impl PickerSession {
                 } else if occurrence.is_none() && self.pending().iter().any(|entry| entry.row.id == item) {
                     // Changing a typed or highlighted reference keeps it and
                     // every other reference typed beside it.
-                    self.add_pending(engine, false, keep_search == Some(true))?;
+                    self.add_pending(engine, keep_search == Some(true))?;
                     if let Some(index) = self.added_index(&item, None) {
                         self.added[index].details = details;
                     }
@@ -1066,6 +1052,8 @@ impl PickerSession {
             RefreshNotice {} => {}
             NoticeInteraction { id, paused } => self.notices.interact(id, paused, Instant::now()),
         }
+        // Toggle, details and history can change which rows are visible without a search.
+        self.move_hidden_highlight_to_shelf();
         Ok(self.state(engine))
     }
 
@@ -1143,10 +1131,18 @@ impl PickerSession {
             library,
         );
         self.found = Some(found);
-        if !self
-            .highlight
-            .as_ref()
-            .is_some_and(|id| self.rows().any(|row| &row.id == id))
+        self.move_hidden_highlight_to_shelf();
+        let shelf_selected = self.highlight.is_none()
+            && self.query.trim().is_empty()
+            && self
+                .chosen
+                .as_ref()
+                .is_some_and(|item| self.added_index(item, None).is_some());
+        if !shelf_selected
+            && !self
+                .highlight
+                .as_ref()
+                .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
             let next = self.rows().next().map(|row| row.id.clone());
             self.highlight = next;
@@ -1183,23 +1179,21 @@ impl PickerSession {
     }
 
     fn rows(&self) -> impl Iterator<Item = &PickerRow> {
-        let showing_chosen = self.reference_query().trim().is_empty();
-        let chosen = showing_chosen.then(|| self.chosen_rows()).into_iter().flatten();
-        let results = self
-            .found
+        self.found
             .iter()
             .flat_map(|found| &found.sections)
             .flat_map(|section| &section.rows)
-            .filter(move |row| !showing_chosen || self.added_index(&row.id, None).is_none());
-        chosen.chain(results)
+            .filter(|row| self.visible_result(&row.id))
     }
 
-    fn chosen_rows(&self) -> impl Iterator<Item = &PickerRow> {
-        let mut seen = HashSet::new();
-        self.added.iter().filter_map(move |entry| {
-            let row = &entry.row;
-            seen.insert(&row.id).then_some(row)
-        })
+    fn visible_result(&self, item: &ItemRef) -> bool {
+        !self.reference_query().trim().is_empty() || self.added_index(item, None).is_none()
+    }
+
+    fn move_hidden_highlight_to_shelf(&mut self) {
+        if self.highlight.as_ref().is_some_and(|item| !self.visible_result(item)) {
+            self.chosen = self.highlight.take();
+        }
     }
 
     fn stage(&mut self, row: PickerRow, details: PickerDetails) {
@@ -1218,36 +1212,42 @@ impl PickerSession {
         }
     }
 
-    /// Moves the citation as it stands into what was added. With nothing typed
-    /// to add, an explicit Add takes the highlighted result.
-    fn add_pending(&mut self, engine: &Engine, highlighted: bool, keep_search: bool) -> Result<(), EngineError> {
+    fn toggle(&mut self, item: &ItemRef) {
+        if self.lookup_item(item) {
+            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
+        } else if let Some(index) = self.added_index(item, None) {
+            self.remove_added(index);
+        } else {
+            let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
+                return;
+            };
+            self.save_undo();
+            let details = self.typed_details(&row.id);
+            self.stage(row, details);
+        }
+    }
+
+    /// Moves the pending references onto the shelf in a single undoable edit.
+    fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
         if self.blocked() {
             return Ok(());
         }
-        let mut pending: Vec<_> = self
+        let pending: Vec<_> = self
             .pending()
             .into_iter()
             .filter(|entry| !entry.added)
             .map(|entry| (entry.row, entry.details))
             .collect();
-        if highlighted
-            && pending.is_empty()
-            && let Some(row) = self
-                .highlight
-                .as_ref()
-                .and_then(|id| self.rows().find(|row| &row.id == id))
-            && self.added_index(&row.id, None).is_none()
-        {
-            pending.push((row.clone(), self.typed_details(&row.id)));
-        }
-        if pending.is_empty() {
-            return Ok(());
-        }
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
             return Ok(());
         }
-        self.save_undo();
+        if pending.is_empty() && self.highlight.is_none() {
+            return Ok(());
+        }
+        if !pending.is_empty() {
+            self.save_undo();
+        }
         for (row, details) in pending {
             self.stage(row, details);
         }
@@ -1255,6 +1255,11 @@ impl PickerSession {
             Ok(())
         } else {
             self.query.clear();
+            self.chosen = self
+                .highlight
+                .take()
+                .filter(|item| self.added_index(item, None).is_some())
+                .or_else(|| self.added.last().map(|entry| entry.row.id.clone()));
             self.search(engine)
         }
     }
@@ -1370,7 +1375,7 @@ impl PickerSession {
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let mut decided = true;
-        let chose_from_empty_search = self.query.trim().is_empty() && self.chosen == self.highlight;
+        let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if !self.blocked()
             && (typing || entries.is_empty() || chose_from_empty_search)
             && let Some(row) = self
@@ -1401,7 +1406,7 @@ impl PickerSession {
                 .any(|segment| segment.unresolved)
     }
 
-    fn format(&self) -> Option<String> {
+    pub(super) fn format(&self) -> Option<String> {
         let format = self
             .held
             .clone()
@@ -1927,7 +1932,7 @@ impl PickerSession {
             .as_deref()
             .map(|input| {
                 let (_, page) = palette::page_input(input);
-                let highlight = self.highlight.clone();
+                let highlight = self.reference_target().map(|row| row.id.clone());
                 let page = page
                     .zip(highlight.as_ref())
                     .map(|(page, item)| self.file_page(engine, item, page));
@@ -1971,6 +1976,7 @@ impl PickerSession {
                     .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
             }),
             highlight: self.highlight.as_ref(),
+            reference: self.reference_target(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
@@ -2046,10 +2052,10 @@ impl PickerSession {
             PickerPalette { action }
         });
         let search_empty = self.query.trim().is_empty();
-        if palette.is_none() && screen.search_prompt.is_some() && search_empty && !self.added.is_empty() {
+        if palette.is_none() && search_empty && !self.added.is_empty() {
             // The citation card holds what is chosen; the list keeps only what isn't.
             for section in &mut sections {
-                section.rows.retain(|row| self.added_index(&row.id, None).is_none());
+                section.rows.retain(|row| self.visible_result(&row.id));
             }
         }
         sections.retain(|section| !section.rows.is_empty());
@@ -2152,8 +2158,9 @@ impl PickerSession {
         screen.typed_add = (palette.is_none()
             && !self.practice
             && self.opening.ready()
+            && !self.blocked()
             && !self.query.trim().is_empty()
-            && highlight.is_some())
+            && (highlight.is_some() || entries.iter().any(|entry| !entry.added)))
         .then(|| crate::keys::navigation_chord(&(&[], crate::keys::TYPED_ADD)));
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)
@@ -2263,10 +2270,10 @@ fn bound_format_preview(line: &mut PickerPeekText) {
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
+    let last = rows.len().checked_sub(1)? as i64;
     let current = highlight
         .and_then(|id| rows.iter().position(|row| row == id))
-        .unwrap_or(0) as i64;
-    let last = rows.len().checked_sub(1)? as i64;
+        .map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
     rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
 }
 
