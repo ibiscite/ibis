@@ -1020,11 +1020,6 @@ pub fn reload_file(path: &Path) -> Result<LoadedLibrary, SourceError> {
     reload_file_snapshot(path, None, &|| false).map(|(loaded, _)| loaded)
 }
 
-/// Reuse unchanged records while parsing, before a second CSL library accumulates.
-pub fn reload_file_reusing(path: &Path, previous: &Snapshot) -> Result<LoadedLibrary, SourceError> {
-    reload_file_snapshot(path, Some(previous), &|| false).map(|(loaded, _)| loaded)
-}
-
 /// Watches the containing directory so editor rename-replacements keep working.
 /// Dropping stops the worker; a callback already running must still be guarded
 /// by the caller's source-selection generation before installing its candidate.

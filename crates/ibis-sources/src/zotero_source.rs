@@ -316,7 +316,8 @@ impl ZoteroSource {
         Ok(true)
     }
 
-    pub fn refresh_local(
+    #[cfg(test)]
+    fn refresh_local(
         &mut self,
         port: u16,
         reload: bool,

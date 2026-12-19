@@ -256,17 +256,7 @@ impl ClosedReader {
     }
 
     pub fn read(&self, data: &Path) -> Result<ClosedSnapshot, ClosedError> {
-        self.read_cancellable(data, Arc::new(|| false))
-    }
-
-    /// One 60-second budget covers private-store setup, native helpers, copying
-    /// and private SQLite queries. Cancellation also interrupts helper waits.
-    pub fn read_cancellable(
-        &self,
-        data: &Path,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<ClosedSnapshot, ClosedError> {
-        let control = Control::new(cancelled);
+        let control = Control::new(Arc::new(|| false));
         self.read_with_control(data, None, &control)
     }
 
