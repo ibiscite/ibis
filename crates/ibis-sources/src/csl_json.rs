@@ -490,6 +490,7 @@ fn field_kind(name: &str) -> Option<FieldKind> {
         | "abstract"
         | "annote"
         | "archive"
+        | "archive-url"
         | "archive_collection"
         | "archive_location"
         | "archive-place"
@@ -558,7 +559,7 @@ fn field_kind(name: &str) -> Option<FieldKind> {
         | "curator" | "director" | "editor" | "editorial-director" | "executive-producer" | "guest" | "host"
         | "interviewer" | "illustrator" | "narrator" | "organizer" | "original-author" | "performer" | "producer"
         | "recipient" | "reviewed-author" | "script-writer" | "series-creator" | "translator" => Some(FieldKind::Names),
-        "accessed" | "available-date" | "event-date" | "issued" | "original-date" | "submitted" => {
+        "accessed" | "archive-date" | "available-date" | "event-date" | "issued" | "original-date" | "submitted" => {
             Some(FieldKind::Date)
         }
         // Custom metadata is retained verbatim in engine-only provenance: it may
