@@ -1741,11 +1741,21 @@ fn project_transcript() -> Vec<Value> {
     let delivered = shell_turn(&mut picker, "picker/deliver", copy(preview));
     write_frame(&mut picker.input, &json!("written")).unwrap();
     let appended = std::fs::read(&project).unwrap();
-    assert!(appended.starts_with(before) && String::from_utf8(appended).unwrap().contains("@book{lantern,"));
+    assert!(appended.starts_with(before) && std::str::from_utf8(&appended).unwrap().contains("@book{lantern,"));
     let grant = &delivered[1]["engine"]["result"];
     let undo = &grant["project_append"];
     assert_eq!(undo["project"], "Invented atlas", "{grant}");
     let request = json!({"project":undo["project"],"token":undo["token"],"language":"en-US"});
+    // Repeating exactly the same append after a declined delivery produces a
+    // new token even though both the title and the resulting bytes match.
+    let stale = &declined["project_append"];
+    assert_ne!(undo["token"], stale["token"]);
+    let refused = picker.call(
+        "picker/project-undo",
+        json!({"project":stale["project"],"token":stale["token"],"language":"en-US"}),
+    );
+    assert_eq!(refused["undone"], false);
+    assert_eq!(std::fs::read(&project).unwrap(), appended);
     let undone = shell_turn(&mut picker, "picker/project-undo", request.clone());
     assert_eq!(undone[1]["engine"]["result"]["undone"], true);
     assert_eq!(std::fs::read(&project).unwrap(), before);
@@ -2367,11 +2377,19 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let preview = held[4]["engine"]["result"]["screen"]["preview"].clone();
     let copied = engine.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(
-        copied["recent_picker_citations"][0]["text"],
-        reply(&held)["result"]["text"]
+    let copies = copied["recent_copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert_eq!(copies[0]["bibliography"], false);
+    assert_eq!(copies[1]["bibliography"], true);
+    assert_eq!(copies[0]["id"], copies[1]["id"]);
+    assert!(copies[0].get("text").is_none());
+    assert!(
+        copies[1]["label"]
+            .as_str()
+            .unwrap()
+            .contains(copies[0]["label"].as_str().unwrap())
     );
-    let recent = copied["recent_picker_citations"][0]["id"].clone();
+    let recent = &copies[0]["id"];
     let recopy = engine.call(
         "system/action",
         system_action(json!({"action":"recent","id":recent,"bibliography":false})),
@@ -2849,9 +2867,53 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
         ["lookup-online"]
     );
     let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
-    assert!(cleared["recent_picker_citations"].is_null());
+    assert!(cleared["recent_copies"].is_null());
     let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
     assert!(refused[1]["engine"]["error"].is_object());
+    engine.close();
+}
+
+#[test]
+fn tray_copies_follow_the_delivered_citation_across_reordering_and_expire_on_clear() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let deliver = |engine: &mut PrivateEngine, query: &str, delivery: &str| {
+        engine.call("library/open", json!({"file":library,"language":"en-US"}));
+        engine.call("picker/act", json!({"intent":"use-format","id":"pandoc"}));
+        let typed = engine.call("picker/act", json!({"intent":"type","query":query}));
+        let preview = &typed["screen"]["preview"];
+        let grant = engine.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
+                "intent":{"action":"copy"},"delivery":delivery
+            }),
+        );
+        write_frame(&mut engine.input, &json!("written")).unwrap();
+        grant
+    };
+    let lantern = deliver(&mut engine, "lantern", &"a".repeat(32));
+    let settings = engine.call("settings/read", json!({"operation":"read"}));
+    let copies = settings["recent_copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    deliver(&mut engine, "bridge", &"b".repeat(32));
+    let newer = engine.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(&newer["recent_copies"].as_array().unwrap()[2..], copies);
+    let request = |copy: &Value| {
+        json!({"file":library,"language":"en-US",
+        "action":{"action":"recent", "id":copy["id"], "bibliography":copy["bibliography"]}})
+    };
+    let citation = engine.call("system/action", request(&copies[0]));
+    assert_eq!(citation["citation"]["text"], lantern["text"]);
+    let entry = engine.call("system/action", request(&copies[1]));
+    assert!(entry["citation"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    engine.call("settings/change", json!({"operation":"clear-history"}));
+    for copy in copies {
+        let reply = engine.reply("system/action", request(copy));
+        assert!(reply["error"].is_object(), "{reply}");
+    }
     engine.close();
 }
 

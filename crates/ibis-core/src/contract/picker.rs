@@ -83,6 +83,9 @@ pub struct PickerEditorWaitResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
+    pub tray_library: TrayLibrary,
+    /// Saved preference, independent of the active editor's delivery policy.
+    pub tray_paste: Option<TrayPaste>,
     /// Stable from library/open to its ibis/libraryChanged completion. The
     /// picker state's own revision continues advancing as the person types.
     pub revision: u64,
@@ -997,13 +1000,43 @@ pub enum PickerEffect {
     },
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerRecentCitation {
+/// One copy command. Only the engine retains and revalidates the rich content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RecentCopy {
     pub id: Fingerprint,
     pub label: String,
-    pub text: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bibliography: Option<String>,
+    pub bibliography: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayPaste {
+    pub enabled: bool,
+    pub label: String,
+    /// Show only when the desktop still needs consent.
+    pub allow: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayLibrary {
+    pub summary: String,
+    pub file: Option<String>,
+    pub actions: Vec<TrayLibraryAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayLibraryAction {
+    pub command: TrayLibraryCommand,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayLibraryCommand {
+    Open,
+    Reload,
+    Choose,
+    Locate,
+    AllowFileAccess,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

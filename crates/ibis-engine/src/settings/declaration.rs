@@ -4,7 +4,9 @@
 use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::picker::{
+    PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
+};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
@@ -2195,7 +2197,7 @@ pub enum StatusCommand {
     SearchFromScreen,
     /// The Ibis window: the library or the open document.
     IbisWindow,
-    /// Look up and add a reference (Mac).
+    /// Look up and add a reference.
     AddReference,
     /// The last few citations, each copied again with one click.
     RecentCitations,
@@ -2203,9 +2205,9 @@ pub enum StatusCommand {
     Library,
     /// AI additions waiting for review, when there are any.
     ReviewAiAdditions,
-    /// Undo the last reference appended to a project's .bib (Mac).
+    /// Undo the last reference appended to a project's .bib.
     UndoProjectAppend,
-    /// Pause or resume pasting, or allow it (Mac).
+    /// Pause or resume pasting, or allow it.
     PasteAccess,
     /// Pause or resume AI access, with its last request.
     AiAccess,
@@ -2241,6 +2243,68 @@ pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
         }
     }
     items
+}
+
+pub fn tray_paste(language: Language, enabled: bool) -> TrayPaste {
+    let label = if enabled {
+        "settings-pause-paste"
+    } else {
+        "settings-resume-paste"
+    };
+    TrayPaste {
+        enabled,
+        label: catalogue::say(language, label, &[]),
+        allow: enabled.then(|| catalogue::say(language, "picker-native-allow-paste", &[])),
+    }
+}
+
+/// Use the same recovery for a saved source and a picker opening. Never
+/// offer to locate a file without a path or open an unavailable source.
+pub fn tray_library(
+    language: Language,
+    name: Option<&str>,
+    file: Option<&str>,
+    problem: Option<&str>,
+    fix: Option<PickerFix>,
+) -> TrayLibrary {
+    use TrayLibraryCommand::*;
+    let file = file.filter(|path| !path.is_empty());
+    let word = |id| catalogue::say(language, id, &[]);
+    let named = |id, name| catalogue::say(language, id, &[("name", name)]);
+    let item = |command, label| TrayLibraryAction { command, label };
+    let choose = || item(Choose, word(PickerFix::ChooseLibrary.label_id()));
+    let (summary, actions) = match (name, problem, fix) {
+        (None, ..) => (word("library-none-chosen"), vec![choose()]),
+        (Some(name), _, Some(PickerFix::LocateLibrary)) if file.is_some() => (
+            problem.map_or_else(|| named("picker-native-library-missing", name), str::to_owned),
+            vec![item(Locate, named("picker-native-find-library", name))],
+        ),
+        (Some(name), None, None) => (
+            name.to_owned(),
+            vec![
+                item(Open, named("app-tray-open-file", name)),
+                item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                item(Choose, word("picker-switch-library")),
+            ],
+        ),
+        (Some(name), _, _) => {
+            let action = match fix {
+                Some(PickerFix::ReloadLibrary) => item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                Some(PickerFix::OpenZotero) => item(Open, word(PickerFix::OpenZotero.label_id())),
+                Some(PickerFix::AllowFileAccess) => item(AllowFileAccess, word(PickerFix::AllowFileAccess.label_id())),
+                _ => choose(),
+            };
+            (
+                problem.map_or_else(|| named("picker-native-library-unreadable", name), str::to_owned),
+                vec![action],
+            )
+        }
+    };
+    TrayLibrary {
+        summary,
+        file: file.map(str::to_owned),
+        actions,
+    }
 }
 
 /// The first-run window and the optional actions it offers on this system.
@@ -3880,6 +3944,34 @@ mod tests {
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
         assert!(order(Platform::Windows).contains(&HelpCommand::About));
     }
+    #[test]
+    fn tray_access_and_recovery_follow_the_confirmed_source() {
+        use TrayLibraryCommand::*;
+        let language = Language::English;
+        let on = tray_paste(language, true);
+        let off = tray_paste(language, false);
+        assert!(on.enabled && on.allow.is_some());
+        assert!(!off.enabled && off.allow.is_none());
+        assert_ne!(on.label, off.label);
+        let commands = |file, fix| {
+            tray_library(language, Some("Atlas"), file, None, fix)
+                .actions
+                .into_iter()
+                .map(|item| item.command)
+                .collect::<Vec<_>>()
+        };
+        let path = Some("/invented/atlas.bib");
+        assert_eq!(commands(path, None), [Open, Reload, Choose]);
+        assert_eq!(commands(path, Some(PickerFix::LocateLibrary)), [Locate]);
+        for file in [Some(""), None] {
+            assert_eq!(commands(file, Some(PickerFix::LocateLibrary)), [Choose]);
+        }
+        assert_eq!(commands(path, Some(PickerFix::ChooseLibrary)), [Choose]);
+        assert_eq!(commands(path, Some(PickerFix::AllowFileAccess)), [AllowFileAccess]);
+        assert_eq!(commands(None, Some(PickerFix::OpenZotero)), [Open]);
+        assert_eq!(commands(None, Some(PickerFix::ReloadLibrary)), [Reload]);
+    }
+
     #[test]
     fn the_status_menu_is_one_order_on_every_system() {
         use StatusCommand::*;

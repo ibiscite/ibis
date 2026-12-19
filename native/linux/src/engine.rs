@@ -12,7 +12,7 @@ use ibis_core::contract::picker::{
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
     PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, ShellError,
+    PickerWhyFormatRequest, RecentCopy, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
@@ -21,7 +21,7 @@ use ibis_core::contract::settings::{
 };
 use ibis_core::contract::system_actions::{
     AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
-    MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
     SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
@@ -162,6 +162,7 @@ pub enum Turn {
     },
     ReadSettings,
     ReadAiAdditions,
+    CopyRecent(RecentCopy, Option<String>),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
@@ -218,6 +219,7 @@ pub enum Reply {
     Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
     AiAdditions(Box<AiAdditionState>),
+    Recent(SystemCitation),
 }
 
 pub type Row = PickerRow;
@@ -295,6 +297,20 @@ impl Stream {
                 self.app = app;
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
+            }
+            Turn::CopyRecent(copy, file) => {
+                let action = SystemAction::Recent {
+                    id: copy.id,
+                    bibliography: copy.bibliography,
+                };
+                match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+                    file,
+                    action,
+                    language: catalogue::language(),
+                })? {
+                    SystemActionResult::Citation { citation } => Ok(Reply::Recent(citation)),
+                    _ => Err(io::ErrorKind::InvalidData.into()),
+                }
             }
             Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self

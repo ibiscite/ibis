@@ -98,7 +98,6 @@ enum PickerWord {
     case editRedo
     case editSelectAll
     case editorDeliveryUnconfirmed
-    case findLibrary
     case findSource
     case format
     case formatDefault
@@ -118,7 +117,6 @@ enum PickerWord {
     case largerPicker
     case lastAiRequest
     case library
-    case libraryMissing
     case libraryPassageChanged
     case libraryReferenceChanged
     case light
@@ -141,7 +139,6 @@ enum PickerWord {
     case open
     case openIbisWindow
     case openLibrary
-    case openLibraryFile
     case openSource
     case openSystemSettings
     case orderKept
@@ -190,7 +187,6 @@ enum PickerWord {
     case readerQuoteTip
     case readerRecentlyCited
     case readingScreenText
-    case recentBibliographyEntry
     case recentPickerCitations
     case recentlyAdded
     case recordShortcut
@@ -258,7 +254,6 @@ enum PickerWord {
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
-    case switchLibrary
     case system
     case timedOut
     case tipTitle
@@ -1091,7 +1086,6 @@ enum PickerWords {
             .editRedo: "إعادة",
             .editSelectAll: "تحديد الكل",
             .editorDeliveryUnconfirmed: "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
-            .findLibrary: "اعثر على \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "ابحث…",
             .format: "التنسيق",
             .formatDefault: "التنسيق الافتراضي",
@@ -1111,7 +1105,6 @@ enum PickerWords {
             .largerPicker: "منتقٍ أكبر",
             .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
-            .libraryMissing: "تعذّر العثور على \u{2068}{IBIS_VALUE}\u{2069}",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
             .libraryReferenceChanged: "تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.",
             .light: "فاتح",
@@ -1134,7 +1127,6 @@ enum PickerWords {
             .open: "افتح Ibis",
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
-            .openLibraryFile: "افتح \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
             .orderKept: "يُحافَظ على ترتيبك",
@@ -1183,7 +1175,6 @@ enum PickerWords {
             .readerQuoteTip: "انسخ التحديد مع استشهاده",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
             .readingScreenText: "تجري القراءة…",
-            .recentBibliographyEntry: "انسخ مدخل قائمة المراجع · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
             .recordShortcut: "اكتب اختصارًا…",
@@ -1251,7 +1242,6 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis معطّل في Windows. فعّله في الإعدادات > التطبيقات > بدء التشغيل.",
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
-            .switchLibrary: "بدّل المكتبة…",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .tipTitle: "هل تعلم؟",
@@ -2016,7 +2006,6 @@ enum PickerWords {
             .editRedo: "Redo",
             .editSelectAll: "Select All",
             .editorDeliveryUnconfirmed: "Ibis couldn’t confirm that the editor received the citation.",
-            .findLibrary: "Find \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Find…",
             .format: "Format",
             .formatDefault: "Default format",
@@ -2036,7 +2025,6 @@ enum PickerWords {
             .largerPicker: "Larger Picker",
             .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
-            .libraryMissing: "Can’t find \u{2068}{IBIS_VALUE}\u{2069}",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
             .libraryReferenceChanged: "This reference has changed. Find it in the picker and open it again.",
             .light: "Light",
@@ -2059,7 +2047,6 @@ enum PickerWords {
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
-            .openLibraryFile: "Open \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
             .orderKept: "Keeping your order",
@@ -2108,7 +2095,6 @@ enum PickerWords {
             .readerQuoteTip: "Copy the selection with its citation",
             .readerRecentlyCited: "Recently cited in",
             .readingScreenText: "Reading…",
-            .recentBibliographyEntry: "Copy Bibliography Entry · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -2176,7 +2162,6 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
-            .switchLibrary: "Switch Library…",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
@@ -2941,7 +2926,6 @@ enum PickerWords {
             .editRedo: "Rehacer",
             .editSelectAll: "Seleccionar todo",
             .editorDeliveryUnconfirmed: "Ibis no pudo confirmar que el editor recibiera la cita.",
-            .findLibrary: "Localizar \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Localizar…",
             .format: "Formato",
             .formatDefault: "Formato por omisión",
@@ -2961,7 +2945,6 @@ enum PickerWords {
             .largerPicker: "Selector más grande",
             .lastAiRequest: "Última solicitud de IA: \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Biblioteca",
-            .libraryMissing: "No se encuentra \u{2068}{IBIS_VALUE}\u{2069}",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
             .libraryReferenceChanged: "Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.",
             .light: "Claro",
@@ -2984,7 +2967,6 @@ enum PickerWords {
             .open: "Abrir Ibis",
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
-            .openLibraryFile: "Abrir \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
             .orderKept: "Se conserva tu orden",
@@ -3033,7 +3015,6 @@ enum PickerWords {
             .readerQuoteTip: "Copia la selección con su cita.",
             .readerRecentlyCited: "Citado recientemente en",
             .readingScreenText: "Leyendo el texto de la pantalla…",
-            .recentBibliographyEntry: "Copiar entrada bibliográfica · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "Citas recientes",
             .recentlyAdded: "Añadidas recientemente",
             .recordShortcut: "Pulsa las teclas del atajo…",
@@ -3101,7 +3082,6 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis está desactivado en Windows. Actívalo en Configuración > Aplicaciones > Inicio.",
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
-            .switchLibrary: "Cambiar biblioteca…",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .tipTitle: "¿Sabías que…?",
@@ -3866,7 +3846,6 @@ enum PickerWords {
             .editRedo: "やり直す",
             .editSelectAll: "すべてを選択",
             .editorDeliveryUnconfirmed: "Ibisはエディターに引用が届いたことを確認できませんでした。",
-            .findLibrary: "\u{2068}{IBIS_VALUE}\u{2069} を探す…",
             .findSource: "場所を探す…",
             .format: "形式",
             .formatDefault: "デフォルトの形式",
@@ -3886,7 +3865,6 @@ enum PickerWords {
             .largerPicker: "ピッカーを大きくする",
             .lastAiRequest: "最後のAIリクエスト：\u{2068}{IBIS_VALUE}\u{2069}",
             .library: "ライブラリ",
-            .libraryMissing: "\u{2068}{IBIS_VALUE}\u{2069} が見つかりません",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
             .libraryReferenceChanged: "この参考文献が変更されました。ピッカーで探して、もう一度開いてください。",
             .light: "ライト",
@@ -3909,7 +3887,6 @@ enum PickerWords {
             .open: "Ibisを開く",
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
-            .openLibraryFile: "\u{2068}{IBIS_VALUE}\u{2069}を開く",
             .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
             .orderKept: "指定した順序を保持",
@@ -3958,7 +3935,6 @@ enum PickerWords {
             .readerQuoteTip: "選択したテキストを出典付きでコピー",
             .readerRecentlyCited: "最近の引用先",
             .readingScreenText: "読み取り中…",
-            .recentBibliographyEntry: "文献リストの項目をコピー · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "最近の引用",
             .recentlyAdded: "最近追加した参考文献",
             .recordShortcut: "ショートカットを入力…",
@@ -4026,7 +4002,6 @@ enum PickerWords {
             .startupDisabledByUser: "WindowsでIbisが無効になっています。［設定］＞［アプリ］＞［スタートアップ］でオンにしてください。",
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
-            .switchLibrary: "ライブラリを切り替え…",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .tipTitle: "ヒント",
@@ -4791,7 +4766,6 @@ enum PickerWords {
             .editRedo: "重做",
             .editSelectAll: "全选",
             .editorDeliveryUnconfirmed: "Ibis 无法确认编辑器是否已收到引文。",
-            .findLibrary: "查找 \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "查找…",
             .format: "格式",
             .formatDefault: "默认格式",
@@ -4811,7 +4785,6 @@ enum PickerWords {
             .largerPicker: "更大的选取器",
             .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
-            .libraryMissing: "找不到 \u{2068}{IBIS_VALUE}\u{2069}",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
             .libraryReferenceChanged: "此参考文献已更改。请在选取器中找到它并重新打开。",
             .light: "浅色",
@@ -4834,7 +4807,6 @@ enum PickerWords {
             .open: "打开 Ibis",
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
-            .openLibraryFile: "打开 \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
             .orderKept: "保持你的顺序",
@@ -4883,7 +4855,6 @@ enum PickerWords {
             .readerQuoteTip: "拷贝所选内容及其引用",
             .readerRecentlyCited: "最近引用于",
             .readingScreenText: "正在读取…",
-            .recentBibliographyEntry: "拷贝参考文献条目 · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
             .recordShortcut: "输入快捷键…",
@@ -4951,7 +4922,6 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis 已在 Windows 中关闭。请在“设置”>“应用”>“启动”中将其打开。",
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
-            .switchLibrary: "切换文献库…",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .tipTitle: "你知道吗？",

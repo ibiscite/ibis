@@ -229,7 +229,7 @@ public sealed partial class PickerWindow : Window
         }
         else if (opened is not null && state is not null)
         {
-            catalog = opened;
+            ConfirmOpening(opened);
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density);
@@ -237,7 +237,6 @@ public sealed partial class PickerWindow : Window
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
                 peekOverride = null;
-            openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
             if (!ReferenceEquals(state, opened.State))
                 AnnounceState(opened.State, noticeOpened: false);
@@ -269,6 +268,18 @@ public sealed partial class PickerWindow : Window
             await ReadSetupSettings(client);
     }
 
+    private void ConfirmOpening(PickerOpenResult opened)
+    {
+        catalog = opened;
+        openedLibrary = opened.Libraries.FirstOrDefault();
+        if (notificationArea is { } tray)
+        {
+            tray.Paste = opened.TrayPaste;
+            if (openedLibrary?.Condition != PickerLibraryCondition.Loading)
+                tray.Library = opened.TrayLibrary;
+        }
+    }
+
     // Outside the turn queue, so typing and a replacement open remain live.
     private async Task ShowLibraryChange(PickerEngine client, Task<PickerOpenResult> change, long source, ulong revision)
     {
@@ -278,8 +289,7 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested || client != engine || source != libraryRevision
                 || opened.Revision != revision || catalog?.Revision != revision || Practicing)
                 return;
-            catalog = opened;
-            openedLibrary = opened.Libraries.FirstOrDefault();
+            ConfirmOpening(opened);
             Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
             if ((shownState is null || opened.State.Revision > shownState.Revision) && opened.State.Query == inputQuery)
                 ApplyReply(opened.State, source, inputRevision);
