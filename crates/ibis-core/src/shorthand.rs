@@ -4,7 +4,7 @@
 //!
 //! Only these forms are read, so a plain search is never changed by guesswork:
 //! - a signal from a short fixed list, followed by at least one more word;
-//! - a locator as [`crate::locator::parse_trailing`] reads it.
+//! - a locator using the [`crate::locator`] grammar.
 //!
 //! The caller shows what was read so the person can undo it.
 
