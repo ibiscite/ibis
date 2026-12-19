@@ -14,6 +14,7 @@ damaged copies must fail verification.
 import argparse
 import hashlib
 import io
+import json
 import os
 import platform
 import plistlib
@@ -27,6 +28,8 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
+
+from pdfium import LIBRARIES, PIN
 
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
 # A notices folder that is the generator's output, not a stand-in.
@@ -328,9 +331,28 @@ class Check:
         if binary is not None:
             self.reports_version(binary, "bundled command line")
 
+    def pdfium(self, libraries, notices):
+        system = {"ELF": "linux", "Mach-O": "mac", "PE": "win"}[self.format]
+        renderer = libraries / Path(LIBRARIES[system]).name
+        if renderer.is_file():
+            data = renderer.read_bytes()
+            self.require(executable_format(data) == self.format and architecture(data) == self.arch,
+                         f"PDFium must be a {self.arch} {self.format} library")
+        else:
+            self.problems.append(f"missing PDFium library: {renderer.name}")
+        for name in ("LICENSE", "licenses/pdfium.txt", "combined.txt"):
+            notice = notices / "pdfium" / name
+            self.require(notice.is_file() and notice.stat().st_size, f"missing PDFium notice: {name}")
+        inventory = notices / "native-licences.json"
+        entries = json.loads(inventory.read_text(encoding="utf-8")) if inventory.is_file() else []
+        pdfium = [entry for entry in entries if entry.get("id") == "pdfium"]
+        self.require(len(pdfium) == 1 and pdfium[0].get("version") == PIN["build"] and
+                     pdfium[0].get("files") == ["pdfium/combined.txt"], "missing pinned PDFium licence inventory")
+
     def command_line(self, root):
         tree = list(files(root))
         self.notice_files(tree, None)
+        self.pdfium(root, root / "notices")
         binary = self.executable([full for rel, full in tree if rel in CLI_NAMES], "command-line")
         if binary is not None:
             self.reports_version(binary, "command line")
@@ -342,6 +364,7 @@ class Check:
             self.problems.append(f"{len(apps)} apps in the package, not one")
             return
         app, options = apps[0], self.options
+        self.pdfium(app / "Contents/Frameworks", app / "Contents/Resources/notices")
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.require(info.get("CFBundleShortVersionString") == options.version,
                      f"Info.plist says version {info.get('CFBundleShortVersionString')!r}, not {options.version}")

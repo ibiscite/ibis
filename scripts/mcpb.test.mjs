@@ -46,12 +46,15 @@ function unzipped(bytes) {
 }
 
 // Bundles are built on macOS and Linux; Windows cannot run the invented command.
-test("a bundle holds the command, its notices, the icon and the manifest", { skip: process.platform === "win32" }, () => {
+test("a bundle holds the command, PDFium, their notices, the icon and the manifest", { skip: process.platform === "win32" }, () => {
   const work = mkdtempSync(join(tmpdir(), "ibis-mcpb-test-"));
   try {
     const cli = join(work, "cli");
     mkdirSync(cli);
     for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) writeFileSync(join(cli, file), `invented ${file}\n`);
+    const pdfium = join(cli, "notices/pdfium");
+    mkdirSync(join(pdfium, "licenses"), { recursive: true });
+    writeFileSync(join(pdfium, "licenses/pdfium.txt"), "invented licence\n");
     const archive = join(work, "ibis-Linux.tar.gz");
     const command = (shown) => {
       writeFileSync(join(cli, "ibis"), `#!/bin/sh\necho 'ibis ${shown}'\n`, { mode: 0o755 });
@@ -64,12 +67,24 @@ test("a bundle holds the command, its notices, the icon and the manifest", { ski
     assert.throws(() => bundle(out, VERSION, [archive]), /not ibis/);
     assert.equal(readFileSync(out, "utf8"), "earlier bundle");
     command(`${VERSION}+abc1234`);
+    assert.throws(() => bundle(out, VERSION, [archive]), /libpdfium\.so/);
+    assert.equal(readFileSync(out, "utf8"), "earlier bundle");
+    writeFileSync(join(cli, "libpdfium.so"), "invented library");
+    writeFileSync(join(pdfium, "combined.txt"), "invented combined notices\n");
+    const index = JSON.stringify([{ id: "pdfium", files: ["pdfium/combined.txt"] }]);
+    writeFileSync(join(cli, "notices/native-licences.json"), index);
+    command(`${VERSION}+abc1234`);
     assert.equal(bundle(out, VERSION, [archive]), "Linux");
     const files = unzipped(readFileSync(out));
-    assert.deepEqual(Object.keys(files).sort(), ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);
+    assert.deepEqual(Object.keys(files).sort(), ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png",
+      "libpdfium.so", "manifest.json", "notices/native-licences.json", "notices/pdfium/combined.txt",
+      "notices/pdfium/licenses/pdfium.txt"]);
     assert.deepEqual(JSON.parse(files["manifest.json"].text), manifest("Linux", VERSION));
     assert.equal(files.ibis.mode, 0o100755);
     assert.equal(files.ibis.text, readFileSync(join(cli, "ibis"), "utf8"));
+    assert.equal(files["libpdfium.so"].text, "invented library");
+    assert.equal(files["notices/native-licences.json"].text, index);
+    assert.equal(files["notices/pdfium/licenses/pdfium.txt"].text, "invented licence\n");
     // Where a zip tool is installed, it reads the same bundle.
     try {
       execFileSync("unzip", ["-tq", out]);

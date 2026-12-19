@@ -189,8 +189,10 @@ jobs:
           ibis=target/x86_64-pc-windows-msvc/release/ibis.exe
           python native/windows/package/package.py build "$ibis" notices dist/Ibis-Windows-x64.zip
           python native/windows/package/package.py verify dist/Ibis-Windows-x64.zip "$RUNNER_TEMP/ibis-windows" "$IBIS_VERSION"
-          cp "$ibis" notices/
-          tar -czf dist/ibis-Windows.tar.gz -C notices ibis.exe LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt
+          mkdir cli
+          cp "$ibis" notices/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} cli/
+          python scripts/pdfium.py win-x64 --output cli
+          tar -czf dist/ibis-Windows.tar.gz -C cli ibis.exe LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt pdfium.dll notices
           if [ "$IBIS_RELEASE_CHANNEL" = stable ]; then
             node scripts/mcpb.mjs bundle dist/ibis-mcp-Windows.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-Windows.tar.gz
           fi
@@ -214,8 +216,10 @@ jobs:
           python3 native/linux/deb/notices.py "$PWD" gtk-notices
           mkdir dist
           bash native/linux/deb/build.sh "${args[@]}" target/release gtk-notices dist/Ibis-Linux-x64.deb
-          cp target/release/ibis notices/
-          tar -czf dist/ibis-Linux.tar.gz -C notices ibis LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt
+          mkdir cli
+          cp target/release/ibis notices/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} cli/
+          python3 scripts/pdfium.py linux-x64 --output cli
+          tar -czf dist/ibis-Linux.tar.gz -C cli ibis LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt libpdfium.so notices
           if [ "$IBIS_RELEASE_CHANNEL" = stable ]; then
             node scripts/mcpb.mjs bundle dist/ibis-mcp-Linux.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-Linux.tar.gz
           fi

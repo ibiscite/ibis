@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import plistlib
 import shutil
@@ -28,6 +29,14 @@ NOTICES = {
 }
 VERSION = "0.4.1-nightly.20261125000000"
 BUILD = VERSION + "+abc1234"
+PDFIUM_NOTICES = {
+    "pdfium/LICENSE": b"invented distribution licence",
+    "pdfium/licenses/pdfium.txt": b"invented PDFium licence",
+    "pdfium/combined.txt": b"invented combined notices",
+    "native-licences.json": json.dumps([{
+        "id": "pdfium", "version": verify.PIN["build"], "files": ["pdfium/combined.txt"],
+    }]).encode(),
+}
 OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None,
                              product="Ibis", native_updater=False, sparkle_config=None, previous_build=None)
 
@@ -62,7 +71,11 @@ def tar_bytes(files):
 
 
 def cli_tar(build=BUILD, notices=NOTICES):
-    return tar_bytes({**notices, "ibis": elf(build)})
+    return tar_bytes({**notices, **renderer("libpdfium.so", elf()), "ibis": elf(build)})
+
+
+def renderer(name, data):
+    return {name: data, **{f"notices/{file}": text for file, text in PDFIUM_NOTICES.items()}}
 
 
 class Packages(unittest.TestCase):
@@ -95,13 +108,23 @@ class Packages(unittest.TestCase):
         self.check(self.write("ibis-Linux.tar.gz", cli_tar()))
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
-            for name, data in {**NOTICES, "ibis.exe": pe()}.items():
+            for name, data in {**NOTICES, **renderer("pdfium.dll", pe()), "ibis.exe": pe()}.items():
                 archive.writestr(name, data)
         self.check(self.write("ibis-Windows.zip", buffer.getvalue()), "x86_64-pc-windows-msvc")
         nested = tar_bytes({f"cli/{n}": d for n, d in NOTICES.items()} | {"ibis": elf()})
         self.assertFails(self.write("ibis-Linux.tar.gz", nested), "0 copies of LICENSE")
         self.assertFails(self.write("ibis-Linux.tar.gz", cli_tar(build="0.4.0")), "does not embed version")
         self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({**NOTICES, "ibis": elf(machine=183)})), "built for arm64, not x86_64")
+
+    def test_cli_requires_the_pinned_renderer_and_its_notices(self):
+        files = {**NOTICES, **renderer("libpdfium.so", elf()), "ibis": elf()}
+        for name, problem in [("libpdfium.so", "missing PDFium library"),
+                              ("notices/pdfium/licenses/pdfium.txt", "missing PDFium notice"),
+                              ("notices/native-licences.json", "missing pinned PDFium licence inventory")]:
+            with self.subTest(name=name):
+                self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({k: v for k, v in files.items() if k != name})), problem)
+        files["libpdfium.so"] = elf(machine=183)
+        self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes(files)), "PDFium must be a x86_64 ELF library")
 
     def test_notices_outside_their_place_do_not_count(self):
         # The command line's belong at the archive's top, not in a folder.
@@ -212,12 +235,34 @@ class Packages(unittest.TestCase):
         cli = self.dir / "target" / target / "release/ibis"
         cli.parent.mkdir(parents=True)
         cli.write_bytes(b"invented CLI")
-        collector = Path(__file__).with_name("collect-packages.sh").resolve()
+        scripts = self.dir / "scripts"
+        scripts.mkdir()
+        for name in ("collect-packages.sh", "pdfium.py", "native-licences.py"):
+            shutil.copyfile(Path(__file__).with_name(name), scripts / name)
+        upstream = tar_bytes({
+            "VERSION": b"BUILD=1234\n", "args.gn": b"pdf_enable_v8 = false\npdf_enable_xfa = false\n",
+            "lib/libpdfium.dylib": b"invented library", "LICENSE": b"invented distribution licence",
+            "licenses/pdfium.txt": b"invented PDFium licence", "licenses/other.txt": b"other invented licence \xe9",
+        })
+        digest = hashlib.sha256(upstream).hexdigest()
+        (scripts / "pdfium.json").write_text(json.dumps({"build": "1234", "sha256": {"mac-arm64": digest}}), encoding="utf-8")
+        cache = self.dir / ".local/pdfium-archives"
+        cache.mkdir(parents=True)
+        (cache / f"1234-mac-arm64-{digest}.tgz").write_bytes(upstream)
+        codesign = self.dir / "codesign"
+        codesign.write_text('#!/bin/sh\ntest -s "$4"\n', encoding="utf-8")
+        codesign.chmod(0o755)
+        collector = scripts / "collect-packages.sh"
         subprocess.run(["bash", str(collector), str(bundle)], cwd=self.dir, check=True, capture_output=True,
-                       env={**os.environ, "TARGET": target, "IBIS_RELEASE_CHANNEL": "stable", "NOTICES": str(self.notices)})
+                       env={**os.environ, "TARGET": target, "NOTICES": str(self.notices), "PYTHON": sys.executable,
+                            "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]})
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
         verify.check_sums(dist, target, packages)
+        with tarfile.open(dist / "ibis-macOS-Apple-silicon.tar.gz") as output:
+            self.assertEqual(output.extractfile("libpdfium.dylib").read(), b"invented library")
+            self.assertIn("other invented licence é", output.extractfile("notices/pdfium/combined.txt").read().decode())
+            self.assertEqual(output.extractfile("notices/pdfium/licenses/other.txt").read(), b"other invented licence \xe9")
 
     def test_executable_headers_name_their_processor(self):
         self.assertEqual(verify.architecture(elf()), "x86_64")
@@ -234,10 +279,16 @@ class Packages(unittest.TestCase):
         (app / "Resources/ibis-menu-bar.png").touch()
         for name, data in NOTICES.items():
             (app / "Resources/notices" / name).write_bytes(data)
+        for name, data in PDFIUM_NOTICES.items():
+            notice = app / "Resources/notices" / name
+            notice.parent.mkdir(parents=True, exist_ok=True)
+            notice.write_bytes(data)
+        (app / "Frameworks").mkdir()
         program = self.dir / "main.c"
         program.write_text(f'#include <stdio.h>\nconst char *version = "\\nIbis-Build: {BUILD}\\n";\n'
                            f'int main(void) {{ puts("ibis {BUILD}"); return version[0] == 0; }}\n')
         subprocess.run(["cc", "-arch", "arm64", "-o", str(app / "MacOS/IbisNative"), str(program)], check=True)
+        subprocess.run(["cc", "-arch", "arm64", "-dynamiclib", "-o", str(app / "Frameworks/libpdfium.dylib"), str(program)], check=True)
         shutil.copy(app / "MacOS/IbisNative", app / "MacOS/ibis")
         info = {"CFBundleShortVersionString": VERSION, "CFBundleIdentifier": "com.example.invented",
                 "CFBundleExecutable": "IbisNative", "CFBundlePackageType": "APPL"}

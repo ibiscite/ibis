@@ -3,14 +3,14 @@
 // Registry entry for numbered releases.
 //   node scripts/mcpb.mjs bundle OUT.mcpb VERSION ARCHIVE...  # from release CLI archives
 //   node scripts/mcpb.mjs server VERSION DIR                   # server.json for DIR's bundles
-// A bundle holds the release's `ibis` command with its licence and notices,
+// A bundle holds the release's `ibis` command with PDFium and their notices,
 // the brand icon and plugins/ibis/mcpb/manifest.json with the release version.
 // macOS can bundle one architecture or combine two into a universal binary.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 
@@ -21,9 +21,9 @@ export const NAME = "io.github.ibiscite/ibis";
 export const SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
 /** Each bundle's system, its MCPB platform and the CLI archives it is made from. */
 export const SYSTEMS = {
-  macOS: { platform: "darwin", archive: /^ibis-macOS-.+\.tar\.gz$/ },
-  Linux: { platform: "linux", archive: /^ibis-Linux\.tar\.gz$/ },
-  Windows: { platform: "win32", archive: /^ibis-Windows\.tar\.gz$/ },
+  macOS: { platform: "darwin", renderer: "libpdfium.dylib", archive: /^ibis-macOS-.+\.tar\.gz$/ },
+  Linux: { platform: "linux", renderer: "libpdfium.so", archive: /^ibis-Linux\.tar\.gz$/ },
+  Windows: { platform: "win32", renderer: "pdfium.dll", archive: /^ibis-Windows\.tar\.gz$/ },
 };
 
 export const bundleName = (system) => `ibis-mcp-${system}.mcpb`;
@@ -88,17 +88,36 @@ export function bundle(out, version, archives) {
       copyFileSync(join(binaries[0], file), join(content, file));
     }
     const binary = system === "Windows" ? "ibis.exe" : "ibis";
-    const commands = binaries.map((dir) => join(dir, binary));
-    checkRelease(commands, version);
-    const ibis = join(content, binary);
-    if (system === "macOS" && commands.length > 1) {
-      execFileSync("lipo", ["-create", "-output", ibis, ...commands]);
-      // Clients choose by system, so the one binary must run on every Mac.
-      const archs = execFileSync("lipo", ["-archs", ibis], { encoding: "utf8" }).trim().split(/\s+/).sort();
-      if (archs.join(" ") !== "arm64 x86_64") throw new Error(`the macOS bundle needs arm64 and x86_64, not: ${archs.join(" ")}`);
-    } else if (commands.length === 1) copyFileSync(commands[0], ibis);
-    else throw new Error(`${system} takes one archive`);
-    chmodSync(ibis, 0o755);
+    checkRelease(binaries.map((dir) => join(dir, binary)), version);
+    if (system !== "macOS" && binaries.length !== 1) throw new Error(`${system} takes one archive`);
+    for (const name of [binary, SYSTEMS[system].renderer]) {
+      const sources = binaries.map((dir) => join(dir, name));
+      const dest = join(content, name);
+      if (sources.length === 1) copyFileSync(sources[0], dest);
+      else {
+        execFileSync("lipo", ["-create", "-output", dest, ...sources]);
+        const archs = execFileSync("lipo", ["-archs", dest], { encoding: "utf8" }).trim().split(/\s+/).sort();
+        if (archs.join(" ") !== "arm64 x86_64") throw new Error(`${name} needs arm64 and x86_64, not: ${archs.join(" ")}`);
+      }
+      chmodSync(dest, 0o755);
+    }
+    const notices = join(content, "notices");
+    cpSync(join(binaries[0], "notices"), notices, { recursive: true });
+    const index = join(notices, "native-licences.json");
+    const inventory = JSON.parse(readFileSync(index, "utf8"));
+    const renderer = inventory.find(({ id }) => id === "pdfium");
+    if (!renderer?.files.includes("pdfium/combined.txt") || !statSync(join(notices, "pdfium/combined.txt")).size) {
+      throw new Error("missing PDFium notices");
+    }
+    if (binaries.length > 1) {
+      // Keep both slices' original notices, since upstream can vary them by target.
+      const from = join(binaries[1], "notices/pdfium");
+      const secondary = basename(archives[1], ".tar.gz");
+      if (!statSync(join(from, "combined.txt")).size) throw new Error("missing PDFium notices");
+      cpSync(from, join(notices, "pdfium", secondary), { recursive: true });
+      renderer.files.push(`pdfium/${secondary}/combined.txt`);
+      writeFileSync(index, `${JSON.stringify(inventory)}\n`);
+    }
     copyFileSync(join(root, "brand/exports/png/ibis-app-icon-256.png"), join(content, "icon.png"));
     writeFileSync(join(content, "manifest.json"), `${JSON.stringify(manifest(system, version), null, 2)}\n`);
     // Replace OUT only once the new bundle is whole.
@@ -112,15 +131,17 @@ export function bundle(out, version, archives) {
 }
 
 /**
- * The flat folder DIR as ZIP bytes, deflated, with each file's Unix mode and a
+ * The files in DIR as ZIP bytes, deflated, with each file's Unix mode and a
  * fixed date so the same files give the same bundle. No zip command needed.
  */
 export function zip(dir) {
   const local = [];
   const central = [];
   let offset = 0;
-  for (const name of readdirSync(dir).sort()) {
+  for (const name of readdirSync(dir, { recursive: true }).sort()) {
     const path = join(dir, name);
+    const info = statSync(path);
+    if (!info.isFile()) continue;
     const data = readFileSync(path);
     const packed = deflateRawSync(data, { level: 9 });
     const fields = (signature, size) => {
@@ -128,7 +149,7 @@ export function zip(dir) {
       header.writeUInt32LE(signature, 0);
       return header;
     };
-    const file = Buffer.from(name, "utf8");
+    const file = Buffer.from(name.split(sep).join("/"), "utf8");
     // Version 2.0, deflate, 1980-01-01 00:00, then CRC-32 and both sizes.
     const shared = Buffer.alloc(22);
     shared.writeUInt16LE(20, 0);
@@ -145,7 +166,7 @@ export function zip(dir) {
     entry.writeUInt16LE((3 << 8) | 20, 4); // made on Unix, so the mode below counts
     shared.copy(entry, 6);
     entry.writeUInt16LE(file.length, 28);
-    entry.writeUInt32LE(((0o100000 | (statSync(path).mode & 0o777)) << 16) >>> 0, 38);
+    entry.writeUInt32LE(((0o100000 | (info.mode & 0o777)) << 16) >>> 0, 38);
     entry.writeUInt32LE(offset, 42);
     central.push(entry, file);
     offset += head.length + file.length + packed.length;

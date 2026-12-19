@@ -4,8 +4,8 @@ set -euo pipefail
 [[ $# == 1 ]] || { echo 'Usage: collect-packages.sh BUNDLE' >&2; exit 2; }
 bundle=$1
 case "$TARGET" in
-  aarch64-apple-darwin) platform=macOS-Apple-silicon ;;
-  x86_64-apple-darwin) platform=macOS-Intel ;;
+  aarch64-apple-darwin) platform=macOS-Apple-silicon; renderer=mac-arm64 ;;
+  x86_64-apple-darwin) platform=macOS-Intel; renderer=mac-x64 ;;
   *) echo "no download name for $TARGET" >&2; exit 1 ;;
 esac
 notices=${NOTICES:-target/notices}
@@ -17,6 +17,8 @@ COPYFILE_DISABLE=1 tar -czf "dist/Ibis-$platform.app.tar.gz" -C "$bundle/macos" 
 files=(LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt)
 for file in "${files[@]}"; do cp "$notices/$file" cli/; done
 cp "target/$TARGET/release/ibis" cli/
-COPYFILE_DISABLE=1 tar -czf "dist/ibis-$platform.tar.gz" -C cli ibis "${files[@]}"
+"${PYTHON:-python3}" "$(dirname "$0")/pdfium.py" "$renderer" --output cli
+codesign --force --sign - cli/libpdfium.dylib
+COPYFILE_DISABLE=1 tar -czf "dist/ibis-$platform.tar.gz" -C cli ibis "${files[@]}" libpdfium.dylib notices
 (cd dist && shasum -a 256 -- "Ibis-$platform.dmg" "Ibis-$platform.app.tar.gz" "ibis-$platform.tar.gz") > "dist/SHA256SUMS-$TARGET.txt"
 cat "dist/SHA256SUMS-$TARGET.txt"
