@@ -689,7 +689,7 @@ public sealed partial class PickerWindow
 
         var intent = new PickerIntentEnter(RunAction: true, Seen: seen);
         var state = await engine.ActAsync(intent, closing.Token);
-        ApplyReply(state, source, input, intent);
+        ApplyReply(state, source, input);
         if (!IsCurrent(source, input) || !AppWindow.IsVisible)
             return;
 

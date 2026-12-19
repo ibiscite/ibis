@@ -239,6 +239,8 @@ public sealed partial class PickerWindow : Window
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
+            if (!ReferenceEquals(state, opened.State))
+                AnnounceState(opened.State, noticeOpened: false);
             ApplyReply(state, source, input, restoreQuery: summoned);
             if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
                 _ = ShowLibraryChange(client, change, source, opened.Revision);
@@ -492,8 +494,8 @@ public sealed partial class PickerWindow : Window
                 ? "AccentButtonStyle" : "DefaultButtonStyle"];
         ShowEmptyAction(EmptyPrimary, empty.Primary ?? empty.Secondary);
         ShowEmptyAction(EmptySecondary, empty.Primary is null ? null : empty.Secondary);
-        // A search's empty state is read out where it appears; a library screen's title goes to the status.
-        if (!LibraryScreen && shown != empty.Title && AppWindow.IsVisible)
+        // The engine already announces the result count for a typed search.
+        if (!LibraryScreen && shownState?.CountLabel is null && shown != empty.Title && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(EmptyTitle)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
@@ -551,7 +553,7 @@ public sealed partial class PickerWindow : Window
             var state = await engine.ActAsync(intent, closing.Token);
             if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver)
                 searchRefusal = null;
-            ApplyReply(state, source, input, intent);
+            ApplyReply(state, source, input);
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
                 PickerEngine.Timing("input-to-rows", searchStarted,
@@ -879,13 +881,14 @@ public sealed partial class PickerWindow : Window
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
         source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
-    private void ApplyReply(PickerState state, long source, long input, PickerIntent? intent = null, bool restoreQuery = false)
+    private void ApplyReply(PickerState state, long source, long input, bool restoreQuery = false)
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
 
         if (!Practicing && shownState is { } shown && state.Revision < shown.Revision)
             return;
+        bool noticeOpened = false;
         if (IsCurrent(source, input))
         {
             shownState = state;
@@ -906,7 +909,9 @@ public sealed partial class PickerWindow : Window
                 AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
                 ShowHighlightCard(state);
+                bool wasOpen = NoticeBar.IsOpen;
                 SetNotice(state.Screen.Notice);
+                noticeOpened = !wasOpen && NoticeBar.IsOpen;
                 if (state.Screen.Empty is { } empty && LibraryScreen)
                     SetStatus(empty.Title);
                 else
@@ -931,7 +936,7 @@ public sealed partial class PickerWindow : Window
                 _ = ReviewAddition(review, source, input);
 
         }
-        AnnounceState(state, intent);
+        AnnounceState(state, noticeOpened);
     }
 
     private void SetStatus(string message)
@@ -1083,8 +1088,7 @@ public sealed partial class PickerWindow : Window
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
         // A library screen's body owns its message; the bar would only repeat it.
         var visibleMessage = LibraryScreen ? null : message;
-        bool newNotice = visibleMessage is not null && notice is { } displayed && announcedNotices.Add(displayed.Id);
-        SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: newNotice);
+        SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: false);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
@@ -1095,7 +1099,6 @@ public sealed partial class PickerWindow : Window
     }
 
     private DispatcherQueueTimer? noticeTimer;
-    private readonly HashSet<ulong> announcedNotices = [];
     private ulong? pausedNotice;
     private bool pointerOnNotice;
 
@@ -1160,7 +1163,7 @@ public sealed partial class PickerWindow : Window
             long input = inputRevision;
             var state = await client.ActAsync(intent, closing.Token);
             if (!opening)
-                ApplyReply(state, source, input, intent);
+                ApplyReply(state, source, input);
         });
     }
 
@@ -1201,14 +1204,12 @@ public sealed partial class PickerWindow : Window
 
     private void ResetPickerState()
     {
-        announcedNotices.Clear();
         shownState = null;
         SetMode(PickerMode.Results);
         ClosePeek();
         catalog = null;
         searchRefusal = null;
         CancelResultAnnouncement();
-        previousAnnouncementState = null;
         ClearResults();
         ShowCitation(null);
         ReadsAs.Text = "";

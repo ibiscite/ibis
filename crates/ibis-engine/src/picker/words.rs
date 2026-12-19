@@ -543,7 +543,6 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
-        ("removedToken", "undo-removed", "reference", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),

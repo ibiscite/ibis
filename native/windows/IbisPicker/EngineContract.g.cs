@@ -2855,6 +2855,12 @@ public sealed partial record PickerAdditionReview(
     [property: JsonPropertyName("target"), JsonRequired] string Target,
     [property: JsonPropertyName("attachment")] string? Attachment = null);
 
+public sealed partial record PickerAnnouncement(
+    [property: JsonPropertyName("citation"), JsonRequired] string[] Citation,
+    [property: JsonPropertyName("hint")] string? Hint = null,
+    [property: JsonPropertyName("notice")] string? Notice = null,
+    [property: JsonPropertyName("results")] PickerResultAnnouncement? Results = null);
+
 public sealed partial record PickerAssistantOutput(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("kind"), JsonRequired] PickerOutputKind Kind);
@@ -3227,6 +3233,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
 [JsonDerivedType(typeof(PickerIntentEnter), "enter")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
+[JsonDerivedType(typeof(PickerIntentTogglePending), "toggle-pending")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
 [JsonDerivedType(typeof(PickerIntentCiteSuggestion), "cite-suggestion")]
@@ -3287,6 +3294,7 @@ public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("page")] PickerEnterPage? Page = null,
     [property: JsonPropertyName("seen")] ItemRef? Seen = null) : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
+public sealed partial record PickerIntentTogglePending : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
     [property: JsonPropertyName("action"), JsonRequired] PickerRowAction Action,
@@ -3775,6 +3783,12 @@ public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
     [property: JsonPropertyName("detail")] string? Detail = null);
 
+public sealed partial record PickerResultAnnouncement(
+    [property: JsonPropertyName("delay_ms"), JsonRequired] ulong DelayMs,
+    [property: JsonPropertyName("keep_count"), JsonRequired] bool KeepCount,
+    [property: JsonPropertyName("count")] string? Count = null,
+    [property: JsonPropertyName("selection")] string? Selection = null);
+
 public sealed partial record PickerRow(
     [property: JsonPropertyName("author_count"), JsonRequired] ulong AuthorCount,
     [property: JsonPropertyName("authors"), JsonRequired] string[] Authors,
@@ -4098,6 +4112,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("suggestion_pending"), JsonRequired] bool SuggestionPending,
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
+    [property: JsonPropertyName("announcement")] PickerAnnouncement? Announcement = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("effect")] PickerEffect? Effect = null,
     [property: JsonPropertyName("format")] string? Format = null,

@@ -4,58 +4,52 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private PickerState? previousAnnouncementState;
     private ResultAnnouncement? pendingAnnouncement;
 
-    private sealed record ResultAnnouncement(string Query, string? Count, string? Selection, int Delay);
+    private sealed record ResultAnnouncement(string Query, string? Count, string? Selection, TimeSpan Delay);
 
     private void CancelResultAnnouncement() => pendingAnnouncement = null;
 
-    private void AnnounceState(PickerState next, PickerIntent? intent)
+    private void AnnounceState(PickerState state, bool noticeOpened)
     {
-        var previous = previousAnnouncementState;
-        previousAnnouncementState = next;
-        if (!active || !AppWindow.IsVisible)
+        if (!active || !AppWindow.IsVisible || state.Announcement is not { } change)
             return;
 
-        var notice = next.Screen.Notice?.Text != previous?.Screen.Notice?.Text ? next.Screen.Notice : null;
-        var citation = CitationChanges(previous, next, intent, notice);
-        bool adding = intent is PickerIntentAdd && citation.Count > 0;
-        bool countChanged = previous?.Query != next.Query || previous?.CountLabel != next.CountLabel;
-        bool selectionChanged = previous?.Highlight != next.Highlight;
-        string? count = null;
-        string? selection = null;
-        if (!adding && next.Query == inputQuery)
+        var pending = pendingAnnouncement;
+        if (change.Results is { } results)
         {
-            count = countChanged ? next.CountLabel : pendingAnnouncement?.Count;
-            if (selectionChanged || pendingAnnouncement?.Selection is not null)
-                selection = SelectionAnnouncement(next);
+            var count = results.Count;
+            var delay = TimeSpan.FromMilliseconds(results.DelayMs);
+            if (results.KeepCount && pending?.Count is { } previous && pending.Query == state.Query)
+            {
+                count = previous;
+                delay = pending.Delay;
+            }
+            pending = state.Query == inputQuery && (count is not null || results.Selection is not null)
+                ? new ResultAnnouncement(state.Query, count, results.Selection, delay)
+                : null;
         }
 
-        if (citation.Count != 0 || notice is not null)
+        if (change.Citation.Length != 0 || change.Notice is not null || change.Hint is not null)
         {
             CancelResultAnnouncement();
-            // The InfoBar announces a notice when it displays it. A queued action can remove a
-            // reference before a newer input is drawn, so speak that removal here if needed.
-            if (notice?.Kind == PickerNoticeKind.Removal && !ReferenceEquals(shownState, next))
-                citation.Add(notice.Text);
-            citation.AddRange(new[] { count, selection }.OfType<string>());
-            Speak(citation, "PickerChange");
+            // WinUI already announced the notice if this reply opened the InfoBar.
+            var parts = change.Citation.ToList();
+            if (!noticeOpened && change.Notice is { } notice)
+                parts.Add(notice);
+            if (change.Hint is { } hint)
+                parts.Add(hint);
+            if (pending is not null && state.Query == inputQuery && pending.Query == inputQuery)
+                parts.AddRange(new[] { pending.Count, pending.Selection }.OfType<string>());
+            Speak(parts, "PickerChange");
             return;
         }
 
-        if (count is null && selection is null)
+        if (pending != pendingAnnouncement)
         {
-            CancelResultAnnouncement();
-            return;
-        }
-
-        int delay = countChanged || count is not null ? 500 : selectionChanged ? 120 : pendingAnnouncement?.Delay ?? 120;
-        var announcement = new ResultAnnouncement(next.Query, count, selection, delay);
-        if (pendingAnnouncement != announcement)
-        {
-            pendingAnnouncement = announcement;
-            _ = AnnounceResults(announcement);
+            pendingAnnouncement = pending;
+            if (pending is not null)
+                _ = AnnounceResults(pending);
         }
     }
 
@@ -77,34 +71,5 @@ public sealed partial class PickerWindow
         if (text.Length > 0)
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(
                 AutomationNotificationKind.Other, AutomationNotificationProcessing.CurrentThenMostRecent, text, activity);
-    }
-
-    private static string? SelectionAnnouncement(PickerState state)
-    {
-        var row = state.Screen.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == state.Highlight);
-        if (row is null)
-            return null;
-        string? author = row.Authors.FirstOrDefault() ?? row.FirstAuthor;
-        return string.IsNullOrEmpty(author) ? row.Title : $"{row.Title}, {author}";
-    }
-
-    private static List<string> CitationChanges(PickerState? previous, PickerState next, PickerIntent? intent, PickerNotice? notice)
-    {
-        if (previous is null || intent is null)
-            return [];
-        var before = previous.Citation.Where(entry => entry.Added || intent is PickerIntentStartOver).ToArray();
-        var after = next.Citation.Where(entry => entry.Added).ToArray();
-        var beforeIds = before.Select(entry => entry.Row.Id).ToHashSet();
-        var afterIds = after.Select(entry => entry.Row.Id).ToHashSet();
-        var messages = after.Where(entry => !beforeIds.Contains(entry.Row.Id))
-            .Select(entry => $"{entry.Row.Title}, {SettingsDeclaration.Text("cited")}").ToList();
-        if (notice?.Kind != PickerNoticeKind.Removal)
-            messages.AddRange(before.Where(entry => !afterIds.Contains(entry.Row.Id))
-                .Select(entry => SettingsDeclaration.Text("removedToken", entry.Row.Title)));
-
-        if (messages.Count == 0 && intent is PickerIntentUndo && previous.CanUndo && !next.CanUndo &&
-            next.Screen.Preview?.Text is { Length: > 0 } restored && restored != previous.Screen.Preview?.Text)
-            messages.Add(restored);
-        return messages;
     }
 }

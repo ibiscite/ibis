@@ -55,7 +55,7 @@ public sealed partial class PickerWindow
             _ => null,
         };
         return request is not null && practiceEngine is { } practice
-            ? RunPractice(practice, request, source, input, intent)
+            ? RunPractice(practice, request, source, input)
             : Task.CompletedTask;
     }
 
@@ -77,8 +77,7 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>One practice turn; with no request, the practice opens.</summary>
-    private async Task RunPractice(PickerEngine practice, PickerPracticeRequest? request, long source, long input,
-        PickerIntent? intent = null)
+    private async Task RunPractice(PickerEngine practice, PickerPracticeRequest? request, long source, long input)
     {
         PickerPracticeResult result;
         try
@@ -106,7 +105,7 @@ public sealed partial class PickerWindow
             return;
 
         practiceResult = result;
-        ApplyReply(result.State, source, input, intent);
+        ApplyReply(result.State, source, input);
         if (result.Completed is { } citation && welcomeWindow?.PracticeLanded(citation) == true)
             StepBackToWelcome(practice);
         if (IsCurrent(source, input))
