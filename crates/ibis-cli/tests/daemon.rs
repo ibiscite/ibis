@@ -1300,6 +1300,33 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
 }
 
 #[test]
+fn an_empty_service_selection_survives_cli_writes_and_restart() {
+    let home = Home::new();
+    let cli = |args: &[&str]| {
+        let output = home.command().arg("settings").args(args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(cli(&["get", "online_services"]), "null");
+    assert_eq!(cli(&["set", "online_services", "[]"]), "[]");
+    for on in ["true", "false", "true"] {
+        assert_eq!(cli(&["set", "online_actions", on]), on);
+        assert_eq!(cli(&["get", "online_services"]), "[]");
+    }
+    let export = cli(&["export"]);
+    assert!(!export.contains("online_services") && !export.contains("online_actions"));
+
+    let mut picker = PrivateEngine::start(&home);
+    let saved = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(saved["online_services"], json!([]));
+    let applied = picker.call("settings/change", json!({"operation":"use-recommended","on":true}));
+    let lookups = json!(ibis_core::contract::settings::OnlineService::LOOKUP);
+    assert_eq!(applied["online_services"], lookups);
+    picker.close();
+    assert_eq!(cli(&["get", "online_services"]), lookups.to_string());
+}
+
+#[test]
 fn a_picker_opening_a_fresh_profile_enables_history_cleanup_on_external_edits() {
     let home = Home::new();
     let profile = home.config().join(PICKER_PROFILE);
