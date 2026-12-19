@@ -10,8 +10,8 @@ import { libreOffice } from "./writer.mjs";
 
 const office = libreOffice();
 const runner = fileURLToPath(new URL("writer.mjs", import.meta.url));
-const ibis = process.env.IBIS || fileURLToPath(new URL(process.platform === "win32"
-  ? "../../target/debug/ibis.exe" : "../../target/debug/ibis", import.meta.url));
+const ibis = process.env.IBIS;
+assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::libreoffice");
 const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;

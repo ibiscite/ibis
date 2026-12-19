@@ -74,18 +74,16 @@ def plan(paths, system):
         if files:
             steps.append(("format", ["rustfmt", "--edition", "2024", "--check", *files]))
         steps.append(("lint", ["cargo", "clippy", "--locked", "--all-targets", *packages, "--", "-D", "warnings"]))
-        steps.append(("Rust tests", ["cargo", "nextest", "run", "--locked", "--no-fail-fast", *packages]))
+        steps.append(("Rust tests", ["bash", "scripts/check.sh", "tests", *packages]))
+    plugins = [name for name in ("word", "obsidian", "libreoffice") if under(f"plugins/{name}/")]
+    if plugins and "ibis" not in rust:
+        filters = [f"plugins::{name}" for name in plugins]
+        steps.append(("plugin tests", ["cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact", *filters]))
     generator_inputs = ("crates/ibis-engine/src/method.rs", "crates/ibis-engine/src/picker/layout.rs")
     if any(path in paths for path in generator_inputs) or under(
         "locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/", "scripts/gen"
     ):
         steps.append(("generated files", ["node", "scripts/gen.mjs", "--check"]))
-    ibis = ROOT / "target/debug" / ("ibis.exe" if system == "windows" else "ibis")
-    for folder, test in (("plugins/word/", "office.test.mjs"), ("plugins/obsidian/", "main.test.mjs"),
-                         ("plugins/libreoffice/", "writer.test.mjs")):
-        if under(folder) and "ibis" not in rust:
-            steps.append((f"{folder} tests", ["cargo", "build", "--locked", "-p", "ibis"]))
-            steps.append((f"{folder} tests", ["node", "--test", folder + test], {"IBIS": str(ibis)}))
     if under("plugins/word/"):
         devices.append("Word pane: open it in real Word on Windows and Mac (docs/release-test.md section 3)")
     if under("scripts/"):
@@ -94,11 +92,12 @@ def plan(paths, system):
         steps.append(("website", ["node", "website/build.mjs"]))
     apps = {"macos": "native/macos/", "windows": "native/windows/", "linux": "native/linux/"}
     touched_engine = bool(rust)
+    touched_dev = "scripts/dev.sh" in paths
     for app, folder in apps.items():
-        if not (under(folder) or touched_engine):
-            continue
-        if app == system:
+        if app == system and (under(folder) or touched_engine or touched_dev):
             steps.append((f"{app} app", ["bash", "scripts/dev.sh", "smoke"]))
+        elif touched_dev:
+            devices.append(f"{app} app: run scripts/dev.sh smoke with the default and shared Cargo targets")
         elif under(folder):
             devices.append(f"{app} app: CI builds it; check the changed screens on a real {app} machine")
     if touched_engine:
@@ -127,17 +126,11 @@ def main(argv):
         return 0
     steps, devices = plan(paths, system)
     failed = []
-    seen = set()
-    for step in steps:
-        name, command, env = (*step, {}) if len(step) == 2 else step
-        key = tuple(command)
-        if key in seen:
-            continue
-        seen.add(key)
-        print(f"==> {name}: {' '.join(command)}", flush=True)
+    for name, command in steps:
+        print(f"==> {name}: {shlex.join(command)}", flush=True)
         if dry:
             continue
-        if subprocess.run(command, cwd=ROOT, env={**os.environ, **env}).returncode != 0:
+        if subprocess.run(command, cwd=ROOT).returncode != 0:
             failed.append(name)
     print()
     if not steps:

@@ -1,11 +1,10 @@
-// Runs the plugin against the real `ibis` command, with a stand-in for the
-// Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
-// crates/ibis-cli/tests/obsidian.rs runs it with the built command.
+// The Obsidian API stand-in. crates/ibis-cli/tests/plugins.rs supplies the
+// built command.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -80,6 +79,7 @@ globalThis.createFragment ??= (fill) => {
 };
 const load = Module._load;
 let onServer;
+let resolveCommand = (file) => file;
 // Obsidian on a phone or tablet has none of Node's own modules.
 let phone = false;
 Module._load = function (request, ...rest) {
@@ -89,8 +89,11 @@ Module._load = function (request, ...rest) {
   if (request !== "child_process") return loaded;
   return {
     ...loaded,
-    spawn(...args) {
-      const server = loaded.spawn(...args);
+    execFile(file, ...args) {
+      return loaded.execFile(resolveCommand(file), ...args);
+    },
+    spawn(file, ...args) {
+      const server = loaded.spawn(resolveCommand(file), ...args);
       onServer?.(server);
       return server;
     },
@@ -352,28 +355,26 @@ test("searches are answered by one running ibis, stopped on unload", { skip: !pr
 
 test("searches fired together while the command is still being found start one ibis", { timeout: 15_000, skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
-  const path = process.env.PATH;
   const servers = new Map();
   onServer = (server) => servers.set(server, new Promise((resolve) => server.once("close", resolve)));
+  // Simulate finding the test build on PATH, regardless of installed copies.
+  resolveCommand = (file) => file === "ibis" ? process.env.IBIS : join(temp, "missing-ibis");
   t.after(async () => {
     onServer = undefined;
-    if (path === undefined) delete process.env.PATH;
-    else process.env.PATH = path;
+    resolveCommand = (file) => file;
     for (const [server, closed] of servers) {
       if (server.exitCode === null && server.signalCode === null) server.kill();
       await closed;
     }
     await rm(temp, { recursive: true, force: true });
   });
-  if (process.platform === "win32") await copyFile(process.env.IBIS, join(temp, "ibis.exe"));
-  else await symlink(process.env.IBIS, join(temp, "ibis"));
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
-  process.env.PATH = path ? `${temp}${delimiter}${path}` : temp;
   const { opened, plugin } = await modal({ command: "", file });
   const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
+  assert.equal(plugin.found, "ibis");
   assert.equal(servers.size, 1);
   const closed = servers.get(plugin.engine.child);
   assert.ok(closed);
