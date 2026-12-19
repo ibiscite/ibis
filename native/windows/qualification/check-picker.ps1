@@ -540,6 +540,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
+        $details = Find-Id 'DetailsAdd'
+        $evidence.details = [bool]($details -and -not $details.Current.IsOffscreen)
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
             # With several references the card shows a count badge, silent to screen readers (raw
