@@ -417,6 +417,8 @@ pub struct HomeReport {
 /// The manuscript's own `.bib` and what to add to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeAdditions {
+    /// Offer Review Changes for these entries together, alongside individual fixes.
+    pub batch: bool,
     pub file: String,
     pub entries: Vec<HomeAddition>,
 }

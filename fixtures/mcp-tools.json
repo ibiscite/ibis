@@ -5767,6 +5767,9 @@
                 "change": {
                   "$ref": "#/$defs/EntryChangeKind"
                 },
+                "display_key": {
+                  "type": "string"
+                },
                 "fields": {
                   "items": {
                     "$ref": "#/$defs/FieldChange"
@@ -5791,6 +5794,7 @@
               },
               "required": [
                 "change",
+                "display_key",
                 "key",
                 "fields"
               ],
@@ -5826,12 +5830,16 @@
                     "null"
                   ]
                 },
+                "comparison": {
+                  "type": "string"
+                },
                 "field": {
                   "type": "string"
                 }
               },
               "required": [
-                "field"
+                "field",
+                "comparison"
               ],
               "type": "object"
             },
@@ -6096,6 +6104,9 @@
                 "change": {
                   "$ref": "#/$defs/EntryChangeKind"
                 },
+                "display_key": {
+                  "type": "string"
+                },
                 "fields": {
                   "items": {
                     "$ref": "#/$defs/FieldChange"
@@ -6120,6 +6131,7 @@
               },
               "required": [
                 "change",
+                "display_key",
                 "key",
                 "fields"
               ],
@@ -6155,12 +6167,16 @@
                     "null"
                   ]
                 },
+                "comparison": {
+                  "type": "string"
+                },
                 "field": {
                   "type": "string"
                 }
               },
               "required": [
-                "field"
+                "field",
+                "comparison"
               ],
               "type": "object"
             },

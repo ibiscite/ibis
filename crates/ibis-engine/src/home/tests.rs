@@ -398,6 +398,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(key, "vale2026lantern");
     assert!(item.key.ends_with("lantern2026"));
     let additions = report.additions.unwrap();
+    assert!(!additions.batch);
     assert_eq!(additions.file, refs);
     let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();
     // The typo and the key the file already has are not offered.
@@ -430,6 +431,10 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     let BibResult::Preview(preview) = add(None) else {
         panic!("Expected an Add preview");
     };
+    assert_eq!(
+        preview.changes.presentation,
+        ibis_core::contract::change::ChangePresentation::Inline
+    );
     assert_eq!(preview.changes.entries[0].key, *key);
     assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
@@ -445,6 +450,30 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert!(after.contains("An Invented Lantern"), "{after}");
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
+}
+
+#[test]
+fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
+    let mut fixture = Fixture::new();
+    let refs = fixture.path("refs.bib");
+    fs::write(&refs, "").unwrap();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    let path = fixture.path("draft.tex");
+    fs::write(
+        &path,
+        "\\cite{vale2026lantern,fen2024bridges}, \\cite{vale2026lantern}.\n\\bibliography{refs}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let additions = report.additions.unwrap();
+    assert!(additions.batch);
+    assert_eq!(additions.file, refs);
+    assert_eq!(additions.entries.len(), 2);
+    assert_ne!(additions.entries[0].key, additions.entries[1].key);
 }
 
 #[test]

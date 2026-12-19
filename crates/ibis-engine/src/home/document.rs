@@ -4,6 +4,7 @@ use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
     FormatResult, online, outputs, settings,
 };
+use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{CitationResult, ErrorCode, ItemOutcome, LibraryObject, OutputSpec, Place};
 use ibis_core::identifier::public_doi;
@@ -137,6 +138,7 @@ impl Work {
         report.note = caveat;
         report.additions = additions.map(|(file, entries)| {
             Box::new(HomeAdditions {
+                batch: ChangePresentation::for_file(entries.len(), false) == ChangePresentation::Batch,
                 file: file.display().to_string(),
                 entries,
             })

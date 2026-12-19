@@ -139,24 +139,20 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
     let shown = |value: Option<&Value>| value.filter(|value| !value.is_null()).map(shown_value);
     let changed: Vec<FieldChange> = fields
         .iter()
-        .map(|(name, value)| FieldChange {
-            field: name.clone(),
-            before: shown(now.get(name)),
-            after: shown(Some(value)),
-        })
+        .map(|(name, value)| FieldChange::new(name.clone(), shown(now.get(name)), shown(Some(value))))
         .filter(|change| change.before != change.after)
         .collect();
     (!changed.is_empty()).then(|| SuggestedChange {
         item: record.id.clone(),
         label: text(&now, "title").unwrap_or_default().to_owned(),
         fields,
-        entry: EntryChange {
-            change: EntryChangeKind::Changed,
-            key: key(record),
-            new_key: None,
-            title: text(&now, "title").map(str::to_owned),
-            fields: changed,
-        },
+        entry: EntryChange::new(
+            EntryChangeKind::Changed,
+            key(record),
+            None,
+            text(&now, "title").map(str::to_owned),
+            changed,
+        ),
         reason,
     })
 }

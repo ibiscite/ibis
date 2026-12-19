@@ -9093,6 +9093,31 @@
             ],
             "type": "object"
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -9118,12 +9143,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -9175,6 +9205,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -9203,6 +9237,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -9241,12 +9276,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -10276,6 +10316,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -10304,6 +10348,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -10342,12 +10387,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -10596,6 +10646,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -10624,6 +10678,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -10662,12 +10717,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -14973,6 +15033,31 @@
             ],
             "type": "object"
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -14998,12 +15083,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -15035,6 +15125,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -15063,6 +15157,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -15101,12 +15196,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -32773,6 +32873,31 @@
               }
             ]
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -32798,12 +32923,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -34563,6 +34693,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -34591,6 +34725,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -34993,12 +35128,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },

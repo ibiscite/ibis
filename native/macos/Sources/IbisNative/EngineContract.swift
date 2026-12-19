@@ -813,12 +813,20 @@ struct BuildIdentity: Codable, Hashable, Sendable {
     let version: DiagnosticToken
 }
 
+enum ChangePresentation: String, Codable, Hashable, Sendable {
+    case unchanged = "unchanged"
+    case inline = "inline"
+    case batch = "batch"
+    case diff = "diff"
+}
+
 struct ChangeSet: Codable, Hashable, Sendable {
     let apply: String
     let confirm: Fingerprint
     let diff: String
     let entries: [EntryChange]
     let file: String
+    let presentation: ChangePresentation
     let summary: String
 }
 
@@ -1203,6 +1211,7 @@ struct Duplicate: Codable, Hashable, Sendable {
 
 struct EntryChange: Codable, Hashable, Sendable {
     let change: EntryChangeKind
+    let displayKey: String
     let fields: [FieldChange]
     let key: String
     let newKey: String?
@@ -1210,6 +1219,7 @@ struct EntryChange: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case change = "change"
+        case displayKey = "display_key"
         case fields = "fields"
         case key = "key"
         case newKey = "new_key"
@@ -1344,6 +1354,7 @@ struct FeedbackRequest: Codable, Hashable, Sendable {
 struct FieldChange: Codable, Hashable, Sendable {
     let after: String?
     let before: String?
+    let comparison: String
     let field: String
 }
 
@@ -1431,6 +1442,7 @@ struct HomeAddition: Codable, Hashable, Sendable {
 }
 
 struct HomeAdditions: Codable, Hashable, Sendable {
+    let batch: Bool
     let entries: [HomeAddition]
     let file: String
 }

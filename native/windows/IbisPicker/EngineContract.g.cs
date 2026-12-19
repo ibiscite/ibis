@@ -572,12 +572,43 @@ public sealed partial record BuildIdentity(
     [property: JsonPropertyName("platform"), JsonRequired] string Platform,
     [property: JsonPropertyName("version"), JsonRequired] string Version);
 
+[JsonConverter(typeof(ChangePresentationConverter))]
+public enum ChangePresentation { Unchanged, Inline, Batch, Diff }
+
+internal sealed class ChangePresentationConverter : JsonConverter<ChangePresentation>
+{
+    internal static ChangePresentation? Parse(string? wire) => wire switch
+    {
+        "unchanged" => ChangePresentation.Unchanged,
+        "inline" => ChangePresentation.Inline,
+        "batch" => ChangePresentation.Batch,
+        "diff" => ChangePresentation.Diff,
+        _ => null,
+    };
+
+    internal static string Wire(ChangePresentation value) => value switch
+    {
+        ChangePresentation.Unchanged => "unchanged",
+        ChangePresentation.Inline => "inline",
+        ChangePresentation.Batch => "batch",
+        ChangePresentation.Diff => "diff",
+        _ => throw new JsonException($"Unknown ChangePresentation {value}"),
+    };
+
+    public override ChangePresentation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ChangePresentation");
+
+    public override void Write(Utf8JsonWriter writer, ChangePresentation value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record ChangeSet(
     [property: JsonPropertyName("apply"), JsonRequired] string Apply,
     [property: JsonPropertyName("confirm"), JsonRequired] string Confirm,
     [property: JsonPropertyName("diff"), JsonRequired] string Diff,
     [property: JsonPropertyName("entries"), JsonRequired] EntryChange[] Entries,
     [property: JsonPropertyName("file"), JsonRequired] string File,
+    [property: JsonPropertyName("presentation"), JsonRequired] ChangePresentation Presentation,
     [property: JsonPropertyName("summary"), JsonRequired] string Summary);
 
 [JsonConverter(typeof(CheckNameConverter))]
@@ -1193,6 +1224,7 @@ public sealed partial record Duplicate(
 
 public sealed partial record EntryChange(
     [property: JsonPropertyName("change"), JsonRequired] EntryChangeKind Change,
+    [property: JsonPropertyName("display_key"), JsonRequired] string DisplayKey,
     [property: JsonPropertyName("fields"), JsonRequired] FieldChange[] Fields,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("new_key")] string? NewKey = null,
@@ -1480,6 +1512,7 @@ public sealed partial record FeedbackRequest(
     [property: JsonPropertyName("os_version")] string? OsVersion = null);
 
 public sealed partial record FieldChange(
+    [property: JsonPropertyName("comparison"), JsonRequired] string Comparison,
     [property: JsonPropertyName("field"), JsonRequired] string Field,
     [property: JsonPropertyName("after")] string? After = null,
     [property: JsonPropertyName("before")] string? Before = null);
@@ -1645,6 +1678,7 @@ public sealed partial record HomeAddition(
     [property: JsonPropertyName("key"), JsonRequired] string Key);
 
 public sealed partial record HomeAdditions(
+    [property: JsonPropertyName("batch"), JsonRequired] bool Batch,
     [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
     [property: JsonPropertyName("file"), JsonRequired] string File);
 
