@@ -485,6 +485,21 @@ impl Stream {
         })
     }
 
+    pub fn verify_citations(
+        &mut self,
+        file: Option<String>,
+        text: String,
+    ) -> io::Result<ibis_core::contract::system_actions::CitationReview> {
+        match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+            action: SystemAction::VerifyCitations { text },
+            file,
+            language: catalogue::language(),
+        })? {
+            SystemActionResult::CitationReview { review } => Ok(review),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
         let reply = self.call::<shell_methods::SystemAction>(&SystemActionRequest {
             action: SystemAction::AiAdditions { offset },

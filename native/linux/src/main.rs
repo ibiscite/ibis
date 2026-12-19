@@ -24,6 +24,7 @@ mod shortcut;
 mod suggestion;
 mod system_search;
 mod tray;
+mod verification;
 
 use adw::prelude::*;
 use compositor::Compositor;
@@ -5128,8 +5129,7 @@ impl Picker {
             | AllowFileAccess => {}
             // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
             WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
-            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            VerifyCitations => {}
+            VerifyCitations => verification::show(self.search.upcast_ref(), self.file.borrow().clone()),
         }
     }
 
@@ -6136,6 +6136,7 @@ fn runs_from_notice(command: PickerActionId) -> bool {
             | Settings
             | RespondToNotice
             | AllowPaste
+            | VerifyCitations
             | LookupOnline
             | EnableOnlineLookup
             | RetractionCheck

@@ -1092,6 +1092,27 @@ pub(crate) fn answer(
 }
 
 impl Verification {
+    /// Apply the selected fixes to the original clipboard snapshot. Several
+    /// citations can point to the same edit in a numbered reference list.
+    pub fn corrected_text<'a>(
+        text: &str,
+        edits: impl IntoIterator<Item = &'a CitationCorrection>,
+    ) -> Option<(String, usize)> {
+        let mut edits: Vec<_> = edits.into_iter().collect();
+        edits.sort_by_key(|edit| std::cmp::Reverse((edit.start, edit.end)));
+        edits.dedup_by(|a, b| a.start == b.start && a.end == b.end && a.text == b.text);
+        let mut corrected = text.to_owned();
+        let mut limit = text.len();
+        for edit in &edits {
+            if edit.end > limit || text.get(edit.start..edit.end).is_none() {
+                return None;
+            }
+            corrected.replace_range(edit.start..edit.end, &edit.text);
+            limit = edit.start;
+        }
+        Some((corrected, edits.len()))
+    }
+
     pub(crate) fn picker_review(
         self,
         language: Language,
@@ -1297,13 +1318,9 @@ mod tests {
             review.rows[0].status,
             CitationReviewStatus::NotFound | CitationReviewStatus::Mismatch
         ));
-        let mut corrections: Vec<_> = review.rows.into_iter().flat_map(|row| row.fix).collect();
-        corrections.sort_by_key(|edit| std::cmp::Reverse(edit.start));
-        corrections.dedup_by(|a, b| a.start == b.start && a.end == b.end && a.text == b.text);
-        let mut corrected = text.to_owned();
-        for edit in corrections {
-            corrected.replace_range(edit.start..edit.end, &edit.text);
-        }
+        let edits = review.rows.iter().flat_map(|row| &row.fix);
+        let (corrected, count) = Verification::corrected_text(text, edits.clone().chain(edits)).unwrap();
+        assert_eq!(count, 3);
         assert_eq!(
             corrected,
             "A café [1] and [@missing].\n\n[1] Vale, N. (2024). Invented lanterns. doi:10.5555/invented.1\n"
