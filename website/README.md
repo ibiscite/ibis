@@ -20,16 +20,33 @@ publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
 
+## Test
+
+Run the offline build and download tests with `node --test website/tests/*.test.mjs`.
+They check the Worker with invented release data and inspect the published
+headers, sitemap, canonical URLs and robots rules.
+
+Run the Get page layout and keyboard checks with Playwright's Chromium:
+
+```sh
+npm install --prefix website --no-save --package-lock=false playwright-core@1.61.1
+npm exec --prefix website -- playwright-core install chromium
+node website/tests/browser.mjs
+```
+
 ## Publish
 
 Use Cloudflare Workers static assets with its Git integration, on the free plan.
 Connect `ibiscite/ibis`, production branch `main`, root directory the repository
 root, build command `node website/build.mjs`, deploy command
 `npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`.
-A small Worker, `worker.mjs`, runs only for `/download/*`: `/download/mac`
-reads the Mac update feed and redirects to that release's disk image. It
-redirects to the Nightly releases page if the feed is unavailable or has no
-recognized Nightly tag. Use Node 22.13 or newer in the build environment.
+A small Worker, `worker.mjs`, handles `/download/mac`, `/download/windows`
+and `/download/linux`. It reads GitHub's 30 recent releases and picks the
+newest published numbered or Nightly release with the requested asset.
+Each redirect requires an uploaded, nonempty disk image, ZIP or Debian
+package at the expected URL in the official repository. If discovery fails
+or the package is missing, the link opens GitHub Releases. The site build
+runs offline. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
 needed. Installers remain on GitHub Releases.
 
