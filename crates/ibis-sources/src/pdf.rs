@@ -71,7 +71,7 @@ pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
 /// `%PDF-` must start within this many bytes.
 pub const MARK_WITHIN: usize = 1024;
 /// The most characters in a citable page label (decision 0036).
-pub const MAX_LABEL_CHARS: usize = 16;
+const MAX_LABEL_CHARS: usize = 16;
 // Text JSON-escaped, at most twice its size once control characters are gone,
 // and room for labels.
 const MAX_ANSWER_BYTES: u64 = 2 * MAX_TEXT_BYTES as u64 + 4 * 1024 * 1024;
@@ -833,7 +833,7 @@ fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
 
 /// `label` in NFC when a citation may carry it: 1 to 16 letters, digits,
 /// `-` or `.` (decision 0036). Anything else is unknown.
-pub fn citable_label(label: &str) -> Option<String> {
+fn citable_label(label: &str) -> Option<String> {
     use unicode_normalization::UnicodeNormalization;
     let label: String = label.nfc().collect();
     let count = label.chars().count();

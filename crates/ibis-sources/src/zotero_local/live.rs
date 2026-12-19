@@ -254,7 +254,6 @@ struct State {
 pub struct LiveReader {
     library: Library,
     state: Option<Arc<State>>,
-    limits: Limits,
 }
 impl fmt::Debug for LiveReader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -265,24 +264,10 @@ impl fmt::Debug for LiveReader {
 }
 impl LiveReader {
     pub fn new(library: Library) -> Self {
-        Self {
-            library,
-            state: None,
-            limits: Limits::default(),
-        }
-    }
-    pub fn with_limits(library: Library, limits: Limits) -> Self {
-        Self {
-            library,
-            state: None,
-            limits,
-        }
+        Self { library, state: None }
     }
     pub fn library(&self) -> Library {
         self.library
-    }
-    pub fn items(&self) -> Vec<&ItemData> {
-        self.iter_items().collect()
     }
     pub(crate) fn iter_items(&self) -> impl Iterator<Item = &ItemData> {
         self.state
@@ -313,12 +298,6 @@ impl LiveReader {
             .flat_map(|state| state.entries.values())
             .filter_map(|entry| entry.warning)
     }
-    /// Charge retained cache payloads, including nonbibliographic IDs and
-    /// collection/string allocations. This is independent of refresh I/O: a
-    /// growing library must not accumulate a new allowance on every refresh.
-    pub fn retained_size(&self) -> (usize, usize) {
-        self.state.as_deref().map_or((0, 0), State::retained_size)
-    }
     /// Compare Zotero's local transaction counters without fetching items.
     pub(crate) fn matches_inventory(
         &self,
@@ -335,6 +314,8 @@ impl LiveReader {
 }
 
 impl State {
+    /// Count retained cache payloads, including nonbibliographic IDs and
+    /// collection/string allocations, independently of refresh I/O.
     fn retained_size(&self) -> (usize, usize) {
         *self.retained.get_or_init(|| self.measure())
     }
@@ -384,24 +365,6 @@ impl State {
 
 impl LiveReader {
     /// Reload and any server/counter discontinuity discard cached payloads.
-    pub fn refresh(
-        &mut self,
-        transport: &mut impl Transport,
-        reload: bool,
-        cancelled: &impl Fn() -> bool,
-    ) -> Result<Refresh, LiveError> {
-        self.refresh_observed(transport, reload, cancelled, &mut || Ok(()))
-    }
-    /// Retire a native preview before a full read with unproven continuity.
-    pub fn refresh_observed(
-        &mut self,
-        transport: &mut impl Transport,
-        reload: bool,
-        cancelled: &impl Fn() -> bool,
-        on_full: &mut impl FnMut() -> Result<(), LiveError>,
-    ) -> Result<Refresh, LiveError> {
-        self.refresh_with_budget(transport, reload, &mut Budget::new(self.limits, cancelled), on_full)
-    }
     pub(crate) fn refresh_with_budget(
         &mut self,
         transport: &mut impl Transport,
@@ -783,13 +746,13 @@ fn uneven_groups_use_a_shared_budget_and_stop_at_the_total_limit() {
         reader
             .refresh_with_budget(&mut Groups, false, &mut budget, &mut || Ok(()))
             .unwrap();
-        assert_eq!(reader.items().len(), count);
+        assert_eq!(reader.iter_items().count(), count);
     }
     assert_eq!(
         extra.refresh_with_budget(&mut Groups, false, &mut budget, &mut || Ok(())),
         Err(LiveError::Limit)
     );
-    assert!(extra.items().is_empty());
+    assert!(extra.iter_items().next().is_none());
 }
 pub(super) fn timestamp(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
