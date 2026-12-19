@@ -89,6 +89,7 @@ public sealed partial class IbisWindow : Window
         FreePdfs.Content = words.FreePdfs;
         UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
+        ReviewAdditions.Content = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
     });
 
@@ -512,11 +513,15 @@ public sealed partial class IbisWindow : Window
 
     private async void OpenDocumentClicked(object sender, RoutedEventArgs args)
     {
-        if (document is not { } selected)
-            return;
+        if (document is { } selected)
+            await OpenDocumentAsync(selected.Path);
+    }
+
+    private async Task OpenDocumentAsync(string path)
+    {
         try
         {
-            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(selected.Path)))
+            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path)))
                 return;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
@@ -603,18 +608,40 @@ public sealed partial class IbisWindow : Window
 
     private void DrawReport(HomeResult? result)
     {
-        if (result is not HomeResultReport checkedDocument)
+        if (result is not HomeResultReport checkedDocument || model is not { Words: var words })
             return;
         var report = checkedDocument.Report;
         ReportMessage.Text = report.Message;
         ReportNote.Text = report.Note ?? "";
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
+        Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding, words)).ToArray();
+        ReviewAdditions.Tag = report.Additions;
+        Additions.Visibility = Visibility.Collapsed;
+        if (report.Additions is { Entries.Length: > 0 } additions)
+        {
+            AdditionsFile.Text = Path.GetFileName(additions.File);
+            ToolTipService.SetToolTip(AdditionsFile, additions.File);
+            AdditionsKeys.Text = string.Join(", ", additions.Entries.Select(entry => entry.Key));
+            AutomationProperties.SetHelpText(ReviewAdditions, $"{additions.File}\n{AdditionsKeys.Text}");
+            Additions.Visibility = Visibility.Visible;
+        }
         if (report.Undo is { } undo)
         {
             receipt = (undo.Path, undo.Token, null, true);
             ShowReceipt(undo.Text);
         }
+    }
+
+    private async void ReviewAdditionsClicked(object sender, RoutedEventArgs args)
+    {
+        if (document is { } selected && ReviewAdditions.Tag is HomeAdditions additions)
+            await RunAsync(client => PreviewAdditionsAsync(client, additions, selected.Path));
+    }
+
+    private Task PreviewAdditionsAsync(PickerEngine client, HomeAdditions additions, string path)
+    {
+        var entries = additions.Entries.Select(entry => new CitedAs(new ItemSelectorId(entry.Item), entry.Key)).ToArray();
+        return PreviewAsync(client, apply => new BibRequestAdd(entries, additions.File, apply), path);
     }
 
     private async void FixFindingClicked(object sender, RoutedEventArgs args)
@@ -623,15 +650,26 @@ public sealed partial class IbisWindow : Window
             return;
         await RunAsync(async client =>
         {
+            if (finding.ArchiveUrl is { } url)
+            {
+                if (await JobAsync(client, new HomeWorkArchiveLink(url)) is HomeResultOpen snapshot &&
+                    (!Uri.TryCreate(snapshot.Uri, UriKind.Absolute, out var link) || link.Scheme is not ("http" or "https")
+                    || !await Launcher.LaunchUriAsync(link)))
+                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                return;
+            }
             switch (finding.Fix)
             {
                 case HomeFixAdd add:
-                    var entry = new CitedAs(new ItemSelectorId(add.Item), add.Key);
-                    await PreviewAsync(client, apply => new BibRequestAdd([entry], add.File, apply), finding.Document);
+                    await PreviewAdditionsAsync(client, new HomeAdditions([new HomeAddition(add.Item, add.Key)], add.File),
+                        finding.Document);
                     break;
                 case HomeFixRename rename:
                     DrawReport(await JobAsync(client,
                         new HomeWorkRenameKey(rename.From, rename.Line, finding.Document, rename.To)));
+                    break;
+                case null when finding.Document.Length > 0:
+                    await OpenDocumentAsync(finding.Document);
                     break;
             }
         });
@@ -684,12 +722,13 @@ public sealed partial class IbisWindow : Window
     }
 }
 
-public sealed record FindingRow(HomeFinding Finding)
+public sealed record FindingRow(HomeFinding Finding, HomeWords Words)
 {
-    public string? FixLabel => Finding.Fix switch
+    public string? FixLabel => Finding.ArchiveUrl is not null ? Words.ArchiveSnapshot : Finding.Fix switch
     {
         HomeFixAdd add => add.Label,
         HomeFixRename rename => rename.Label,
+        null when Finding.Document.Length > 0 => Words.OpenDocument,
         _ => null,
     };
     public Visibility FixVisibility => FixLabel is null ? Visibility.Collapsed : Visibility.Visible;
