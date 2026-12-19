@@ -201,6 +201,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
 
+    public Task<HomeLibraryOverview> ReadHomeOverviewAsync(CancellationToken cancellation) =>
+        CallAsync(EngineMethods.HomeOverview, new HomeOverviewRequest(interfaceLanguage), cancellation);
+
     public Task<HomeJobState> StartHomeAsync(HomeWork work, CancellationToken cancellation, string? libraryFile = null) =>
         CallAsync(EngineMethods.HomeStart, new HomeStartRequest(interfaceLanguage, work, libraryFile), cancellation);
 
