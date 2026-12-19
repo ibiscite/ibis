@@ -454,6 +454,10 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 
 #[test]
 fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
+    use crate::request::CitedAs;
+    use crate::write::bibtools::BibResult;
+    use ibis_core::contract::change::ChangePresentation;
+
     let mut fixture = Fixture::new();
     let refs = fixture.path("refs.bib");
     fs::write(&refs, "").unwrap();
@@ -474,6 +478,44 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     assert_eq!(additions.file, refs);
     assert_eq!(additions.entries.len(), 2);
     assert_ne!(additions.entries[0].key, additions.entries[1].key);
+
+    let add = |apply| BibRequest::Add {
+        path: refs.clone().into(),
+        entries: additions
+            .entries
+            .iter()
+            .map(|entry| CitedAs {
+                key: entry.key.clone(),
+                item: ItemSelector::Id(entry.item.clone()),
+            })
+            .collect(),
+        apply,
+    };
+    let engine = fixture.jobs.addition_engine(&add(None)).unwrap();
+    let run = |request| engine.bib(&request, &Cancellation::default()).unwrap();
+    let BibResult::Preview(preview) = run(add(None)) else {
+        panic!("expected a batch preview")
+    };
+    assert_eq!(preview.changes.presentation, ChangePresentation::Batch);
+    assert_eq!(preview.changes.entries.len(), 2);
+    assert_eq!(fs::read_to_string(&refs).unwrap(), "");
+    let confirmed = add(Some(preview.changes.confirm));
+    let BibResult::Applied(applied) = run(confirmed.clone()) else {
+        panic!("expected the reviewed batch")
+    };
+    let written = fs::read_to_string(&refs).unwrap();
+    for entry in &additions.entries {
+        assert!(written.contains(&entry.key));
+    }
+    assert!(matches!(run(confirmed), BibResult::Refused { .. }));
+    assert!(matches!(
+        run(BibRequest::Undo {
+            path: refs.clone().into(),
+            token: applied.undo.unwrap()
+        }),
+        BibResult::Undone {}
+    ));
+    assert_eq!(fs::read_to_string(&refs).unwrap(), "");
 }
 
 #[test]
