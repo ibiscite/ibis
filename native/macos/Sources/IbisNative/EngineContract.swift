@@ -2502,6 +2502,13 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerAnnouncement: Codable, Hashable, Sendable {
+    let citation: [String]
+    let hint: String?
+    let notice: String?
+    let results: PickerResultAnnouncement?
+}
+
 struct PickerAssistantOutput: Codable, Hashable, Sendable {
     let id: Fingerprint
     let kind: PickerOutputKind
@@ -2948,6 +2955,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case preview
     case enter(clicked: ItemRef?, page: PickerEnterPage?, runAction: Bool, seen: ItemRef?)
     case add
+    case togglePending
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
     case citeSuggestion
@@ -3060,6 +3068,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(seen, forKey: .seen)
         case .add:
             try container.encode("add", forKey: .intent)
+        case .togglePending:
+            try container.encode("toggle-pending", forKey: .intent)
         case .reopenLast:
             try container.encode("reopen-last", forKey: .intent)
         case let .rowAction(action, item):
@@ -3544,6 +3554,20 @@ struct PickerReferenceList: Codable, Hashable, Sendable {
     let plan: DeliveryPlan
 }
 
+struct PickerResultAnnouncement: Codable, Hashable, Sendable {
+    let count: String?
+    let delayMs: UInt64
+    let keepCount: Bool
+    let selection: String?
+
+    enum CodingKeys: String, CodingKey {
+        case count = "count"
+        case delayMs = "delay_ms"
+        case keepCount = "keep_count"
+        case selection = "selection"
+    }
+}
+
 struct PickerRow: Codable, Hashable, Sendable {
     let authorCount: UInt64
     let authors: [String]
@@ -3767,6 +3791,7 @@ struct PickerSortOption: Codable, Hashable, Sendable {
 
 struct PickerState: Codable, Hashable, Sendable {
     let addedLabel: String?
+    let announcement: PickerAnnouncement?
     let canKeepOrder: Bool
     let canRedo: Bool
     let canUndo: Bool
@@ -3793,6 +3818,7 @@ struct PickerState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case addedLabel = "added_label"
+        case announcement = "announcement"
         case canKeepOrder = "can_keep_order"
         case canRedo = "can_redo"
         case canUndo = "can_undo"

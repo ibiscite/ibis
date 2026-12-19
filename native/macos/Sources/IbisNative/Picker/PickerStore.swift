@@ -662,6 +662,7 @@ final class PickerStore: ObservableObject {
     private func open(_ request: PickerOpenRequest, copyReceiptSpoken: Bool = false) {
         closeWhyFormat(refocus: false)
         setPeek(nil)
+        announcer.cancel()
         if copyReceiptSpoken { copyReceiptAlreadySpoken = true }
         pendingReturn = nil
         resolvedReturn = nil
@@ -721,6 +722,7 @@ final class PickerStore: ObservableObject {
                 previewPanel = opened.previewPanel
                 isOpening = false
                 query = presented.query
+                announce(opened.state)
                 apply(presented)
                 let updated = presentation()
                 if context.copy != updated.copy { send(.presentation(presentation: updated)) }
@@ -767,7 +769,7 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         openDocument = nil
-        announcer.reset()
+        announcer.cancel()
         copyReceiptAlreadySpoken = false
         cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
@@ -1234,8 +1236,6 @@ final class PickerStore: ObservableObject {
                     try Task.checkCancellation()
                     practiceResult = reply
                     next = reply.state
-                } else if case .add = intent {
-                    next = try await addPreservingQuery()
                 } else {
                     next = try await engine.act(intent)
                 }
@@ -1261,7 +1261,7 @@ final class PickerStore: ObservableObject {
                     case _ where intent.isPassive: break
                     default: referenceListDelivery = nil
                     }
-                    // A command that closes the palette restores its search and announces the result.
+                    // A command that closes the palette restores its search.
                     let appliedIntent: PickerIntent = if delivery != nil, inPalette, next.palette == nil {
                         .runPalette(item: nil)
                     } else { intent }
@@ -1303,7 +1303,7 @@ final class PickerStore: ObservableObject {
                 failure = .operation(error)
                 pendingReturn = nil
                 // A refused search or move can leave a different row highlighted.
-                outbox.removeAll { $0.intent == .add || ($0.delivery != nil && intent != .preview) }
+                outbox.removeAll { $0.intent == .add || $0.intent == .togglePending || ($0.delivery != nil && intent != .preview) }
                 if let target = intent.detailsTarget { sentDetails[target] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -1312,7 +1312,6 @@ final class PickerStore: ObservableObject {
                         panel?.editorRequestEnded(editor)
                         return
                     }
-                    announcer.reset()
                     open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file, historyDocument: opening.historyDocument, identity: opening.identity,
                                            language: opening.language, presentation: initialPresentation(),
                                            reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
@@ -1350,6 +1349,8 @@ final class PickerStore: ObservableObject {
             query = next.query
             copiedScreenshot = screenTextFromClipboard
         }
+        // Tab clears the field immediately. A refused add can leave the engine's query intact.
+        if intent == .add, query.isEmpty, !next.query.isEmpty, outbox.isEmpty { query = next.query }
         if query == previous?.query, next.query != query {
             switch intent {
             case .add?, .openPalette?, .closePalette?, .clearSearch?, .referenceList?, .removeFilter?, .runPalette?, .reopenLast?,
@@ -1374,12 +1375,17 @@ final class PickerStore: ObservableObject {
         }
         refreshPeek()
         if let editingTarget { examples(for: editingTarget) }
+        announce(next)
+    }
+
+    private func announce(_ next: PickerState) {
+        var skipNotice = false
         if copyReceiptAlreadySpoken, let notice = next.screen.notice,
            notice.kind == .copy, notice.remainingMs != nil {
-            announcer.alreadySpokeNotice(notice.id)
+            skipNotice = true
             copyReceiptAlreadySpoken = false
         }
-        announcer.update(from: previous, to: next, after: intent, isKey: isKey) { [weak self] in $0.post(in: self) }
+        announcer.update(next.announcement, query: next.query, skipNotice: skipNotice) { [weak self] in $0.post(in: self) }
     }
 
     func move(_ step: Int) {
@@ -1391,46 +1397,21 @@ final class PickerStore: ObservableObject {
         send(.highlight(item: item))
     }
 
-    /// ⇧↩ leaves a search ready to replace or use for another reference.
     /// ⇧↩ keeps the search, selected so typing replaces it; Tab clears it, as the Word pane does.
     func add(clearing: Bool = false) {
         guard !isSearchingScreen, !practicing, !rows.isEmpty, editing == nil,
               !inPalette else { return }
-        send(.add)
+        send(clearing ? .add : .togglePending)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         if clearing {
-            type("")
+            selectionSeed = false
+            failure = nil
+            query = ""
             focusSearch()
             return
         }
         focusSearch(caretAtEnd: false)
         searchField?.currentEditor()?.selectAll(nil)
-    }
-
-    private func addPreservingQuery() async throws -> PickerState {
-        guard let state else { return try await engine.act(.add) }
-        if let item = state.highlight, isAdded(item) {
-            return try await engine.act(.remove(item: item, occurrence: nil))
-        }
-        let pending = state.citation.filter { !$0.added }
-        if pending.count <= 1, let item = pending.first?.row.id ?? state.highlight {
-            return try await engine.act(.toggle(item: item))
-        }
-        // A multi-part query adds as one undoable turn. Keep the cleared
-        // intermediate reply out of the UI and restore the reference search.
-        let added = try await engine.act(.add)
-        guard added.query != state.query else { return added }
-        try Task.checkCancellation()
-        do {
-            return try await engine.act(.type(query: state.query))
-        } catch {
-            // The engine has already added the references. Show the accepted
-            // turn if restoring the query failed, so a retry cannot add twice.
-            if !Task.isCancelled, opening != nil, !isOpening, error as? LinkError != .changed {
-                apply(added, after: .add)
-            }
-            throw error
-        }
     }
 
     func toggle(_ item: ItemRef) {
@@ -2260,7 +2241,7 @@ private extension PickerIntent {
 
     var canChangeDraft: Bool {
         switch self {
-        case .add, .toggle, .remove, .undo, .redo, .details, .useFormat, .reopenLast, .runPalette, .clearDraft: true
+        case .add, .togglePending, .toggle, .remove, .undo, .redo, .details, .useFormat, .reopenLast, .runPalette, .clearDraft: true
         default: false
         }
     }

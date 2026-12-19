@@ -200,7 +200,6 @@ enum PickerWord {
     case rememberedFormat
     case remove
     case removeFilter
-    case removedToken
     case requestFailed
     case resetConfirm
     case resetConfirmButton
@@ -1216,7 +1215,6 @@ enum PickerWords {
             .rememberedFormat: "محفوظ لهذا التطبيق: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "أزل من الاستشهاد",
             .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
-            .removedToken: "أُزيل \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.",
             .resetConfirm: "أتعيد ضبط كل الإعدادات؟",
             .resetConfirmButton: "أعد الضبط",
@@ -2164,7 +2162,6 @@ enum PickerWords {
             .rememberedFormat: "Remembered for this app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Remove from Citation",
             .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
-            .removedToken: "Removed \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetConfirm: "Reset all settings?",
             .resetConfirmButton: "Reset",
@@ -3112,7 +3109,6 @@ enum PickerWords {
             .rememberedFormat: "Formato guardado para esta app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Eliminar de la cita",
             .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
-            .removedToken: "Eliminado \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.",
             .resetConfirm: "¿Restablecer todos los ajustes?",
             .resetConfirmButton: "Restablecer",
@@ -4060,7 +4056,6 @@ enum PickerWords {
             .rememberedFormat: "このアプリ用に記憶した形式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "引用から削除",
             .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
-            .removedToken: "\u{2068}{IBIS_VALUE}\u{2069}を削除しました。",
             .requestFailed: "リクエストを完了できませんでした。もう一度お試しください。",
             .resetConfirm: "すべての設定をリセットしますか？",
             .resetConfirmButton: "リセット",
@@ -5008,7 +5003,6 @@ enum PickerWords {
             .rememberedFormat: "为此应用记住的格式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "从引用中移除",
             .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
-            .removedToken: "已移除 \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis 无法完成此请求。请重试。",
             .resetConfirm: "要重置所有设置吗？",
             .resetConfirmButton: "重置",
