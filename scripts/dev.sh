@@ -124,10 +124,11 @@ case "$system:$command" in
   linux:check|linux:smoke)
     if [[ $command == check ]]; then
       cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
-      tests=(cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk -- --exact)
-      "${tests[@]}" engine::tests::captured_shell_replies_decode_into_the_picker_types \
-        tray::tests::localized_tray_layout_keeps_nonempty_groups
-      xvfb-run -a dbus-run-session -- "${tests[@]}" --ignored tests::picker_runs_clear_search_and_keep_open
+      xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
+        --bin ibis-gtk -- --include-ignored --exact \
+        engine::tests::captured_shell_replies_decode_into_the_picker_types \
+        tray::tests::localized_tray_layout_keeps_nonempty_groups \
+        tests::picker_routes_commands_and_resets_its_surface_without_losing_search
     fi
     gtk=$(build_gtk)
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
