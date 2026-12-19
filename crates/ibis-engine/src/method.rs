@@ -3,6 +3,7 @@ use crate::IndexProgress;
 use crate::health::Checked;
 use crate::online::{self, *};
 use crate::outputs::OutputsResult;
+use crate::preview::contract::*;
 use crate::request::*;
 use crate::service::preflight::{self, ImportPreflightRequest};
 use crate::service::reading::{IndexReceipt, index_answer, index_status_answer};
@@ -320,7 +321,7 @@ macro_rules! rows {
             /// Each method's wire name, turn, catalogue line and its request, reply and
             /// refusal schemas, for the shells' generated bindings.
             pub fn schemas() -> Value {
-                serde_json::json!([$({
+                Value::Array(vec![$(serde_json::json!({
                     "method": $shell_name,
                     "turn": Turn::$turn,
                     "deadline": Deadline::$deadline,
@@ -330,7 +331,7 @@ macro_rules! rows {
                     "params": schema_for!(<shell_methods::$shell as ShellRow>::Params),
                     "result": schema_for!(<shell_methods::$shell as ShellRow>::Result),
                     "error": schema_for!(ShellError),
-                }),*])
+                })),*])
             }
         }
         /// One type per shell method, for typed dispatch and decoding.
@@ -792,6 +793,36 @@ rows! {
         Peek "picker/peek": PickerPeekRequest => PickerPeek { turn: Read, deadline: Read }
         /// Read the native drag representations for a row or the whole citation on this revision.
         Drag "picker/drag": PickerDragRequest => PickerDragResult { turn: Read, deadline: Read }
+        /// Open a PDF preview, optionally at a printed page.
+        PreviewOpen "preview/open": PreviewOpenRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Read one physical page’s dimensions and printed label.
+        PreviewPage "preview/page": PreviewPageRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Read the document contents.
+        PreviewOutline "preview/outline": PreviewDocRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Request a pixel tile and lease its cache entry.
+        PreviewTile "preview/tile": PreviewTileRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Release a tile after the shell decodes it.
+        PreviewRelease "preview/release": PreviewReleaseRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Read selectable text and its geometry.
+        PreviewText "preview/text": PreviewPageRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Find matches in the next batch of pages.
+        PreviewFind "preview/find": PreviewFindRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Select text or a region between two page points.
+        PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Cite, copy or open the current page or selection.
+        PreviewAct "preview/act": PreviewActRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Remember the current place or confirm a printed label.
+        PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Close a preview and cancel its work.
+        PreviewClose "preview/close": PreviewDocRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Take the result of a pending preview job.
+        PreviewPoll "preview/poll": PreviewJobRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Cancel a pending preview job.
+        PreviewCancel "preview/cancel": PreviewJobRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Read the preview shortcuts for this desktop.
+        PreviewKeys "preview/keys": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
+        /// Read the preview’s catalogue words.
+        PreviewWords "preview/words": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the page read in a previewed PDF and learn its printed page numbers.
         PdfPlace "picker/pdf-place": PickerPdfPlaceRequest => PickerPdfPlace { turn: Change, deadline: Change }
         /// Remember or forget the format for the captured destination.

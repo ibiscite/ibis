@@ -2,7 +2,9 @@
 //! gives each connection its own session. Only a poll may install a new view.
 //! No methods here are exposed through public RPC, MCP, Word or shell dispatch.
 mod cache;
+pub(crate) mod contract;
 mod jobs;
+pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
@@ -17,10 +19,12 @@ use std::{
 
 pub use cache::TileLease;
 pub use ibis_sources::pdf::render::{
-    Bookmark, ObjectBounds, PageInfo, PageText, PixelRect, PreviewPlace, PreviewRect, RenderError, Tile,
+    Bookmark, ObjectBounds, PageInfo, PageText, PixelRect, PreviewChar, PreviewPlace, PreviewRect, PreviewRun,
+    RenderError, Tile,
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 
+#[derive(Clone)]
 pub enum PreviewTarget {
     File(PathBuf),
     Item {
@@ -46,6 +50,11 @@ pub struct PreviewSource {
     pub reference: Option<ItemRef>,
     pub library_revision: Option<Fingerprint>,
     pub title: Option<String>,
+    pub cite: Option<Fingerprint>,
+    pub authors: Option<String>,
+    pub year: Option<String>,
+    pub path: PathBuf,
+    pub stamp: Option<ibis_sources::pdf::PdfStamp>,
     pub attachments: Vec<PreviewAttachment>,
 }
 
@@ -55,6 +64,7 @@ pub struct PreviewDocument {
     pub pages: u32,
     // A failed first page should not prevent viewing the remaining pages.
     pub first: Result<PageInfo, RenderError>,
+    pub at: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,20 +90,37 @@ impl From<EngineError> for PreviewError {
 
 pub enum PreviewWork {
     Open(PreviewTarget),
+    OpenConfigured {
+        target: PreviewTarget,
+        printed: Option<String>,
+        library: Option<crate::settings::LibrarySetting>,
+        profile: Option<String>,
+    },
+    Contents,
+    Inspect {
+        start: u32,
+        end: u32,
+        text: bool,
+    },
     Page(u32),
     Outline,
     Text(u32),
     Objects(u32),
-    Tile { tile: Tile, prefetch: bool },
+    Tile {
+        tile: Tile,
+        prefetch: bool,
+    },
 }
 
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
+    Contents { entries: Vec<Bookmark>, inferred: bool },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     Tile(TileLease),
+    Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
 pub struct PreviewPool {
@@ -142,6 +169,7 @@ impl Shared {
         &self,
         engine: &Engine,
         target: PreviewTarget,
+        printed: Option<&str>,
         cancel: &Cancellation,
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
@@ -178,6 +206,14 @@ impl Shared {
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
+        let at = printed.and_then(|printed| {
+            (1..=pages).find(|n| {
+                page(renderer, *n, &stopped)
+                    .ok()
+                    .and_then(|info| info.label)
+                    .is_some_and(|label| label.eq_ignore_ascii_case(printed))
+            })
+        });
         drop(guard);
         cancel.check()?;
         Ok((
@@ -187,6 +223,7 @@ impl Shared {
                 revision,
                 pages,
                 first,
+                at,
             },
         ))
     }
@@ -206,7 +243,60 @@ impl Document {
         cancel.check()?;
         let stopped = || cancel.is_cancelled();
         let request = match task {
-            PreviewWork::Open(_) => return Err(PreviewError::Stale),
+            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => return Err(PreviewError::Stale),
+            PreviewWork::Contents => {
+                let Reply::Outline(entries) = renderer.call(Request::Outline, &stopped)?.reply else {
+                    return Err(RenderError::Damaged.into());
+                };
+                if !entries.is_empty() {
+                    return Ok(PreviewResult::Contents {
+                        entries,
+                        inferred: false,
+                    });
+                }
+                // Keep inferred contents responsive on a long document. The
+                // native window can still jump and search throughout the PDF.
+                let mut entries = Vec::new();
+                let until = Instant::now() + std::time::Duration::from_millis(450);
+                let running = || stopped() || Instant::now() >= until;
+                for n in 1..=renderer.pages() {
+                    if running() || entries.len() >= 256 {
+                        break;
+                    }
+                    if let Ok(output) = renderer.call(Request::Text(n), &stopped)
+                        && let Reply::Text(words) = output.reply
+                    {
+                        inferred_headings(n, &words, &mut entries);
+                    }
+                }
+                return Ok(PreviewResult::Contents {
+                    entries,
+                    inferred: true,
+                });
+            }
+            PreviewWork::Inspect { start, end, text } => {
+                let mut pages = Vec::new();
+                for n in start..=end {
+                    cancel.check()?;
+                    let Ok(info) = page(renderer, n, &stopped) else {
+                        continue;
+                    };
+                    let words = if text {
+                        match renderer.call(Request::Text(n), &stopped) {
+                            Ok(output) => match output.reply {
+                                Reply::Text(words) => Some(words),
+                                _ => None,
+                            },
+                            Err(RenderError::Page | RenderError::ImageTooLarge | RenderError::ResourceLimit) => None,
+                            Err(error) => return Err(error.into()),
+                        }
+                    } else {
+                        None
+                    };
+                    pages.push((info, words));
+                }
+                return Ok(PreviewResult::Inspected(pages));
+            }
             PreviewWork::Page(n) => Request::Page(n),
             PreviewWork::Outline => Request::Outline,
             PreviewWork::Text(n) => Request::Text(n),
@@ -239,6 +329,41 @@ impl Document {
             Reply::Objects(objects) => PreviewResult::Objects(objects),
             _ => return Err(RenderError::Damaged.into()),
         })
+    }
+}
+
+fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {
+    let mut fonts: Vec<_> = words
+        .chars
+        .iter()
+        .map(|ch| ch.font_size)
+        .filter(|size| *size > 0)
+        .collect();
+    if fonts.is_empty() {
+        return;
+    }
+    let middle = fonts.len() / 2;
+    let (_, median, _) = fonts.select_nth_unstable(middle);
+    let threshold = i64::from(*median) * 6 / 5;
+    let text: Vec<_> = words.text.chars().collect();
+    for run in &words.runs {
+        let start = run.start as usize;
+        let end = run.end as usize;
+        if words
+            .chars
+            .get(start)
+            .is_some_and(|ch| i64::from(ch.font_size) >= threshold)
+            && let Some(line) = text.get(start..end)
+        {
+            let title: String = line.iter().collect::<String>().trim().to_owned();
+            if (3..=120).contains(&title.len()) && title.chars().any(char::is_alphabetic) {
+                entries.push(Bookmark {
+                    title,
+                    level: 1,
+                    place: PreviewPlace { page, y: run.rect.top },
+                });
+            }
+        }
     }
 }
 

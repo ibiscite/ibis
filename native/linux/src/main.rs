@@ -15,6 +15,9 @@ mod kwin;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod preview_client;
+mod preview_page;
+mod preview_window;
 mod quick_look;
 mod receipt;
 mod review;
@@ -141,9 +144,10 @@ fn main() -> ExitCode {
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
+    let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
         [] => None,
-        _ if service => None,
+        _ if service || preview => None,
         [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
@@ -156,7 +160,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = application::Application::new(application_id(), gio::ApplicationFlags::HANDLES_OPEN);
+    let app = application::Application::new(
+        application_id(),
+        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
+    );
     let picker = Rc::new(PickerApplication::default());
     app.connect_startup(glib::clone!(
         #[strong]
@@ -176,21 +183,93 @@ fn main() -> ExitCode {
         picker,
         move |app| picker.launch(app.upcast_ref(), None)
     ));
-    app.connect_open(move |app, files, _| {
-        if let [file] = files
-            && let Some(path) = file.path()
-            && let Ok(file) = engine::absolute_filename(path.as_os_str())
-        {
-            picker.launch(app.upcast_ref(), Some(file));
+    app.connect_open(glib::clone!(
+        #[strong]
+        picker,
+        move |app, files, _| {
+            if let [file] = files
+                && let Some(path) = file.path()
+                && let Ok(file) = engine::absolute_filename(path.as_os_str())
+            {
+                picker.launch(app.upcast_ref(), Some(file));
+            }
         }
-    });
+    ));
+    app.connect_command_line(glib::clone!(
+        #[strong]
+        picker,
+        move |app, command| {
+            let arguments = command.arguments();
+            let args = arguments.get(1..).unwrap_or_default();
+            let args = if args.first().is_some_and(|argument| argument == "--") {
+                &args[1..]
+            } else {
+                args
+            };
+            if args.first().is_some_and(|argument| argument == "--preview") {
+                let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
+                    return glib::ExitCode::FAILURE;
+                };
+                let mut page = None;
+                let mut find = None;
+                let mut switches = args[2..].chunks_exact(2);
+                for pair in &mut switches {
+                    let (Some(flag), Some(value)) = (pair[0].to_str(), pair[1].to_str()) else {
+                        return glib::ExitCode::FAILURE;
+                    };
+                    match flag {
+                        "--page" if page.is_none() => page = Some(value.to_owned()),
+                        "--find" if find.is_none() => find = Some(value.to_owned()),
+                        _ => return glib::ExitCode::FAILURE,
+                    }
+                }
+                if !switches.remainder().is_empty() {
+                    return glib::ExitCode::FAILURE;
+                }
+                let path = std::path::Path::new(target);
+                let path = command
+                    .cwd()
+                    .map(|cwd| cwd.join(path))
+                    .unwrap_or_else(|| path.to_path_buf());
+                let target = if path.is_file()
+                    || target.starts_with(['.', '/'])
+                    || target.to_ascii_lowercase().ends_with(".pdf")
+                {
+                    serde_json::json!({ "kind": "file", "path": path })
+                } else {
+                    serde_json::json!({ "kind": "key", "key": target })
+                };
+                picker.open_preview_target(app.upcast_ref(), target, None, page, find);
+            } else if let [file] = args {
+                app.open(&[gio::File::for_path(file)], "");
+            } else {
+                app.activate();
+            }
+            glib::ExitCode::SUCCESS
+        }
+    ));
     // A service stays a while after its last search, so the overview's
     // follow-up calls find it running. A normal launch quits as before.
     if service {
         app.set_inactivity_timeout(30_000);
     }
     let mut arguments = vec!["ibis-gtk".to_string()];
-    arguments.extend(file);
+    if preview {
+        // Stop GApplication's local option parser so the primary instance gets
+        // the preview arguments, including options used only by the reader.
+        arguments.push("--".into());
+        let utf8: Result<Vec<_>, _> = std::env::args_os()
+            .skip(1)
+            .map(std::ffi::OsString::into_string)
+            .collect();
+        let Ok(utf8) = utf8 else {
+            eprintln!("The preview arguments must be valid UTF-8.");
+            return ExitCode::FAILURE;
+        };
+        arguments.extend(utf8);
+    } else {
+        arguments.extend(file);
+    }
     if service {
         arguments.push("--gapplication-service".into());
     }
@@ -276,6 +355,12 @@ impl PickerApplication {
                     }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
+                    }
+                    tray::Action::OpenPreview => preview_window::choose_file(&app),
+                    tray::Action::OpenRecentPreview(index) => {
+                        if let Some((target, library)) = tray::recent_preview(index) {
+                            state.open_preview_target(&app, target, library, None, None);
+                        }
                     }
                     tray::Action::Quit => app.activate_action("quit", None),
                     tray::Action::AllowPaste => {
@@ -467,6 +552,22 @@ impl PickerApplication {
             }
         ));
         app.add_action(&peek);
+        let preview = gio::SimpleAction::new("open-preview", None);
+        preview.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && window.picker.search.is_mapped()
+                    && let Some(item) = window.picker.highlighted.borrow().clone()
+                {
+                    window.picker.open_preview(&item, None, None);
+                }
+            }
+        ));
+        app.add_action(&preview);
+        preview_window::install_picker_key(app);
+
         for (name, step) in [("larger-text", 1), ("smaller-text", -1), ("reset-text-size", 0)] {
             let size = gio::SimpleAction::new(name, None);
             size.connect_activate(glib::clone!(
@@ -771,6 +872,35 @@ impl PickerApplication {
         window.present(draft, references, section);
     }
 
+    fn open_preview_target(
+        &self,
+        app: &adw::Application,
+        target: serde_json::Value,
+        library: Option<String>,
+        printed: Option<String>,
+        find: Option<String>,
+    ) {
+        let fallback = target
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .map(|path| gio::File::for_path(path).uri().to_string());
+        let picker = self
+            .window
+            .borrow()
+            .as_ref()
+            .filter(|window| window.window.is_visible())
+            .map(|window| Rc::clone(&window.picker));
+        let client = picker
+            .as_ref()
+            .map_or_else(preview_client::Client::standalone, Picker::preview_client);
+        let picker = picker.as_ref().map(Rc::downgrade);
+        preview_window::open(app, client, target, library, printed, find, fallback, move || {
+            if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
+                picker.enqueue(Input::Edit(PickerIntent::Preview));
+            }
+        });
+    }
+
     fn read_ai_additions(&self) {
         // Only while the picker is put away, so the read never sits between a key and its turn.
         if let Some(window) = self.window.borrow().as_ref()
@@ -791,7 +921,13 @@ impl PickerApplication {
         let (opener, picker_app) = (state.clone(), application.clone());
         let lookup = state.clone();
         let library = state.clone();
+        let (preview_owner, preview_app) = (state.clone(), application.clone());
         ibis_window::Hooks {
+            preview_reference: Box::new(move |item, file| {
+                if let (Some(state), Some(app)) = (preview_owner.upgrade(), preview_app.upgrade()) {
+                    state.open_preview_target(&app, preview_client::item_target(&item), file, None, None);
+                }
+            }),
             open_picker: Box::new(move || {
                 if let (Some(state), Some(app)) = (opener.upgrade(), picker_app.upgrade()) {
                     state.show(&app, None, None, false);
@@ -1101,6 +1237,11 @@ enum Input {
     WhyFormat,
     /// The engine's formatted citation and entry for the reference Peek shows.
     Peek(ItemRef, u64),
+    PreviewTurn(
+        &'static str,
+        serde_json::Value,
+        tokio::sync::oneshot::Sender<preview_client::Result>,
+    ),
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
     ChangeFormat(PickerChangeFormatRequest),
@@ -1209,6 +1350,7 @@ struct Picker {
     peek_target: RefCell<Option<Row>>,
     /// The state revision Peek last asked the engine about.
     peek_revision: Cell<Option<u64>>,
+    peek_printed: RefCell<Option<String>>,
     /// The part of the Peek card the engine fills: the citation and its entry.
     peek_section: RefCell<Option<gtk::Box>>,
     revision: Cell<u64>,
@@ -1739,6 +1881,7 @@ impl Picker {
             peek_enabled: Cell::new(false),
             peek_target: RefCell::default(),
             peek_revision: Cell::new(None),
+            peek_printed: RefCell::default(),
             peek_section: RefCell::default(),
             revision: Cell::new(0),
             text_size: Cell::new(TextSize::Default),
@@ -3096,6 +3239,25 @@ impl Picker {
                         continue;
                     }
                     self.opened(opened, None, false, false, true, stream);
+                    return;
+                }
+                Input::PreviewTurn(method, params, answer) => {
+                    let picker = Rc::downgrade(self);
+                    glib::spawn_future_local(async move {
+                        let exchange = gio::spawn_blocking(move || {
+                            let mut stream = stream;
+                            let reply = stream.preview_turn(method, params);
+                            (stream, reply)
+                        })
+                        .await;
+                        if let Ok((stream, reply)) = exchange {
+                            let _ = answer.send(reply);
+                            if let Some(picker) = picker.upgrade() {
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                        }
+                    });
                     return;
                 }
                 Input::ReadSettings => Turn::ReadSettings,
@@ -4611,6 +4773,7 @@ impl Picker {
                 dialog.add(section);
             }
         }
+        preview_window::append_shortcuts(&dialog);
         dialog.present(Some(window));
     }
 
@@ -4770,6 +4933,10 @@ impl Picker {
                 true
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
+            PickerEffect::Preview { item, printed } => {
+                self.open_preview(&item, printed, None);
+                true
+            }
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));
@@ -5499,6 +5666,50 @@ impl Picker {
         }
     }
 
+    fn preview_client(self: &Rc<Self>) -> preview_client::Client {
+        let picker = Rc::downgrade(self);
+        preview_client::Client::new(move |method, params| {
+            let picker = picker.clone();
+            Box::pin(async move {
+                let picker = picker
+                    .upgrade()
+                    .filter(|picker| !picker.closed.get())
+                    .ok_or(io::ErrorKind::BrokenPipe)?;
+                let (answer, reply) = tokio::sync::oneshot::channel();
+                picker.enqueue(Input::PreviewTurn(method, params, answer));
+                drop(picker);
+                reply.await.map_err(|_| io::ErrorKind::BrokenPipe)?
+            })
+        })
+    }
+
+    fn open_preview(self: &Rc<Self>, item: &ItemRef, page: Option<String>, uri: Option<String>) {
+        let Some(app) = self
+            .search
+            .root()
+            .and_downcast::<gtk::Window>()
+            .and_then(|window| window.application())
+            .and_downcast::<adw::Application>()
+        else {
+            return;
+        };
+        let picker = Rc::downgrade(self);
+        preview_window::open(
+            &app,
+            self.preview_client(),
+            preview_client::item_target(item),
+            self.library_file.borrow().clone(),
+            page,
+            None,
+            uri,
+            move || {
+                if let Some(picker) = picker.upgrade() {
+                    picker.enqueue(Input::Edit(PickerIntent::Preview));
+                }
+            },
+        );
+    }
+
     fn toggle_peek(self: &Rc<Self>) {
         if !self.close_peek() && self.peek_target.borrow().is_some() {
             self.peek_enabled.set(true);
@@ -5517,6 +5728,7 @@ impl Picker {
         }
         self.peek_section.take();
         self.peek_revision.set(None);
+        self.peek_printed.take();
         self.peek_pane.set_visible(false);
         self.peek_pane.set_child(gtk::Widget::NONE);
         self.fit_frame();
@@ -5532,7 +5744,18 @@ impl Picker {
             self.hide_peek();
             return;
         };
-        if self.peek.borrow().as_ref() == Some(&row.id) {
+        let printed = self.entries.borrow().iter().rev().find_map(|entry| {
+            if entry.row.id != row.id {
+                return None;
+            }
+            entry
+                .details
+                .locator
+                .as_ref()
+                .filter(|locator| locator.term == ibis_core::contract::LocatorTerm::Page)
+                .map(|locator| locator.value.clone())
+        });
+        if self.peek.borrow().as_ref() == Some(&row.id) && *self.peek_printed.borrow() == printed {
             // The same reference in a new state: its citation may read differently now.
             if self.peek_revision.get() != Some(self.revision.get()) {
                 self.peek_revision.set(Some(self.revision.get()));
@@ -5583,18 +5806,51 @@ impl Picker {
             key.set_can_focus(false);
             card.append(&key);
         }
+        let preview = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        let open = gtk::Button::with_label(&word("preview-open-window"));
+        let item = row.id.clone();
+        let open_printed = printed.clone();
+        let picker = Rc::downgrade(self);
+        open.connect_clicked(move |_| {
+            if let Some(picker) = picker.upgrade() {
+                picker.open_preview(&item, open_printed.clone(), None);
+            }
+        });
+        card.append(&open);
+        card.append(&preview);
         let section = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         card.append(&section);
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
         self.peek_section.replace(Some(section));
         self.peek_revision.set(Some(self.revision.get()));
+        self.peek_printed.replace(printed.clone());
         self.peek.replace(Some(id.clone()));
         self.peek_pane.set_child(Some(&card));
         self.peek_pane.vadjustment().set_value(0.0);
         self.peek_pane.set_visible(true);
         self.fit_frame();
-        self.enqueue(Input::Peek(id, self.revision.get()));
+        self.enqueue(Input::Peek(id.clone(), self.revision.get()));
+        let expand = Rc::downgrade(self);
+        let update = expand.clone();
+        let open_printed = printed.clone();
+        preview_window::peek(
+            &preview,
+            self.preview_client(),
+            preview_client::item_target(&id),
+            self.library_file.borrow().clone(),
+            printed,
+            move || {
+                if let Some(picker) = expand.upgrade() {
+                    picker.open_preview(&id, open_printed.clone(), None);
+                }
+            },
+            move || {
+                if let Some(picker) = update.upgrade() {
+                    picker.enqueue(Input::Edit(PickerIntent::Preview));
+                }
+            },
+        );
     }
 
     /// The engine's citation and reference-list entry for the reference Peek shows,

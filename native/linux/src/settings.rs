@@ -591,6 +591,9 @@ impl Settings {
                     shown.add(&section);
                 }
             }
+            if page.id == PageId::Shortcuts {
+                crate::preview_window::append_preferences(&shown);
+            }
             pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
         }
 

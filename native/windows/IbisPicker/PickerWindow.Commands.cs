@@ -325,7 +325,7 @@ public sealed partial class PickerWindow
                     SubmitAct(new PickerIntentLookupText(Search.Text));
                 break;
             case PickerActionId.QuickLookPdf when shownState?.Highlight is { } pdf:
-                SubmitAct(new PickerIntentRowAction(PickerRowAction.QuickLookPdf, pdf));
+                OpenPreviewFor(pdf);
                 break;
             case PickerActionId.ResetPosition:
                 PlacePopup(Handle);
@@ -436,6 +436,14 @@ public sealed partial class PickerWindow
     {
         if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
+        if (!Practicing && !opening && !InputPending && shownState?.Highlight is { } previewItem &&
+            previewKeys.FirstOrDefault(key => key.Id == "open-preview") is { } preview &&
+            PickerKeys.Has([preview.Key], pressed))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenPreviewFor(previewItem);
+            return true;
+        }
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
         if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
@@ -901,7 +909,7 @@ public sealed partial class PickerWindow
     /// local file opens in its own app; when the engine gives a page and that
     /// app takes one on its command line, the file opens at that page.
     /// Anything else opens as a link.
-    private static async Task<bool> LaunchAsync(string uri, ulong? page = null)
+    internal static async Task<bool> LaunchAsync(string uri, ulong? page = null)
     {
         try
         {

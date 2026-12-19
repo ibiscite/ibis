@@ -123,6 +123,7 @@ final class HomeStore: ObservableObject {
     }
 
     weak var window: NSWindow?
+    var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
     let openZenodoSettings: () -> Void
     var didAppendProject: ((ProjectAppendUndo) -> Void)?

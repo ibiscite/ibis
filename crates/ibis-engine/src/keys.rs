@@ -193,6 +193,62 @@ pub enum Target {
 /// and in the Word pane. With nothing typed, Tab moves on.
 pub const TYPED_ADD: &str = "Tab";
 
+/// Preview keys are scoped to the PDF window or its Peek. The same chord
+/// can keep its existing meaning in the picker's search field.
+pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortcut> {
+    preview_shortcuts_for(crate::SYSTEM)
+}
+
+pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
+    let main = if system == System::Macos { "Command" } else { "Control" };
+    let rows = [
+        ("open-preview", "preview-open", format!("{main}+Return")),
+        ("find", "preview-find", format!("{main}+f")),
+        ("next-match", "preview-next-match", "F3".to_owned()),
+        ("previous-match", "preview-previous-match", "Shift+F3".to_owned()),
+        (
+            "go-to-page",
+            "preview-go-to-page",
+            if system == System::Macos {
+                "Alt+Command+g".to_owned()
+            } else {
+                "Control+g".to_owned()
+            },
+        ),
+        ("zoom-in", "preview-zoom-in", format!("{main}++")),
+        ("zoom-out", "preview-zoom-out", format!("{main}+-")),
+        ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
+        ("cite-page", "preview-cite-page", format!("{main}+Return")),
+        (
+            "cite-through-page",
+            "preview-cite-through-page",
+            format!("{main}+Shift+Return"),
+        ),
+        (
+            "sidebar",
+            "preview-sidebar",
+            if system == System::Macos {
+                "Alt+Command+2".to_owned()
+            } else {
+                "Control+2".to_owned()
+            },
+        ),
+        ("back", "preview-back", "Alt+Left".to_owned()),
+        ("forward", "preview-forward", "Alt+Right".to_owned()),
+    ];
+    rows.into_iter()
+        .filter_map(|(id, title, binding)| {
+            let binding = Binding::parse(&binding)?;
+            Some(crate::preview::contract::PreviewShortcut {
+                id: id.to_owned(),
+                title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
+                key: binding.chord(),
+                label: binding.label(system),
+            })
+        })
+        .collect()
+}
+
 /// Each command's default keys on one system, primary first. A command
 /// with no keys there is reached from the Actions menu or a button.
 pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static str] {

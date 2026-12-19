@@ -26,6 +26,7 @@ use std::time::Duration;
 
 /// What the window asks of the rest of Ibis.
 pub struct Hooks {
+    pub preview_reference: Box<dyn Fn(ItemRef, Option<String>)>,
     pub open_picker: Box<dyn Fn()>,
     pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
@@ -1685,6 +1686,10 @@ impl Home {
                 row.add_suffix(&copy);
                 let name = format!("ref{group_index}-{index}");
                 let menu = gio::Menu::new();
+                menu.append(
+                    Some(&word("preview-open-window")),
+                    Some(&format!("home.{name}-preview")),
+                );
                 menu.append(Some(&words.open_reference), Some(&format!("home.{name}-open")));
                 menu.append(Some(&words.export_bibtex), Some(&format!("home.{name}-bib")));
                 menu.append(Some(&words.export_csl_json), Some(&format!("home.{name}-csl")));
@@ -1700,6 +1705,10 @@ impl Home {
                 let item = reference.item.clone();
                 self.action(actions, &format!("{name}-open"), move |home| {
                     home.run(HomeWork::OpenReference { item: item.clone() });
+                });
+                let item = reference.item.clone();
+                self.action(actions, &format!("{name}-preview"), move |home| {
+                    (home.hooks.preview_reference)(item.clone(), home.library_file.borrow().clone());
                 });
                 let item = reference.item.clone();
                 self.export_actions(actions, &name, move |home, format| {

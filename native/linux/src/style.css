@@ -87,3 +87,9 @@ window.ibis-text-larger { font-size: 150%; }
   color: @accent_color;
   font-weight: bold;
 }
+
+.ibis-preview-paper {
+  background: white;
+  color: @accent_bg_color;
+  outline: 1px solid alpha(currentColor, 0.18);
+}

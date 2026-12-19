@@ -81,6 +81,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         (CopyEntry, "picker-copy-entry", true),
         (CopyLink, "picker-row-copy-link", link(record).is_some()),
         (OpenLink, "picker-row-open-link", link(record).is_some()),
+        (OpenPreview, "preview-open", pdf),
         (OpenPdf, "picker-row-open-pdf", pdf),
         (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
         (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
@@ -426,6 +427,10 @@ impl PickerSession {
                 }
                 PickerEffect::QuickLook { uris }
             }
+            OpenPreview => PickerEffect::Preview {
+                item: item.clone(),
+                printed: page.map(|page| page.to_string()),
+            },
             OpenPdf | OpenAtPage => {
                 let (uri, page) = super::palette::pdf_link(
                     engine,
@@ -488,9 +493,9 @@ impl PickerSession {
                         )
                         .map(|entry| entry.content.text)
                     }
-                    OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath
-                    | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
-                    | OpenFlagged => {
+                    OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf | RevealPdf
+                    | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex
+                    | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }
                 }

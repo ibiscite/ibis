@@ -2337,6 +2337,8 @@ pub enum StatusCommand {
     SearchFromScreen,
     /// The Ibis window: the library or the open document.
     IbisWindow,
+    /// Open a recently previewed document.
+    OpenPreview,
     /// Look up and add a reference (Mac).
     AddReference,
     /// The last few citations, each copied again with one click.
@@ -2364,7 +2366,7 @@ pub enum StatusCommand {
 pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
     use StatusCommand::*;
     let groups: [&[StatusCommand]; 8] = [
-        &[Open, SearchFromScreen, IbisWindow, AddReference],
+        &[Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference],
         &[RecentCitations],
         &[Library],
         &[ReviewAiAdditions, UndoProjectAppend],
@@ -3995,6 +3997,7 @@ mod tests {
             Open,
             SearchFromScreen,
             IbisWindow,
+            OpenPreview,
             AddReference,
             RecentCitations,
             Library,

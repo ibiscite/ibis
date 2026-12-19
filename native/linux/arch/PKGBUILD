@@ -8,7 +8,7 @@ arch=(x86_64 aarch64)
 url='https://ibiscite.org'
 license=(AGPL-3.0-or-later)
 depends=(gtk4 libadwaita poppler glib2 cairo pango gdk-pixbuf2 graphene hicolor-icon-theme gcc-libs glibc)
-makedepends=(cargo git)
+makedepends=(cargo git python)
 optdepends=(
   'tesseract: read scanned PDF pages and text on screen'
   'tesseract-data-eng: English for tesseract'
@@ -29,6 +29,7 @@ pkgver() {
 
 prepare() {
   cd ibis
+  python scripts/pdfium.py --output "$srcdir/pdfium"
   cargo fetch --locked
   cargo fetch --locked --manifest-path native/linux/Cargo.toml
 }
@@ -50,6 +51,8 @@ package() {
   install -Dm755 target/release/ibis-gtk "$lib/ibis-gtk"
   install -Dm755 target/release/ibis "$lib/ibis"
   install -Dm755 target/release/IbisOCR "$lib/IbisOCR"
+  install -Dm755 "$srcdir/pdfium/libpdfium.so" "$lib/libpdfium.so"
+  python scripts/native-licences.py pdfium "$lib/notices" "$srcdir/pdfium"
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/ibis/ibis-gtk "$pkgdir/usr/bin/ibis-gtk"
   ln -s ../lib/ibis/ibis "$pkgdir/usr/bin/ibis"

@@ -554,6 +554,16 @@ impl Stream {
         Ok(reply)
     }
 
+    pub fn preview_turn(&mut self, method: &'static str, params: Value) -> io::Result<Value> {
+        debug_assert!(method.starts_with("preview/"));
+        let until = Instant::now() + std::time::Duration::from_secs(5);
+        self.id += 1;
+        self.exchange(
+            json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }),
+            until,
+        )
+    }
+
     fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {
         let reply = self.pipe.turn(frame, true, until).map_err(transport_error)?;
         let result = decode(reply, self.id);

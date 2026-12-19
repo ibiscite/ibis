@@ -43,6 +43,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private let launch = Launch()
     private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
     private lazy var engine = EngineClient(binary: engineBinary)
+    private lazy var previewEngine = engine.separateConnection()
     private lazy var systemActions = MacSystemActions(engine: engine.separateConnection(),
                                                        libraryFile: { [weak self] in self?.store.file },
                                                        open: { [weak self] in self?.openFromSystem($0) == true })
@@ -61,6 +62,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        panel.openPreview = { [weak self] item, printed in
+            guard let self else { return }
+            self.showPreview(PreviewOpenRequest(target: .item(item), printed: printed),
+                             title: self.store.rows.first(where: { $0.id == item })?.title ?? "", fromPicker: true)
+        }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
             self?.homeWindow?.store.openAndCheck(file)
@@ -111,6 +117,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    private var previewWindows: [UUID: PreviewWindow] = [:]
+    private var previewKeys: [UUID: PreviewOpenRequest] = [:]
+    private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
         guard let self, !updates.restarting else { return false }
         return panel.summonForEditor(request)
@@ -256,6 +265,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
     private var launchToggleRequests: [OpeningToggle]? = []
+    private var launchPreviewRequests: [PreviewReceipt] = []
 
     func installSystemActions() {
         MacSystemActions.current = systemActions
@@ -318,7 +328,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
         let requests = launchToggleRequests ?? []
+        let previews = launchPreviewRequests
         launchToggleRequests = nil
+        launchPreviewRequests = []
         if let state = ReviewState.requested {
             Task {
                 await state.run(panel: panel, engine: engine, settings: settings, welcome: { [unowned self] in welcome },
@@ -331,6 +343,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     return homeWindow
                 }, status: status)
             }
+        } else if !previews.isEmpty {
+            previews.forEach { _ = answerPreview($0) }
         } else if let launchDocument {
             self.launchDocument = nil
             openDroppedDocument(launchDocument)
@@ -498,6 +512,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
+        if URL(fileURLWithPath: filename).pathExtension == PreviewReceipt.fileExtension {
+            guard let receipt = PreviewReceipt(file: filename), !updates.restarting else { return false }
+            if launchToggleRequests != nil {
+                launchPreviewRequests.append(receipt)
+                return true
+            }
+            return answerPreview(receipt)
+        }
         guard let receipt = OpeningToggle(file: filename) else {
             guard !updates.restarting else { return false }
             let document = URL(fileURLWithPath: filename)
@@ -515,6 +537,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func answerToggle(_ receipt: OpeningToggle) -> Bool {
         receipt.answer(when: !updates.restarting, toggle: toggle)
+    }
+
+    private func answerPreview(_ receipt: PreviewReceipt) -> Bool {
+        receipt.answer { [weak self] request, find in self?.showPreview(request, find: find) }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -578,6 +604,78 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func activateAppWindow() {
         panel.dismiss()
         activateTitledWindow()
+    }
+
+    private func showPreview(_ requested: PreviewOpenRequest, title: String = "", find: String? = nil,
+                             fromPicker: Bool = false) {
+        guard !updates.restarting else { return }
+        var key = requested
+        if case .file = key.target {
+            key.libraryFile = nil
+        } else if key.libraryFile == nil {
+            key.libraryFile = store.file?.path
+        }
+        if let identifier = previewKeys.first(where: {
+            $0.value.target == key.target && $0.value.libraryFile == key.libraryFile
+        })?.key, let existing = previewWindows[identifier] {
+            activateTitledWindow()
+            existing.showWindow(nil)
+            existing.reader.applyOpen(printed: requested.printed, find: find)
+            if let document = existing.reader.document, document.doc != 0 {
+                recordPreview(key, document: document)
+            }
+            return
+        }
+
+        let request = fromPicker ? requested : key
+        let identifier = UUID()
+        let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
+        let reader = PreviewReader(client: client, request: request, title: title, find: find,
+            connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
+            citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
+        let preview = PreviewWindow(reader: reader) { [weak self] in
+            self?.previewWindows.removeValue(forKey: identifier)
+            self?.previewKeys.removeValue(forKey: identifier)
+            self?.restoreAccessoryWhenPossible()
+        }
+        reader.didOpen = { [weak self, weak preview] document in
+            guard let self else { return }
+            if !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
+                $0.key != identifier && $0.value.reader.document?.identity == document.identity
+            })?.value {
+                existing.showWindow(nil)
+                existing.reader.applyOpen(printed: request.printed, find: find)
+                preview?.close()
+            }
+            self.recordPreview(key, document: document)
+        }
+        previewWindows[identifier] = preview
+        previewKeys[identifier] = key
+        activateTitledWindow()
+        preview.showWindow(nil)
+    }
+
+    private func recordPreview(_ requested: PreviewOpenRequest, document: PreviewDocumentInfo) {
+        let existing = recentPreviews.first {
+            $0.identity == document.identity || ($0.request.target == requested.target && $0.request.libraryFile == requested.libraryFile)
+        }
+        var request = requested
+        request.printed = nil
+        recentPreviews.removeAll { $0.id == existing?.id }
+        recentPreviews.insert((existing?.id ?? UUID(), document.identity, request, document.title), at: 0)
+        recentPreviews = Array(recentPreviews.prefix(8))
+        statusMenu.recentPreviews = recentPreviews.map { ($0.id, $0.title) }
+        statusMenu.update()
+    }
+
+    private func choosePreview() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        activateTitledWindow()
+        panel.begin { [weak self] result in
+            if result == .OK, let url = panel.url { self?.showPreview(PreviewOpenRequest(target: .file(url))) }
+            else { self?.restoreAccessoryWhenPossible() }
+        }
     }
 
     private func activateTitledWindow() {
@@ -711,6 +809,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.settings.show(.libraries)
             })
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
+            home.openPreview = { [weak self] item in
+                self?.showPreview(PreviewOpenRequest(target: .item(item)))
+            }
             homeWindow = HomeWindow(store: home, additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
         }
         guard let window = homeWindow else { return }
@@ -776,6 +877,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             panel.searchFromScreen()
         case .addReference: addReference()
         case .openHome: showHome()
+        case .openPreview: choosePreview()
+        case let .recentPreview(id):
+            if let recent = recentPreviews.first(where: { $0.id == id }) {
+                showPreview(recent.request, title: recent.title)
+            }
         case .verifyCitations: checkClipboardCitations()
         case .reviewAiAdditions: showHome(section: .addedByAi)
         case .resetPosition: panel.resetPosition()

@@ -455,6 +455,8 @@ pub struct Connection<'a> {
     /// The shell asks for each citation preview after the rows (`rows_first`).
     rows_first: bool,
     home: crate::home::Session,
+    preview: crate::preview::shell::Shell,
+    preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
     practice: Option<PickerPractice>,
     /// The language the shell speaks: the one it named in `picker/hello`, else
@@ -517,6 +519,8 @@ impl<'a> Connection<'a> {
             pending: None,
             rows_first: false,
             home: crate::home::Session::default(),
+            preview: Default::default(),
+            preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
             practice: None,
             language: Language::default(),
@@ -822,7 +826,11 @@ impl<'a> Connection<'a> {
                 };
                 Ok(ProjectUndoResult { undone, message })
             }),
-            ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
+            ShellMethod::Open => answer::<shell_methods::Open>(params, |request| {
+                let result = self.open(request)?;
+                self.preview_picker_open = true;
+                Ok(result)
+            }),
             ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
                 let Access::Warm { draining, .. } = self.access else {
                     return Err(ErrorCode::Usage.into());
@@ -876,6 +884,59 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Drag => {
                 answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
+            }
+            ShellMethod::PreviewOpen
+            | ShellMethod::PreviewPage
+            | ShellMethod::PreviewOutline
+            | ShellMethod::PreviewTile
+            | ShellMethod::PreviewRelease
+            | ShellMethod::PreviewText
+            | ShellMethod::PreviewFind
+            | ShellMethod::PreviewSelect
+            | ShellMethod::PreviewAct
+            | ShellMethod::PreviewPlace
+            | ShellMethod::PreviewClose
+            | ShellMethod::PreviewPoll
+            | ShellMethod::PreviewCancel
+            | ShellMethod::PreviewKeys
+            | ShellMethod::PreviewWords => {
+                let places = self
+                    .history()
+                    .enabled(&self.settings)
+                    .then(|| PdfPlaces::beside(&self.settings));
+                let saved = matches!(
+                    method,
+                    ShellMethod::PreviewOpen | ShellMethod::PreviewAct | ShellMethod::PreviewPoll
+                )
+                .then(|| self.owner().view());
+                let library = saved.as_ref().and_then(|saved| {
+                    let settings = saved.cites().ok()?;
+                    (self.source().is_none() && settings.portable.search_library())
+                        .then(|| settings.portable.library.clone())
+                        .flatten()
+                });
+                let profile = saved
+                    .as_ref()
+                    .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());
+                let cx = crate::preview::shell::Context {
+                    engine: &self.engine,
+                    picker: self.preview_picker_open.then_some(&mut self.session),
+                    places,
+                    library,
+                    profile,
+                    output: saved
+                        .as_ref()
+                        .and_then(|saved| saved.cites().ok())
+                        .map(|settings| crate::format::choose(settings, None).output),
+                    output_locale: saved
+                        .as_ref()
+                        .and_then(|saved| saved.cites().ok()?.portable.citation_locale.clone()),
+                };
+                let result = self.preview.call(method, params.clone(), cx);
+                if result.as_ref().is_ok_and(|reply| reply["kind"] == "added") {
+                    self.keep();
+                }
+                result
             }
             ShellMethod::PdfPlace => {
                 answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
@@ -1935,6 +1996,7 @@ impl<'a> Connection<'a> {
         };
         let dismissing = matches!(intent, PickerIntent::Dismiss);
         if dismissing {
+            self.preview_picker_open = false;
             self.leave_editor();
         }
         // What these intents teach or forget of answered notices is saved, so
