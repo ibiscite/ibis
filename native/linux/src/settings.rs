@@ -103,17 +103,12 @@ enum Press {
 }
 
 async fn integration(action: IntegrationAction) -> IntegrationResult {
-    gio::spawn_blocking(move || {
-        let (_relay, mut stream) = crate::engine::Process::start()?;
-        stream.integration(action)
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_else(|| IntegrationResult {
-        status: word("picker-native-request-failed"),
-        ..Default::default()
-    })
+    crate::engine::system_call(move |stream| stream.integration(action))
+        .await
+        .unwrap_or_else(|status| IntegrationResult {
+            status,
+            ..Default::default()
+        })
 }
 
 fn integration_row(

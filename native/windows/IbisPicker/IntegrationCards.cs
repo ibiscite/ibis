@@ -16,6 +16,10 @@ internal static class IntegrationCards
                 interfaceLanguage: SettingsDeclaration.Language);
             return await engine.IntegrationAsync(action);
         }
+        catch (PickerRequestException refusal)
+        {
+            return new IntegrationResult(Status: refusal.Error.Text, Vaults: []);
+        }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception
             or OperationCanceledException or System.Text.Json.JsonException or UnauthorizedAccessException)
         {
