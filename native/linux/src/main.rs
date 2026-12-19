@@ -2564,7 +2564,7 @@ impl Picker {
             let window = gio::Application::default()
                 .and_downcast::<gtk::Application>()
                 .and_then(|app| app.active_window());
-            self.request_paste(window.as_ref());
+            self.request_paste(window.as_ref().filter(|window| window.is_mapped()));
         } else if state.preferences.paste && self.delivery.saved_grant() {
             // After a restart or a login, a grant saved earlier comes back
             // without a dialog, so the first summon pastes.
