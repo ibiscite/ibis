@@ -30,7 +30,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case reloadLibrary
         case recover(Recovery)
         case copyRecent(Fingerprint, bibliography: Bool)
-        case undoProjectAppend
+        case undoProjectAppend(ProjectAppendUndo)
         case allowPaste
         case pausePaste(Bool)
         case pauseAi(Bool)
@@ -355,7 +355,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             summary(pending)
             add(word(.reviewAdditions), action: .reviewAiAdditions)
         case .undoProjectAppend:
-            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend) }
+            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend(projectAppend)) }
         case .pasteAccess:
             if state.pasteEnabled && !state.pasteGranted { add(word(.allowPaste), action: .allowPaste) }
             // Pasting is on by default; one click pauses it, and the same place resumes it.
@@ -430,6 +430,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             if case .locate = expected {
                 guard case let .unavailable(_, recovery) = snapshot().library, recovery == expected else { return }
             }
+        case let .undoProjectAppend(append):
+            guard projectAppend == append else { return }
         case let .copyRecent(id, bibliography):
             guard snapshot().recent.contains(where: { $0.id == id }) else { return }
             perform(.copyRecent(id, bibliography: bibliography || NSEvent.modifierFlags.contains(.option)))

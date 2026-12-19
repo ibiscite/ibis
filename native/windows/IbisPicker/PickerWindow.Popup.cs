@@ -550,11 +550,12 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Command command, nint previous)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous)
     {
         if (closing.IsCancellationRequested)
             return;
 
+        var command = selection.Command;
         switch (command)
         {
             case NotificationArea.Command.Open:
@@ -590,11 +591,11 @@ public sealed partial class PickerWindow
                 OpenIbisWindow()?.ReviewAiAdditions();
                 break;
             case NotificationArea.Command.UndoProjectAppend:
-                if (notificationArea?.ProjectAppend is { } append)
+                if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
                     RunTrayChange(async client =>
                     {
                         var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (result.Undone && notificationArea?.ProjectAppend?.Token == append.Token)
+                        if (notificationArea?.ProjectAppend == append)
                             notificationArea.ProjectAppend = null;
                         return result.Message;
                     });

@@ -295,9 +295,7 @@ impl PickerApplication {
                             let request = append.clone();
                             let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
                                 Ok(result) => {
-                                    if result.undone {
-                                        tray::clear_append(&append);
-                                    }
+                                    tray::clear_append(&append);
                                     result.message
                                 }
                                 Err(message) => message,

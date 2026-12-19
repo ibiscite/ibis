@@ -40,7 +40,7 @@ final class StatusItemMenuTests: XCTestCase {
                     expected += [
                         [nil, .copyRecent(id, bibliography: false), .copyRecent(id, bibliography: true)],
                         [nil],
-                        [.undoProjectAppend],
+                        [.undoProjectAppend(try XCTUnwrap(presenter.projectAppend))],
                     ]
                 }
                 expected += [populated ? [.pausePaste(true), .pauseAi(true)] : [.pausePaste(true)],
@@ -61,6 +61,24 @@ final class StatusItemMenuTests: XCTestCase {
                 XCTAssertTrue(reportIndex > 0 && submenu.items[reportIndex - 1].isSeparatorItem, context)
             }
         }
+    }
+
+    @MainActor
+    func testUndoFromAnOpenMenuCannotUndoANewerAppend() throws {
+        _ = NSApplication.shared
+        var selected: [StatusItemMenu.Action] = []
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                  pasteEnabled: true, pasteGranted: true)
+        }, perform: { selected.append($0) })
+        let first = ProjectAppendUndo(project: "Atlas", title: "Undo Atlas", token: String(repeating: "a", count: 64))
+        presenter.projectAppend = first
+        let menu = presenter.menu
+        presenter.menuWillOpen(menu)
+        let undo = try XCTUnwrap(menu.item(withTitle: first.title))
+        presenter.projectAppend = .init(project: first.project, title: first.title, token: String(repeating: "b", count: 64))
+        menu.performActionForItem(at: menu.index(of: undo))
+        XCTAssertTrue(selected.isEmpty)
     }
 
     @MainActor

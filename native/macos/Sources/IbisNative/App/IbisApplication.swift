@@ -793,13 +793,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
-        case .undoProjectAppend:
-            guard let append = statusMenu.projectAppend else { return }
+        case let .undoProjectAppend(append):
             Task {
                 do {
                     let result = try await engine.undoProjectAppend(append, language: PickerWords.language)
                     NoticeHUD.shared.show(result.message)
-                    if result.undone, statusMenu.projectAppend?.token == append.token { statusMenu.projectAppend = nil }
+                    if statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:

@@ -16,12 +16,14 @@ internal sealed partial class NotificationArea : IDisposable
         Recent = 200,
     }
 
+    internal sealed record Selection(Command Command, ProjectAppendUndo? Append = null);
+
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
     private readonly nint window;
     private readonly Func<string?> openingLabel;
-    private readonly Action<Command, nint> invoke;
+    private readonly Action<Selection, nint> invoke;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private nint icon;
     private uint iconDpi;
@@ -44,9 +46,9 @@ internal sealed partial class NotificationArea : IDisposable
     /// <summary>The last citations, newest first, each copied again with one click.</summary>
     internal IReadOnlyList<string> RecentLabels { get; set; } = [];
 
-    internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke) : this(window, openingLabel, invoke, register: true) { }
+    internal NotificationArea(nint window, Func<string?> openingLabel, Action<Selection, nint> invoke) : this(window, openingLabel, invoke, register: true) { }
 
-    private NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke, bool register)
+    private NotificationArea(nint window, Func<string?> openingLabel, Action<Selection, nint> invoke, bool register)
     {
         this.window = window;
         this.openingLabel = openingLabel;
@@ -120,7 +122,7 @@ internal sealed partial class NotificationArea : IDisposable
             case KeySelect:
             case 0x0405: // NIN_BALLOONUSERCLICK: a click on a receipt opens the picker, which shows it again.
             case 0x0202 when !version4: // WM_LBUTTONUP
-                invoke(Command.Open, GetForegroundWindow());
+                invoke(new(Command.Open), GetForegroundWindow());
                 break;
         }
         return true;
@@ -260,6 +262,8 @@ internal sealed partial class NotificationArea : IDisposable
         nint menu = CreatePopupMenu();
         if (menu == 0)
             return;
+        // TrackPopupMenuEx runs a message loop. Bind Undo before it can receive a newer append.
+        var append = ProjectAppend;
         uint command;
         nint previous = GetForegroundWindow();
         try
@@ -284,7 +288,7 @@ internal sealed partial class NotificationArea : IDisposable
             DestroyMenu(menu);
         }
         if (command != 0)
-            invoke((Command)command, previous);
+            invoke(new((Command)command, append), previous);
     }
 
     /// <summary>A quiet Windows notification from the icon, for news while the picker is hidden.</summary>
