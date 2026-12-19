@@ -52,6 +52,8 @@ fn cached_search_and_delivery_continue_while_web_refreshes() {
 
     engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
     request.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(engine.zotero_web_sync(&[USER]), WebSync::Running);
+    engine.open_zotero_web(None, false, &cancel).unwrap();
     assert_eq!(titles(&engine), ["Invented harbour tides", "Invented lantern signals"]);
     let snapshot = engine.snapshot().unwrap();
     let record = &snapshot.objects()[0];
@@ -82,6 +84,28 @@ fn cached_search_and_delivery_continue_while_web_refreshes() {
     assert_eq!(checked.check(&engine).unwrap().content().text, shown.text);
     assert!(titles(&engine).is_empty());
     assert!(checked.check(&engine).is_err());
+}
+
+#[test]
+fn forgetting_a_copy_retires_an_in_flight_check_before_it_can_write_or_publish() {
+    let place = tempfile::tempdir().unwrap();
+    let engine = InMemory::default().engine(place.path());
+    let cancel = Cancellation::default();
+    engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+    let (started, request) = mpsc::channel();
+    let (resume, gate) = mpsc::channel();
+    engine.resources.web.recover_lock().test.as_mut().unwrap().transport =
+        Some(Arc::new(Mutex::new(StalledRefresh { started, resume: gate })));
+    engine.owner_pace_reset();
+    std::thread::scope(|scope| {
+        let check = scope.spawn(|| engine.check_zotero_web(&[USER], &cancel));
+        request.recv_timeout(Duration::from_secs(10)).unwrap();
+        engine.forget_zotero_web(&[USER], false).unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(check.join().unwrap().unwrap_err().code, ErrorCode::Cancelled);
+    });
+    assert!(!place.path().join("cache/user-475.json").exists());
+    assert_eq!(titles(&engine).len(), 2);
 }
 
 #[test]

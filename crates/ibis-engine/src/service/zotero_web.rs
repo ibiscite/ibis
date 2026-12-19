@@ -252,6 +252,16 @@ impl WebOwner {
 }
 
 impl Selection {
+    fn missing_group(&self) -> bool {
+        self.failures.iter().any(|(id, failure)| {
+            matches!(id, WebLibrary::Group(_))
+                && matches!(
+                    failure.reason,
+                    Some(ErrorReason::SourceLibraryNotFound | ErrorReason::ZoteroWebKeyRefused)
+                )
+        })
+    }
+
     /// The kept copy of `library`, or a new one when none is kept or it is unreadable.
     fn load(&mut self, library: WebLibrary) -> WebCopy {
         // A rejected older format may be replaced after an online rebuild.
@@ -541,7 +551,7 @@ impl Engine {
         }
         let complete = read.missing().is_none();
         read.cancel.check()?;
-        if complete && read.changed && mode != Read::Check {
+        if complete && read.changed && mode != Read::Check && (!published || mode == Read::Open) {
             // A complete matching cache is usable before even consulting
             // the password store. No partial selection is ever installed.
             read.base = self.publish_web(read.prepare()?)?;
@@ -623,6 +633,7 @@ impl Engine {
         let mut transport = self.transport(None);
         let started = Instant::now();
         let selection = &mut read.selection;
+        let mut keep = Vec::new();
         for library in selection.chosen.clone() {
             if let Read::Reload(Some(target)) = mode
                 && library != target
@@ -648,12 +659,13 @@ impl Engine {
                 elapsed: SYNC_WITHIN.saturating_sub(started.elapsed()),
                 ..Limits::default()
             };
-            let mut copy = selection
+            let copy = selection
                 .copies
-                .remove(&library)
+                .get_mut(&library)
                 .ok_or_else(|| error(ErrorCode::Internal))?;
-            let synced = Arc::make_mut(&mut copy)
-                .sync_within(transport, super::now_ms(), limits, &|| read.cancel.is_cancelled());
+            let resuming = copy.carrying_on();
+            let synced =
+                Arc::make_mut(copy).sync_within(transport, super::now_ms(), limits, &|| read.cancel.is_cancelled());
             match synced {
                 Ok(synced) => {
                     read.changed |= synced.changed;
@@ -664,10 +676,27 @@ impl Engine {
                     selection.failures.insert(library, web_error(failure));
                 }
             }
-            if synced.is_ok() || copy.carrying_on() {
-                selection.keep(&copy, &self.resources.web, &read.cancel);
+            if synced.is_ok() || resuming || copy.carrying_on() {
+                keep.push(copy.clone());
             }
-            selection.copies.insert(library, copy);
+        }
+        // A later group can disappear after an earlier one changed. Keep
+        // the last matching selection both in search and on disk. The first
+        // read can still checkpoint progress until every group is present.
+        if selection.missing_group() {
+            let owner = self.resources.web.recover_lock();
+            read.cancel.check()?;
+            let current = &owner.current;
+            if current.chosen == selection.chosen && current.copies.values().all(|copy| copy.complete()) {
+                selection.copies.clone_from(&current.copies);
+                selection.stamps.clone_from(&current.stamps);
+                read.changed = false;
+                return Ok(());
+            }
+        }
+        for copy in keep {
+            read.cancel.check()?;
+            selection.keep(&copy, &self.resources.web, &read.cancel);
         }
         Ok(())
     }
@@ -714,6 +743,7 @@ impl Engine {
             }
         }
         prepared.next.zotero_search = state.zotero_search.clone();
+        prepared.next.zotero_reread = state.zotero_reread;
         owner.current = prepared.selection;
         let next = Arc::new(prepared.next);
         *state = next.clone();
