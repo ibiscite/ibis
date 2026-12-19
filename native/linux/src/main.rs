@@ -1494,7 +1494,7 @@ impl Picker {
         delivery.append(&practice_button);
 
         // Full-width dividers part the bands, as on the Mac: header, list, preview strip, action row.
-        // Each band keeps the picker inset at its sides; the action row sits flush with the bottom edge.
+        // The shelf has its own card inset. Applying the band inset too would indent it twice.
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         let divider = |band: &gtk::Widget| {
             let line = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -1504,7 +1504,6 @@ impl Picker {
         for band in [
             scrolled.upcast_ref::<gtk::Widget>(),
             hint.upcast_ref(),
-            details_button.upcast_ref(),
             delivery.upcast_ref(),
         ] {
             band.set_margin_start(crate::layout_tokens::PICKER_INSET as i32);
@@ -4276,7 +4275,7 @@ impl Picker {
                     .is_some_and(|window| window.is_active())
                 && notice_id.is_some_and(|id| self.announced_notices.borrow_mut().insert(id))
         });
-        // A command's refusal already shows under its name, so the band does not repeat it.
+        // The highlighted command’s refusal belongs to this band alone.
         let hint = state
             .reads_as
             .as_deref()
@@ -5867,6 +5866,8 @@ fn command_row(row: &Row) -> gtk::ListBoxRow {
             .ellipsize(pango::EllipsizeMode::End)
             .build(),
     );
+    // Refusals come back as both row metadata and the palette's reads_as.
+    // Only a shortcut belongs beside the title or in the accessible row name.
     let shortcut = row.bylines.first().and_then(|text| Binding::parse(text));
     let detail = if let Some(key) = &shortcut {
         let key = keys::shown(&key.chord());
@@ -5878,14 +5879,11 @@ fn command_row(row: &Row) -> gtk::ListBoxRow {
         );
         key
     } else {
-        row.full_byline.clone()
+        String::new()
     };
     let view = gtk::ListBoxRow::builder().focusable(false).child(&line).build();
     let label = joined([row.title.as_str(), detail.as_str()], " ");
     view.update_property(&[gtk::accessible::Property::Label(&label)]);
-    if !row.full_byline.is_empty() && shortcut.is_none() {
-        view.set_tooltip_text(Some(&row.full_byline));
-    }
     view
 }
 
@@ -6400,6 +6398,10 @@ mod tests {
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
 
         let mut command = reference;
+        command.full_byline = word("picker-native-select-reference");
+        command.bylines = vec![command.full_byline.clone()];
+        let disabled = command_row(&command);
+        assert!(disabled.tooltip_text().is_none());
         command.title = "Reload Library".into();
         for (binding, label) in [
             ("Escape", "Escape"),

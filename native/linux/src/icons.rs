@@ -32,8 +32,23 @@ const SCALED: &[(&str, &str, u32)] = &[
     (".ibis-search", "min-height", design::SEARCH_HEIGHT as u32),
     (".ibis-search", "font-size", design::SEARCH_TEXT as u32),
     (".ibis-action-row", "min-height", layout::PICKER_ACTION_ROW),
-    // The GTK shelf has its own native button minimum.
-    (".ibis-shelf", "min-height", 44),
+    // The card starts halfway into the picker inset. Its content completes
+    // that inset, as on the Mac. GTK adds padding outside the minimum size.
+    (".ibis-shelf", "margin", layout::PICKER_INSET / 2),
+    (".ibis-shelf", "padding", layout::PICKER_INSET / 2),
+    (
+        ".ibis-shelf",
+        "min-height",
+        layout::PICKER_PREVIEW_ONE_LINE - layout::PICKER_INSET,
+    ),
+    (".ibis-count", "min-height", layout::PICKER_PREVIEW_ONE_LINE / 2),
+    (
+        ".ibis-count",
+        "min-width",
+        layout::PICKER_PREVIEW_ONE_LINE / 2 - layout::PICKER_INSET / 2,
+    ),
+    (".ibis-count", "padding-left", layout::PICKER_INSET / 4),
+    (".ibis-count", "padding-right", layout::PICKER_INSET / 4),
     (".ibis-results > row", "min-height", layout::PICKER_COMPACT_ROW),
     (".ibis-results.ibis-comfortable > row", "min-height", layout::PICKER_ROW),
     (
