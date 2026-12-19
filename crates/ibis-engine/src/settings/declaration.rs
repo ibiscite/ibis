@@ -2360,39 +2360,26 @@ pub enum StatusCommand {
     Quit,
 }
 
-/// The menu bar or tray menu on this system: cite, then what was cited, the
-/// library, what waits for review, access, Settings, Help and Quit. Places a
-/// system cannot offer yet are left out here, so the gap is written down in
-/// one list rather than hidden in a shell.
-pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
+/// Every desktop has the same places. A shell omits empty groups at display time.
+pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
     use StatusCommand::*;
-    let linux = matches!(platform, Platform::Linux);
-    let groups: [&[(StatusCommand, bool)]; 8] = [
-        &[
-            (Open, true),
-            (SearchFromScreen, true),
-            (IbisWindow, true),
-            (AddReference, true),
-        ],
-        &[(RecentCitations, true)],
-        &[(Library, true)],
-        &[(ReviewAiAdditions, true), (UndoProjectAppend, !linux)],
-        &[(PasteAccess, !linux), (AiAccess, true)],
-        &[(Settings, true), (Update, true)],
-        &[(Help, true)],
-        &[(Quit, true)],
+    let groups: [&[StatusCommand]; 8] = [
+        &[Open, SearchFromScreen, IbisWindow, AddReference],
+        &[RecentCitations],
+        &[Library],
+        &[ReviewAiAdditions, UndoProjectAppend],
+        &[PasteAccess, AiAccess],
+        &[Settings, Update],
+        &[Help],
+        &[Quit],
     ];
     let mut items = Vec::new();
     for group in groups {
-        let mut first = !items.is_empty();
-        for &(command, shown) in group {
-            if shown {
-                items.push(StatusItem {
-                    command,
-                    group_start: first,
-                });
-                first = false;
-            }
+        for (index, &command) in group.iter().enumerate() {
+            items.push(StatusItem {
+                command,
+                group_start: index == 0 && !items.is_empty(),
+            });
         }
     }
     items
@@ -4004,8 +3991,6 @@ mod tests {
     #[test]
     fn the_status_menu_is_one_order_on_every_system() {
         use StatusCommand::*;
-        // Every place, in the one order. A system may leave a place out
-        // (fixtures/parity-gaps.txt lists each) but never moves one.
         let full = [
             Open,
             SearchFromScreen,
@@ -4022,31 +4007,10 @@ mod tests {
             Help,
             Quit,
         ];
-        let everywhere = [
-            Open,
-            SearchFromScreen,
-            IbisWindow,
-            RecentCitations,
-            Library,
-            ReviewAiAdditions,
-            AiAccess,
-            Settings,
-            Help,
-            Quit,
-        ];
         for platform in Platform::ALL {
             let items = status_menu(platform);
             let commands: Vec<_> = items.iter().map(|item| item.command).collect();
-            let declared: Vec<_> = full
-                .iter()
-                .copied()
-                .filter(|command| commands.contains(command))
-                .collect();
-            assert_eq!(declared, commands, "{platform:?}");
-            assert!(
-                everywhere.iter().all(|command| commands.contains(command)),
-                "{platform:?}"
-            );
+            assert_eq!(full.as_slice(), commands, "{platform:?}");
             assert!(!items[0].group_start);
             assert!(
                 items

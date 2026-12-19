@@ -1,4 +1,5 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
+use ibis_core::contract::picker::ProjectAppendUndo;
 use ibis_core::contract::system_actions::AiAdditionState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +20,7 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
     ChooseLibrary,
@@ -35,6 +36,9 @@ pub enum Action {
     Help(HelpCommand, Option<&'static str>),
     /// Pause or resume every AI app's access.
     PauseAi(bool),
+    AllowPaste,
+    PausePaste(bool),
+    UndoProjectAppend(ProjectAppendUndo),
     /// Copy one of the recent citations again.
     CopyRecent(usize),
     ReviewAiAdditions,
@@ -53,6 +57,9 @@ struct State {
     library: Option<Library>,
     /// Whether AI access is paused, once Settings have been read.
     paused: Option<bool>,
+    /// Saved preference and the desktop grant, once Settings have arrived.
+    paste: Option<(bool, bool)>,
+    append: Option<ProjectAppendUndo>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<(String, String)>,
     ai_additions: Option<String>,
@@ -93,14 +100,17 @@ impl State {
     /// order, a separator before each group that shows anything.
     fn entries(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
+        let mut separator = false;
         for item in declaration::status_menu(Platform::Linux) {
+            separator |= item.group_start;
             let place = self.place(item.command);
             if place.is_empty() {
                 continue;
             }
-            if item.group_start && !entries.is_empty() && !matches!(entries.last(), Some(Entry::Separator)) {
+            if separator && !entries.is_empty() {
                 entries.push(Entry::Separator);
             }
+            separator = false;
             entries.extend(place);
         }
         entries
@@ -161,6 +171,27 @@ impl State {
                 .iter()
                 .map(|label| Entry::Run(Action::ReviewAiAdditions, label.clone()))
                 .collect(),
+            StatusCommand::UndoProjectAppend => self
+                .append
+                .iter()
+                .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.title.clone()))
+                .collect(),
+            StatusCommand::PasteAccess => {
+                let Some((enabled, granted)) = self.paste else {
+                    return Vec::new();
+                };
+                let mut entries = Vec::new();
+                if enabled && !granted {
+                    entries.push(Entry::Run(Action::AllowPaste, word("picker-native-allow-paste")));
+                }
+                let label = word(if enabled {
+                    "settings-pause-paste"
+                } else {
+                    "settings-resume-paste"
+                });
+                entries.push(Entry::Run(Action::PausePaste(enabled), label));
+                entries
+            }
             StatusCommand::AiAccess => self
                 .paused
                 .iter()
@@ -178,10 +209,7 @@ impl State {
                 .collect(),
             StatusCommand::Help => vec![Entry::Submenu(word("app-tray-help"), help_entries())],
             StatusCommand::Quit => vec![Entry::Run(Action::Quit, word("picker-native-quit"))],
-            // Nothing to show now, or not on GNOME yet (fixtures/parity-gaps.txt).
-            StatusCommand::RecentCitations
-            | StatusCommand::UndoProjectAppend
-            | StatusCommand::PasteAccess => Vec::new(),
+            StatusCommand::RecentCitations => Vec::new(),
         }
     }
 }
@@ -201,6 +229,23 @@ pub fn set_library(library: Option<Library>) {
 /// Offer the newer version that waits, or nothing.
 pub fn set_update(label: Option<String>) {
     change(|state| state.update = label);
+}
+
+pub fn set_paste(enabled: bool, granted: bool) {
+    change(|state| state.paste = Some((enabled, granted)));
+}
+
+pub fn set_append(append: ProjectAppendUndo) {
+    change(|state| state.append = Some(append));
+}
+
+/// A new delivery may have replaced the menu entry while Undo was in flight.
+pub fn clear_append(append: &ProjectAppendUndo) {
+    change(|state| {
+        if state.append.as_ref() == Some(append) {
+            state.append = None;
+        }
+    });
 }
 
 /// Offer Pause or Resume as AI access now stands.
@@ -245,6 +290,8 @@ fn change(edit: impl FnOnce(&mut State)) {
                 state.shortcut.clone(),
                 state.library.clone(),
                 state.paused,
+                state.paste,
+                state.append.clone(),
                 state.recent.clone(),
                 state.ai_additions.clone(),
                 state.update.clone(),
@@ -409,7 +456,7 @@ impl Menu {
     fn action(&self, id: i32) -> Option<Action> {
         let (_, entries) = self.entries();
         match Self::entry(&entries, id)? {
-            Entry::Run(action, _) => Some(*action),
+            Entry::Run(action, _) => Some(action.clone()),
             _ => None,
         }
     }
@@ -539,6 +586,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tray_offers_only_the_current_grant_and_append() {
+        let mut state = State::default();
+        let actions = |state: &State| {
+            state
+                .entries()
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    Entry::Run(
+                        action @ (Action::AllowPaste | Action::PausePaste(_) | Action::UndoProjectAppend(_)),
+                        _,
+                    ) => Some(action),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(actions(&state).is_empty());
+        state.paste = Some((false, false));
+        assert_eq!(actions(&state), [Action::PausePaste(false)]);
+        state.paste = Some((true, true));
+        let append = ProjectAppendUndo {
+            project: "Atlas".into(),
+            title: "Undo Atlas".into(),
+            token: ibis_core::contract::Fingerprint::of_bytes(b"Atlas"),
+        };
+        state.append = Some(append.clone());
+        assert_eq!(
+            actions(&state),
+            [Action::UndoProjectAppend(append), Action::PausePaste(true)]
+        );
+    }
+
+    #[test]
     fn localized_tray_layout_keeps_nonempty_groups() {
         use ibis_core::contract::Language;
 
@@ -561,6 +640,7 @@ mod tests {
                 if populated {
                     state.recent.push(("Invented citation".into(), "(Vale, 2026)".into()));
                     state.paused = Some(false);
+                    state.paste = Some((true, false));
                     state.ai_additions = Some("Invented addition".into());
                 }
                 let (actions, _) = mpsc::unbounded_channel();
@@ -589,7 +669,11 @@ mod tests {
                 expected.push(vec![None, None, Some(Action::ChooseLibrary)]);
                 if populated {
                     expected.push(vec![Some(Action::ReviewAiAdditions)]);
-                    expected.push(vec![Some(Action::PauseAi(true))]);
+                    expected.push(vec![
+                        Some(Action::AllowPaste),
+                        Some(Action::PausePaste(true)),
+                        Some(Action::PauseAi(true)),
+                    ]);
                 }
                 expected.extend([vec![Some(Action::Settings)], vec![None], vec![Some(Action::Quit)]]);
                 assert_eq!(groups, expected, "{language:?}, populated={populated}");

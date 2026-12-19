@@ -2770,32 +2770,27 @@ fn quick_look_offers_and_returns_the_highlighted_references_local_pdfs() {
     engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "pandoc");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
-    let offered = matches!(crate::SYSTEM, System::Windows | System::Macos);
-    assert_eq!(
+    assert!(
         state
             .screen
             .actions
             .iter()
-            .any(|action| action.id == PickerActionId::QuickLookPdf && action.enabled),
-        offered
+            .any(|action| action.id == PickerActionId::QuickLookPdf && action.enabled)
     );
-    assert_eq!(
+    assert!(
         state.screen.row_menus[0]
             .commands
             .iter()
-            .any(|command| command.id == PickerRowAction::QuickLookPdf),
-        offered
+            .any(|command| command.id == PickerRowAction::QuickLookPdf)
     );
-    if offered {
-        let intent = PickerIntent::RowAction {
-            action: PickerRowAction::QuickLookPdf,
-            item: state.highlight.unwrap(),
-        };
-        let effect = picker.act(&engine, intent).unwrap().effect;
-        assert!(
-            matches!(effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
-        );
-    }
+    let intent = PickerIntent::RowAction {
+        action: PickerRowAction::QuickLookPdf,
+        item: state.highlight.unwrap(),
+    };
+    let effect = picker.act(&engine, intent).unwrap().effect;
+    assert!(
+        matches!(effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
+    );
 }
 
 #[test]
@@ -2808,6 +2803,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
+    assert!(matches!(open_reference_action(menu), Some(PickerRowAction::OpenLink)));
     let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
     for action in [
         PickerRowAction::CopyRis,

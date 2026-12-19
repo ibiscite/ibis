@@ -15,7 +15,7 @@ makepkg -si
 ```
 
 It needs GTK 4.22 and libadwaita 1.9 or later, which Arch has. For reading
-scanned PDFs, also install `poppler`, `tesseract` and `tesseract-data-eng`.
+scanned PDFs, also install `tesseract` and `tesseract-data-eng`.
 Omarchy already has Tesseract. Update the same way you installed it. Ibis
 never updates itself here, and Settings › Updates says so.
 

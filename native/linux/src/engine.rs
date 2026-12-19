@@ -36,6 +36,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::mpsc as events;
 
+/// Independent system actions must not block the picker's input and delivery queue.
+pub async fn system_call<T: Send + 'static>(
+    run: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    match gtk::gio::spawn_blocking(move || {
+        let (_relay, mut stream) = Process::start()?;
+        run(&mut stream)
+    })
+    .await
+    {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => Err(error.to_string()),
+        _ => Err(crate::word("picker-native-request-failed")),
+    }
+}
+
 pub struct Process(Arc<Mutex<Child>>);
 
 impl Process {
@@ -458,6 +474,32 @@ impl Stream {
         })
     }
 
+    pub fn undo_project(
+        &mut self,
+        append: &ibis_core::contract::picker::ProjectAppendUndo,
+    ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
+        self.call::<shell_methods::ProjectUndo>(&ibis_core::contract::picker::ProjectUndoRequest {
+            project: append.project.clone(),
+            token: append.token.clone(),
+            language: catalogue::language(),
+        })
+    }
+
+    pub fn verify_citations(
+        &mut self,
+        file: Option<String>,
+        text: String,
+    ) -> io::Result<ibis_core::contract::system_actions::CitationReview> {
+        match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+            action: SystemAction::VerifyCitations { text },
+            file,
+            language: catalogue::language(),
+        })? {
+            SystemActionResult::CitationReview { review } => Ok(review),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
         let reply = self.call::<shell_methods::SystemAction>(&SystemActionRequest {
             action: SystemAction::AiAdditions { offset },
@@ -719,6 +761,7 @@ mod tests {
     /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
+        use ibis_core::contract::picker::ProjectUndoResult;
         use ibis_core::contract::settings::{
             SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
         };
@@ -772,6 +815,7 @@ mod tests {
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
+                "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
@@ -789,6 +833,10 @@ mod tests {
             let (_, id, reply) = &turns[&(name.to_owned(), index)];
             (reply.clone(), *id)
         };
+        for (index, undone) in [(3, true), (4, false)] {
+            let (reply, id) = turn("picker-open.project-append", index);
+            assert_eq!(decode::<ProjectUndoResult>(reply, id).unwrap().undone, undone);
+        }
         let (reply, id) = turn("settings-change.choose-file", 0);
         let settings: SettingsResult = decode(reply, id).unwrap();
         assert_eq!(settings.libraries[0].name, "invented.bib");

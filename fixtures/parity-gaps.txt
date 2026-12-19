@@ -1,7 +1,3 @@
 # What one system still lacks that another has. One line per gap:
 # system, surface, item. Close a gap by building it, then delete its line.
 # crates/ibis-engine/tests/parity.rs keeps this list exact; it may only shrink.
-gnome menu paste-access
-gnome menu undo-project-append
-gnome picker quick-look-pdf
-gnome picker verify-citations

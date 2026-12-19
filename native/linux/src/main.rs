@@ -15,6 +15,7 @@ mod kwin;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod quick_look;
 mod receipt;
 mod review;
 mod screen_text;
@@ -23,6 +24,7 @@ mod shortcut;
 mod suggestion;
 mod system_search;
 mod tray;
+mod verification;
 
 use adw::prelude::*;
 use compositor::Compositor;
@@ -36,7 +38,7 @@ use ibis_core::contract::picker::{
     PickerAction, PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
     PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest,
     PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowMenu, PickerSection,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowAction, PickerRowMenu, PickerSection,
     PickerSectionKind, PickerState, PickerStatusKind, PickerStayRule,
 };
 use ibis_core::contract::settings::{
@@ -231,6 +233,9 @@ impl PickerApplication {
                 let panel = Cell::new(panel);
                 app.connect_shutdown(move |_| drop(panel.take()));
                 owner.tray_available.set(true);
+                if let Some(window) = owner.window.borrow().as_ref() {
+                    window.picker.enqueue(Input::ReadSettings);
+                }
                 if owner.hold.borrow().is_none() {
                     owner.hold.replace(Some(app.hold()));
                 }
@@ -272,6 +277,35 @@ impl PickerApplication {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
                     tray::Action::Quit => app.activate_action("quit", None),
+                    tray::Action::AllowPaste => {
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.request_paste(None);
+                        }
+                    }
+                    tray::Action::PausePaste(paused) => {
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window
+                                .picker
+                                .set_preference(Preference::Paste, PreferenceValue::Switch(!paused));
+                        }
+                    }
+                    tray::Action::UndoProjectAppend(append) => {
+                        glib::spawn_future_local(async move {
+                            let request = append.clone();
+                            let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
+                                Ok(result) => {
+                                    if result.undone {
+                                        tray::clear_append(&append);
+                                    }
+                                    result.message
+                                }
+                                Err(message) => message,
+                            };
+                            let notice = gio::Notification::new(&word("picker-native-app"));
+                            notice.set_body(Some(&message));
+                            app.send_notification(Some("project-undo"), &notice);
+                        });
+                    }
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
                             window.picker.enqueue(Input::PauseAi(paused));
@@ -649,8 +683,7 @@ impl PickerApplication {
                 };
                 let current = owner.window.borrow().clone();
                 if let Some(window) = &current
-                    && let Some(editor) = window.picker.editor.borrow().clone()
-                    && Some(&editor) != waiting.as_ref()
+                    && window.picker.editor.borrow().as_ref().is_some_and(|id| waiting.as_ref() != Some(id))
                     && !window.picker.editor_delivering.get()
                 {
                     window.picker.editor.replace(None);
@@ -1461,7 +1494,7 @@ impl Picker {
         delivery.append(&practice_button);
 
         // Full-width dividers part the bands, as on the Mac: header, list, preview strip, action row.
-        // Each band keeps the picker inset at its sides; the action row sits flush with the bottom edge.
+        // The shelf has its own card inset. Applying the band inset too would indent it twice.
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         let divider = |band: &gtk::Widget| {
             let line = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -1471,7 +1504,6 @@ impl Picker {
         for band in [
             scrolled.upcast_ref::<gtk::Widget>(),
             hint.upcast_ref(),
-            details_button.upcast_ref(),
             delivery.upcast_ref(),
         ] {
             band.set_margin_start(crate::layout_tokens::PICKER_INSET as i32);
@@ -2528,13 +2560,11 @@ impl Picker {
             self.offer_sources(sheet);
         }
         self.update_paste_access();
-        if state.preferences.paste
-            && self.delivery.wanted.replace(false)
-            && let Some(window) = gio::Application::default()
+        if state.preferences.paste && self.delivery.wanted.replace(false) {
+            let window = gio::Application::default()
                 .and_downcast::<gtk::Application>()
-                .and_then(|app| app.active_window())
-        {
-            self.allow_paste(&window);
+                .and_then(|app| app.active_window());
+            self.request_paste(window.as_ref().filter(|window| window.is_mapped()));
         } else if state.preferences.paste && self.delivery.saved_grant() {
             // After a restart or a login, a grant saved earlier comes back
             // without a dialog, so the first summon pastes.
@@ -2577,6 +2607,7 @@ impl Picker {
     fn update_paste_access(&self) {
         let enabled = self.delivery.enabled.get();
         let ready = self.delivery.ready();
+        tray::set_paste(enabled, ready);
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
         }
@@ -2682,6 +2713,10 @@ impl Picker {
     }
 
     fn escape(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        if let Some(dialog) = window.visible_dialog() {
+            dialog.close();
+            return;
+        }
         if self.composing.get() || self.row_menu_open.get() {
             return;
         }
@@ -3509,6 +3544,9 @@ impl Picker {
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
+                        if let Some(append) = grant.project_append {
+                            tray::set_append(append);
+                        }
                         // The tray's recent citations and Cited follow the delivery.
                         picker.enqueue(Input::ReadSettings);
                         picker.enqueue(Input::ReadAiAdditions);
@@ -3604,7 +3642,7 @@ impl Picker {
                     if to_editor {
                         picker.editor_delivering.set(false);
                         if same_presentation {
-                            picker.editor.set(None);
+                            picker.editor.take();
                         }
                         match ack {
                             Ok((stream, Ok(_))) if accepted => {
@@ -3645,16 +3683,21 @@ impl Picker {
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
                         let reopened = same_presentation && hid && (accepted || sent) && picker.reopen_pinned();
-                        if same_presentation && let Some(receipt) = receipt {
-                            if hid
-                                && (!reopened || !matches!(receipt.effect, DeliveryEffect::Copied { .. }))
-                                && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
-                                && let Some(app) = gio::Application::default()
-                            {
-                                let notice = gio::Notification::new(&word("picker-native-app"));
-                                notice.set_body(Some(&receipt.text));
-                                app.send_notification(Some("delivery"), &notice);
-                            }
+                        if same_presentation
+                            && hid
+                            && let Some(receipt) = receipt
+                            && (grant.project_notice.is_some()
+                                || ((!reopened || !matches!(receipt.effect, DeliveryEffect::Copied { .. }))
+                                    && !matches!(receipt.effect, DeliveryEffect::PasteSent {})))
+                            && let Some(app) = gio::Application::default()
+                        {
+                            let notice = gio::Notification::new(&word("picker-native-app"));
+                            let text = joined(
+                                [&receipt.text, grant.project_notice.as_deref().unwrap_or_default()],
+                                " ",
+                            );
+                            notice.set_body(Some(&text));
+                            app.send_notification(Some("delivery"), &notice);
                         }
                         picker.stream.set(Some(stream));
                         picker.next();
@@ -4073,7 +4116,7 @@ impl Picker {
                 .iter()
                 .filter(|action| action.enabled)
                 .filter(|action| {
-                    action.id == PickerActionId::Toggle
+                    matches!(action.id, PickerActionId::Toggle | PickerActionId::FocusFooter)
                         || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
                             && action.id != PickerActionId::Copy
                             && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
@@ -4232,7 +4275,7 @@ impl Picker {
                     .is_some_and(|window| window.is_active())
                 && notice_id.is_some_and(|id| self.announced_notices.borrow_mut().insert(id))
         });
-        // A command's refusal already shows under its name, so the band does not repeat it.
+        // The highlighted command’s refusal belongs to this band alone.
         let hint = state
             .reads_as
             .as_deref()
@@ -4668,8 +4711,7 @@ impl Picker {
                 });
                 true
             }
-            // macOS only: the engine does not offer Quick Look on Linux.
-            PickerEffect::QuickLook { .. } => false,
+            PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));
@@ -4970,6 +5012,13 @@ impl Picker {
         });
     }
 
+    fn run_row_action(self: &Rc<Self>, action: PickerRowAction) {
+        let item = self.highlighted.borrow().clone();
+        if let Some(item) = item {
+            self.enqueue(Input::Edit(PickerIntent::RowAction { item, action }));
+        }
+    }
+
     /// Run one engine command chosen from Actions, as its key would.
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
@@ -4984,6 +5033,7 @@ impl Picker {
                 }
             }
             Peek => self.toggle_peek(),
+            QuickLookPdf => self.run_row_action(PickerRowAction::QuickLookPdf),
             // Opens or folds the citation, as clicking its shelf does.
             CitationDetails => {
                 if self.details_button.is_visible() {
@@ -5002,7 +5052,9 @@ impl Picker {
                 self.search.set_text("");
                 self.search.grab_focus_without_selecting();
             }
-            ChooseLibrary => self.open_chooser(false),
+            Library | ChooseLibrary => self.open_chooser(false),
+            // Choosing the file again grants access through the document portal.
+            AllowFileAccess => self.open_file_chooser(true),
             LocateLibrary => self.open_chooser(true),
             SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(),
@@ -5072,14 +5124,40 @@ impl Picker {
                     self.enqueue(Input::Edit(PickerIntent::LookupText { text }));
                 }
             }
-            // Run before this by Return, the palette, a row and notices. Every command is named, so a
-            // new one fails to build until GNOME decides.
-            Library | OpenReference | OpenAtPage | RevealInZotero | Actions | Copy | Deliver | FocusFooter
-            | AllowFileAccess => {}
-            // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
-            WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
-            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            QuickLookPdf | VerifyCitations => {}
+            Actions => self.toggle_commands(false),
+            Copy | Deliver => self.submit(None, command == Copy),
+            FocusFooter => {
+                if !self.copy.is_mapped() || !self.copy.grab_focus() {
+                    self.commands.grab_focus();
+                }
+            }
+            OpenReference => {
+                let action = self.highlighted.borrow().as_ref().and_then(|item| {
+                    self.row_menus
+                        .borrow()
+                        .iter()
+                        .find(|menu| menu.items.contains(item))
+                        .and_then(ibis_engine::picker::open_reference_action)
+                });
+                if let Some(action) = action {
+                    self.run_row_action(action);
+                }
+            }
+            OpenAtPage => self.run_row_action(PickerRowAction::OpenAtPage),
+            RevealInZotero => self.run_row_action(PickerRowAction::RevealInZotero),
+            ResetPosition => {
+                // A fresh native surface asks the compositor to apply its initial
+                // placement again. Keep the GTK tree, draft and delivery target.
+                if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+                    window.set_visible(false);
+                    gtk::prelude::WidgetExt::unrealize(&window);
+                    window.present();
+                    self.search.grab_focus_without_selecting();
+                }
+            }
+            // The engine never offers desktop Word automation on Linux.
+            WordBibliography | WordRefresh | WordRestyle => self.set_status(&word("settings-word-missing")),
+            VerifyCitations => verification::show(self.search.upcast_ref(), self.file.borrow().clone()),
         }
     }
 
@@ -5788,6 +5866,8 @@ fn command_row(row: &Row) -> gtk::ListBoxRow {
             .ellipsize(pango::EllipsizeMode::End)
             .build(),
     );
+    // Refusals come back as both row metadata and the palette's reads_as.
+    // Only a shortcut belongs beside the title or in the accessible row name.
     let shortcut = row.bylines.first().and_then(|text| Binding::parse(text));
     let detail = if let Some(key) = &shortcut {
         let key = keys::shown(&key.chord());
@@ -5799,14 +5879,11 @@ fn command_row(row: &Row) -> gtk::ListBoxRow {
         );
         key
     } else {
-        row.full_byline.clone()
+        String::new()
     };
     let view = gtk::ListBoxRow::builder().focusable(false).child(&line).build();
     let label = joined([row.title.as_str(), detail.as_str()], " ");
     view.update_property(&[gtk::accessible::Property::Label(&label)]);
-    if !row.full_byline.is_empty() && shortcut.is_none() {
-        view.set_tooltip_text(Some(&row.full_byline));
-    }
     view
 }
 
@@ -6056,7 +6133,7 @@ fn runs_from_empty(id: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
         id,
-        ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload | Settings | AddReference
+        ChooseLibrary | LocateLibrary | AllowFileAccess | OpenSource | ClearSearch | Reload | Settings | AddReference
     )
 }
 
@@ -6086,6 +6163,8 @@ fn runs_from_notice(command: PickerActionId) -> bool {
             | Settings
             | RespondToNotice
             | AllowPaste
+            | AllowFileAccess
+            | VerifyCitations
             | LookupOnline
             | EnableOnlineLookup
             | RetractionCheck
@@ -6178,7 +6257,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn picker_runs_clear_search_and_keep_open() {
+    fn picker_routes_commands_and_resets_its_surface_without_losing_search() {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id("org.ibiscite.Test.PickerCommands")
@@ -6195,14 +6274,38 @@ mod tests {
             matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::Type { query })) if query.is_empty())
         );
 
-        assert!(!picker.keep_open.get());
-        assert!(!picker.pin.get_visible());
+        // No stream is attached here. The engine owns Keep Open and the pin
+        // follows its reply, so test the requests that actually leave GTK.
         picker.run_command(PickerActionId::KeepOpen);
-        assert!(picker.keep_open.get());
-        assert!(picker.pin.get_visible());
-        picker.run_command(PickerActionId::KeepOpen);
-        assert!(!picker.keep_open.get());
-        assert!(!picker.pin.get_visible());
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Command(PickerActionId::KeepOpen))
+        ));
+        picker.run_command(PickerActionId::Actions);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::OpenPalette))
+        ));
+        picker.run_command(PickerActionId::Library);
+        assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
+        let item = invented_row("2024").id;
+        picker.highlighted.replace(Some(item.clone()));
+        for (command, expected) in [
+            (PickerActionId::QuickLookPdf, PickerRowAction::QuickLookPdf),
+            (PickerActionId::OpenAtPage, PickerRowAction::OpenAtPage),
+            (PickerActionId::RevealInZotero, PickerRowAction::RevealInZotero),
+        ] {
+            picker.run_command(command);
+            assert!(
+                matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::RowAction {item: target, action})) if *action == expected && *target == item)
+            );
+        }
+        picker.search.set_text("lantern gardens");
+        window.present();
+        let surface = window.surface().unwrap();
+        picker.run_command(PickerActionId::ResetPosition);
+        assert_ne!(window.surface().unwrap(), surface);
+        assert_eq!(picker.search.text(), "lantern gardens");
         window.close();
     }
 
@@ -6295,6 +6398,10 @@ mod tests {
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
 
         let mut command = reference;
+        command.full_byline = word("picker-native-select-reference");
+        command.bylines = vec![command.full_byline.clone()];
+        let disabled = command_row(&command);
+        assert!(disabled.tooltip_text().is_none());
         command.title = "Reload Library".into();
         for (binding, label) in [
             ("Escape", "Escape"),

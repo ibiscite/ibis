@@ -75,7 +75,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [x] Uninstall and repair: `ibis uninstall`/`ibis repair` and one engine method, `system/maintenance` (plan, then apply that plan by its fingerprint). Settings > Advanced > Troubleshooting has Repair Ibis and Remove Ibis on all three systems; the engine writes the dialog's words.
 - [ ] Word setup and the Obsidian plugin follow the same shape: the Mac Word and Obsidian panes and the Windows Word pane call engine methods instead of running the CLI and reading its JSON by hand.
 - [x] Every app handles each generated case without a catch-all (settings actions, picker commands), so a new case fails to build until all three handle it. Windows turns CS8509 into an error.
-- [ ] Picker commands with no runner yet, now named in code. Windows (`CanRun`): RespondToNotice, QuickLookPdf, RowMenu, Library, ShareReferences, VerifyCitations, OpenReference, OpenAtPage, RevealInZotero, KeyboardHelp, LargerPicker, ReferenceList, AllowPaste, AllowFileAccess, CitationDetails, AddReference, CitedSinceOpening, ResetPosition. GNOME (`run_command`, some run earlier by the palette): QuickLookPdf, Library, VerifyCitations, OpenReference, OpenAtPage, RevealInZotero, KeyboardHelp, LargerPicker, ReferenceList, CitationDetails, AddReference, CitedSinceOpening, KeepOpen, ResetPosition, Word commands.
+- [ ] Picker commands with no runner yet, now named in code. Windows (`CanRun`): RespondToNotice, QuickLookPdf, RowMenu, Library, ShareReferences, VerifyCitations, OpenReference, OpenAtPage, RevealInZotero, KeyboardHelp, LargerPicker, ReferenceList, AllowPaste, AllowFileAccess, CitationDetails, AddReference, CitedSinceOpening, ResetPosition.
 - [ ] CLI flags for plain methods come from the method rows; hand-written commands only where the terminal needs its own words. Each MCP tool names the row it calls.
 - [ ] One `scripts/dev.sh` for every machine and task (build, run, shots, smoke, verify, check, package); fold `check.sh`, `native-macos.sh` entry points and one-off scripts into it or delete them.
 - [ ] Release: one packaging script per system that CI and a local machine run the same way; the workflow only calls it. Still released by hand.
@@ -132,7 +132,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
 - [ ] Windows Settings: the Open Ibis shortcut button renders disabled; title bar should carry Mica (WinUI TitleBar).
 - [ ] A/B with real shots: empty picker recents with one quiet tip line; chosen count badge vs chips; result rows by item type; format chooser Use Once/Remember split; palette groups; missing library keeps searching others.
-- [ ] GNOME: chosen band padding and chip size; palette band says "Select a reference first." twice.
+- [x] GNOME: match the Mac’s chosen band padding and count badge. Show the selected command’s refusal once.
 - [ ] Mac: the first Return after an offer; the Word pane's "Invalid parameters" banner.
 
 ## Ideas

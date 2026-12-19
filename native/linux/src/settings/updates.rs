@@ -136,7 +136,7 @@ impl Updates {
                 ChannelChoice::Menu(menu, options.iter().map(|option| option.id).collect())
             } else {
                 let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
-                group.update_property(&[label]);
+                group.upcast_ref::<gtk::Widget>().update_property(&[label]);
                 for option in options {
                     group.add(
                         adw::Toggle::builder()

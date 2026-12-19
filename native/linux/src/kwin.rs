@@ -11,6 +11,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+const KWIN: &str = "org.kde.KWin";
 const SCRIPTING: &str = "org.kde.kwin.Scripting";
 const PATH: &str = "/org/ibiscite/Ibis/Focus";
 const INTERFACE: &str = "org.ibiscite.Ibis.Focus";
@@ -152,7 +153,7 @@ impl Script {
 /// scripting interface or callback leaves AT-SPI as the source of window IDs.
 pub async fn watch(app: &adw::Application) -> Option<Rc<Windows>> {
     let bus = app.dbus_connection()?;
-    let owner = crate::compositor::owner(&bus, "org.kde.KWin")?;
+    let owner = crate::compositor::owner(&bus, KWIN)?;
     let destination = bus.unique_name()?;
     let windows = Rc::new(Windows::default());
     let node = gio::DBusNodeInfo::for_xml(&format!(
@@ -169,8 +170,7 @@ pub async fn watch(app: &adw::Application) -> Option<Rc<Windows>> {
         .register_object(PATH, &node.lookup_interface(INTERFACE)?)
         .method_call(move |_, sender, _, _, _, parameters, invocation| {
             if sender != Some(&expected) {
-                let error = "org.freedesktop.DBus.Error.AccessDenied";
-                invocation.return_dbus_error(error, error);
+                invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", KWIN);
                 return;
             }
             let front = Window::parse(&parameters);

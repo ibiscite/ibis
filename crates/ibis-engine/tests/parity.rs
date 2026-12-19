@@ -24,8 +24,8 @@ fn name<T: serde::Serialize>(value: T) -> String {
 
 /// Gaps that are not gaps: the system has nothing to offer there.
 fn not_applicable(system: &str, surface: &str, item: &str) -> bool {
-    // Word has no Linux version. GTK 4 can't place a window, so GNOME keeps no position to reset.
-    system == "gnome" && surface == "picker" && (item.starts_with("word-") || item == "reset-position")
+    // Desktop Word has no Linux version.
+    system == "gnome" && surface == "picker" && item.starts_with("word-")
 }
 
 fn gaps() -> BTreeSet<String> {
@@ -407,11 +407,6 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     );
 }
 
-/// The line each app puts over the commands it cannot run yet. The arm under
-/// it must name only commands `keys::available` keeps off that system, so a
-/// command the engine offers is never a button that does nothing.
-const NOT_BUILT: &str = "// Not built on this system yet: fixtures/parity-gaps.txt lists each.";
-
 #[test]
 fn windows_runs_every_available_picker_command() {
     // The last Windows gap closed. Check the runners directly instead of requiring
@@ -448,27 +443,22 @@ fn an_available_command_needs_a_handler_in_the_dispatcher() {
 }
 
 #[test]
-fn gnome_does_not_offer_a_command_it_cannot_run() {
+fn gnome_runs_every_available_picker_command() {
     let source = include_str!("../../../native/linux/src/main.rs");
-    let arm = source.split_once(NOT_BUILT).map_or("", |(_, rest)| {
-        rest.split_once("=> {}").expect("GNOME has one empty match arm").0
-    });
-    let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
-    let mut placeholders = BTreeSet::new();
-    for capture in word.captures_iter(arm) {
-        let variant = &capture[1];
-        let command = keys::COMMANDS
-            .into_iter()
-            .find(|command| format!("{command:?}") == variant)
-            .unwrap_or_else(|| panic!("GNOME: {variant} is not a picker command with a key"));
-        placeholders.insert(format!("gnome picker {}", name(command)));
-    }
-    let expected: BTreeSet<_> = gaps()
-        .into_iter()
-        .filter(|gap| gap.starts_with("gnome picker "))
+    let (_, commands) = source.split_once("fn run_command(").unwrap();
+    let (commands, _) = commands.split_once("\n    }").unwrap();
+    assert!(!commands.contains("=> {}"), "empty GNOME picker command");
+    let arms = regex::Regex::new(r"(?m)^            ([A-Z][a-zA-Z]*(?:\s*\|\s*[A-Z][a-zA-Z]*)*) =>").unwrap();
+    let runners: BTreeSet<_> = arms
+        .captures_iter(commands)
+        .flat_map(|arm| arm.get(1).unwrap().as_str().split('|').map(str::trim))
         .collect();
-    assert_eq!(
-        placeholders, expected,
-        "GNOME's empty dispatch arms must match its picker gaps"
-    );
+    for command in keys::COMMANDS {
+        if keys::available(command, System::Linux) {
+            assert!(
+                runners.contains(format!("{command:?}").as_str()),
+                "GNOME needs a runner for {command:?}"
+            );
+        }
+    }
 }
