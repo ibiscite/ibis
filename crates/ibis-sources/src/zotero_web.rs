@@ -308,6 +308,16 @@ pub struct Synced {
     pub backoff: Option<u64>,
 }
 
+type Collections = BTreeMap<String, (String, Option<String>)>;
+
+/// Only complete pages from one listing can supply the next offset.
+#[derive(Clone, Serialize, Deserialize)]
+struct CollectionPages {
+    version: u64,
+    total: usize,
+    rows: Collections,
+}
+
 /// The last complete read of one zotero.org library, kept on this computer.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -321,13 +331,14 @@ pub struct WebCopy {
     /// Published and staging copies share immutable rows. A conditional
     /// check can update its timestamp without cloning every item payload.
     items: Arc<BTreeMap<String, Arc<Value>>>,
-    collections: BTreeMap<String, (String, Option<String>)>,
+    collections: Arc<Collections>,
     /// When the last sync ended, in milliseconds since 1970; 0 before.
     synced_at_ms: u64,
     /// Rows a sync fetched before it stopped, by key with their version, so
     /// the next sync carries on instead of fetching them again. Never shown:
     /// only a complete read becomes the copy.
     pending: BTreeMap<String, (u64, Arc<Value>)>,
+    pages: Option<CollectionPages>,
 }
 
 impl fmt::Debug for WebCopy {
@@ -348,9 +359,10 @@ impl WebCopy {
             version: 0,
             versions: Arc::default(),
             items: Arc::default(),
-            collections: BTreeMap::new(),
+            collections: Arc::default(),
             synced_at_ms: 0,
             pending: BTreeMap::new(),
+            pages: None,
         }
     }
 
@@ -361,7 +373,7 @@ impl WebCopy {
 
     /// A sync stopped part way and kept what it fetched, for the next one.
     pub fn carrying_on(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || self.pages.is_some()
     }
 
     pub fn library(&self) -> WebLibrary {
@@ -433,6 +445,7 @@ impl WebCopy {
         let response = match budget.get(transport, &format!("{prefix}/items/top?format=versions"), known)? {
             Answer::NotModified => {
                 self.pending.clear();
+                self.pages = None;
                 return Ok(Synced {
                     changed: false,
                     backoff: budget.backoff,
@@ -441,6 +454,9 @@ impl WebCopy {
             Answer::Read(response) => response,
         };
         let version = version(&response)?;
+        if self.pages.as_ref().is_some_and(|pages| pages.version != version) {
+            self.pages = None;
+        }
         let listed = json(&response)?;
         let listed = listed.as_object().ok_or(WebError::Incomplete)?;
         if listed.len() > budget.limits.items {
@@ -469,7 +485,7 @@ impl WebCopy {
         // Publish only after the last fallible request. Until then the last
         // complete version, its items and its collections stay together.
         if version != self.version {
-            self.collections = self.read_collections(transport, budget, version)?;
+            self.collections = Arc::new(self.read_collections(transport, budget, version)?);
         }
         let items_changed = *self.versions != versions;
         let changed = self.version != version || items_changed;
@@ -555,20 +571,21 @@ impl WebCopy {
     }
 
     fn read_collections(
-        &self,
+        &mut self,
         transport: &mut dyn WebTransport,
         budget: &mut Budget<'_>,
         version: u64,
-    ) -> Result<BTreeMap<String, (String, Option<String>)>, WebError> {
+    ) -> Result<Collections, WebError> {
         let prefix = prefix(self.library);
-        let mut collections = BTreeMap::new();
-        let mut expected_total = None;
         loop {
-            let start = collections.len();
+            let start = self.pages.as_ref().map_or(0, |pages| pages.rows.len());
             let path = format!("{prefix}/collections?format=json&include=data&limit={PAGE}&start={start}");
             let Answer::Read(response) = budget.get(transport, &path, None)? else {
                 return Err(WebError::Incomplete);
             };
+            // Transport interruptions preserve the offset. An inconsistent
+            // page invalidates the sequence, so the next read starts at zero.
+            let previous = self.pages.take();
             if self::version(&response)? != version {
                 return Err(WebError::Changing);
             }
@@ -580,9 +597,10 @@ impl WebCopy {
             if total > budget.limits.items {
                 return Err(WebError::Limit);
             }
-            if *expected_total.get_or_insert(total) != total {
+            if previous.as_ref().is_some_and(|pages| pages.total != total) {
                 return Err(WebError::Incomplete);
             }
+            let mut collections = previous.map(|pages| pages.rows).unwrap_or_default();
             let rows = json(&response)?;
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
             if rows.len() > PAGE || start + rows.len() > total || (rows.is_empty() && start < total) {
@@ -610,6 +628,11 @@ impl WebCopy {
             if collections.len() == total {
                 return Ok(collections);
             }
+            self.pages = Some(CollectionPages {
+                version,
+                total,
+                rows: collections,
+            });
         }
     }
 
@@ -922,6 +945,48 @@ mod tests {
         copy.sync(&mut fake, 2, &|| false).unwrap();
         assert_eq!(copy.collections.len(), 2);
         assert!(fake.answers.is_empty());
+    }
+
+    #[test]
+    fn interrupted_collection_pages_resume_only_for_the_same_version_and_total() {
+        let first = serde_json::json!([{"data": {"key": "COLL0001", "name": "Tides"}}]);
+        let second = serde_json::json!([{"data": {"key": "COLL0002", "name": "Lanterns"}}]);
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), serde_json::json!({}))
+            .expect(COLLECTIONS, None, 200, Some(3), first)
+            .total(2);
+        fake.timeout = Some(COLLECTIONS_NEXT);
+        let mut copy = WebCopy::new(LIBRARY);
+        assert_eq!(copy.sync(&mut fake, 1, &|| false), Err(WebError::Unfinished));
+        assert!(copy.carrying_on());
+        assert!(copy.collections.is_empty());
+        let checkpoint = copy.to_bytes();
+
+        let mut copy = WebCopy::from_bytes(&checkpoint, LIBRARY).unwrap();
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), serde_json::json!({}))
+            .expect(COLLECTIONS_NEXT, None, 200, Some(3), second.clone())
+            .total(2);
+        copy.sync(&mut fake, 2, &|| false).unwrap();
+        assert_eq!(copy.collections.len(), 2);
+        assert!(!copy.carrying_on());
+
+        let mut copy = WebCopy::from_bytes(&checkpoint, LIBRARY).unwrap();
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), serde_json::json!({}))
+            .expect(COLLECTIONS_NEXT, None, 200, Some(3), second.clone())
+            .total(3);
+        assert_eq!(copy.sync(&mut fake, 2, &|| false), Err(WebError::Incomplete));
+        assert!(!copy.carrying_on());
+        assert!(!copy.complete());
+
+        let mut copy = WebCopy::from_bytes(&checkpoint, LIBRARY).unwrap();
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(4), serde_json::json!({}))
+            .expect(COLLECTIONS, None, 200, Some(4), second);
+        copy.sync(&mut fake, 3, &|| false).unwrap();
+        assert_eq!(copy.collections.len(), 1);
+        assert!(copy.collections.contains_key("COLL0002"));
     }
 
     #[test]

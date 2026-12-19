@@ -105,8 +105,7 @@ impl Home {
         path
     }
 
-    /// An older build of the same installation: a copy beside the program, as
-    /// an update in place leaves it, so both share one engine instance.
+    /// A complete offline Web copy with no pending item or collection pages.
     fn cache_web(&self, kind: &str, id: u64, title: &str) {
         let cache = if cfg!(target_os = "macos") {
             self.0.path().join("Library/Caches")
@@ -119,8 +118,8 @@ impl Home {
         std::fs::create_dir_all(&web).unwrap();
         let library = json!({(kind): id});
         let copy = json!({
-            "format":1, "library":library, "version":1, "versions":{"BOOK0001":1},
-            "collections":{}, "synced_at_ms":1,
+            "format":2, "library":library, "version":1, "versions":{"BOOK0001":1},
+            "collections":{}, "synced_at_ms":1, "pending":{}, "pages":null,
             "items":{"BOOK0001":{"key":"BOOK0001","version":1,"library":library,"data":{
                 "key":"BOOK0001","version":1,"itemType":"book","title":title,
                 "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Vale"}],
@@ -130,6 +129,7 @@ impl Home {
         std::fs::write(web.join(format!("{kind}-{id}.json")), copy.to_string()).unwrap();
     }
 
+    /// An older build beside the program, as an update in place leaves it.
     fn older_build(&self) -> PathBuf {
         let name = self.0.path().file_name().unwrap().to_string_lossy();
         let older = Path::new(IBIS).with_file_name(format!("older-ibis-{name}.exe"));
