@@ -72,11 +72,17 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             print("WinUI kept the selected Word document after its check failed and cleared the previous finding.",
                   flush=True)
 
+            wait(process, lambda: read(home, action="HomeSelectLibrary").get("selected"), "the Library item")
+            wait(process, lambda: read(home, action="HomeRecentDocument", reviewQuery={"name": document.name}).get("focused"),
+                 "the recent manuscript")
+            press(home, check.ENTER)
+            wait(process, lambda: checked(home), "the reopened manuscript and its finding")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
-    parser.add_argument("--shots", type=Path, help="save the empty and checked views in light and dark")
+    parser.add_argument("--shots", type=Path, help="save the start and checked views in light and dark")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("the WinUI journey runs in an interactive Windows session")

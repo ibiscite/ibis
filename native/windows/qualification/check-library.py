@@ -1,4 +1,4 @@
-"""Qualify the read-only Check Library flow in the WinUI Cited view."""
+"""Qualify Check Library on the WinUI start page and in Cited."""
 import argparse
 from hashlib import sha256
 import os
@@ -33,25 +33,38 @@ def exercise(app, environment, library, module, driver, pictures):
             wait(process, lambda: read(picker).get("focus") == "Search", "the picker's search focus")
             press(picker, check.CTRL, check.SHIFT, 0x4C)
             home = show_window(driver, process, "Ibis")
-            wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
 
             def state():
                 return read(home, action="HomeLibraryState")
+
+            wait(process, lambda: state().get("start"), "the Library start page")
+            current = state()
+            assert current["enabled"] and current["file"] == library.stem, current
+            assert current["checked"] == "Not checked yet" and current["references"], current
+            assert current["tidy"] == (library.suffix.lower() == ".bib"), current
+
+            def check_library():
+                wait(process, lambda: act("HomeLibraryCheckFocus").get("focused"), "keyboard focus on Check Library")
+                press(home, check.ENTER)
+                wait(process, lambda: state().get("checked") == "Checked today", "the refreshed last check")
+
+            if library.suffix.lower() != ".bib":
+                check_library()
+                print("Checked CSL-JSON from the start page without offering Tidy.", flush=True)
+
+            wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
 
             def loaded():
                 current = state()
                 return current.get("history") and current.get("ready") and current
 
             current = wait(process, loaded, "the Cited history and library source")
-            assert not current.get("problem"), current
+            assert not current.get("problem") and current["enabled"] and current["file"] == library.stem, current
             if library.suffix.lower() != ".bib":
-                assert not current.get("eligible") and not current.get("file"), current
-                print("The CSL-JSON source does not offer Check Library.", flush=True)
+                assert not current["tidy"] and current["checked"] == "Checked today", current
                 return
 
-            assert current["enabled"] and current["file"] == library.name, current
-            wait(process, lambda: act("HomeLibraryCheckFocus").get("focused"), "keyboard focus on Check Library")
-            press(home, check.ENTER)
+            check_library()
 
             def reviewed():
                 current = state()

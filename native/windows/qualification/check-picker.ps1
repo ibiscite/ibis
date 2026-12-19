@@ -60,7 +60,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 }
                 return @{ focused = $false }
             }
-            $file = Find-Id 'CitedLibraryName'
+            $file = Find-Id 'LibraryName'
+            $tidy = Find-Id 'TidyFile'
+            $checked = Find-Id 'LibraryChecked'
+            $references = Find-Id 'LibraryReferences'
+            $start = Find-Id 'LibraryRefresh'
             $history = Find-Id 'CitedMessage'
             $refresh = Find-Id 'CitedRefresh'
             $problem = Find-Id 'Problem'
@@ -70,7 +74,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $entry = Find-Named 'Invented Bridges (fen2025)'
             $before = Find-Named "$([char]0x2212) {https://doi.org/10.5555/Bridges}"
             $after = Find-Named '+ {10.5555/Bridges}'
-            return @{ eligible = [bool]$visible
+            return @{ start = [bool]($start -and $start.Current.IsEnabled -and -not $start.Current.IsOffscreen)
+                      tidy = [bool]($tidy -and $tidy.Current.IsEnabled -and -not $tidy.Current.IsOffscreen)
+                      checked = $(if ($checked) { $checked.Current.Name })
+                      references = $(if ($references) { $references.Current.Name })
                       enabled = [bool]($visible -and $button.Current.IsEnabled)
                       file = $(if ($file -and -not $file.Current.IsOffscreen) { $file.Current.Name })
                       history = [bool]($history -and -not $history.Current.IsOffscreen)
@@ -85,7 +92,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       after = [bool]($after -and -not $after.Current.IsOffscreen) }
         }
 
-        if ($Action -cin @('HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
+        if ($Action -cin @('HomeSelectLibrary', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
                           'HomeCitedFocusRefresh', 'HomeCitedClipboard', 'HomeCitedExportMenu') -and
             $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
             if ($Action -ceq 'HomeCitedExportMenu') {
@@ -160,7 +167,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $filter.SetFocus()
                 return @{ selected = $filter.Current.HasKeyboardFocus }
             }
-            $item = Find-Id 'CitedItem'
+            $item = if ($Action -ceq 'HomeSelectLibrary') { Find-Id 'LibraryItem' } else { Find-Id 'CitedItem' }
             $selection = $null
             if ($item -and $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
                 $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
@@ -177,6 +184,15 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $field.Current.HasKeyboardFocus -and ($field.Current.AutomationId -cin @('1148', '1001') -or
                 ($field.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
                  $field.Current.Name -ceq 'File name:'))) }
+        }
+
+        if ($Action -ceq 'HomeRecentDocument' -and $root.Current.Name -ceq 'Ibis') {
+            $recent = Find-Named $ReviewQuery.name ([System.Windows.Automation.ControlType]::Button)
+            if ($recent -and $recent.Current.IsEnabled -and -not $recent.Current.IsOffscreen) {
+                $recent.SetFocus()
+                return @{ focused = $recent.Current.HasKeyboardFocus }
+            }
+            return @{ focused = $false }
         }
 
         if ($Action -cin @('HomeChooseDocument', 'HomeReport') -and $root.Current.Name -ceq 'Ibis') {
