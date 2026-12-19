@@ -20,12 +20,12 @@ use ibis_core::contract::settings::{
     SettingsLibrarySources, SettingsResult,
 };
 use ibis_core::contract::system_actions::{
-    MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
+    IntegrationAction, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
     Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, LINK_ROWS, Native, Onboarding, PageId, Row,
-    RowId,
+    RowId, WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -100,6 +100,47 @@ enum Press {
     Act(SettingsAct),
     Maintain(MaintenanceAction),
     Go(PageId),
+}
+
+async fn integration(action: IntegrationAction) -> IntegrationResult {
+    gio::spawn_blocking(move || {
+        let (_relay, mut stream) = crate::engine::Process::start()?;
+        stream.integration(action)
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_else(|| IntegrationResult {
+        status: word("picker-native-request-failed"),
+        ..Default::default()
+    })
+}
+
+fn integration_row(
+    app: WritingApp,
+    row: &Row,
+    words: &BTreeMap<&'static str, String>,
+    window: &adw::Window,
+) -> adw::ActionRow {
+    match app {
+        WritingApp::Obsidian => obsidian::row(row, words, window),
+        WritingApp::LibreOffice => libreoffice::row(row, words, window),
+        WritingApp::Word => unreachable!("desktop Word is only declared on Mac and Windows"),
+    }
+}
+
+fn integration_dialog(title: &str, group: &adw::PreferencesGroup) -> adw::Dialog {
+    let page = adw::PreferencesPage::new();
+    page.add(group);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&page));
+    adw::Dialog::builder()
+        .title(title)
+        .content_width(560)
+        .content_height(480)
+        .child(&toolbar)
+        .build()
 }
 
 /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened.
@@ -353,13 +394,12 @@ impl Settings {
                         {
                             login::row(row, &declaration.words, &window)
                         }
+                        Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                         _ if let Binding::Native { key } = &row.binding
                             && let Some(shown) = match key {
                                 Native::Updates => Some(updates.status_row(row, &declaration.words)),
                                 Native::AutomaticUpdates => Some(updates.checks_row(row, &declaration.words)),
                                 Native::UpdateChannel => Some(updates.channel_row(row, &declaration.words)),
-                                Native::ObsidianVaults => Some(obsidian::row(row, &declaration.words, &window)),
-                                Native::LibreOffice => Some(libreoffice::row(row, &declaration.words, &window)),
                                 _ => None,
                             } =>
                         {
@@ -485,11 +525,7 @@ impl Settings {
                                 | Action::CheckForUpdates
                                 | Action::InstallUpdate
                                 | Action::RestartToUpdate
-                                | Action::OpenPicker
-                                | Action::SetUpWord
-                                | Action::RemoveWord
-                                | Action::RevealWordAddIn
-                                | Action::AddToLibreOffice => continue,
+                                | Action::OpenPicker => continue,
                             };
                             let shown = action_row(row, &declaration.words);
                             let button = gtk::Button::builder()
@@ -1835,6 +1871,7 @@ impl PreferenceRow {
             | Control::Library
             | Control::Detail { .. }
             | Control::Status { .. }
+            | Control::Integration { .. }
             | Control::EditorEndpoint
             | Control::Text { .. }
             | Control::Action { .. } => return None,
@@ -2315,7 +2352,7 @@ mod tests {
                     {
                         settings.file.as_ref().unwrap().0.title()
                     }
-                    Control::Action { .. } | Control::Status { .. } => continue,
+                    Control::Action { .. } | Control::Status { .. } | Control::Integration { .. } => continue,
                     _ => panic!("Linux draws no {:?}", row.id),
                 };
                 assert_eq!(title.as_str(), declaration.words[row.label]);
