@@ -110,6 +110,7 @@ internal static class PickerKeys
             VirtualKey.Enter => "Return",
             VirtualKey.Tab => "Tab",
             VirtualKey.Escape => "Escape",
+            VirtualKey.Application => "Application",
             VirtualKey.Back => "Backspace",
             VirtualKey.Delete => "Delete",
             VirtualKey.Space => "Space",

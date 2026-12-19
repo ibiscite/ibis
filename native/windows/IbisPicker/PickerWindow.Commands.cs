@@ -156,33 +156,7 @@ public sealed partial class PickerWindow
     private PickerAction? Action(PickerActionId id) => screen?.Actions.FirstOrDefault(action => action.Id == id);
 
     private bool CanRun(PickerActionId id) =>
-        Action(id) is { Enabled: true } && !closing.IsCancellationRequested && CanRunHere(id);
-
-    /// <summary>Whether this shell implements the action exposed on the screen.</summary>
-    private static bool CanRunHere(PickerActionId id) => id switch
-    {
-        PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen or PickerActionId.KeyboardHelp
-            or PickerActionId.LargerPicker or PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening
-            or PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize
-            or PickerActionId.OpenSource or PickerActionId.FocusFooter or PickerActionId.Practice
-            or PickerActionId.ChooseLibrary or PickerActionId.Reload or PickerActionId.LocateLibrary
-            or PickerActionId.EnableOnlineLookup or PickerActionId.Deliver or PickerActionId.Copy
-            or PickerActionId.DeliverBibliography or PickerActionId.Format or PickerActionId.WhyFormat
-            or PickerActionId.Page or PickerActionId.KeepOrder or PickerActionId.Peek or PickerActionId.ClearSearch
-            or PickerActionId.Toggle or PickerActionId.Undo or PickerActionId.Redo or PickerActionId.StartOver
-            or PickerActionId.ReopenLast or PickerActionId.SearchFromScreen or PickerActionId.ReferenceList
-            or PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded
-            or PickerActionId.DismissNotice or PickerActionId.LookupOnline or PickerActionId.RetractionCheck
-            or PickerActionId.FindFreeCopy or PickerActionId.DeadLinkCheck or PickerActionId.ArchiveLink
-            or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex or PickerActionId.AddLookupZotero
-            or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult or PickerActionId.WordBibliography
-            or PickerActionId.WordRefresh or PickerActionId.WordRestyle or PickerActionId.CitationDetails
-            or PickerActionId.AddReference or PickerActionId.QuickLookPdf or PickerActionId.ShareReferences
-            or PickerActionId.VerifyCitations or PickerActionId.ResetPosition or PickerActionId.RespondToNotice => true,
-        // These actions are provided by a row's own controls or require an unsupported system integration.
-        PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
-            or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
-    };
+        Action(id) is { Enabled: true } && !closing.IsCancellationRequested;
 
     private void Run(PickerActionId id, Control? origin = null)
     {
@@ -216,12 +190,27 @@ public sealed partial class PickerWindow
             case PickerActionId.OpenSource:
                 OpenSource();
                 break;
+            case PickerActionId.RowMenu:
+                // Wait for F10 or the palette to finish before opening the flyout.
+                dispatcher.TryEnqueue(ShowHighlightedRowMenu);
+                break;
+            case PickerActionId.OpenReference:
+            case PickerActionId.OpenAtPage:
+            case PickerActionId.RevealInZotero:
+                // Only the palette knows the reference behind a command row and the typed page.
+                if (palette?.Action == id && shownState?.Highlight is { } command)
+                    SubmitAct(new PickerIntentRunPalette(command));
+                else if (palette is null && shownState?.Highlight is { } item && id != PickerActionId.OpenReference)
+                    SubmitAct(new PickerIntentRowAction(id == PickerActionId.OpenAtPage
+                        ? PickerRowAction.OpenAtPage : PickerRowAction.RevealInZotero, item));
+                break;
             case PickerActionId.FocusFooter:
                 FooterTarget()?.Focus(FocusState.Keyboard);
                 break;
             case PickerActionId.Practice:
                 StartPractice();
                 break;
+            case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:
                 if (Practicing)
                     EndPractice(reopen: true);
@@ -229,6 +218,13 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.LocateLibrary:
                 LocatePickerLibrary();
+                break;
+            case PickerActionId.AllowPaste:
+                // Windows has no Accessibility grant. The paste switch lives under Citing.
+                ShowSettingsPage(SettingsPageId.Citing);
+                break;
+            case PickerActionId.AllowFileAccess:
+                _ = PerformEffect(new PickerEffectOpen("ms-settings:privacy-broadfilesystemaccess"));
                 break;
             case PickerActionId.Reload:
                 ReloadLibrary();
@@ -484,15 +480,11 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
             return true;
         }
-        // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
-        if ((PickerKeys.Has(Action(PickerActionId.RowMenu)?.Keys, pressed, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
-            Results.SelectedItem is PickerResult { Toggles: true } &&
-            Results.ContainerFromItem(Results.SelectedItem) is ListViewItem row)
+        // The hardware menu key is an alias for the engine's Shift+F10 command.
+        if (pressed == "Application" && inSearch && CanRun(PickerActionId.RowMenu))
         {
-            // After the key is done: F10 would otherwise close the menu it opens.
             if (!args.KeyStatus.WasKeyDown)
-                dispatcher.TryEnqueue(() => ShowRowMenu(row));
+                Run(PickerActionId.RowMenu);
             return true;
         }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
@@ -671,6 +663,15 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
+        // Run an explicit link by its displayed command row. When input is still
+        // pending, Enter must wait for the engine to resolve the updated query.
+        if (!InputPending && searchRefusal is null && Search.Text == inputQuery &&
+            screen?.EnterAction == PickerEnterAction.RunPalette &&
+            palette?.Action is PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero)
+        {
+            Run(palette.Action.Value, origin);
+            return;
+        }
         long input = inputRevision;
         long source = libraryRevision;
         var seen = InputPending ? null : shownState?.Highlight;
@@ -700,7 +701,7 @@ public sealed partial class PickerWindow
                 await Copy(engine, source, input, state.Query, action == PickerActionId.Copy, state.Highlight, shownPlan, started: started);
             else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
                 await DeliverPreview(engine, source, input, entryPreview, shownPlan, action, started);
-            else if (CanRunHere(action))
+            else
                 Run(action, origin);
         }
         else if (state.Effect is { } effect)
@@ -807,9 +808,7 @@ public sealed partial class PickerWindow
     /// <summary>The button and the command's key use the same engine choice. Only a response needs a notice.</summary>
     private bool CanActOnNotice(PickerNotice shown) =>
         !closing.IsCancellationRequested && shown.Command is { } command &&
-        (command == PickerActionId.RespondToNotice
-            ? shown.Prompt is not null || shown.AssistantOutput is not null
-            : CanRunHere(command));
+        (command != PickerActionId.RespondToNotice || shown.Prompt is not null || shown.AssistantOutput is not null);
 
     private void ActOnNotice(PickerNotice shown)
     {
@@ -889,13 +888,13 @@ public sealed partial class PickerWindow
     /// Anything else opens as a link.
     private static async Task<bool> LaunchAsync(string uri, ulong? page = null)
     {
-        var target = new Uri(uri);
-        if (!target.IsFile)
-            return await Launcher.LaunchUriAsync(target);
-        if (page is > 1 && PdfPageOpener.Open(target, page.Value))
-            return true;
         try
         {
+            var target = new Uri(uri);
+            if (!target.IsFile)
+                return await Launcher.LaunchUriAsync(target);
+            if (page is > 1 && PdfPageOpener.Open(target, page.Value))
+                return true;
             return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
