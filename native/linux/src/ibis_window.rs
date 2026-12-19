@@ -817,6 +817,20 @@ impl Home {
         );
     }
 
+    fn launch_document(self: &Rc<Self>, path: &str) {
+        let home = self.clone();
+        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
+            Some(&self.window),
+            gio::Cancellable::NONE,
+            move |opened| {
+                if opened.is_err() {
+                    home.messages.borrow_mut()[slot(HomeSection::ThisDocument)] = Some(word("picker-native-request-failed"));
+                    home.render();
+                }
+            },
+        );
+    }
+
     fn clear_share_report(&self) {
         self.reports.borrow_mut()[slot(HomeSection::Share)] = None;
         self.messages.borrow_mut()[slot(HomeSection::Share)] = None;
@@ -1486,8 +1500,13 @@ impl Home {
         let words = &model.words;
         if let Some(document) = self.document.borrow().as_ref() {
             let group = adw::PreferencesGroup::new();
-            let row = adw::ActionRow::builder().title(&document.name).title_selectable(true).build();
+            let row = adw::ActionRow::builder().title(&document.name).use_markup(false).title_selectable(true).build();
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
+            let open = button(&words.open_document, false);
+            open.set_valign(gtk::Align::Center);
+            let path = document.path.clone();
+            self.on_click(&open, move |home| home.launch_document(&path));
+            row.add_suffix(&open);
             group.add(&row);
             self.page.append(&group);
             let line = buttons();
@@ -2018,7 +2037,7 @@ impl Home {
                         .valign(gtk::Align::Center)
                         .build();
                     let document = finding.document.clone();
-                    self.on_click(&open, move |home| home.reveal(&document));
+                    self.on_click(&open, move |home| home.launch_document(&document));
                     row.add_suffix(&open);
                 }
                 group.add(&row);

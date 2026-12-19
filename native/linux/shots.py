@@ -160,23 +160,45 @@ def open_format_chooser(frame, query, citation):
                f"{choice} did not show the citation preview {citation!r}")
 
 
+def seed_document_editor(document):
+    """Record what Open Document hands to the default editor in this disposable profile."""
+    from gi.repository import Gio
+    folder = document.parent
+    apps = folder / "applications"
+    apps.mkdir(exist_ok=True)
+    mime = Gio.File.new_for_path(str(document)).query_info("standard::content-type", 0).get_content_type()
+    (apps / "invented.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Invented editor\nMimeType={mime};\n"
+        f'Exec=/usr/bin/cp %f "{folder / "opened"}"\n')
+    (folder / "mimeapps.list").write_text(f"[Default Applications]\n{mime}=invented.desktop;\n")
+
+
 def check_home_document(window, frame, document, out, appearance):
     choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
     offline = check.say("home-local-check")
 
-    def missing():
+    def missing(text=finding):
         # The finding may also name the correction offered by the engine.
-        return any(node.getRole() == pyatspi.ROLE_LIST_ITEM and check.plain(node.name).startswith(finding)
-                   for node in check.walk(frame))
+        return next((node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_LIST_ITEM
+                     and check.plain(node.name).startswith(text)), None)
 
     check.wait(lambda: missing() and check.named(frame, offline),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
 
+    # An unknown key without a suggested repair offers Open Document.
+    with document.open("a") as manuscript:
+        manuscript.write("\nA second survey [@nowhere1943].\n")
     check.click(frame, check.say("home-check-document"))
     check.wait(lambda: missing() and not check.named(frame, offline),
                "the explicit check did not use the online-enabled settings")
+    unknown = check.say("home-check-missing", key="nowhere1943")
+    row = check.wait(lambda: missing(unknown), "the finding without a repair was absent")
+    check.click(row, check.say("home-open-document"))
+    opened = document.with_name("opened")
+    check.wait(lambda: opened.exists() and opened.read_bytes() == document.read_bytes(),
+               "Open Document did not send the manuscript to its editor")
 
     unreadable = document.with_name("Unreadable.docx")
     unreadable.write_bytes(b"PK\x03\x04")  # A truncated Office archive.
@@ -590,6 +612,7 @@ def capture(binary, scenario, appearance, out):
             document = Path(profile) / "lanterns.qmd"
             bibliography = document.with_name("References.bib")
             shutil.copyfile(fixtures / document.name, document)
+            seed_document_editor(document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
         if scenario == HOME_TIDY:
