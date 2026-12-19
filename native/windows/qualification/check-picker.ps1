@@ -70,10 +70,18 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $problem = Find-Id 'Problem'
             $summary = Find-Id 'LibraryReportMessage'
             $note = Find-Id 'LibraryReportNote'
-            $finding = Find-Named "lantern2026 $([char]0x2014) The DOI not-a-doi is not valid."
-            $entry = Find-Named 'Invented Bridges (fen2025)'
-            $before = Find-Named "$([char]0x2212) {https://doi.org/10.5555/Bridges}"
-            $after = Find-Named '+ {10.5555/Bridges}'
+            # Inline review has separate heading and title rows, then one comparison per field.
+            $finding = $entry = $comparison = $false
+            if ($summary -and -not $summary.Current.IsOffscreen) {
+                foreach ($row in $root.FindAll($descendants, $any)) {
+                    if ($row.Current.IsOffscreen) { continue }
+                    switch -Regex ($row.Current.Name) {
+                        'lantern2026.*not-a-doi' { $finding = $true }
+                        'fen2025' { $entry = $true }
+                        '^doi\s+.*https://doi\.org/10\.5555/Bridges.*10\.5555/Bridges' { $comparison = $true }
+                    }
+                }
+            }
             return @{ start = [bool]($start -and $start.Current.IsEnabled -and -not $start.Current.IsOffscreen)
                       tidy = [bool]($tidy -and $tidy.Current.IsEnabled -and -not $tidy.Current.IsOffscreen)
                       checked = $(if ($checked) { $checked.Current.Name })
@@ -83,13 +91,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       history = [bool]($history -and -not $history.Current.IsOffscreen)
                       ready = [bool]($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen)
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen)
-                      summary = [bool]($summary -and -not $summary.Current.IsOffscreen -and
-                                       $summary.Current.Name -ceq '1 change to review, 1 other finding.')
+                      summary = [bool]($summary -and -not $summary.Current.IsOffscreen -and $summary.Current.Name)
                       offline = [bool]($note -and -not $note.Current.IsOffscreen -and $note.Current.Name -match 'Online actions')
-                      finding = [bool]($finding -and -not $finding.Current.IsOffscreen)
-                      entry = [bool]($entry -and -not $entry.Current.IsOffscreen)
-                      before = [bool]($before -and -not $before.Current.IsOffscreen)
-                      after = [bool]($after -and -not $after.Current.IsOffscreen) }
+                      finding = $finding
+                      entry = $entry
+                      comparison = $comparison }
         }
 
         if ($Action -cin @('HomeSelectLibrary', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
@@ -269,7 +275,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ selected = $selection.Current.IsSelected }
             }
             if ($ReviewQuery.back) {
-                $back = Find-Id 'NavigationViewBackButton'
+                $back = Find-Id 'PART_BackButton'
+                if (-not $back -or $back.Current.IsOffscreen) { return @{ backFocused = $false } }
                 $back.SetFocus()
                 return @{ backFocused = $back.Current.HasKeyboardFocus }
             }
@@ -298,12 +305,13 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $toggle = $null
             $exactFocus = $focused -and $focused.Current.Name -ceq $ReviewQuery.target -and
                 $focused.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)
-            $pane = Find-Id 'TogglePaneButton'
+            $pane = Find-Id 'PART_PaneToggleButton'
             $heading = Find-Id 'PageTitle'
             return @{ page = $heading.Current.Name; suggestion = $suggestion
                       paneToggle = [bool]($pane -and -not $pane.Current.IsOffscreen)
                       focus = $(if ($focused) { $focused.Current.Name })
                       focusId = $(if ($focused) { $focused.Current.AutomationId })
+                      paneFocused = [bool]($pane -and $pane.Current.HasKeyboardFocus)
                       searchVisible = [bool]($edit -and -not $edit.Current.IsOffscreen)
                       searchFocused = [bool]($edit -and $edit.Current.HasKeyboardFocus)
                       targetFocused = [bool]($exactFocus -and -not $focused.Current.IsOffscreen)

@@ -417,7 +417,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
+        print("UIA verified Settings showed the opening shortcut, Replace Library, and the paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")
@@ -526,7 +526,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "") and last.get("selected") == [] and
              last.get("preview") == "[@muller2019]", "Tab to keep only the shelf citation active")
         send_checked(lambda: press(CTRL, 0x4B), "")
-        wait(lambda: focused(snapshot(), "") and not last.get("preview"), "Commands over the shelf")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands over the shelf")
         send_checked(lambda: driver.text("reference actions"), "")
         wait(lambda: focused(snapshot(), "reference actions") and last.get("selected") == ["Reference Actions"],
              "Reference Actions selected in Commands")

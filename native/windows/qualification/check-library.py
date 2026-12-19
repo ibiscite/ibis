@@ -68,7 +68,7 @@ def exercise(app, environment, library, module, driver, pictures):
 
             def reviewed():
                 current = state()
-                return all(current.get(part) for part in ("summary", "offline", "finding", "entry", "before", "after"))
+                return all(current.get(part) for part in ("summary", "offline", "finding", "entry", "comparison"))
 
             try:
                 wait(process, reviewed, "the summary, invalid DOI finding and before-and-after DOI")

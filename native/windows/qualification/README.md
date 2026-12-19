@@ -23,7 +23,7 @@ search adds the pending references. The focus walk starts with Shift+Tab and
 checks the highlighted result, citation preview, Format, Actions and Copy Citation. Shift+Tab from
 search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
-Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
+Ctrl+, and checks the opening shortcut, Replace Library, and the paste setting.
 It adds one reference with Shift+Enter and a second with Tab, checks the Page 417 hint, switches the
 second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
 remove and restore the reference with its locator and form. Ctrl+Y repeats the
@@ -74,7 +74,7 @@ python -B native/windows/qualification/check-settings-search.py "$bundle/IbisPic
 It types into the native search field with the sidebar open at the default
 width and through the navigation toggle at narrow width. It checks that an
 unmatched query leaves the page in place, that **Show authors** focuses the
-toggle on **Picker**, and that a newer category selection or Back keeps the
+toggle on **Citing**, and that a newer category selection or Back keeps the
 page selected. It toggles **Show authors** with the keyboard and reads the
 saved value through the engine. The timings include UI Automation and polling
 overhead. `--shots` runs both themes and saves a Settings capture at each width.
