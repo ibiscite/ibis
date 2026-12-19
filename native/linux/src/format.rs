@@ -46,6 +46,7 @@ pub struct Selector {
     preview_title: gtk::Label,
     entry_heading: gtk::Label,
     entry: gtk::Label,
+    note: gtk::Label,
     selected: RefCell<Option<String>>,
     /// Pointer motion can change the sample, never the choice applied by the footer or Return.
     previewed: RefCell<Option<String>>,
@@ -63,21 +64,48 @@ pub struct Selector {
 
 /// The sample for the selected or hovered format.
 pub struct Sample {
-    pub citation: String,
-    pub citation_label: String,
-    pub entry: Option<(String, String)>,
-    pub sample: Option<ibis_core::contract::picker::PickerFormatSample>,
+    citation: String,
+    sentence: String,
+    entry: Option<(String, String)>,
+    hanging_indent: bool,
+    note: Option<String>,
 }
 
 impl Sample {
     pub fn from_result(result: PickerFormatPreviewResult) -> Option<Self> {
-        let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let markup = |line: &ibis_core::contract::picker::PickerPeekText| {
+            crate::display_markup(&line.display, &line.text)
+                .unwrap_or_else(|| glib::markup_escape_text(&line.text).to_string())
+        };
         let citation = result.citation?;
+        let cited = markup(&citation);
+        let mut note = None;
+        let sentence = if let Some(sample) = &result.sample {
+            let before = glib::markup_escape_text(&sample.before);
+            let after = glib::markup_escape_text(&sample.after);
+            if let Some(mark) = &sample.note_mark {
+                let mark = glib::markup_escape_text(mark);
+                note = Some(format!("{mark} {cited}"));
+                format!("{before}<sup>{mark}</sup>{after}")
+            } else {
+                format!("{before} {cited}{after}")
+            }
+        } else if citation.label.is_empty() {
+            cited
+        } else {
+            format!("{}\n{cited}", glib::markup_escape_text(&citation.label))
+        };
+        let entry = result.entry.map(|entry| {
+            let body = markup(&entry);
+            let heading = result.sample.as_ref().and_then(|sample| sample.heading.clone());
+            (heading.unwrap_or(entry.label), body)
+        });
         Some(Self {
-            citation: flat(&citation.text),
-            citation_label: citation.label,
-            entry: result.entry.map(|entry| (entry.label, entry.text)),
-            sample: result.sample,
+            citation: citation.text,
+            sentence,
+            entry,
+            hanging_indent: result.sample.is_some_and(|sample| sample.hanging_indent),
+            note,
         })
     }
 }
@@ -154,6 +182,8 @@ impl Selector {
         let preview = page_label(&["ibis-sample"]);
         let entry_heading = page_label(&["ibis-sample", "ibis-sample-heading"]);
         let entry = page_label(&["ibis-sample"]);
+        let note = page_label(&["ibis-sample", "caption"]);
+        note.set_visible(false);
         entry_heading.set_visible(false);
         entry.set_visible(false);
         let sheet = gtk::Box::builder()
@@ -164,6 +194,10 @@ impl Selector {
         sheet.append(&preview);
         sheet.append(&entry_heading);
         sheet.append(&entry);
+        let divider = gtk::Separator::new(gtk::Orientation::Horizontal);
+        note.bind_property("visible", &divider, "visible").sync_create().build();
+        sheet.append(&divider);
+        sheet.append(&note);
         let paper = gtk::ScrolledWindow::builder()
             .child(&sheet)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -215,6 +249,7 @@ impl Selector {
             preview_title,
             entry_heading,
             entry,
+            note,
             selected: RefCell::default(),
             previewed: RefCell::default(),
             read_preview: RefCell::default(),
@@ -815,6 +850,7 @@ impl Selector {
             .set_text(&crate::word("picker-native-format-preview"));
         self.entry_heading.set_visible(false);
         self.entry.set_visible(false);
+        self.note.set_visible(false);
     }
 
     pub fn preview_request(&self) -> Option<(u64, PickerFormatPreviewRequest)> {
@@ -847,43 +883,24 @@ impl Selector {
         self.preview_title
             .set_text(name.unwrap_or(&crate::word("picker-native-format-preview")));
         let Some(shown) = shown else {
-            self.preview.set_tooltip_text(None);
             self.preview
                 .set_text(&crate::word("picker-native-format-preview-unavailable"));
-            self.entry_heading.set_visible(false);
-            self.entry.set_visible(false);
             return;
         };
         self.preview.set_tooltip_text(Some(&shown.citation));
-        // The engine's invented sentence around the citation, or its note mark with the note below;
-        // without one, the citation under its own label.
-        match &shown.sample {
-            Some(sample) if sample.note_mark.is_some() => {
-                let mark = sample.note_mark.as_deref().unwrap_or_default();
-                self.preview.set_text(&format!(
-                    "{}{mark}{}\n\n{mark} {}",
-                    sample.before, sample.after, shown.citation
-                ));
-            }
-            Some(sample) => {
-                self.preview
-                    .set_text(&format!("{} {}{}", sample.before, shown.citation, sample.after));
-            }
-            None if shown.citation_label.is_empty() => self.preview.set_text(&shown.citation),
-            None => self
-                .preview
-                .set_text(&format!("{}\n{}", shown.citation_label, shown.citation)),
+        self.preview.set_markup(&shown.sentence);
+        if let Some((heading, body)) = &shown.entry {
+            self.entry_heading.set_text(heading);
+            self.entry.set_markup(body);
+            let indent = if shown.hanging_indent { -design::ICON_LEAD } else { 0 };
+            self.entry.layout().set_indent(indent * gtk::pango::SCALE);
         }
-        let heading = shown
-            .sample
-            .as_ref()
-            .and_then(|sample| sample.heading.clone())
-            .or_else(|| shown.entry.as_ref().map(|(label, _)| label.clone()));
-        let entry = shown.entry.as_ref().map(|(_, text)| text.clone());
-        self.entry_heading.set_text(heading.as_deref().unwrap_or_default());
-        self.entry_heading.set_visible(entry.is_some() && heading.is_some());
-        self.entry.set_text(entry.as_deref().unwrap_or_default());
-        self.entry.set_visible(entry.is_some());
+        self.entry_heading.set_visible(shown.entry.is_some());
+        self.entry.set_visible(shown.entry.is_some());
+        if let Some(note) = &shown.note {
+            self.note.set_markup(note);
+        }
+        self.note.set_visible(shown.note.is_some());
     }
 
     pub fn confirm(&self, state: &PickerState) -> bool {
@@ -927,6 +944,24 @@ fn heading(text: &str) -> gtk::Label {
 mod tests {
     use super::*;
 
+    #[test]
+    fn format_sample_keeps_the_engine_typography_and_escapes_plain_text() {
+        let result = serde_json::from_value(serde_json::json!({
+            "citation": {"label":"Note", "text":"Vale & Lin", "display":{"nodes":[]}},
+            "entry": {"label":"Entry", "text":"Maps <2025>", "display":{"nodes":[{
+                "content":[{"text":"Maps <2025>", "italic":true}], "blocks":[]
+            }]}},
+            "sample":{"before":"A & B", "after":".", "note_mark":"1",
+                      "heading":"References", "hanging_indent":true}
+        }))
+        .unwrap();
+        let page = Sample::from_result(result).unwrap();
+        assert_eq!(page.entry.unwrap().1, "<i>Maps &lt;2025&gt;</i>");
+        assert!(page.hanging_indent);
+        assert_eq!(page.sentence, "A &amp; B<sup>1</sup>.");
+        assert_eq!(page.note.as_deref(), Some("1 Vale &amp; Lin"));
+    }
+
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
     fn format_menu_and_preview_ignore_stale_queries_revisions_and_closed_chooser() {
@@ -942,9 +977,10 @@ mod tests {
         let sample = |citation: &str| {
             Some(Sample {
                 citation: citation.to_owned(),
-                citation_label: String::new(),
+                sentence: citation.to_owned(),
                 entry: None,
-                sample: None,
+                hanging_indent: false,
+                note: None,
             })
         };
         let groups = || PickerFormatMenu {
