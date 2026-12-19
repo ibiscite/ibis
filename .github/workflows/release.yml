@@ -181,15 +181,32 @@ jobs:
       - name: Fetch the workspace dependencies
         if: matrix.platform != 'mac'
         run: cargo fetch --locked
-      - name: Package Windows
+      - name: Stage Windows
         if: matrix.platform == 'windows'
         run: |
           cargo build --locked --release -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
-          mkdir dist
           ibis=target/x86_64-pc-windows-msvc/release/ibis.exe
-          python native/windows/package/package.py build "$ibis" notices dist/Ibis-Windows-x64.zip
-          python native/windows/package/package.py verify dist/Ibis-Windows-x64.zip "$RUNNER_TEMP/ibis-windows" "$IBIS_VERSION"
-          cp "$ibis" notices/
+          python native/windows/package/package.py build --stage "$ibis" notices "$RUNNER_TEMP/ibis-stage"
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json -OutputDirectory "$RUNNER_TEMP"
+      - name: Sign Windows
+        if: matrix.platform == 'windows'
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          IBIS_WINDOWS_SIGNING_ENDPOINT: ${{ vars.IBIS_WINDOWS_SIGNING_ENDPOINT }}
+          IBIS_WINDOWS_SIGNING_ACCOUNT: ${{ vars.IBIS_WINDOWS_SIGNING_ACCOUNT }}
+          IBIS_WINDOWS_SIGNING_PROFILE: ${{ vars.IBIS_WINDOWS_SIGNING_PROFILE }}
+          IBIS_WINDOWS_PUBLISHER: ${{ vars.IBIS_WINDOWS_PUBLISHER }}
+        run: |
+          python native/windows/package/package.py sign "$RUNNER_TEMP/ibis-stage" dist/Ibis-Windows-x64.zip "$RUNNER_TEMP/Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll"
+      - name: Verify and package Windows
+        if: matrix.platform == 'windows'
+        env:
+          IBIS_WINDOWS_PUBLISHER: ${{ vars.IBIS_WINDOWS_PUBLISHER }}
+        run: |
+          python native/windows/package/package.py verify --signed dist/Ibis-Windows-x64.zip "$RUNNER_TEMP/ibis-windows" "$IBIS_VERSION"
+          cp "$RUNNER_TEMP/ibis-windows/ibis.exe" notices/
           tar -czf dist/ibis-Windows.tar.gz -C notices ibis.exe LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt
           if [ "$IBIS_RELEASE_CHANNEL" = stable ]; then
             node scripts/mcpb.mjs bundle dist/ibis-mcp-Windows.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-Windows.tar.gz
