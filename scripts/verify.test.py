@@ -23,7 +23,7 @@ class PluginChecks(unittest.TestCase):
 
     def test_full_cli_run_already_covers_plugins(self, _crates):
         steps, _ = verify.plan(["crates/ibis-cli/Cargo.toml", "plugins/word/session.mjs"], "linux")
-        self.assertIn(("Rust tests", ["bash", "scripts/check.sh", "tests", "-p", "ibis"]), steps)
+        self.assertIn(("Rust tests", ["bash", "scripts/dev.sh", "check", "tests", "-p", "ibis"]), steps)
         self.assertNotIn("plugin tests", [name for name, _ in steps])
 
 

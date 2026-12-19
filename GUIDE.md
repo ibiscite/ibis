@@ -46,20 +46,22 @@ After a contract change, regenerate the Swift and C# bindings with
 
 ## Test
 
-`scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
-runs format, Clippy and the regular Rust tests. `cargo nextest run -p CRATE FILTER`
-runs one. Test the changed path with invented data, never a real library.
+`scripts/dev.sh verify` picks the checks from the diff. `scripts/dev.sh check`
+runs format, Clippy and the regular Rust tests. Use `scripts/dev.sh check scripts`
+for generation and script tests or `scripts/dev.sh check native` for this desktop.
+`scripts/dev.sh check tests -p CRATE FILTER` runs one. Test the changed path with invented data, never a real library.
 `scripts/dev.sh check release` runs the Zotero Quick Copy comparison before every Nightly and numbered release.
 
 `IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
 no outside host is reached even after a test turns them on, and update
-checks wait to be asked. The CI, `scripts/check.sh`, `scripts/dev.sh`, the
+checks wait to be asked. CI, `scripts/dev.sh`, the
 Rust test homes and every app's test fixture set it; set `0` to try real
 lookups. `scripts/dev.sh shots` uses `shots`: the real defaults, still
 offline.
 
 On a pull request, Quick check runs the Rust tests and script checks on
-Linux. A desktop app builds in CI only when its own `native/` folder changes.
+Linux. CI builds the affected apps when desktop code, shared declarations
+or build scripts change.
 Engine changes are checked by hand on the real Mac, Windows and Ubuntu
 desktops: open the picker, search, cite into a text editor and Word, open
 Settings. Compare the same screens on all three systems side by side.
