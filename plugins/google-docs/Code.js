@@ -26,23 +26,36 @@ function context_() {
   return { doc, tab, body: tab.getBody(), tabId: active.getId(), prefix: "ibis." + active.getId() + ".", store, props: store.getProperties() };
 }
 
+// Positions in a paragraph count children. In a Text they count UTF-16
+// units within that child. The sidebar and editAsText use paragraph offsets.
 function position_(body, element, offset) {
   const text = element.getType() === DocumentApp.ElementType.TEXT;
   const p = text ? element.getParent() : element;
   if (p.getType() !== DocumentApp.ElementType.PARAGRAPH ||
-      p.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION ||
-      p.getNumChildren() > 1 || (p.getNumChildren() && p.getChild(0).getType() !== DocumentApp.ElementType.TEXT)) {
-    return null;
+      p.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION) return null;
+  const index = text ? p.getChildIndex(element) : offset;
+  let start = text ? offset : 0;
+  for (let i = 0; i < p.getNumChildren(); i++) {
+    const child = p.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.TEXT) return null;
+    if (i < index) start += child.asText().getText().length;
   }
-  return { block: body.getChildIndex(p), offset: text || !offset ? offset : p.getText().length, text: p.getText() };
+  return { block: body.getChildIndex(p), offset: start, text: p.getText() };
 }
 
-function span_(body, part) {
-  const element = part.getElement();
-  const pos = position_(body, element, part.isPartial() ? part.getStartOffset() : 0);
-  if (!pos) throw Error("missing");
-  const to = part.isPartial() ? part.getEndOffsetInclusive() + 1 : pos.text.length;
-  return { block: pos.block, from: pos.offset, to, text: pos.text.slice(pos.offset, to), length: pos.text.length };
+function spans_(body, range) {
+  const lines = [];
+  for (const part of range.getRangeElements()) {
+    const element = part.getElement();
+    const start = part.isPartial() ? part.getStartOffset() : 0;
+    const pos = position_(body, element, start);
+    if (!pos) throw Error("missing");
+    const to = pos.offset + (part.isPartial() ? part.getEndOffsetInclusive() + 1 - start : element.getText().length);
+    const prev = lines[lines.length - 1];
+    if (prev && prev.block === pos.block && prev.to === pos.offset) prev.to = to;
+    else lines.push({ block: pos.block, from: pos.offset, to, line: pos.text });
+  }
+  return lines;
 }
 
 function snapshot_(ctx) {
@@ -67,20 +80,23 @@ function snapshot_(ctx) {
     const match = /^ibis_([\w-]+)$/.exec(named.getName());
     if (!match) continue;
     const id = match[1];
-    const parts = named.getRange().getRangeElements().map(part => span_(body, part));
-    if (!parts.length || parts.every(p => !p.text)) {
+    const parts = spans_(body, named.getRange());
+    if (parts.every(p => p.from === p.to)) {
       ctx.empty.push(named);
       continue;
     }
     const data = chunks.get(id);
     if (!data || ctx.ranges.has(id) || data.sort(([a], [b]) => a - b).some(([n], i) => n !== i)) throw Error("missing");
     const first = parts[0], last = parts[parts.length - 1];
-    if (id === "bibl" ? parts.some((p, i) => p.block !== first.block + i || p.from || p.to !== p.length)
+    if (id === "bibl" ? parts.some((p, i) => p.block !== first.block + i || p.from || p.to !== p.line.length)
                      : parts.length !== 1) throw Error("missing");
     fields.push({ id, block: first.block, end: last.block, from: first.from, to: last.to,
-      text: parts.map(p => p.text).join("\r"), code: data.map(([, value]) => value).join("") });
+      text: parts.map(p => p.line.slice(p.from, p.to)).join("\r"), code: data.map(([, value]) => value).join("") });
     ctx.ranges.set(id, named);
   }
+  // Losing the first preference piece must never silently reset the style.
+  if ((fields.length && !pieces.length) || pieces.some(([, piece], i) =>
+    !piece || !props[prefix + "ZOTERO_PREF_" + (i + 1)])) throw Error("missing");
   fields.sort((a, b) => a.block - b.block || a.from - b.from);
   for (let i = 1; i < fields.length; i++) {
     const a = fields[i - 1], b = fields[i];
@@ -134,9 +150,23 @@ function styled_(text, start, runs) {
   return at;
 }
 
+// Anchor ranges and positions on the actual Text children after editing.
+function anchor_(range, p, from, to) {
+  for (let i = 0; i < p.getNumChildren(); i++) {
+    const text = p.getChild(i).asText();
+    const length = text.getText().length;
+    if (length && from < length) range.addElement(text, Math.max(0, from), Math.min(length, to) - 1);
+    if (to <= length) return [text, to];
+    from -= length;
+    to -= length;
+  }
+  throw Error("missing");
+}
+
 function bibliography_(ctx, field, edit, pending, cursor) {
   const { body, tab } = ctx;
   let block = field.block;
+  let existing = pending ? 0 : field.end - field.block + 1;
   if (pending) {
     if (!edit.paragraphs.length) throw Error("nothingCited");
     block = cursor.block + (cursor.offset > 0 ? 1 : 0);
@@ -145,17 +175,23 @@ function bibliography_(ctx, field, edit, pending, cursor) {
       body.insertParagraph(block++, pending.heading).setHeading(DocumentApp.ParagraphHeading.HEADING1);
     }
   }
+  // Shrink from the front so a replacement can reuse the last paragraph.
+  // Docs keeps a final paragraph in every section, even for an empty list.
+  while (existing > edit.paragraphs.length) {
+    const p = body.getChild(block).asParagraph();
+    if (block + 1 === body.getNumChildren()) p.setText("").setIndentStart(0);
+    else p.removeFromParent();
+    existing--;
+  }
   const range = tab.newRange();
-  for (const runs of edit.paragraphs) {
+  for (const [index, runs] of edit.paragraphs.entries()) {
     const line = runs.map(run => run.text).join("");
-    const p = body.insertParagraph(block++, line);
+    const p = index < existing ? body.getChild(block).asParagraph().setText(line) : body.insertParagraph(block, line);
+    block++;
     p.setIndentStart(edit.hanging_indent ? 36 : 0).setIndentFirstLine(0);
     const text = p.editAsText();
     styled_(text, 0, runs);
-    range.addElement(text, 0, line.length - 1);
-  }
-  if (!pending) {
-    for (let n = field.block; n <= field.end; n++) body.getChild(block).removeFromParent();
+    anchor_(range, p, 0, line.length);
   }
   if (edit.paragraphs.length) tab.addNamedRange("ibis_bibl", range.build());
 }
@@ -194,14 +230,16 @@ function write_(ctx, fields, pending, cursor, byId) {
       const end = f.from + space.length + value.length;
       if (f.to > f.from) text.deleteText(end, end + f.to - f.from - 1);
       f.delta = end - f.to;
-      f.from += space.length;
+      if (space) f.from = styled_(text, f.from, [{ text: space }]);
       f.to = styled_(text, f.from, runs);
     }
     let shift = 0;
     for (const f of line.reverse()) {
       const start = f.from + shift, end = f.to + shift;
-      tab.addNamedRange("ibis_" + f.id, tab.newRange().addElement(text, start, end - 1).build());
-      if (f.id === pending?.id) caret = [text, end];
+      const range = tab.newRange();
+      const position = anchor_(range, p, start, end);
+      tab.addNamedRange("ibis_" + f.id, range.build());
+      if (f.id === pending?.id) caret = position;
       shift += f.delta || 0;
     }
   }

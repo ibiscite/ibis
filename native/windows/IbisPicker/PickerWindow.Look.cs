@@ -237,7 +237,7 @@ public sealed partial class PickerWindow
 /// <summary>Measures native footer controls and flows them onto additional lines as needed.</summary>
 public sealed partial class PickerFooter : Panel
 {
-    private readonly List<List<UIElement>> rows = [];
+    private readonly List<List<FrameworkElement>> rows = [];
 
     protected override Size MeasureOverride(Size available)
     {
@@ -247,7 +247,7 @@ public sealed partial class PickerFooter : Panel
         double rowHeight = 0;
         double height = 0;
         rows.Clear();
-        foreach (var child in Children)
+        foreach (var child in Children.OfType<FrameworkElement>())
         {
             if (child.Visibility != Visibility.Visible)
                 continue;

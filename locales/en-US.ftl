@@ -3945,7 +3945,7 @@ google-docs-kept = Kept as edited
 google-docs-origin-help = Exact HTTPS origin of the deployed sidebar or bridge
 google-docs-language-help = Interface language tag for the sidebar
 google-docs-service = Serve the Google Docs sidebar on this computer
-google-docs-unavailable = Ibis couldn’t start the Google Docs connection. Check the sidebar origin and port 37478.
+google-docs-start-failed = Ibis couldn’t start the Google Docs connection. Check the sidebar origin and port 37478.
 settings-libreoffice = LibreOffice
 ## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
 libreoffice-addon-document = Name an existing .odt file with --document.

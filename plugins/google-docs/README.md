@@ -2,7 +2,9 @@
 
 ## Connectivity spike
 
-**Not yet run.** Neither the sidebar nor the popup has been tested in Chrome.
+**Chrome check pending.** The offline checks exercise the loopback listener
+and simulate the popup handshake. Only a signed-in test deployment can show
+whether the surrounding Google frames allow Chrome to request local access.
 This probe has no library, pairing token or document operations.
 
 1. Quit Ibis to free port 37478. In current Chrome on the Mac, use a throwaway
@@ -64,6 +66,7 @@ and deployment IDs outside the checkout.
    The connection tests need port 37478 free. Quit the spike first. They
    run the packaged sidebar with an in-memory document, simulated native
    approval and a real local CLI, then check the standalone ping server.
+   Both suites use temporary Ibis profiles and invented references.
    Other systems use `target/debug/ibis`. The build takes an optional
    language tag (default `en-US`) and output directory. It writes just
    `Code.js`, `sidebar.html` and `appsscript.json` to `target/google-docs/`.
@@ -84,12 +87,15 @@ and deployment IDs outside the checkout.
    a private input pipe. Without a pinned origin the app leaves the
    listener off. Click **Connect to Ibis**, check the origin in Ibis and
    click **Allow**. Cancel or a 60-second timeout grants nothing.
-4. In Chrome on Mac, Windows and Ubuntu, insert two references, edit a
-   page, insert a bibliography at a paragraph boundary, refresh, then
-   change from APA to Chicago author-date. Check one Undo per command,
-   including a second refresh after Undo. Close and reopen the Doc.
-   Try **File → Make a copy** and copy-paste into another Doc. Refresh
-   both and capture the sidebar on each OS. These checks are **not run**.
+4. In Chrome on Mac, Windows and Ubuntu, check **Connections → Add to
+   Google Docs** in Settings and confirm the pairing notice on each system.
+   Insert two references, edit a page, insert a bibliography at a paragraph
+   boundary, refresh, then change from APA to Chicago author-date. After
+   each change, undo once and refresh to check that both the visible text
+   and the stored citation agree. Redo or repeat the change before continuing.
+   Close and reopen the Doc. Try **File → Make a copy** and copy-paste into
+   another Doc. Refresh both and capture the sidebar on each OS. These
+   checks are **not run**.
 
 ## Document and connection
 
@@ -117,9 +123,13 @@ literal Host and pinned Origin. A JSON POST to `/pair` sends a unique
 notice to the native app. Only an affirmative reply matching that notice
 on the app pipe issues a bearer token. The sidebar saves it in user
 properties. Re-pairing or quitting Ibis revokes the grant. POST `/rpc`
-checks that token and uses the Word pane method list (including `fields`)
-and a restricted set of picker turns. Headers are limited to 8 KiB and
-JSON to 1 MiB. The Apps Script server never fetches localhost.
+checks that token and exposes only `styles`, Google Docs `fields` and the
+sidebar's picker turns. The picker opens the app's chosen library without
+a native target. It always returns editable citations, even with editable
+Word citations off, and cannot append to a project file. The shared session
+acknowledges a grant, writes once and reports the outcome before reloading
+the sidebar. Headers are limited to 8 KiB and JSON to 1 MiB. The Apps Script
+server never fetches localhost.
 The popup is a ping probe only.
 
 ## Publish

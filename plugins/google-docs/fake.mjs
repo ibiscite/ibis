@@ -11,6 +11,7 @@ class Text {
     this.styles = value.split("").map(() => ({}));
   }
   getType() { return "text"; }
+  asText() { return this; }
   getParent() { return this.parent; }
   getText() { return this.value; }
   insertText(offset, value) {
@@ -38,23 +39,49 @@ class Text {
 }
 
 class Paragraph {
-  constructor(parent, value) { this.parent = parent; this.text = new Text(this, value); }
+  constructor(parent, value) {
+    this.parent = parent;
+    this.setText(value);
+  }
   getType() { return "paragraph"; }
   getParent() { return this.parent; }
-  getText() { return this.text.value; }
-  editAsText() { return this.text; }
-  getNumChildren() { return 1; }
-  getChild(i) { assert.equal(i, 0); return this.text; }
+  getText() { return this.children.map(child => child.value).join(""); }
+  setText(value) {
+    this.text = new Text(this, value);
+    this.children = [this.text];
+    return this;
+  }
+  appendText(value) {
+    const text = new Text(this, value);
+    this.children.push(text);
+    return text;
+  }
+  editAsText() {
+    // Simulate Docs coalescing adjacent Text nodes when editing a line.
+    for (const child of this.children.splice(1)) {
+      this.text.value += child.value;
+      this.text.styles.push(...child.styles);
+    }
+    return new Proxy(this.text, {});
+  }
+  getNumChildren() { return this.children.length; }
+  getChild(i) { return this.children[i]; }
+  getChildIndex(child) { assert.ok(this.children.includes(child)); return this.children.indexOf(child); }
   asParagraph() { return this; }
   setHeading(value) { this.heading = value; return this; }
   setIndentStart(value) { this.start = value; return this; }
   setIndentFirstLine(value) { this.first = value; return this; }
-  removeFromParent() { this.parent.lines.splice(this.parent.getChildIndex(this), 1); }
+  removeFromParent() {
+    const index = this.parent.getChildIndex(this);
+    assert.ok(index + 1 < this.parent.getNumChildren());
+    this.parent.lines.splice(index, 1);
+  }
 }
 
 class Body {
   lines = [];
   getType() { return "body"; }
+  getNumChildren() { return this.lines.length; }
   getChild(i) { return this.lines[i]; }
   getChildIndex(p) { assert.ok(this.lines.includes(p)); return this.lines.indexOf(p); }
   insertParagraph(i, value) {
@@ -67,10 +94,12 @@ class Body {
 class Range {
   parts = [];
   addElement(element, first, last) {
-    assert.ok(first >= 0 && first <= last && last < element.value.length);
+    element.getParent().getChildIndex(element);
+    const partial = first !== undefined;
+    if (partial) assert.ok(first >= 0 && first <= last && last < element.value.length);
     this.parts.push({
-      getElement: () => element, isPartial: () => true,
-      getStartOffset: () => first, getEndOffsetInclusive: () => last,
+      getElement: () => element, isPartial: () => partial,
+      getStartOffset: () => first ?? -1, getEndOffsetInclusive: () => last ?? -1,
     });
     return this;
   }
@@ -94,7 +123,7 @@ export class FakeDoc {
   user = new Properties();
   writes = 0;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
-    this.line = this.body.insertParagraph(0, text).editAsText();
+    this.line = this.body.insertParagraph(0, text).getChild(0);
     this.at(this.line, offset);
     this.context = vm.createContext({
       DocumentApp: {

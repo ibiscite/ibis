@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { citations, documentStyle, run } from "../word/client.mjs";
-import { pickerSession, matchesChord } from "../word/session.mjs";
+import { citations, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
+import { citationValues, pickerSession, matchesChord } from "../word/session.mjs";
 import { googleDocument, script } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
@@ -18,7 +18,7 @@ const element = (tag, text) => {
   el.textContent = text;
   return el;
 };
-let token, state, busy = false, currentStyle;
+let token, session, state, busy = false, currentStyle;
 
 function failed(error) {
   const key = error.message?.replace(/^.*Error: /, "");
@@ -34,26 +34,26 @@ async function perform(work) {
   finally { busy = false; document.body.removeAttribute("aria-busy"); }
 }
 
-async function post(path, body) {
+function post(path, body, signal) {
   const headers = { "Content-Type": "application/json" };
   if (path === "/rpc") headers.Authorization = "Bearer " + token;
-  const response = await fetch("http://127.0.0.1:37478" + path, {
-    method: "POST", headers, body: JSON.stringify(body), credentials: "omit", redirect: "error",
+  return fetch("http://127.0.0.1:37478" + path, {
+    method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
   });
+}
+async function rpc(method, params, budget) {
+  const { response, answer } = await engineCall(method, params,
+    signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
   if (response.status === 401) {
     main.hidden = true;
     get("connect").hidden = false;
     token = null;
     throw Error("connect");
   }
-  const reply = await response.json();
-  if (!reply.ok) throw Object.assign(Error(reply.error), { kind: reply.error });
-  return reply.data;
+  if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
+  if (!answer.ok) throw Object.assign(Error(answer.error === "library" ? "noLibrary" : answer.error), { kind: answer.error });
+  return answer.data;
 }
-const rpc = (method, params) => post("/rpc", { method, params });
-const session = pickerSession(() => ({
-  language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
-}), rpc, words.unavailable);
 const act = intent => session.act(intent).then(render);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -90,12 +90,13 @@ function render(next) {
     return chip;
   }));
   get("preview").textContent = [screen.preview?.text || screen.shown_preview?.text,
-    ...state.status.map(s => s.text), screen.notice?.text].filter(Boolean).join("\n");
+    ...state.status.map(s => s.text), ...(screen.preview?.warnings ?? []).map(w => w.text),
+    screen.notice?.text].filter(Boolean).join("\n");
   if (screen.preview_pending && session.idle()) act({ intent: "preview" }).catch(failed);
   return next;
 }
 
-async function listDocument() {
+async function listDocument(result) {
   const doc = googleDocument();
   currentStyle = await documentStyle(doc);
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
@@ -120,37 +121,37 @@ async function listDocument() {
       rows.append(element("small", item.title || words.untitled), line);
     });
   }
-}
-
-async function command(name, options = {}) {
-  const result = await run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(), p => rpc("fields", p));
-  await listDocument();
+  if (!result) return;
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
-    const seen = await googleDocument().read();
+    const seen = await doc.read();
     tell([words.kept, ...seen.fields.filter(f => kept.has(f.id)).map(f => f.text)].join("\n"));
   } else if (!result.written) tell(words.noUpdates);
 }
+
+function write(name, options = {}) {
+  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(), p => rpc("fields", p));
+}
+const command = (name, options) => write(name, options).then(listDocument);
 
 async function insert(clicked = null) {
   const seen = clicked ?? (state.query === query.value ? state.highlight : null);
   const next = await act({ intent: "enter", seen, clicked, page: null, run_action: false });
   if (!next.deliver || !next.screen.preview) return;
   const { preview, delivery_plan: plan } = next.screen;
+  let result;
   await session.deliver({
     ticket: preview.ticket, content_hash: preview.content_hash,
     intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
     delivery: crypto.randomUUID().replaceAll("-", ""),
   }, async ({ word }) => {
     if (!word) throw Error("refusalCitation");
-    await command("insert", {
-      style: word.style,
-      references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author }) =>
-        ({ id: item, record, locator, prefix, suffix, suppressAuthor: suppress_author })),
-    });
+    result = await write("insert", citationValues(word));
   });
+  // The receipt covers the document write. Reading the sidebar back can fail independently.
   query.value = "";
   await act({ intent: "start-over" });
+  await listDocument(result);
   await act({ intent: "use-format", id: styles.value });
 }
 async function add() {
@@ -159,7 +160,7 @@ async function add() {
 }
 query.oninput = () => session.type(query.value).then(render, failed);
 query.onkeydown = event => {
-  if (busy || event.isComposing) return;
+  if (busy || event.isComposing || event.keyCode === 229) return;
   const chord = state?.screen.typed_add;
   const down = event.key === "ArrowDown";
   let work;
@@ -187,6 +188,12 @@ async function openSidebar() {
   styles.replaceChildren(...result.styles.map(({ title, id }) => new Option(title, id)));
   styles.value = "apa";
   await listDocument();
+  // Reconnecting after Ibis restarts also needs a new engine session.
+  query.value = "";
+  session = pickerSession(() => ({
+    language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
+  }), rpc, words.unavailable);
+  session.onLibraryChange(render, failed);
   render(await session.open());
   await act({ intent: "use-format", id: styles.value });
   main.hidden = false;
@@ -196,7 +203,9 @@ async function openSidebar() {
 }
 get("connect").onclick = () => perform(async () => {
   tell(words.pairing);
-  token = (await post("/pair", {})).token;
+  const reply = await (await post("/pair", {})).json();
+  if (!reply.ok) throw Error(reply.error);
+  token = reply.data.token;
   await script("savePairing", token);
   await openSidebar();
 });

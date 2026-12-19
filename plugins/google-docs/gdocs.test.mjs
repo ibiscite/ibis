@@ -13,6 +13,8 @@ import { googleDocument } from "./gdocs.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
+process.env.IBIS_CONFIG_DIR = join(folder, "config");
+process.env.IBIS_TEST_PROFILE = "1";
 const bib = join(folder, "invented.bib");
 const binary = process.env.IBIS || "ibis";
 writeFileSync(bib, [
@@ -58,8 +60,38 @@ test("inserting inside a linked, styled run preserves both sides and clears inhe
     assert.equal(doc.line.styles[pos].link, "https://example.org/sky");
     assert.equal(doc.line.styles[pos].bold, true);
   }
-  assert.equal(doc.line.styles[8].link, null);
-  assert.equal(doc.line.styles[8].bold, false);
+  for (const pos of [7, 8]) {
+    assert.equal(doc.line.styles[pos].link, null);
+    assert.equal(doc.line.styles[pos].bold, false);
+  }
+});
+
+test("paragraph and child offsets survive split text, a page edit and a fresh read", async () => {
+  const doc = new Doc("📚 Notes");
+  const p = doc.line.getParent();
+  p.appendText(" end.").setItalic(0, 4, true);
+  doc.at(p, 1);
+  await doc.insert();
+  assert.equal(p.getText(), "📚 Notes (Vale, 2024) end.");
+  assert.equal(doc.cursor.getOffset(), "📚 Notes (Vale, 2024)".length);
+  const [original] = await citations(doc.adapter());
+
+  // A citation can come back split across two Text children on reload.
+  const cut = doc.line.value.indexOf("2024");
+  doc.line.deleteText(cut, doc.line.value.length - 1);
+  const year = p.appendText("2024)");
+  p.appendText(" end.").setItalic(0, 4, true);
+  doc.named.clear();
+  doc.addNamedRange("ibis_" + original.id, doc.newRange()
+    .addElement(doc.line, "📚 Notes ".length, cut - 1).addElement(year).build());
+  doc.at(year, 2);
+  await assert.rejects(doc.insert(), /caret/);
+  doc.at(doc.line, 0);
+  await doc.command("revise", { original, field: original.id, index: 0, page: "9" });
+  assert.equal(p.getText(), "📚 Notes (Vale, 2024, p. 9) end.");
+  assert.equal(doc.line.styles.at(-1).italic, true);
+  assert.equal((await citations(doc.adapter()))[0].text, "(Vale, 2024, p. 9)");
+  assert.equal(doc.writes, 2);
 });
 
 test("two citations, zero edits on refresh, then a page edit keeps the other range intact", async () => {
@@ -135,11 +167,15 @@ test("a hand edit is kept and named by the engine", async () => {
 test("a deleted range loses its orphan code, leaving unrelated properties and other tabs alone", async () => {
   const doc = new Doc();
   await doc.insert();
-  doc.named.clear();
+  await doc.command("bibliography");
+  const [item] = await citations(doc.adapter());
+  doc.named.delete("ibis_" + item.id);
   doc.line.deleteText(0, doc.line.value.length - 1);
   doc.store.setProperty("ibis.other.code.example.0", "other");
   doc.store.setProperty("foreign", "keep");
   await doc.command("refresh");
+  assert.equal(doc.named.size, 0);
+  assert.equal(doc.body.lines.at(-1).getText(), "");
   assert.equal(Object.keys(doc.store.values).filter(k => k.startsWith("ibis.invented-tab.code.")).length, 0);
   assert.equal(doc.store.values.foreign, "keep");
   assert.equal(doc.store.values["ibis.other.code.example.0"], "other");
@@ -154,8 +190,13 @@ test("missing properties and a changed document stop the write without replacing
   doc.beforeWrite = null;
   doc.at(doc.line, 5);
   await doc.insert();
-  doc.store.values = {};
+  const intact = doc.store.getProperties();
+  delete doc.store.values["ibis.invented-tab.ZOTERO_PREF_1"];
   await assert.rejects(doc.command("refresh"), /missing/);
+  doc.store.values = intact;
+  delete doc.store.values[Object.keys(intact).find(key => key.includes(".code."))];
+  await assert.rejects(doc.command("refresh"), /missing/);
+  assert.equal(doc.writes, 2);
 });
 
 test("note styles and unknown references leave no placeholder", async () => {

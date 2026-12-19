@@ -13,7 +13,8 @@ const catalogue = JSON.parse(execFileSync(ibis, ["gdocs", "words", "--language",
 const inline = value => JSON.stringify(value).replaceAll("<", "\\u003c");
 // These modules have only named imports except the client's error catalogue.
 // Omit the desktop command line and its dynamic Node imports from the browser.
-const scripts = await Promise.all(["../word/client.mjs", "../word/session.mjs", "gdocs.mjs", "sidebar.mjs"].map(async file =>
+const modules = ["../word/deadlines.generated.mjs", "../word/client.mjs", "../word/session.mjs", "gdocs.mjs", "sidebar.mjs"];
+const scripts = await Promise.all(modules.map(async file =>
   (await source(file)).replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "")
     .replace(/\/\*\* Ask `ibis call fields`[\s\S]*?(?=function cite\(values\))/, "")));
 const bundle = "const catalogue = " + inline(catalogue) + ";\nconst english = catalogue.words;\n" + scripts.join("\n");

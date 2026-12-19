@@ -18,10 +18,16 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   mkdirSync(profile);
   const bib = join(root, "invented.bib");
   writeFileSync(bib, "@book{vale2024, author={Vale, Avery}, title={Lanterns of the North}, year={2024}}");
-  writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib } }));
+  // The Word-only preference must not turn Google Docs fields into plain text.
+  writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false }));
   const origin = "https://invented-ibis-" + crypto.randomUUID().slice(0, 8) + ".googleusercontent.com";
-  const child = spawn(process.env.IBIS || "ibis", ["gdocs", "serve", "--origin", origin], {
-    env: { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1" }, stdio: ["pipe", "pipe", "inherit"],
+  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
+  const ibis = process.env.IBIS || "ibis";
+  // Own the test daemon so its locks are released before removing the
+  // temporary profile on Windows, without waiting for the idle timeout.
+  const daemon = spawn(ibis, ["daemon"], { env, stdio: "ignore" });
+  const child = spawn(ibis, ["gdocs", "serve", "--origin", origin], {
+    env, stdio: ["pipe", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout });
   t.after(async () => {
@@ -29,6 +35,11 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     if (child.exitCode == null) {
       const exited = once(child, "exit");
       child.stdin.end();
+      await exited;
+    }
+    if (daemon.exitCode == null && daemon.signalCode == null) {
+      const exited = once(daemon, "exit");
+      daemon.kill();
       await exited;
     }
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
@@ -52,18 +63,24 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /Authorization/);
   const post = (path, body) => http(path, { method: "POST", headers, body: JSON.stringify(body) });
   assert.equal((await post("/rpc", {})).status, 401);
+  const wrongOrigin = await http("/pair", {
+    method: "POST", headers: { ...headers, Origin: "https://other.googleusercontent.com" }, body: "{}",
+  });
+  assert.equal(wrongOrigin.status, 403);
+  assert.notEqual(wrongOrigin.headers.get("Access-Control-Allow-Origin"), "https://other.googleusercontent.com");
   // Run the bundled event handlers. Chrome supplies Origin, Apps Script
   // serializes arguments/results, and the app answers on its own pipe.
   const output = join(root, "addon");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", output], {
-    env: { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1" },
-  });
+  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", output], { env });
   const html = readFileSync(join(output, "sidebar.html"), "utf8");
+  assert.doesNotMatch(html, /import\("node:/);
   const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
+  const events = [], sessions = new Set();
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
         return new Proxy({}, { get: (_, name) => (...args) => {
+          events.push(name);
           try { resolve(structuredClone(doc.context[name](...structuredClone(args)))); }
           catch (error) { reject(error); }
         } });
@@ -89,27 +106,55 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
   };
   await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
-    document, google: { script: { run: script } }, crypto,
+    document, google: { script: { run: script } }, crypto, performance, AbortController, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch: (url, options) => {
       assert.ok(url.startsWith(base + "/"));
+      const { params } = JSON.parse(options.body);
+      if (params?.acknowledge) events.push(params.acknowledge);
+      if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
+      if (params?.frame?.method === "library/open") sessions.add(params.session);
       return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
     },
   });
   const { connect, query, results, insert, status, citations, bibliography, refresh, style } = elements;
-  const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
-  const paired = connect.onclick();
-  const notice = JSON.parse((await prompt)[0]);
-  assert.equal(notice.origin, origin);
-  child.stdin.write(JSON.stringify({ id: notice.id, allow: true }) + "\n");
-  await paired;
+  async function answerPairing(start, allow) {
+    const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
+    const paired = start();
+    const notice = JSON.parse((await prompt)[0]);
+    assert.equal(notice.origin, origin);
+    child.stdin.write(JSON.stringify({ id: notice.id, allow }) + "\n");
+    return paired;
+  }
+  await answerPairing(connect.onclick, false);
+  assert.equal(doc.context.pairingToken(), null);
+  assert.equal(main.hidden, true);
+  await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "apa");
+  assert.equal(sessions.size, 1);
+  const paired = { ...headers, Authorization: "Bearer " + doc.context.pairingToken() };
+  for (const call of [
+    { method: "settings/change" }, { method: "read" }, { method: "desktop-citation" },
+    { method: "fields", params: { app: "word" } },
+    { method: "picker", params: { frame: { method: "library/open", params: {
+      presentation: { word_pane: true }, file: bib,
+    } } } },
+    { method: "picker", params: { frame: { method: "picker/act", params: { intent: "save-pdf-copy" } } } },
+  ]) {
+    const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
+    assert.equal(denied.status, 403);
+  }
   query.value = "Lanterns";
   await query.oninput();
-  assert.ok(results.children.some(row => row.textContent === "Lanterns of the North"), status.textContent);
+  // The initial library can finish loading after the first keystroke.
+  const found = () => results.children.some(row => row.textContent === "Lanterns of the North");
+  for (let i = 0; i < 100 && !found(); i++) await pause(50);
+  assert.ok(found(), status.textContent);
+  events.length = 0;
   await insert.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
+  assert.deepEqual(events, ["held", "readDocument", "applyEdits", "word-inserted", "readDocument"]);
   const [page, save] = citations.children.find(el => el.className === "page").children;
   page.value = "7";
   await save.onclick();
@@ -123,6 +168,18 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   style.value = "chicago-author-date";
   await style.onchange();
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
+  // A second grant revokes this sidebar's token. Its next connection must
+  // open a fresh picker even when the old session still exists.
+  const other = await answerPairing(() => post("/pair", {}), true);
+  assert.equal(other.status, 200);
+  await other.json();
+  await query.oninput();
+  assert.equal(main.hidden, true);
+  assert.equal(connect.hidden, false);
+  await answerPairing(connect.onclick, true);
+  assert.equal(main.hidden, false, status.textContent);
+  assert.equal(style.value, "chicago-author-date");
+  assert.equal(sessions.size, 2);
 });
 
 test("standalone ping answers the two exact spike origins on loopback", { timeout: 20000 }, async t => {

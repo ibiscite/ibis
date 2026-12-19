@@ -1,7 +1,8 @@
 //! The Docs sidebar runs in Chrome. Only the app's private stdin can
 //! approve a pairing. The browser gets neither the notice id nor a vote.
 use super::*;
-use ibis_engine::google_docs;
+use ibis_core::contract::picker::DeliveryAck;
+use ibis_engine::{ShellMethod, google_docs};
 use std::sync::mpsc;
 
 const HTTP_PORT: u16 = 37478;
@@ -60,7 +61,12 @@ pub(crate) fn run(
     if let Some(tag) = action.get_one::<String>("language") {
         ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
     }
-    let fail = || Failure::new(ErrorCode::SourceUnavailable, crate::cli("google-docs-unavailable", &[]));
+    let fail = || {
+        Failure::new(
+            ErrorCode::SourceUnavailable,
+            crate::cli("google-docs-start-failed", &[]),
+        )
+    };
     if name == "words" {
         let pane = ibis_engine::picker::google_docs_words(ibis_engine::catalogue::language());
         serde_json::to_writer(output, &pane).map_err(|_| fail())?;
@@ -157,21 +163,48 @@ impl Pairing {
 // A picker is itself a protocol. Only let this sidebar open the app's
 // library and use its citation controls. No file, editor, or project target.
 fn picker_turn(params: &Value) -> bool {
-    if params.get("frame").is_none() {
-        return params["acknowledge"].is_boolean() && params.get("editor").is_none();
+    // Each turn is a frame, a subscription to the opening, or a held
+    // delivery acknowledgement. Never mix them or request an editor reply.
+    if params.get("editor").is_some() {
+        return false;
     }
-    let frame = &params["frame"];
+    let frame = match (
+        params.get("frame"),
+        params.get("libraryChanged"),
+        params.get("acknowledge"),
+    ) {
+        (None, Some(revision), None) => return revision.is_u64(),
+        (None, None, Some(ack)) => return *ack == json!(DeliveryAck::Held),
+        (Some(frame), None, None) => frame,
+        _ => return false,
+    };
     let p = &frame["params"];
-    match frame["method"].as_str() {
-        Some("picker/open") => {
+    match frame["method"].as_str().and_then(ShellMethod::parse) {
+        Some(ShellMethod::Open) => {
             p["presentation"] == json!({"word_pane":true})
-                && ["file", "editor", "app", "site", "identity", "history_document"]
-                    .iter()
-                    .all(|k| p[*k].is_null())
+                && [
+                    "file",
+                    "editor",
+                    "app",
+                    "app_run",
+                    "site",
+                    "identity",
+                    "history_document",
+                ]
+                .iter()
+                .all(|k| p[*k].is_null())
                 && p["resume"] != true
         }
-        Some("picker/wait-library" | "picker/deliver") => true,
-        Some("picker/act") => match p["intent"].as_str() {
+        Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
+        Some(ShellMethod::DeliveryReceipt) => {
+            p["attempted_paste"] == false
+                && p["target_label"].is_null()
+                && p["word_fallback"] != true
+                && p["word_automation_denied"] != true
+                && (p["effect"] == json!({"outcome":"word-inserted"})
+                    || p["effect"] == json!({"outcome":"unknown","uncertainty":"word-field"}))
+        }
+        Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("enter") => p["run_action"] == false,
             Some(
                 "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "preview" | "use-format"
@@ -220,8 +253,13 @@ fn handle(
                 return Err(refuse("401 Unauthorized", "token"));
             }
             let call = json_body(reader, &request)?;
-            if call["method"] == "picker" && !picker_turn(&call["params"]) {
-                return Err(refuse(FORBIDDEN, "picker-method"));
+            // Of the Word pane's methods the sidebar needs only styles and
+            // its own fields. Pairing does not grant PDF or lookup access.
+            match call["method"].as_str() {
+                Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
+                Some("picker" | "styles") => {}
+                Some("fields") if call["params"]["app"] == "google-docs" => {}
+                _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
             pane_call(libraries, &call)
         }
@@ -374,6 +412,9 @@ mod tests {
             )
         };
         for method in [
+            "read",
+            "lookup",
+            "desktop-citation",
             "settings/change",
             "system/maintenance",
             "call",
@@ -385,15 +426,23 @@ mod tests {
         for frame in [
             json!({"method":"settings/change"}),
             json!({"method":"picker/act","params":{"intent":"confirm-lookup"}}),
-            json!({"method":"picker/open","params":{"presentation":{"word_pane":true},"file":"invented.bib"}}),
+            json!({"method":"library/open","params":{"presentation":{"word_pane":true},"file":"invented.bib"}}),
+            json!({"method":"library/open","params":{"presentation":{"word_pane":true},"resume":true}}),
+            json!({"method":"picker/deliver","params":{"intent":{"action":"copy"}}}),
+            json!({"method":"picker/delivery-receipt","params":{"effect":{"outcome":"paste-sent"},"attempted_paste":true}}),
         ] {
             assert_eq!(
                 send(json!({"method":"picker","params":{"frame":frame}})),
                 Err("picker-method")
             );
         }
+        assert!(!picker_turn(&json!({"acknowledge":"written"})));
+        assert!(!picker_turn(&json!({"acknowledge":"held","editor":true})));
+        assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
+        assert!(picker_turn(&json!({"acknowledge":"held"})));
+        assert!(picker_turn(&json!({"libraryChanged":1})));
         assert!(picker_turn(
-            &json!({"frame":{"method":"picker/open","params":{"presentation":{"word_pane":true}}}})
+            &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})
         ));
         assert!(picker_turn(
             &json!({"frame":{"method":"picker/act","params":{"intent":"type","query":"Lanterns"}}})

@@ -338,8 +338,12 @@ pub(super) fn deliver(
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
+        // A browser sidebar has no native Office target. It always receives
+        // live fields and can only edit its document, never a project file.
+        let sidebar = context.word_pane && context.destination.is_none();
         let writing = context
             .project
+            .filter(|_| !sidebar)
             .and_then(|name| saved.and_then(|saved| settings::writings::find(saved, name).ok()));
         if checked.citation().uses_citation_keys()
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
@@ -414,7 +418,8 @@ pub(super) fn deliver(
         };
         // Claim before even an engine-side effect (LyX, Writer, project append).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
-        let into_word = (context.word_pane && word_fields)
+        let into_word = sidebar
+            || (context.word_pane && word_fields)
             || word_paste(&plan, context.destination.map(|(app, _)| app), word_fields);
         let claims = crate::delivered::Deliveries::beside(settings_path);
         let held_for_word = context.word_pane || into_word;
