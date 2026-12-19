@@ -502,7 +502,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         # Any other owned control reports only its AutomationId and control type.
         if ($ownsFocus) {
             $evidence.focus = 'other'
-            $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser',
+            $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser', 'EmptyPrimary',
                 'CitationPreviewButton', 'CopyCitation')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker

@@ -22,7 +22,7 @@ SETTINGS_PAGES = {
     "settings-about": "About",
 }
 SUPPORTED = {"empty", "results", "chosen", "citation-details", "format-popover", "palette",
-             "no-matches", "welcome", *SETTINGS_PAGES}
+             "missing-library", "no-matches", "welcome", *SETTINGS_PAGES}
 DOCUMENT_TITLE = "Ibis Review Document"
 
 
@@ -92,6 +92,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                            creationflags=subprocess.CREATE_NO_WINDOW)
         if scenario["library"] == "ready":
             check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
+        elif scenario["library"] == "missing":
+            moved = Path(profile) / "Moved library.csljson"
+            moved.write_bytes((check.ROOT / REVIEW["fixture"]).read_bytes())
+            check.save_fixture(cli, moved, environment)
+            moved.unlink()
 
         show_window(driver, document, DOCUMENT_TITLE)
         with check.open_picker(executable, environment, module, driver) as (process, automation):
@@ -125,6 +130,9 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
+            elif identifier == "missing-library":
+                window = show_window(driver, process, "Ibis Picker")
+                wait(process, lambda: read(window).get("focus") == "EmptyPrimary", "the library recovery action")
             else:
                 window = show_window(driver, process, "Ibis Picker")
                 wait(process, lambda: search_is(""), "the picker's empty search")
@@ -152,6 +160,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         return read(window, action="ReadFormatPreview", reviewQuery={"choice": "chicago-author-date"})
 
                     wait(process, lambda: format_state().get("searchFocused"), "format search focus")
+                    press(check.CTRL, 0x41)
                     send(lambda: driver.text(scenario["formatQuery"]))
                     wait(process, lambda: (state := format_state()).get("query") == scenario["formatQuery"]
                          and state.get("highlight") and state.get("preview", {}).get("Sentence"),

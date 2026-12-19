@@ -90,7 +90,7 @@ python -B native/windows/qualification/shots.py "$bundle/IbisPicker.exe" target/
 
 The command uses the same invented library and IDs as the Mac and GTK
 galleries in `fixtures/review-scenarios.json`. It captures `empty`, `results`,
-`chosen`, `citation-details`, `format-popover`, `palette`, `no-matches`, five
+`chosen`, `citation-details`, `format-popover`, `palette`, `missing-library`, `no-matches`, five
 Settings pages and `welcome` as PNGs under `light/`
 and `dark/`. Add `--only results settings-general` to capture specific states.
 Each state uses a fresh profile. The harness opens a disposable foreground
