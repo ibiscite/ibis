@@ -105,6 +105,7 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
     };
     let first = answer(&engine, &request);
     assert!(!first.notes);
+    assert!(first.prefs.contains(r#"zotero-version="10.0""#));
     assert!(first.prefs.contains(r#"<style id="http://www.zotero.org/styles/apa""#));
     assert!(first.prefs.contains(r#"<pref name="fieldType" value="Field"/>"#));
     assert_eq!(first.edits.len(), 3);
