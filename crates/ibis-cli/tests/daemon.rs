@@ -349,7 +349,8 @@ fn simultaneous_headless_clients_keep_web_selections_separate() {
         (child, input, reader, replies)
     });
 
-    // Query after all three clients have opened their selections.
+    // Search all titles after opening the three selections. "lantern" is
+    // the file's exact citation key and would jump straight to that record.
     for ((_, input, _, replies), expected) in clients.iter_mut().zip([
         &["Invented Lantern"][..],
         &["Invented Lantern", "Invented Personal Lantern"][..],
@@ -360,7 +361,7 @@ fn simultaneous_headless_clients_keep_web_selections_separate() {
             "{}",
             json!({
                 "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                    "name":"search","arguments":{"query":"lantern"}
+                    "name":"search","arguments":{"query":"invented"}
                 }
             })
         )
