@@ -1,6 +1,6 @@
 # EndNote
 
-Invented records for the EndNote source adapter (`crates/ibis-source-endnote`).
+Invented records for the EndNote source adapter (`crates/ibis-sources/src/endnote`).
 
 - `invented.xml`: four records the first slice maps (a journal article with
   Unicode and organisation authors, a second article with the same title, a

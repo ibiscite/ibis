@@ -62,8 +62,8 @@ yourself and paste its output in the PR.
 
 ## What is left
 
-The native parity ledger tracks individual Windows outcomes.
-The remaining work includes these areas:
+`fixtures/parity-gaps.txt` lists each thing Windows still lacks; build it, then
+delete its line. The remaining work includes these areas:
 
 1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
    Linux has `native/linux/shots.py`, and Windows has `native/windows/qualification/shots.py`.
@@ -78,11 +78,6 @@ The remaining work includes these areas:
 6. **The Ibis window and Word.** Home's jobs and the Word pane's preferences,
    matching the Mac.
 7. **Accessibility and input.** Narrator, high contrast, text size and Japanese IME.
-
-The ledger predates some Mac surfaces: the Ibis window jobs, Word pane
-preferences, the Obsidian pane, citation verification and Spotlight. Add a row
-to `docs/parity-native.json` when you start one, and run
-`node scripts/gen.mjs --docs`.
 
 An earlier unpushed Windows branch, `local/win-r2b` at `0116a914`, is kept as
 a git bundle by the maintainer. Compare it with `main` before reusing any of

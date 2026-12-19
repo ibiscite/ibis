@@ -22,11 +22,6 @@ publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
 
-Browser checks in `scripts/website-controls.test.mjs` use an existing Playwright
-runtime when `IBIS_PLAYWRIGHT_MODULE` is set. `IBIS_CHROMIUM_EXECUTABLE` can select
-an existing browser. They serve build files through request interception; no local
-server or network access is needed.
-
 ## Publish
 
 Use Cloudflare Workers static assets with its Git integration, on the free plan.
