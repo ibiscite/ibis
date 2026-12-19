@@ -3,9 +3,42 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { engineCall } from "./client.mjs";
 import { deadlineMs } from "./deadlines.generated.mjs";
-import { pickerSession } from "./session.mjs";
+import { pickerEdit, pickerSession } from "./session.mjs";
+
+test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
+  const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
+  const screen = { typed_add: { key: "Tab", modifiers: [] }, actions: [toggle] };
+  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  const enter = { ...tab, key: "Enter" };
+  assert.equal(pickerEdit(tab, screen, "vale p12;"), "add");
+  assert.equal(pickerEdit(tab, screen, " "), null);
+  assert.equal(pickerEdit(tab, { actions: [] }, "missing"), null);
+  assert.equal(pickerEdit({ ...tab, shiftKey: true }, screen, "vale"), null);
+  assert.equal(pickerEdit(enter, screen, "vale"), null);
+  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale;"), "disabled");
+  toggle.enabled = true;
+  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale; fen"), "toggle-highlighted");
+});
 
 const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
+
+test("typing over selected text cannot replace the query a queued edit acts on", async () => {
+  const sent = [];
+  const call = async (_, { frame }) => {
+    if (frame.method === "picker/act") sent.push(frame.params);
+    const result = sent.length ? { revision: sent.length + 1 } : opening("ready", 1);
+    return { jsonrpc: "2.0", id: frame.id, result };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable");
+  await Promise.all([
+    session.type("v"), session.type("vale"), session.act({ intent: "move", step: 1 }),
+    session.act({ intent: "toggle-highlighted" }), session.type("fen"),
+  ]);
+  assert.deepEqual(sent, [
+    { intent: "type", query: "vale" }, { intent: "move", step: 1 },
+    { intent: "toggle-highlighted" }, { intent: "type", query: "fen" },
+  ]);
+});
 
 test("typing continues while a single subscription carries the opening", async () => {
   const sent = [];

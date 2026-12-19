@@ -3,6 +3,21 @@
 import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 
+/** Map browser keys to the edits offered by the picker. */
+export function pickerEdit(event, screen, text) {
+  const key = event.key === "Enter" ? "Return" : event.key;
+  function pressed(chord) {
+    if (chord?.key !== key) return false;
+    const held = new Set(chord.modifiers);
+    return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+      && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+  }
+  if (text?.trim() && pressed(screen?.typed_add)) return "add";
+  const toggle = screen?.actions.find(({ id }) => id === "toggle");
+  if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
+  return null;
+}
+
 /**
  * One picker session on the engine, opened the way the desktop pickers open
  * theirs: the pane sends what the person does, one turn at a time and in
@@ -18,7 +33,6 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
   let queue = Promise.resolve();
   let waiting = 0;
   let typed = null;
-  let typing = null;
   function remaining(until) {
     if (until === undefined) return undefined;
     const left = until - now();
@@ -90,19 +104,24 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
       opened = await open({ ...opening(), resume: true });
       return opened.state;
     }),
-    act: (intent) => enqueue(() => send("picker/act", intent)),
-    // Typing goes as the latest query once the turn before it ends.
+    act(intent) {
+      // A move or edit must see the query that preceded it, even when the
+      // person types over the selected text before the engine replies.
+      typed = null;
+      return enqueue(() => send("picker/act", intent));
+    },
     type(query) {
-      const first = typed === null;
-      typed = query;
-      if (first) {
-        typing = enqueue(() => {
-          const intent = { intent: "type", query: typed };
-          typed = null;
-          return send("picker/act", intent);
-        });
+      if (typed) {
+        typed.query = query;
+        return typed.reply;
       }
-      return typing;
+      const search = { query };
+      typed = search;
+      search.reply = enqueue(() => {
+        if (typed === search) typed = null;
+        return send("picker/act", { intent: "type", query: search.query });
+      });
+      return search.reply;
     },
     idle: () => waiting === 0,
     // Free the turn before asking for fields. The relay still fences

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { editableWindow, spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, desktopCitation, pickerSession as engineSession } from "./session.mjs";
+import { citationValues, desktopCitation, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -146,14 +146,6 @@ function luminance(color) {
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-/** Whether a key event is this engine chord, with exactly its modifiers. */
-function pressed(event, chord) {
-  if (!chord || event.key !== chord.key) return false;
-  const held = new Set(chord.modifiers);
-  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
-    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
 }
 
 export function mountPane(page, office, word, host, platform) {
@@ -605,17 +597,22 @@ export function mountPane(page, office, word, host, platform) {
     input.addEventListener("keydown", (event) => {
       if (busy || event.isComposing || event.keyCode === 229) return;
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-      if (event.key === "Enter") {
+      const edit = add && pickerEdit(event, state?.screen, input.value);
+      if (edit) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat || edit === "disabled") return;
+        if (edit === "add") add();
+        else {
+          input.select();
+          void act({ intent: edit }).catch(failed);
+        }
+      } else if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
-      } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
-        // Tab stages the pending references when the engine offers Add.
-        // An empty field keeps native focus traversal.
-        event.preventDefault();
-        add();
       } else if (step && shownRows.length) {
         event.preventDefault();
         void act({ intent: "move", step }).catch(failed);
@@ -818,7 +815,7 @@ export function mountPane(page, office, word, host, platform) {
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     insert.disabled = !state.citation.length;
-    addButton.disabled = !highlighted;
+    addButton.disabled = !highlighted && !state.screen.typed_add;
     offerPdf(highlighted);
     showSuggestion(state);
     reviewAddition(state);
