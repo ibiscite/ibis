@@ -203,7 +203,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
-            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi poppler-utils
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux
@@ -215,18 +215,15 @@ jobs:
       - name: Capture the engine replies
         run: cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       - run: cargo build --locked --manifest-path native/linux/Cargo.toml
-      - name: Decode the captured replies in GTK
+      - name: Run GTK checks on a disposable desktop
+        env:
+          GDK_BACKEND: x11
+          IBIS_CONFIG_DIR: ${{ runner.temp }}/ibis-gtk-tests
+          IBIS_TEST_PROFILE: '1'
+          LC_ALL: C.UTF-8
         run: >-
-          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
-          engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
-      - name: Check localized GNOME tray menus
-        run: >-
-          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
-          tray::tests::localized_tray_layout_keeps_nonempty_groups -- --exact
-      - name: Check GTK picker command handlers
-        run: >-
-          xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
-          tests::picker_runs_clear_search_and_keep_open -- --ignored --exact
+          xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml
+          --bin ibis-gtk -- --include-ignored --test-threads=1
       - name: Test the GTK first citation and copy fallback
         env:
           LC_ALL: C.UTF-8

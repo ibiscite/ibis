@@ -25,12 +25,11 @@ in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
 shows where you left off. Choose **Start Over** from the header menu to clear
 the draft.
 
-Enter delivers the preview. Copy keeps the picker open, and an automatic paste
-attempt hides it. Alt+Enter copies even when automatic paste is on. You can
-enable automatic paste in **Settings → Citing** or in Welcome’s optional
-setup. X11 uses XTest and waits for the window that had focus to regain it.
-Wayland requests keyboard-only Remote Desktop
-access and uses accessibility window-activation events to check focus. If
+Enter delivers the preview and hides the picker by default. Alt+Enter
+copies even when automatic paste is on. Enable automatic paste in
+**Settings → Citing** or in Welcome’s optional setup. X11 uses XTest and
+waits for the window that had focus to regain it. Wayland requests
+keyboard-only Remote Desktop access and uses accessibility window-activation events to check focus. If
 focus or permission is unavailable, the citation stays on the clipboard.
 Wayland stores the portal’s persistent restore token beside the Ibis settings
 file. **Turn On Pasting…** reopens the permission session after restarting
@@ -56,7 +55,7 @@ Quick Look uses `pdfinfo` and `pdftoppm` from `poppler-utils`. From the reposito
 build both executables into the repository's `target/` (set in `.cargo/config.toml`):
 
 ```sh
-export CARGO_BUILD_JOBS=4
+export CARGO_BUILD_JOBS=2
 cargo fetch --locked
 cargo build --locked -p ibis
 cargo build --locked --manifest-path native/linux/Cargo.toml
@@ -74,17 +73,22 @@ the distribution’s `python3-pyatspi` installed:
 
 ```sh
 cargo test --locked -p ibis --test daemon shell_replies
-GDK_BACKEND=x11 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
+GDK_BACKEND=x11 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored --test-threads=1
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
 Capture the shared review states (`fixtures/review-scenarios.json`) in light
-and dark for screenshot review. Install ImageMagick for `import` and `xcompmgr`
-to composite the format popover's transparent edges.
+and dark for screenshot review. Install ImageMagick for `import` and
+`x11-utils` for `xmessage`, the writing app used in the format chooser check.
 
 ```sh
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
 ```
+
+The Library check runs with `home-tidy`. For Preview, put the pinned
+`libpdfium.so` next to `ibis` or set `IBIS_PDFIUM` to its path. The
+`preview` check opens the invented Tidal Notebook, finds “lighthouse”
+and clears Find. Pass `--only preview` to require that check on its own.
 
 Cloud sessions run Ubuntu 24.04, whose GTK is too old for the app. There
 `scripts/dev.sh build`, `smoke` and `shots` build and check the app in a GNOME 50
