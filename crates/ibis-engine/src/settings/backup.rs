@@ -26,10 +26,10 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
-use ibis_core::contract::Fingerprint;
 use super::{
     LibrarySetting, MAX_SETTINGS_BYTES, Portable, PrimaryRead, SCHEMA_VERSION, Settings, SettingsError, Shortcuts,
 };
+use ibis_core::contract::Fingerprint;
 use ibis_core::destination::System;
 
 /// Version of the backup format this build reads and writes.

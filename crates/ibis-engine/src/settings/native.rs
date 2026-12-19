@@ -632,7 +632,9 @@ pub fn change_settings(
             let offered = crate::settings_backup::within({
                 let current = current.clone();
                 move || match super::folder::state(&folder, &current) {
-                    super::folder::State::Offer { backup, plan, identity } => Some((backup.fingerprint, plan, identity)),
+                    super::folder::State::Offer { backup, plan, identity } => {
+                        Some((backup.fingerprint, plan, identity))
+                    }
                     _ => None,
                 }
             })
@@ -1166,24 +1168,23 @@ pub fn settings_backup(
 fn recommended(portable: &Portable, preferences: &Preferences) -> SettingsRecommendedState {
     let switch = |key| preferences.value(key) == PreferenceValue::Switch(true);
     let lookups: std::collections::BTreeSet<_> = OnlineService::LOOKUP.into_iter().collect();
-    let state = if declaration::RECOMMENDED_ON.into_iter().all(switch)
+    let on = declaration::RECOMMENDED_ON.into_iter().all(switch)
         && !declaration::RECOMMENDED_OFF.into_iter().any(switch)
-        && portable.online_services() == lookups
-    {
-        RecommendedState::On
-    } else if !declaration::RECOMMENDED_ON.into_iter().any(switch) {
-        RecommendedState::Off
-    } else {
-        RecommendedState::Customised
-    };
-    let word = match state {
-        RecommendedState::On => "settings-state-on",
-        RecommendedState::Customised => "settings-state-customised",
-        RecommendedState::Off => "settings-state-off",
-    };
+        && portable.online_services() == lookups;
+    let off = !declaration::RECOMMENDED_ON.into_iter().any(switch);
     SettingsRecommendedState {
-        state,
-        text: crate::catalogue::say(None, word, &[]),
+        login_on: if on {
+            RecommendedState::On
+        } else {
+            RecommendedState::Customised
+        },
+        login_off: if off {
+            RecommendedState::Off
+        } else {
+            RecommendedState::Customised
+        },
+        login_unconfirmed: RecommendedState::Customised,
+        customised_text: crate::catalogue::say(None, "settings-state-customised", &[]),
     }
 }
 
@@ -1337,6 +1338,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             backup_folder.as_ref(),
         ),
         recommended: recommended(portable, &preferences),
+        sample_selected: portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1411,6 +1413,7 @@ fn folder_state(settings: &Settings) -> Option<SettingsBackupFolder> {
                 ibis_core::destination::System::Web => "settings-backup-from-other",
             };
             let offer = SettingsFolderOffer {
+                copy_fingerprint: backup.fingerprint,
                 identity,
                 text: say(from),
                 saved_at: backup.origin.map_or(0, |origin| origin.saved_at),
@@ -1856,7 +1859,11 @@ mod tests {
         let owner = Owner::open(directory.path().join("settings.json"));
         let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
 
-        for key in [Preference::ShowTips, Preference::ShowCopyReceipt, Preference::ShowCopiedText] {
+        for key in [
+            Preference::ShowTips,
+            Preference::ShowCopyReceipt,
+            Preference::ShowCopiedText,
+        ] {
             change(SettingsChangeRequest::Set {
                 key,
                 value: PreferenceValue::Switch(false),
@@ -1902,7 +1909,10 @@ mod tests {
         });
         let peek = restored.keys.iter().find(|key| key.command == Peek).unwrap();
         assert!(!peek.custom);
-        assert_eq!(crate::keys::written(&peek.keys), crate::keys::defaults(Peek, crate::SYSTEM));
+        assert_eq!(
+            crate::keys::written(&peek.keys),
+            crate::keys::defaults(Peek, crate::SYSTEM)
+        );
         assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
         assert!(!owner.read().settings.portable.keys.contains_key(&Peek));
 
@@ -2259,7 +2269,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let change = |request| change_settings(request, &owner, None, |_, _| Ok(0)).unwrap();
-        let state = |result: SettingsResult| result.recommended.state;
+        let state = |result: SettingsResult| result.recommended.login_on;
         // A new profile starts with the bundle as it is recommended.
         assert_eq!(
             state(change(SettingsChangeRequest::Set {
@@ -2275,14 +2285,57 @@ mod tests {
         assert_eq!(state(extra), RecommendedState::Customised);
         let cleared = change(SettingsChangeRequest::UseRecommended { on: false });
         assert!(!cleared.preferences.online_actions && !cleared.preferences.learn_search);
-        assert_eq!(cleared.recommended.state, RecommendedState::Off);
-        assert_eq!(cleared.recommended.text, "Off");
+        assert_eq!(cleared.recommended.login_off, RecommendedState::Off);
+        assert_eq!(cleared.recommended.login_on, RecommendedState::Customised);
+        assert_eq!(cleared.recommended.login_unconfirmed, RecommendedState::Customised);
         let applied = change(SettingsChangeRequest::UseRecommended { on: true });
         assert!(applied.preferences.online_actions && !applied.preferences.row_doi);
         assert_eq!(applied.online_services, Vec::from(OnlineService::LOOKUP));
-        assert_eq!(applied.recommended.state, RecommendedState::On);
+        assert_eq!(applied.recommended.login_on, RecommendedState::On);
+        assert_eq!(applied.recommended.login_off, RecommendedState::Customised);
+        assert_eq!(applied.recommended.login_unconfirmed, RecommendedState::Customised);
+        assert!(applied.sample_selected);
         // The person's own choice stays theirs if the default ever changes.
         assert_eq!(owner.read().settings.portable.online_actions, Some(true));
+    }
+
+    #[test]
+    fn disabling_the_last_service_survives_restart_and_restore() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let owner = Owner::open(path.clone());
+        for service in OnlineService::LOOKUP {
+            change_settings(
+                SettingsChangeRequest::SetOnlineService { service, on: false },
+                &owner,
+                None,
+                |_, _| Ok(0),
+            )
+            .unwrap();
+        }
+        drop(owner);
+        let owner = Owner::open(path);
+        for on in [false, true] {
+            let saved = change_settings(
+                SettingsChangeRequest::Set {
+                    key: Preference::OnlineActions,
+                    value: PreferenceValue::Switch(on),
+                },
+                &owner,
+                None,
+                |_, _| Ok(0),
+            )
+            .unwrap();
+            assert!(saved.online_services.is_empty());
+        }
+        let mut other = Settings::default();
+        other.portable.show_tips = Some(false);
+        let copy = directory.path().join("copy.json");
+        use super::super::backup;
+        backup::save(&copy, &backup::export(&other, "0.0.0").unwrap(), false).unwrap();
+        let plan = backup::plan(&owner.read().settings, &backup::read(&copy, false).unwrap(), |_| false);
+        owner.restore(&plan).unwrap();
+        assert!(owner.read().settings.portable.online_services().is_empty());
     }
 
     #[test]
@@ -2880,7 +2933,12 @@ mod tests {
             "nothing applies on its own"
         );
         // Apply changes this computer, with an Undo; the offer is gone.
-        let applied = ask(&second, SettingsChangeRequest::ApplyFolderBackup { identity: offer.identity });
+        let applied = ask(
+            &second,
+            SettingsChangeRequest::ApplyFolderBackup {
+                identity: offer.identity,
+            },
+        );
         assert!(!applied.preferences.show_tips);
         assert!(applied.backup_folder.unwrap().offer.is_none());
         assert!(second.read().settings.device.backup_seen.is_some());
@@ -2906,7 +2964,12 @@ mod tests {
         );
         // Keep Mine writes this computer's settings as the copy, so the first computer is offered them;
         // Keep Mine there leaves it as it is and is not asked again.
-        ask(&second, SettingsChangeRequest::KeepMySettings { identity: again.identity });
+        ask(
+            &second,
+            SettingsChangeRequest::KeepMySettings {
+                identity: again.identity,
+            },
+        );
         let offered = read_settings(SettingsReadRequest::Read {}, &first, None).unwrap();
         let identity = offered.backup_folder.unwrap().offer.unwrap().identity;
         let keep = SettingsChangeRequest::KeepMySettings { identity };
@@ -2957,7 +3020,10 @@ mod tests {
         let mut remote = Settings::default();
         remote.portable.show_tips = Some(false);
         let replace = |computer: &str, version: &str| {
-            let origin = backup::Origin { computer: computer.into(), saved_at: 100 };
+            let origin = backup::Origin {
+                computer: computer.into(),
+                saved_at: 100,
+            };
             let text = backup::export_from(&remote, version, Some(&origin)).unwrap();
             backup::save(&copy, &text, true).unwrap();
         };
@@ -2970,7 +3036,9 @@ mod tests {
             let settings_before = std::fs::read(owner.path()).unwrap();
             let folder_before = std::fs::read(&copy).unwrap();
             for request in [
-                SettingsChangeRequest::ApplyFolderBackup { identity: identity.clone() },
+                SettingsChangeRequest::ApplyFolderBackup {
+                    identity: identity.clone(),
+                },
                 SettingsChangeRequest::KeepMySettings { identity },
             ] {
                 assert_eq!(change(request).err().unwrap().code, ErrorCode::SourceUnavailable);

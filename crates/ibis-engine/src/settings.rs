@@ -780,17 +780,22 @@ impl Portable {
 
     /// The selected services, independent of the Online actions switch.
     pub fn online_services(&self) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
-        self.online_services
-            .clone()
-            .unwrap_or_else(|| ibis_core::contract::settings::OnlineService::LOOKUP.into_iter().collect())
+        self.online_services.clone().unwrap_or_else(|| {
+            ibis_core::contract::settings::OnlineService::LOOKUP
+                .into_iter()
+                .collect()
+        })
     }
 
     /// Writes down the online defaults in force, so a change to one service
     /// keeps the others as they were.
     pub fn edit_online_services(&mut self) -> &mut BTreeSet<ibis_core::contract::settings::OnlineService> {
         self.online_actions = Some(self.online_actions());
-        self.online_services
-            .get_or_insert_with(|| ibis_core::contract::settings::OnlineService::LOOKUP.into_iter().collect())
+        self.online_services.get_or_insert_with(|| {
+            ibis_core::contract::settings::OnlineService::LOOKUP
+                .into_iter()
+                .collect()
+        })
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are

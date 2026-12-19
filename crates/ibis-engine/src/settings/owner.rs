@@ -1,7 +1,7 @@
 //! One queue owns every settings operation and every outside-edit report.
+use ibis_core::contract::Fingerprint as CopyFingerprint;
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
-use ibis_core::contract::Fingerprint as CopyFingerprint;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
@@ -201,8 +201,7 @@ struct FolderSeen {
 
 impl FolderSeen {
     fn matches(&self, settings: &Settings) -> bool {
-        settings.device.backup_folder == self.folder
-            && settings.device.backup_seen.as_ref() == Some(&self.after)
+        settings.device.backup_folder == self.folder && settings.device.backup_seen.as_ref() == Some(&self.after)
     }
 }
 
