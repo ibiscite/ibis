@@ -19,6 +19,8 @@ error-resource-limit = リクエストまたはその結果が大きすぎます
 error-newer-format = このデータは新しいバージョンのIbisで作成されました。Ibisをアップデートしてください。
 error-internal = Ibisは操作を完了できませんでした。
     .app = もう一度お試しください。
+error-timed-out = Ibisが時間内に応答しませんでした。
+error-already-delivered = Ibisはこの引用を挿入するためにすでに送信しました。もう一度送信する前に書類を確認してください。
 error-cancelled = リクエストはキャンセルされました。
 
 ## Why, when the code alone cannot say.
@@ -1995,6 +1997,7 @@ picker-delivery-v-held = ペーストの操作を送信しました。Vキーを
 picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-word-insert-editable = 編集可能な引用を挿入
+picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
 picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
 update-title = Ibisをアップデート中
@@ -3468,6 +3471,7 @@ libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbi
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
+libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりにペーストできます。
 
 home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き
@@ -3576,7 +3580,10 @@ recommended-why-services = Unpaywallにはメールアドレスが必要です�
 recommended-why-rows = 各結果の詳細が増え、行が混み合います。
 recommended-why-remember = 開くと前回の検索内容が表示されます。
 recommended-why-preview = ピッカーを広げてリストの横に各参考文献を表示します。
-shortcuts-hyprland = Hyprlandは独自の設定でショートカットを管理します。そこでSuper+Iなどのキーに { $command } を割り当てると、Ibisを開けます。
+shortcuts-hyprland = Super+IでIbisを開くには、HyprlandのLua設定に次の行をペーストしてください。
+    { $binding }
+shortcuts-hyprland-copy = Hyprlandのショートカットをコピー
+shortcuts-hyprland-manual = Hyprlandで設定
 updates-available-title = Ibis { $value } が利用できます
 updates-available-body = 「設定」を開いてインストールしてください。
 verify-not-checked = 未チェック

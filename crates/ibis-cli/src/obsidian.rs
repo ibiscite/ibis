@@ -136,7 +136,7 @@ pub(super) fn run(matches: &ArgMatches, args: &ArgMatches, output: &mut impl Wri
                     continue;
                 }
                 if !vault.current {
-                    write_files(path)?;
+                    bring_up_to_date(path)?;
                     vault = describe(path, vault.open);
                 }
                 kept.push(path.clone());
@@ -155,13 +155,10 @@ pub(super) fn run(matches: &ArgMatches, args: &ArgMatches, output: &mut impl Wri
                     return Err(not_a_vault(&folder));
                 }
                 chosen.retain(|path| path != &folder);
-                if name == "setup" {
-                    write_files(&folder)?;
-                    set_enabled(&folder, true)?;
+                let setup = name == "setup";
+                change_plugin(&folder, setup)?;
+                if setup {
                     chosen.push(folder.clone());
-                } else {
-                    remove_files(&folder)?;
-                    set_enabled(&folder, false)?;
                 }
                 save_chosen(&chosen)?;
                 vaults.push(describe(&folder, is_open(&folder)));
@@ -258,8 +255,7 @@ pub(crate) fn set_up_vaults() -> Vec<(PathBuf, bool)> {
 
 /// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
 pub(crate) fn take_out(vault: &Path) -> Result<(), Failure> {
-    remove_files(vault)?;
-    set_enabled(vault, false)?;
+    change_plugin(vault, false)?;
     let mut chosen = chosen();
     chosen.retain(|path| path != vault);
     save_chosen(&chosen)
@@ -267,6 +263,7 @@ pub(crate) fn take_out(vault: &Path) -> Result<(), Failure> {
 
 /// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
 pub(crate) fn bring_up_to_date(vault: &Path) -> Result<(), Failure> {
+    enabled_list(vault)?;
     write_files(vault)
 }
 
@@ -318,7 +315,7 @@ fn describe(vault: &Path, open: bool) -> Vault {
         open,
         installed,
         current,
-        enabled: enabled_list(vault).is_some_and(|list| list.iter().any(|id| id == ID)),
+        enabled: enabled_list(vault).is_ok_and(|list| list.iter().any(|id| id == ID)),
     }
 }
 
@@ -377,34 +374,33 @@ fn remove_files(vault: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// `.obsidian/community-plugins.json`: the ids of the plugins turned on.
-fn enabled_list(vault: &Path) -> Option<Vec<String>> {
-    let text = fs::read_to_string(vault.join(".obsidian").join("community-plugins.json")).ok()?;
-    match serde_json::from_str::<Value>(&text).ok()? {
-        Value::Array(ids) => Some(
-            ids.into_iter()
-                .filter_map(|id| id.as_str().map(str::to_owned))
-                .collect(),
-        ),
-        _ => None,
+fn enabled_list_path(vault: &Path) -> PathBuf {
+    vault.join(".obsidian").join("community-plugins.json")
+}
+
+fn enabled_list_failure(vault: &Path) -> Failure {
+    Failure::new(
+        ErrorCode::SourceUnavailable,
+        format!("Ibis could not change the plugins turned on in {}.", vault.display()),
+    )
+}
+
+/// Reads the vault's enabled plugin IDs. A vault without a list has no enabled plugins.
+fn enabled_list(vault: &Path) -> Result<Vec<String>, Failure> {
+    match fs::read_to_string(enabled_list_path(vault)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|_| enabled_list_failure(vault)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(_) => Err(enabled_list_failure(vault)),
     }
 }
 
-/// Adds Ibis to the vault's enabled plugins, or takes it out, keeping the others in order.
-fn set_enabled(vault: &Path, on: bool) -> Result<(), Failure> {
-    let path = vault.join(".obsidian").join("community-plugins.json");
-    let failed = || {
-        Failure::new(
-            ErrorCode::SourceUnavailable,
-            format!("Ibis could not change the plugins turned on in {}.", vault.display()),
-        )
-    };
-    // A list Obsidian cannot have written is left for Obsidian to repair.
-    let mut ids = match enabled_list(vault) {
-        Some(ids) => ids,
-        None if path.exists() => return Err(failed()),
-        None => Vec::new(),
-    };
+fn change_plugin(vault: &Path, on: bool) -> Result<(), Failure> {
+    let mut ids = enabled_list(vault)?;
+    if on {
+        write_files(vault)?;
+    } else {
+        remove_files(vault)?;
+    }
     let had = ids.iter().any(|id| id == ID);
     if had == on {
         return Ok(());
@@ -414,10 +410,10 @@ fn set_enabled(vault: &Path, on: bool) -> Result<(), Failure> {
     } else {
         ids.retain(|id| id != ID);
     }
-    let text = serde_json::to_string_pretty(&ids).map_err(|_| failed())?;
-    ibis_os::atomic_file::AtomicFile::new(&path, text.as_bytes())
+    let text = serde_json::to_string_pretty(&ids).map_err(|_| enabled_list_failure(vault))?;
+    ibis_os::atomic_file::AtomicFile::new(&enabled_list_path(vault), text.as_bytes())
         .and_then(ibis_os::atomic_file::AtomicFile::replace)
-        .map_err(|_| failed())
+        .map_err(|_| enabled_list_failure(vault))
 }
 
 fn report(name: &str, vaults: &[Vault], json: bool, output: &mut impl Write) -> Result<(), Failure> {
@@ -452,4 +448,40 @@ fn report(name: &str, vaults: &[Vault], json: bool, output: &mut impl Write) -> 
     written
         .and_then(|()| output.flush())
         .map_err(|_| Failure::new(ErrorCode::SourceUnavailable, "Ibis could not write to the terminal."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_enabled_list_leaves_plugin_files_alone() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path();
+        let folder = plugin_folder(vault);
+        fs::create_dir_all(&folder)?;
+        for (name, _) in FILES {
+            fs::write(folder.join(name), name)?;
+        }
+
+        let list = enabled_list_path(vault);
+        for invalid in ["[", r#"{"ibis":true}"#, r#"["other-plugin",42]"#] {
+            fs::write(&list, invalid)?;
+            for result in [
+                change_plugin(vault, true),
+                change_plugin(vault, false),
+                bring_up_to_date(vault),
+            ] {
+                assert_eq!(
+                    result.err().map(|error| error.code()),
+                    Some(ErrorCode::SourceUnavailable)
+                );
+            }
+            for (name, _) in FILES {
+                assert_eq!(fs::read_to_string(folder.join(name))?, name);
+            }
+            assert_eq!(fs::read_to_string(&list)?, invalid);
+        }
+        Ok(())
+    }
 }

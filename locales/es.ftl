@@ -26,6 +26,8 @@ error-resource-limit = La solicitud o el resultado superan el tamaño máximo.
 error-newer-format = Estos datos proceden de una versión más reciente de Ibis. Actualiza Ibis.
 error-internal = Ibis no pudo completar la operación.
     .app = Inténtalo de nuevo.
+error-timed-out = Ibis no respondió a tiempo.
+error-already-delivered = Ibis ya envió esta cita para insertarla. Revisa el documento antes de volver a enviarla.
 error-cancelled = Se canceló la solicitud.
 
 ## Why, when the code alone cannot say.
@@ -2046,6 +2048,7 @@ picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y bo
 picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-word-insert-editable = Insertar cita editable
+picker-word-inserted = Se ha insertado una cita editable en Word.
 picker-word-insert-failed = Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.
 picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
 update-title = Actualizando Ibis
@@ -3567,6 +3570,7 @@ libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuen
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
 libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
+libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 
 home-check-library = Comprobar biblioteca
 home-pack-numbered = Numerado
@@ -3683,7 +3687,10 @@ recommended-why-services = Unpaywall necesita tu correo, la comprobación de enl
 recommended-why-rows = Muestra más detalles en cada resultado y recarga las filas.
 recommended-why-remember = Se abre con tu última búsqueda en lugar de un campo vacío.
 recommended-why-preview = Un selector más ancho que muestra cada referencia junto a la lista.
-shortcuts-hyprland = Hyprland guarda los atajos en sus ajustes. Asigna allí una combinación como Super+I al comando { $command } para abrir Ibis.
+shortcuts-hyprland = Pega esta línea en la configuración de Lua de Hyprland para abrir Ibis con Super+I.
+    { $binding }
+shortcuts-hyprland-copy = Copiar el atajo de Hyprland
+shortcuts-hyprland-manual = Configurar en Hyprland
 updates-available-title = Ibis { $value } está disponible
 updates-available-body = Abre Ajustes para instalarlo.
 verify-not-checked = Sin comprobar

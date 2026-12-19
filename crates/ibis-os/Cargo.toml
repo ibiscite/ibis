@@ -8,14 +8,13 @@ rust-version.workspace = true
 publish = false
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32.0", default-features = false, features = ["fs"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "user"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Place a new file whole without replacing a name that appears meanwhile.
 rustix = { version = "1.1.6", features = ["fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nix = { version = "0.32.0", default-features = false, features = ["user"] }
 # The proxy set in System Settings, for online actions.
 system-configuration = "0.7"
 # Keys the person gives Ibis, kept in the Keychain.
