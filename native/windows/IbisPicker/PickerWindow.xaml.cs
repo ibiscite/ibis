@@ -561,7 +561,8 @@ public sealed partial class PickerWindow : Window
         }
         // A refused search or move leaves the previous highlight in the engine. A queued
         // Shift+Enter must not pick that row before a new search or a fresh reply is shown.
-        if (searchRefusal is { } refused && intent is PickerIntentAdd or PickerIntentMove or PickerIntentHighlight)
+        if (searchRefusal is { } refused && intent is PickerIntentAdd or PickerIntentToggleHighlighted
+            or PickerIntentMove or PickerIntentHighlight)
         {
             await RecoverPicker(engine, source, input, refused);
             return;

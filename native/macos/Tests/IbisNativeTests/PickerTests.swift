@@ -281,8 +281,8 @@ final class PickerTests: XCTestCase {
         XCTAssertNotNil(store.state?.readsAs)
         XCTAssertTrue(store.state?.screen.preview?.text.contains("12") == true)
 
-        // Adding preserves the search and the citation stays while browsing.
-        store.add()
+        // Toggling preserves the search and the citation stays while browsing.
+        store.toggleHighlighted()
         XCTAssertEqual(store.query, "see north 12")
         try await eventually { store.settled && store.added.count == 1 }
         let ticket = store.state?.screen.preview?.ticket
@@ -313,7 +313,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testAddingACompoundSearchPreservesItAndUndoesAsOneAction() async throws {
+    func testTabClearsACompoundSearchAndUndoesAsOneAction() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
@@ -327,11 +327,48 @@ final class PickerTests: XCTestCase {
         let references = store.citation
         store.add()
         try await eventually { store.settled && store.added.count == 2 }
-        XCTAssertEqual(store.state?.query, query)
-        XCTAssertEqual(store.query, query)
+        XCTAssertEqual(store.state?.query, "")
+        XCTAssertEqual(store.query, "")
+        XCTAssertNil(store.highlight)
+        XCTAssertTrue(store.canRun(.rowMenu))
+        XCTAssertTrue(store.canRun(.peek))
+        XCTAssertEqual(store.screen?.peekTarget?.id, store.screen?.rowMenuTarget)
         XCTAssertEqual(store.added.map(\.details), references.map(\.details))
         store.undo()
         try await eventually { store.settled && store.added.isEmpty }
+    }
+
+    @MainActor
+    func testShelfEditorFollowsTheRepeatedOccurrence() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("north 12")
+        store.add()
+        try await eventually { store.settled && store.added.count == 1 }
+        let first = try XCTUnwrap(store.added.first?.target)
+        store.openCitationDetails()
+        XCTAssertEqual(store.editingTarget, first)
+        store.repeatReference(first)
+        try await eventually { store.settled && store.added.count == 2 }
+        let second = try XCTUnwrap(store.added.last?.target)
+        XCTAssertNotEqual(first.occurrence, second.occurrence)
+        store.edit(second)
+        store.changeLocator(second, value: "24")
+        store.reorder(second, by: -1)
+        try await eventually { store.settled && store.added.first?.target == second }
+        XCTAssertEqual(store.editingTarget, second)
+        store.remove(first)
+        try await eventually { store.settled && store.added.count == 1 }
+        XCTAssertEqual(store.editingTarget, second)
+        store.undo()
+        try await eventually { store.settled && store.added.count == 2 }
+        XCTAssertEqual(store.entry(first)?.details.locator?.value, "12")
+        XCTAssertEqual(store.entry(second)?.details.locator?.value, "24")
+        XCTAssertEqual(store.editingTarget, second)
     }
 
     @MainActor
@@ -629,7 +666,7 @@ final class PickerTests: XCTestCase {
         let initial = store.state?.format
         store.type("north 417")
         try await eventually { store.settled }
-        store.add()
+        store.toggleHighlighted()
         try await eventually { store.settled && store.added.count == 1 }
         store.useFormatOnce("pandoc")
         try await eventually { store.settled && store.state?.format == "pandoc" }
@@ -1083,9 +1120,12 @@ final class PickerTests: XCTestCase {
         let second = store.rows[1].id
         // ↓ then ⇧↩ before the engine answers the move.
         store.move(1)
-        store.add()
+        store.toggleHighlighted()
         try await eventually { store.settled && !store.added.isEmpty }
         XCTAssertEqual(store.added.map(\.row.id), [second])
+        store.toggleHighlighted()
+        try await eventually { store.settled && store.added.isEmpty }
+        XCTAssertEqual(store.query, "invented")
     }
 
     @MainActor

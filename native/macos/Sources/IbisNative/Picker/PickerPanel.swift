@@ -106,7 +106,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
             case .peek: focusSearch(); store.togglePeek(); return true
             case .quickLookPdf: peek.reader?.quickLook(); return true
-            case let action? where [.actions, .keyboardHelp, .format, .citationDetails].contains(action):
+            case let action? where [.actions, .keyboardHelp, .format, .citationDetails, .rowMenu].contains(action):
                 focusSearch()
                 return store.run(action, repeating: event.isARepeat)
             default: return false
@@ -673,13 +673,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             if store.isReloading { return true }
-            // The engine says when Tab adds (typed search, highlight, no palette or practice), as on
-            // Windows, GNOME and in the Word pane; the field's own text is checked live.
+            // A queued search has no reply yet. Send Add behind it so the engine
+            // decides against the new matches, even when the last search was empty.
             // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,
             // and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
                 if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   store.screen?.typedAdd != nil {
+                   store.screen?.typedAdd != nil || (store.libraryReady && !store.practicing &&
+                       !store.inPalette && store.state?.query != store.query) {
                     if !event.isARepeat { store.add() }
                     return true
                 }
@@ -714,7 +715,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
         }
         if let command = store.matchingAction(character, modifiers: modifiers) {
-            if command == .toggle, searchFocused, !store.inPalette {
+            if command == .toggle, searchFocused, !store.inPalette, !store.settled {
                 if !event.isARepeat { store.toggleHighlighted() }
                 return true
             }

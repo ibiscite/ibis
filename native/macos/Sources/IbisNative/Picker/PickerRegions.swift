@@ -48,7 +48,7 @@ struct PickerSearchOptions: View {
 }
 
 /// The citation is its own surface. The delivery controls sit on the panel below it.
-struct PickerShelf: View {
+struct PickerShelfRegion: View {
     @Environment(\.pickerLayout) private var scale
     @State private var showProgress = false
     @ObservedObject var store: PickerStore

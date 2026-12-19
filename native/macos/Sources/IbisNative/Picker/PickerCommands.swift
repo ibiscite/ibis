@@ -17,7 +17,7 @@ extension PickerStore {
 
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            (action.group != nil || action.id == .actions || action.id == .copy || action.id == .rowMenu)
+            (action.group != nil || action.id == .actions || action.id == .copy)
                 && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
@@ -246,7 +246,11 @@ extension PickerStore {
     }
 
     private func openRowMenu() {
-        guard !inPalette, !practicing, let item = screen?.rowMenuTarget else { return }
+        guard !practicing, let item = screen?.rowMenuTarget else { return }
+        if inPalette {
+            closePaletteForRowMenu(item)
+            return
+        }
         let menu = NSMenu()
         for action in referenceMenu(for: item) {
             menu.addItem(PickerMenuItem(action.label, perform: action.perform))

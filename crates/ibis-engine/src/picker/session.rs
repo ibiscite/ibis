@@ -8,7 +8,7 @@ use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -104,7 +104,7 @@ pub struct PickerSession {
     local_pdfs: Option<row_menu::LocalPdfs>,
     file_page: Option<row_menu::FilePage>,
     pdf_places: Option<super::PdfPlaces>,
-    /// The row the person highlighted, until a search moves the highlight.
+    /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
     added: Vec<Added>,
     next_occurrence: u64,
@@ -1050,6 +1050,8 @@ impl PickerSession {
             RefreshNotice {} => {}
             NoticeInteraction { id, paused } => self.notices.interact(id, paused, Instant::now()),
         }
+        // Toggle, details and history can change which rows are visible without a search.
+        self.move_hidden_highlight_to_shelf();
         Ok(self.state(engine))
     }
 
@@ -1127,13 +1129,18 @@ impl PickerSession {
             library,
         );
         self.found = Some(found);
+        self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()
             && self.query.trim().is_empty()
-            && self.chosen.as_ref().is_some_and(|item| self.added_index(item, None).is_some());
-        if !shelf_selected && !self
-            .highlight
-            .as_ref()
-            .is_some_and(|id| self.rows().any(|row| &row.id == id))
+            && self
+                .chosen
+                .as_ref()
+                .is_some_and(|item| self.added_index(item, None).is_some());
+        if !shelf_selected
+            && !self
+                .highlight
+                .as_ref()
+                .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
             let next = self.rows().next().map(|row| row.id.clone());
             self.highlight = next;
@@ -1181,10 +1188,10 @@ impl PickerSession {
         !self.reference_query().trim().is_empty() || self.added_index(item, None).is_none()
     }
 
-    fn reference_target(&self) -> Option<&ItemRef> {
-        self.highlight.as_ref().filter(|item| self.rows().any(|row| &row.id == *item)).or_else(|| {
-            self.chosen.as_ref().filter(|item| self.added_index(item, None).is_some())
-        })
+    fn move_hidden_highlight_to_shelf(&mut self) {
+        if self.highlight.as_ref().is_some_and(|item| !self.visible_result(item)) {
+            self.chosen = self.highlight.take();
+        }
     }
 
     fn stage(&mut self, row: PickerRow, details: PickerDetails) {
@@ -1208,14 +1215,13 @@ impl PickerSession {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
         } else if let Some(index) = self.added_index(item, None) {
             self.remove_added(index);
-        } else if let Some(row) = self.rows().find(|row| &row.id == item).cloned() {
+        } else {
+            let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
+                return;
+            };
             self.save_undo();
             let details = self.typed_details(&row.id);
             self.stage(row, details);
-            if self.highlight.as_ref() == Some(item) && !self.visible_result(item) {
-                self.highlight = None;
-                self.chosen = Some(item.clone());
-            }
         }
     }
 
@@ -1234,17 +1240,23 @@ impl PickerSession {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
             return Ok(());
         }
+        if pending.is_empty() && self.highlight.is_none() {
+            return Ok(());
+        }
         if !pending.is_empty() {
             self.save_undo();
         }
         for (row, details) in pending {
             self.stage(row, details);
         }
-        if keep_search || (self.query.is_empty() && self.highlight.is_none()) {
+        if keep_search {
             Ok(())
         } else {
             self.query.clear();
-            self.chosen = self.highlight.take().filter(|item| self.added_index(item, None).is_some())
+            self.chosen = self
+                .highlight
+                .take()
+                .filter(|item| self.added_index(item, None).is_some())
                 .or_else(|| self.added.last().map(|entry| entry.row.id.clone()));
             self.search(engine)
         }
@@ -1361,7 +1373,7 @@ impl PickerSession {
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let mut decided = true;
-        let chose_from_empty_search = self.query.trim().is_empty() && self.chosen == self.highlight;
+        let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if !self.blocked()
             && (typing || entries.is_empty() || chose_from_empty_search)
             && let Some(row) = self
@@ -1918,7 +1930,7 @@ impl PickerSession {
             .as_deref()
             .map(|input| {
                 let (_, page) = palette::page_input(input);
-                let highlight = self.reference_target().cloned();
+                let highlight = self.reference_target().map(|row| row.id.clone());
                 let page = page
                     .zip(highlight.as_ref())
                     .map(|(page, item)| self.file_page(engine, item, page));
@@ -1927,7 +1939,6 @@ impl PickerSession {
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();
         let quick_look = self.quick_look_available(engine);
-        let row_menu_target = (!self.practice && self.opening.ready()).then(|| self.reference_target()).flatten();
         let mut screen = ScreenInput {
             language,
             library: self.opening.library.as_ref(),
@@ -1963,8 +1974,7 @@ impl PickerSession {
                     .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
             }),
             highlight: self.highlight.as_ref(),
-            peek_target: surface::Surface::peek_target(!self.practice && self.opening.ready(), self.reference_target()),
-            row_menu: row_menu_target.is_some(),
+            reference: self.reference_target(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
@@ -1990,7 +2000,6 @@ impl PickerSession {
             size: self.choices.picker_size,
         }
         .screen();
-        screen.row_menu_target = row_menu_target.cloned();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found
@@ -1999,7 +2008,7 @@ impl PickerSession {
             .unwrap_or_default();
         let mut reads_as = self.palette_feedback.clone().or_else(|| self.reads_as());
         let mut count_label = self.found.as_ref().and_then(|found| found.count_label.clone());
-        let mut highlight = self.highlight.clone().filter(|id| self.rows().any(|row| &row.id == id));
+        let mut highlight = self.highlight.clone();
         let palette = input.as_deref().map(|input| {
             let actions = palette::actions(&screen, input, language);
             let rows: Vec<_> = actions.iter().map(|action| palette::row(action)).collect();
@@ -2041,7 +2050,7 @@ impl PickerSession {
             PickerPalette { action }
         });
         let search_empty = self.query.trim().is_empty();
-        if palette.is_none() {
+        if palette.is_none() && search_empty && !self.added.is_empty() {
             // The citation card holds what is chosen; the list keeps only what isn't.
             for section in &mut sections {
                 section.rows.retain(|row| self.visible_result(&row.id));
@@ -2130,7 +2139,6 @@ impl PickerSession {
                     .collect();
             }
         }
-        screen.shelf = surface::Surface::shelf(palette.is_some(), self.practice, &entries);
         screen.sections = sections;
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;

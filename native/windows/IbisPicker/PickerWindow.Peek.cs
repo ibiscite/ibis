@@ -52,15 +52,13 @@ public sealed partial class PickerWindow
             HidePeek();
             return;
         }
-        peekItem = state.Screen.PeekTarget;
-        var row = resultGroups.SelectMany(group => group).Select(result => result.Row).FirstOrDefault(row => row.Id == peekItem)
-            ?? state.Citation.Select(entry => entry.Row).FirstOrDefault(row => row.Id == peekItem);
-        if (row is null)
+        if (state.Screen.PeekTarget is not { } row)
         {
             HidePeek();
             return;
         }
 
+        peekItem = row.Id;
         var request = new PickerPeekRequest(row.Id, state.Revision);
         if (request == peekRequest)
             return;
@@ -69,12 +67,20 @@ public sealed partial class PickerWindow
         long source = libraryRevision;
         long input = inputRevision;
         bool Current() => ReferenceEquals(peekRequest, request) && IsCurrent(source, input) && AppWindow.IsVisible &&
-            shownState?.Revision == request.Revision && shownState.Screen.PeekTarget == request.Item;
+            shownState?.Revision == request.Revision && shownState.Screen.PeekTarget?.Id == request.Item;
         void Poll() => Enqueue(async engine =>
         {
             if (!Current())
                 return;
-            var rendered = await engine.PeekAsync(request, closing.Token);
+            PickerPeek rendered;
+            try
+            {
+                rendered = await engine.PeekAsync(request, closing.Token);
+            }
+            catch (PickerRequestException) when (!Current())
+            {
+                return;
+            }
             if (!Current())
                 return;
             if (rendered.Pending)

@@ -169,7 +169,7 @@ public sealed partial class PickerWindow
             or PickerActionId.EnableOnlineLookup or PickerActionId.Deliver or PickerActionId.Copy
             or PickerActionId.DeliverBibliography or PickerActionId.Format or PickerActionId.WhyFormat
             or PickerActionId.Page or PickerActionId.KeepOrder or PickerActionId.Peek or PickerActionId.ClearSearch
-            or PickerActionId.Toggle or PickerActionId.Undo or PickerActionId.Redo or PickerActionId.StartOver
+            or PickerActionId.Toggle or PickerActionId.RowMenu or PickerActionId.Undo or PickerActionId.Redo or PickerActionId.StartOver
             or PickerActionId.ReopenLast or PickerActionId.SearchFromScreen or PickerActionId.ReferenceList
             or PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded
             or PickerActionId.DismissNotice or PickerActionId.LookupOnline or PickerActionId.RetractionCheck
@@ -180,7 +180,7 @@ public sealed partial class PickerWindow
             or PickerActionId.AddReference or PickerActionId.QuickLookPdf or PickerActionId.ShareReferences
             or PickerActionId.VerifyCitations or PickerActionId.ResetPosition or PickerActionId.RespondToNotice => true,
         // These actions are provided by a row's own controls or require an unsupported system integration.
-        PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
+        PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
             or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
     };
 
@@ -259,8 +259,11 @@ public sealed partial class PickerWindow
             case PickerActionId.WhyFormat:
                 ExplainFormat();
                 break;
-            case PickerActionId.Toggle when shownState?.Highlight is { } item:
-                SubmitAct(new PickerIntentToggle(item));
+            case PickerActionId.RowMenu:
+                ShowTargetRowMenu();
+                break;
+            case PickerActionId.Toggle when palette is null:
+                SubmitAct(new PickerIntentToggleHighlighted());
                 break;
             case PickerActionId.Page:
                 // The same key folds the open citation away again.
@@ -475,10 +478,11 @@ public sealed partial class PickerWindow
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
         }
-        // The engine says when Tab adds (typed search, highlight, no palette or practice); the
-        // field's own text is checked live. Otherwise Tab moves to the next control.
-        if (inSearch && Search.Text.Trim().Length > 0 && shownState?.Screen.TypedAdd is { } typedAdd
-            && PickerKeys.Has([typedAdd], pressed))
+        // While a search is queued, Add follows that search. Its reply decides
+        // which pending works to stage and whether to clear the field.
+        if (inSearch && Search.Text.Trim().Length > 0 &&
+            ((shownState?.Screen.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed)) ||
+             (pressed == "Tab" && InputPending && !Practicing && palette is null && shownState?.Query != Search.Text)))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
@@ -487,12 +491,10 @@ public sealed partial class PickerWindow
         // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
         if ((PickerKeys.Has(Action(PickerActionId.RowMenu)?.Keys, pressed, StringComparison.OrdinalIgnoreCase) ||
              string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
-            Results.SelectedItem is PickerResult { Toggles: true } &&
-            Results.ContainerFromItem(Results.SelectedItem) is ListViewItem row)
+            CanRun(PickerActionId.RowMenu))
         {
-            // After the key is done: F10 would otherwise close the menu it opens.
             if (!args.KeyStatus.WasKeyDown)
-                dispatcher.TryEnqueue(() => ShowRowMenu(row));
+                ShowTargetRowMenu();
             return true;
         }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
@@ -519,12 +521,15 @@ public sealed partial class PickerWindow
             if (!PickerKeys.Has(action.Keys, pressed) || (Practicing && action.Id is not (PickerActionId.Settings
                 or PickerActionId.Actions or PickerActionId.ChooseLibrary or PickerActionId.ClearSearch)))
                 continue;
-            if (action.Id == PickerActionId.Toggle && inSearch && Search.IsEnabled && (action.Enabled || InputPending))
+            if (action.Id == PickerActionId.Toggle && inSearch && palette is null &&
+                Search.IsEnabled && (action.Enabled || InputPending))
             {
-                // In search the engine adds its pending reference and clears the query.
-                if (!args.KeyStatus.WasKeyDown && (InputPending ||
-                    shownState?.Citation.Any(entry => entry.Added && entry.Row.Id == shownState.Highlight) != true))
-                    SubmitAct(new PickerIntentAdd(), clearSearch: true);
+                if (!args.KeyStatus.WasKeyDown)
+                {
+                    // Select synchronously so typing before the reply replaces the whole query.
+                    Search.SelectAll();
+                    SubmitAct(new PickerIntentToggleHighlighted());
+                }
                 return true;
             }
             if (action.Id == PickerActionId.Copy && Search.IsEnabled && InputPending)
@@ -677,19 +682,30 @@ public sealed partial class PickerWindow
         var seen = InputPending ? null : shownState?.Highlight;
         var shownPlan = shownState?.Screen.DeliveryPlan;
         string query = inputQuery;
-        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, seen, shownPlan));
+        var intent = new PickerIntentEnter(RunAction: true, Seen: seen);
+        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, intent, shownPlan));
+    }
+
+    private void SubmitCommand(ItemRef item)
+    {
+        // A tap can arrive before the selection reply. Run the command the person tapped.
+        long input = BeginInput();
+        long source = libraryRevision;
+        string query = inputQuery;
+        var shownPlan = shownState?.Screen.DeliveryPlan;
+        var intent = new PickerIntentRunPalette(item);
+        Enqueue(engine => ResolveEnter(engine, source, input, query, Search, intent, shownPlan));
     }
 
     private async Task ResolveEnter(PickerEngine engine, long source, long input, string query, Control? origin,
-        ItemRef? seen, DeliveryPlan? shownPlan)
+        PickerIntent intent, DeliveryPlan? shownPlan)
     {
         if (!await ValidateDeliveryInput(engine, source, input, query))
             return;
 
-        var intent = new PickerIntentEnter(RunAction: true, Seen: seen);
         var state = await engine.ActAsync(intent, closing.Token);
         ApplyReply(state, source, input, intent);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible)
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible || shownState?.Revision != state.Revision)
             return;
 
         if (state.Deliver && preview is { } selected)

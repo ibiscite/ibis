@@ -478,7 +478,7 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
     }
     missing_runners(System::Windows, |command| {
         let variant = format!("{command:?}");
-        allowed.contains(&variant) && runners.contains(&variant)
+        allowed.contains(&variant) && runners.contains(variant.as_str())
     })
 }
 
@@ -486,8 +486,8 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
 fn an_available_command_needs_a_handler_in_the_dispatcher() {
     let missing_handler = WINDOWS_PICKER.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
     assert_eq!(missing_windows_runners(&missing_handler), [PickerActionId::KeepOpen]);
-    let disabled = WINDOWS_PICKER.replace(" or PickerActionId.KeepOpen", "");
-    assert_eq!(missing_windows_runners(&disabled), [PickerActionId::KeepOpen]);
+    let disabled = WINDOWS_PICKER.replace(" or PickerActionId.RowMenu", "");
+    assert_eq!(missing_windows_runners(&disabled), [PickerActionId::RowMenu]);
     let no_op = WINDOWS_PICKER.replace("SubmitAct(new PickerIntentSetKeepOpen(screen?.KeepOpen != true));", "");
     assert_eq!(missing_windows_runners(&no_op), [PickerActionId::KeepOpen]);
 }

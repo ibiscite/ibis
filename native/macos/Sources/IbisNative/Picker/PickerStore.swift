@@ -119,7 +119,7 @@ final class PickerStore: ObservableObject {
     @Published var accent: Accent = .system
     @Published var textSize: TextSize = .default
     var smallSurprises = false
-    @Published var formatMode: PickerFormatMode?
+    @Published var formatMode: PickerFormatMode? { didSet { refreshPeek() } }
     @Published var formatQuery = ""
     var formatMenuOpen: Bool { formatMode != nil }
     @Published var keyboardHelpOpen = false
@@ -276,14 +276,14 @@ final class PickerStore: ObservableObject {
     var inPalette: Bool { state?.palette != nil }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
-    private var requestedHighlight: ItemRef? {
+    private var queuedHighlight: ItemRef? {
         for case let (.highlight(item), _) in outbox.reversed() { return item }
         if case let .highlight(item)? = inFlight { return item }
-        return highlight
+        return nil
     }
     var peekRow: PickerRow? {
-        guard let peek else { return nil }
-        return rows.first { $0.id == peek } ?? entry(peek)?.row
+        guard let target = screen?.peekTarget, target.id == peek else { return nil }
+        return target
     }
     var highlightCard: PickerSuggestion? { highlightHidden || isOpening ? nil : state?.suggestion }
     var waitsForHighlight: Bool { !highlightHidden && !isOpening && state?.suggestionPending == true }
@@ -1069,6 +1069,18 @@ final class PickerStore: ObservableObject {
         run(command)
     }
 
+    // Shift+F10 inside Commands needs the restored screen's menu and anchor.
+    func closePaletteForRowMenu(_ item: ItemRef) {
+        send(.closePalette)
+        let generation = openingGeneration
+        Task { [weak self, pump] in
+            await pump?.value
+            guard let self, generation == openingGeneration, settled, !inPalette,
+                  screen?.rowMenuTarget == item, panel?.pickerIsOpen == true else { return }
+            run(.rowMenu)
+        }
+    }
+
     func searchFromScreen() {
         guard !isSearchingScreen, panel?.pickerIsOpen == true else { return }
         if canCaptureScreen() {
@@ -1212,7 +1224,10 @@ final class PickerStore: ObservableObject {
             }
             let (intent, delivery) = outbox.removeFirst()
             // Later input supersedes Return, including while its reply is in flight.
-            if !intent.isPassive { resolvedReturn = nil }
+            if !intent.isPassive {
+                resolvedReturn = nil
+                paletteEffect = nil
+            }
             if delivery != nil, outbox.contains(where: { !$0.intent.isPassive }) ||
                 opening == nil || isOpening || isSearchingScreen { continue }
             if case .preview = intent {} else { askedForPreview = false }
@@ -1259,7 +1274,7 @@ final class PickerStore: ObservableObject {
                     }
                     // What the palette or Return asks waits until the search settles on the
                     // same query and highlight; a row menu's copy or open happens now.
-                    if let effect = next.effect {
+                    if let effect = next.effect, next.revision == state?.revision {
                         switch intent {
                         case .runPalette, .enter:
                             if currentQuery, delivery == nil || !outbox.contains(where: { !$0.intent.isPassive }) {
@@ -1374,21 +1389,25 @@ final class PickerStore: ObservableObject {
     }
 
     func highlight(_ item: ItemRef) {
-        guard item != requestedHighlight else { return }
+        guard item != (queuedHighlight ?? highlight) else { return }
         send(.highlight(item: item))
     }
 
     func add() {
-        guard !isSearchingScreen, !practicing, editing == nil,
-              !inPalette else { return }
+        guard !isSearchingScreen, !practicing, editing == nil, !inPalette else { return }
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        focusSearch()
+        // Until the engine clears the field, typing starts the next search.
+        selectSearch()
     }
 
     func toggleHighlighted() {
         guard !isSearchingScreen, !practicing, editing == nil, !inPalette else { return }
         send(.toggleHighlighted)
+        selectSearch()
+    }
+
+    private func selectSearch() {
         focusSearch(caretAtEnd: false)
         searchField?.currentEditor()?.selectAll(nil)
     }
@@ -1933,15 +1952,11 @@ final class PickerStore: ObservableObject {
         focusSearch()
     }
 
-    func citationDrag() -> NSItemProvider {
-        guard screen?.preview != nil else { return NSItemProvider() }
-        return referenceDrag(nil)
-    }
-
-    func referenceDrag(_ item: ItemRef?) -> NSItemProvider {
-        guard settled, !isDelivering, !practicing, !inPalette, let state,
+    /// The view captures the revision alongside the row or shelf it drew.
+    func citationDrag(item: ItemRef? = nil, revision: UInt64?) -> NSItemProvider {
+        guard settled, !isDelivering, !practicing, !inPalette, let state, revision == state.revision,
               state.screen.deliveryPlan.action != .sendToEditor,
-              item.map({ item in rows.contains { $0.id == item } }) ?? true else {
+              item.map({ id in rows.contains { $0.id == id } }) ?? (state.screen.preview != nil) else {
             return NSItemProvider()
         }
         let request = PickerDragRequest(item: item, revision: state.revision)
@@ -2069,7 +2084,7 @@ final class PickerStore: ObservableObject {
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        let reference = screen?.peekTarget
+        let reference = queuedHighlight ?? screen?.peekTarget?.id
         guard !practicing, let item = item ?? reference else { return }
         if state?.palette == nil, item != reference {
             peekOverride = true
@@ -2083,8 +2098,8 @@ final class PickerStore: ObservableObject {
     /// The engine resolved the printed page to a file page. Keep it until the
     /// matching reader is ready, even when Peek is still loading the PDF.
     func openPeek(_ url: URL, page: UInt64, item: ItemRef?) {
-        if let item { highlight(item) }
-        let target = item ?? screen?.peekTarget
+        if let item, item != screen?.peekTarget?.id { highlight(item) }
+        let target = item ?? screen?.peekTarget?.id
         if peek != target { setPeek(nil) }
         peekOverride = true
         peekDestination = (url, page, target)
@@ -2095,7 +2110,7 @@ final class PickerStore: ObservableObject {
     }
 
     func navigatePeek(in reader: PeekPDFReader?) {
-        guard let destination = peekDestination else { return }
+        guard let destination = peekDestination, destination.item == peekRow?.id, settled else { return }
         guard let reader, reader.source.uri == destination.url.absoluteString else { finishPeek(.external); return }
         finishPeek(reader.openPage(destination.page) ? .opened : .unavailable)
     }
@@ -2136,10 +2151,10 @@ final class PickerStore: ObservableObject {
             setPeek(nil)
             return
         }
-        let target = screen?.peekTarget
+        let target = screen?.peekTarget?.id
         if let destination = peekDestination, target == nil || destination.item != target {
-            if settled { finishPeek(.external) }
-            return
+            guard settled else { return }
+            finishPeek(.cancelled)
         }
         setPeek(target)
         if peekRequest?.revision != state?.revision {
@@ -2155,7 +2170,7 @@ final class PickerStore: ObservableObject {
         peekTask = Task { [weak self, engine] in
             let preview = try? await engine.renderedPeek(request)
             guard !Task.isCancelled, let self, peekRequest == request else { return }
-            guard settled, state?.revision == request.revision, screen?.peekTarget == request.item else {
+            guard settled, state?.revision == request.revision, screen?.peekTarget?.id == request.item else {
                 peekRequest = nil
                 return
             }
@@ -2225,7 +2240,8 @@ private extension PickerIntent {
 
     var canChangeDraft: Bool {
         switch self {
-        case .add, .toggle, .toggleHighlighted, .remove, .undo, .redo, .details, .useFormat, .reopenLast, .runPalette, .clearDraft: true
+        case .add, .toggle, .toggleHighlighted, .remove, .repeat, .reorder, .undo, .redo, .details,
+             .useFormat, .reopenLast, .runPalette, .clearDraft: true
         default: false
         }
     }

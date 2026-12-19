@@ -811,7 +811,8 @@ impl Selector {
             "picker-native-format-preview"
         };
         self.preview.set_text(&crate::word(message));
-        self.preview_title.set_text(&crate::word("picker-native-format-preview"));
+        self.preview_title
+            .set_text(&crate::word("picker-native-format-preview"));
         self.entry_heading.set_visible(false);
         self.entry.set_visible(false);
     }
@@ -859,7 +860,10 @@ impl Selector {
         match &shown.sample {
             Some(sample) if sample.note_mark.is_some() => {
                 let mark = sample.note_mark.as_deref().unwrap_or_default();
-                self.preview.set_text(&format!("{}{mark}{}\n\n{mark} {}", sample.before, sample.after, shown.citation));
+                self.preview.set_text(&format!(
+                    "{}{mark}{}\n\n{mark} {}",
+                    sample.before, sample.after, shown.citation
+                ));
             }
             Some(sample) => {
                 self.preview
@@ -1001,7 +1005,10 @@ mod tests {
         menu.preferred_selection = None;
         selector.show_menu(empty_generation, &empty, menu, || {});
         assert!(selector.no_matches.is_visible());
-        assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview-unavailable"));
+        assert_eq!(
+            selector.preview.text(),
+            crate::word("picker-native-format-preview-unavailable")
+        );
 
         selector.find.set_text("pandoc");
         selector.find.set_text("");

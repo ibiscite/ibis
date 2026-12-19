@@ -7,9 +7,8 @@ use ibis_core::contract::home::{
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest,
-    PickerDragRequest, PickerDragResult,
-    PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest,
+    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerDragRequest,
+    PickerDragResult, PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest,
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
     PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
@@ -773,6 +772,7 @@ mod tests {
                 "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
+                "picker/drag" => decode::<PickerDragResult>(reply.clone(), *id).map(drop),
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),

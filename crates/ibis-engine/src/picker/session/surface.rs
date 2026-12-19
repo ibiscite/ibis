@@ -1,6 +1,5 @@
 use ibis_core::contract::{
-    ItemRef,
-    picker::{PickerEntry, PickerEscapeStep, PickerShelf, PickerStayRule},
+    picker::{PickerEntry, PickerEscapeStep, PickerRow, PickerShelf, PickerStayRule},
     settings::PickerSize,
 };
 
@@ -20,6 +19,24 @@ pub(in crate::picker) struct Surface {
     pub larger: bool,
 }
 
+impl super::PickerSession {
+    /// Commands has its own highlight. Peek and Reference Actions keep following
+    /// the underlying result, or the chosen work on the shelf after Add.
+    pub(super) fn reference_target(&self) -> Option<&PickerRow> {
+        if self.practice || !self.opening.ready() {
+            return None;
+        }
+        if let Some(item) = &self.highlight {
+            return self.rows().find(|row| &row.id == item);
+        }
+        let item = self.chosen.as_ref()?;
+        self.added
+            .iter()
+            .find(|entry| &entry.row.id == item)
+            .map(|entry| &entry.row)
+    }
+}
+
 impl Surface {
     pub fn shelf(commands: bool, practice: bool, entries: &[PickerEntry]) -> Option<PickerShelf> {
         if commands || practice {
@@ -33,10 +50,6 @@ impl Surface {
             }),
             _ => Some(PickerShelf::References {}),
         }
-    }
-
-    pub fn peek_target(available: bool, reference: Option<&ItemRef>) -> Option<ItemRef> {
-        available.then_some(reference).flatten().cloned()
     }
 
     pub fn project(&self, size: PickerSize) -> (Vec<PickerEscapeStep>, Vec<PickerStayRule>, bool, PickerSize) {

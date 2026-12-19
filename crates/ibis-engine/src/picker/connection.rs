@@ -852,9 +852,9 @@ impl<'a> Connection<'a> {
                 }
                 Ok(reply)
             }),
-            ShellMethod::Drag => answer::<shell_methods::Drag>(params, |request| {
-                self.session.drag(&self.engine, request)
-            }),
+            ShellMethod::Drag => {
+                answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
+            }
             ShellMethod::PdfPlace => {
                 answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
             }

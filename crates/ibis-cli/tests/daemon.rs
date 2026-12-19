@@ -2241,7 +2241,11 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&menu)["result"]["preferred_selection"], "chicago-author-date");
     transcripts.push(("picker-format-menu", menu));
     for (query, selection, preferred) in [
-        ("chicago", "chicago-notes-bibliography", Some("chicago-notes-bibliography")),
+        (
+            "chicago",
+            "chicago-notes-bibliography",
+            Some("chicago-notes-bibliography"),
+        ),
         ("chicago", "ieee", Some("chicago-author-date")),
         ("zzqxvnoformat", "chicago-author-date", None),
     ] {
@@ -2249,7 +2253,11 @@ fn shell_replies_are_captured_for_the_shells() {
             "picker/format-menu",
             json!({"query":query,"revision":revision,"selection":selection}),
         );
-        assert_eq!(filtered["preferred_selection"], json!(preferred), "{query}: {filtered:?}");
+        assert_eq!(
+            filtered["preferred_selection"],
+            json!(preferred),
+            "{query}: {filtered:?}"
+        );
     }
     let alternate = shell_turn(
         engine,
@@ -2361,6 +2369,18 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
     assert_eq!(tokens[1]["added"], false);
     let preview = typed_reply["result"]["screen"]["preview"].clone();
+    let state = &typed_reply["result"];
+    let row = shell_turn(
+        engine,
+        "picker/drag",
+        json!({"item":state["highlight"],"revision":state["revision"]}),
+    );
+    let shelf = shell_turn(engine, "picker/drag", json!({"revision":state["revision"]}));
+    assert_eq!(reply(&shelf)["result"]["text"], preview["text"]);
+    assert_ne!(reply(&row)["result"]["text"], preview["text"]);
+    assert!(reply(&row)["result"]["text"].is_string());
+    transcripts.push(("picker-drag.row", row));
+    transcripts.push(("picker-drag.shelf", shelf));
     transcripts.push(("picker-act.type-more", typed));
 
     // The held turn: the grant, the shell's acknowledgement once its write is

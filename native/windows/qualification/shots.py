@@ -134,7 +134,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     previous = read(window).get("preview") if count > 1 else None
                     search(term)
                     wait(process, lambda: search_is(term, ready=True, stale=previous), f"the citation preview for {term}")
-                    press(check.SHIFT, check.ENTER)
+                    press(check.TAB)
                     wait(process, lambda: search_is("", chosen=count), f"{count} chosen references")
                 for term in scenario.get("queries", [scenario.get("query", "")]):
                     if term:

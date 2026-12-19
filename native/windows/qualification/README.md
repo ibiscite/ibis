@@ -18,13 +18,13 @@ The check creates a temporary profile, saves the fixture through the engine's
 Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
-in the Format popover when the captured app uses another format. Tab must then
-move from search to the highlighted result, the citation preview, Format,
-Actions and Copy Citation, then back to search. Shift+Tab from
+in the Format popover when the captured app uses another format. Tab in a typed
+search adds the pending references. The focus walk starts with Shift+Tab and
+checks the highlighted result, citation preview, Format, Actions and Copy Citation. Shift+Tab from
 search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
-It adds two references with Shift+Enter, checks the Page 417 hint, switches the
+It adds one reference with Shift+Enter and a second with Tab, checks the Page 417 hint, switches the
 second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
 remove and restore the reference with its locator and form. Ctrl+Y repeats the
 removal, and Ctrl+Z restores the reference, locator and form again. The check
@@ -48,6 +48,20 @@ the exact APA bibliography entry for the highlighted invented reference.
 | --- | --- | --- |
 | [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
 | [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
+
+## Reference actions and drag
+
+On Windows 11 and Windows 10 22H2, search for `lanterns` in the matrix library.
+Open Reference Actions by right-click, Shift+F10 and Ctrl+K followed by
+Reference Actions. Each time, Copy Citation Key should copy `vale2024`.
+Press Tab. With no result selected, open Peek, then Commands. Peek should
+still show Vale. Run Reference Actions again and check the same key.
+
+Choose Chicago Notes and Bibliography and search for `harbours`. In a blank
+Microsoft 365 Word document, drop the result and then the citation shelf.
+The first drop should cite only the book, the second both works. The book
+title should be italic in both. A drag begun against a superseded search must
+leave the document unchanged.
 
 ## Settings search
 

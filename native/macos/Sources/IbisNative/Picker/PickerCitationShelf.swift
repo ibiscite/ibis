@@ -85,6 +85,11 @@ struct PickerCitationShelf: View {
         .accessibilityValue([preview?.text, store.screen?.chosenLabel].compactMap { $0 }.joined(separator: ", "))
         .help([title, store.citationDetailsKey?.glyph].compactMap { $0 }.joined(separator: "  "))
         .contextMenu {
+            if store.canOpenCitationDetails, !store.citationDetailsOpen, store.highlight == nil,
+               let target = store.screen?.rowMenuTarget {
+                ReferenceMenu(store: store, item: target)
+                Divider()
+            }
             if store.canOpenCitationDetails, let preview {
                 Button(PickerWords.text(.copyCitation)) { store.deliver(copyOnly: true) }
                 if preview.entry != nil { Button(PickerWords.text(.copyEntry), action: store.copyBibliography) }
@@ -118,7 +123,7 @@ struct PickerCitationShelf: View {
         .frame(width: scale.iconWidth, height: ceil(citationFont.ascender - citationFont.descender))
         .accessibilityHidden(true)
         .anchor(.citationQuote)
-        .onDrag { store.citationDrag() }
+        .onDrag { [revision = store.state?.revision] in store.citationDrag(revision: revision) }
     }
 }
 
@@ -303,6 +308,18 @@ struct PickerCitationDetailsFooter: View {
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)
+    }
+}
+
+struct ReferenceMenu: View {
+    @ObservedObject var store: PickerStore
+    let item: ItemRef
+
+    var body: some View {
+        let actions = store.referenceMenu(for: item)
+        ForEach(actions.indices, id: \.self) { index in
+            Button(actions[index].label, action: actions[index].perform)
+        }
     }
 }
 

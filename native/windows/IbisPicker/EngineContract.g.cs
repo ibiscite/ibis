@@ -58,6 +58,9 @@ internal static class EngineMethods
     /// <summary>Render one visible reference independently of the citation to deliver.</summary>
     internal static EngineMethod<PickerPeekRequest, PickerPeek> PickerPeek { get; } =
         new("picker/peek", true, 10000, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
+    /// <summary>Read the native drag representations for a row or the whole citation on this revision.</summary>
+    internal static EngineMethod<PickerDragRequest, PickerDragResult> PickerDrag { get; } =
+        new("picker/drag", true, 10000, EngineContractJson.Default.PickerDragRequest, EngineContractJson.Default.PickerDragResult);
     /// <summary>Remember the page read in a previewed PDF and learn its printed page numbers.</summary>
     internal static EngineMethod<PickerPdfPlaceRequest, PickerPdfPlace> PickerPdfPlace { get; } =
         new("picker/pdf-place", false, 20000, EngineContractJson.Default.PickerPdfPlaceRequest, EngineContractJson.Default.PickerPdfPlace);
@@ -158,7 +161,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -189,6 +192,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
 [JsonSerializable(typeof(PickerDeliveryReceiptRequest))]
+[JsonSerializable(typeof(PickerDragRequest))]
+[JsonSerializable(typeof(PickerDragResult))]
 [JsonSerializable(typeof(PickerEditorWaitRequest))]
 [JsonSerializable(typeof(PickerEditorWaitResult))]
 [JsonSerializable(typeof(PickerFormatMenu))]
@@ -2857,6 +2862,15 @@ public sealed partial record PickerDetails(
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null);
 
+public sealed partial record PickerDragRequest(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("item")] ItemRef? Item = null);
+
+public sealed partial record PickerDragResult(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("rtf")] string? Rtf = null);
+
 public sealed partial record PickerEditorDelivery(
     [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
 
@@ -3087,12 +3101,14 @@ public sealed partial record PickerFormatMenu(
     [property: JsonPropertyName("no_project_label"), JsonRequired] string NoProjectLabel,
     [property: JsonPropertyName("project_label"), JsonRequired] string ProjectLabel,
     [property: JsonPropertyName("projects"), JsonRequired] string[] Projects,
+    [property: JsonPropertyName("preferred_selection")] string? PreferredSelection = null,
     [property: JsonPropertyName("remember_label")] string? RememberLabel = null,
     [property: JsonPropertyName("remembered_format")] string? RememberedFormat = null);
 
 public sealed partial record PickerFormatMenuRequest(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("selection")] string? Selection = null);
 
 public sealed partial record PickerFormatOption(
     [property: JsonPropertyName("can_remember"), JsonRequired] bool CanRemember,
@@ -3161,6 +3177,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
 [JsonDerivedType(typeof(PickerIntentCiteSuggestion), "cite-suggestion")]
 [JsonDerivedType(typeof(PickerIntentToggle), "toggle")]
+[JsonDerivedType(typeof(PickerIntentToggleHighlighted), "toggle-highlighted")]
 [JsonDerivedType(typeof(PickerIntentRepeat), "repeat")]
 [JsonDerivedType(typeof(PickerIntentRemove), "remove")]
 [JsonDerivedType(typeof(PickerIntentReorder), "reorder")]
@@ -3224,6 +3241,7 @@ public sealed partial record PickerIntentRowAction(
 public sealed partial record PickerIntentCiteSuggestion : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+public sealed partial record PickerIntentToggleHighlighted : PickerIntent;
 public sealed partial record PickerIntentRepeat(
     [property: JsonPropertyName("occurrence"), JsonRequired] ulong Occurrence) : PickerIntent;
 public sealed partial record PickerIntentRemove(
@@ -3898,13 +3916,16 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
+    [property: JsonPropertyName("peek_target")] PickerRow? PeekTarget = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
     [property: JsonPropertyName("preview_pending")] bool? PreviewPending = null,
     [property: JsonPropertyName("reference_list")] PickerReferenceList? ReferenceList = null,
     [property: JsonPropertyName("remembered_format_owner")] string? RememberedFormatOwner = null,
     [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
+    [property: JsonPropertyName("row_menu_target")] ItemRef? RowMenuTarget = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
+    [property: JsonPropertyName("shelf")] PickerShelf? Shelf = null,
     [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null,
     [property: JsonPropertyName("typed_add")] PickerKeyChord? TypedAdd = null);
 
@@ -3947,6 +3968,15 @@ internal sealed class PickerSectionKindConverter : JsonConverter<PickerSectionKi
     public override void Write(Utf8JsonWriter writer, PickerSectionKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerShelfReferences), "references")]
+[JsonDerivedType(typeof(PickerShelfEdit), "edit")]
+public abstract partial record PickerShelf;
+public sealed partial record PickerShelfReferences : PickerShelf;
+public sealed partial record PickerShelfEdit(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerShelf;
 
 public sealed partial record PickerShownPreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,

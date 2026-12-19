@@ -57,7 +57,7 @@ struct PickerView: View {
                     if store.showsList, let row = store.flaggedRow, let flag = row.flag {
                         PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
                     }
-                    PickerShelf(store: store, focus: $focusedControl)
+                    PickerShelfRegion(store: store, focus: $focusedControl)
                 }
                 .anchor(.footerChrome)
             }
@@ -415,16 +415,9 @@ private struct ResultsList: View {
                             fileDrag: store.offersReferenceFile(row.id) ? { store.referenceFileDrag(row.id) } : nil) : RowActions())
             .onTapGesture { click(row) }
             .accessibilityAction { click(row) }
-            .onDrag { store.referenceDrag(row.id) }
-            .contextMenu { if referenceActions { rowMenu(row) } }
+            .onDrag { [revision = store.state?.revision] in store.citationDrag(item: row.id, revision: revision) }
+            .contextMenu { if referenceActions { ReferenceMenu(store: store, item: row.id) } }
             .anchor(.selectedRow, if: highlighted)
-    }
-
-    private func rowMenu(_ row: PickerRow) -> some View {
-        let actions = store.referenceMenu(for: row.id)
-        return ForEach(actions.indices, id: \.self) { index in
-            Button(actions[index].label, action: actions[index].perform)
-        }
     }
 
     private func click(_ row: PickerRow) {

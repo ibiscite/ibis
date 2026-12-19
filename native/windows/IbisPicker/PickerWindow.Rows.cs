@@ -22,7 +22,7 @@ public sealed partial class PickerWindow
 
     private void StartCitationDrag(DragStartingEventArgs args, ItemRef? item)
     {
-        if (engine is null || closing.IsCancellationRequested || running || Practicing || palette is not null
+        if (engine is null || closing.IsCancellationRequested || running || InputPending || Practicing || palette is not null
             || opening || shownState is not { } state || (item is null && state.Screen.Preview is null))
         {
             args.Cancel = true;
@@ -73,6 +73,14 @@ public sealed partial class PickerWindow
 
     private void TrackRowMenu(ListViewItem container)
     {
+        container.Tapped += (_, args) =>
+        {
+            if (container.Content is not PickerResult { Toggles: false } command ||
+                palette is null || shownState?.Query != Search.Text || !Search.IsEnabled)
+                return;
+            args.Handled = true;
+            SubmitCommand(command.Row.Id);
+        };
         container.CanDrag = true;
         container.DragStarting += (_, args) =>
         {
@@ -84,35 +92,62 @@ public sealed partial class PickerWindow
         container.ContextRequested += (_, args) =>
         {
             args.Handled = true;
-            ShowRowMenu(container);
+            if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+                return;
+            // Let ResultSelected highlight the pointer's row before reading its menu.
+            Results.SelectedItem = result;
+            ShowTargetRowMenu(result.Row.Id);
         };
     }
 
-    /// <summary>The row is highlighted first, so the engine's row commands act on it; then its menu opens.</summary>
-    private void ShowRowMenu(ListViewItem container)
+    private void ShowTargetRowMenu(ItemRef? requested = null)
     {
-        if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
-            return;
-        if (!ReferenceEquals(Results.SelectedItem, result))
-            Results.SelectedItem = result;
+        if (palette is not null)
+        {
+            requested = screen?.RowMenuTarget;
+            SubmitAct(new PickerIntentClosePalette());
+        }
+        long source = libraryRevision;
+        long input = inputRevision;
+        // Wait for a queued highlight, then let Shift+F10 finish before showing its flyout.
+        Enqueue(_ =>
+        {
+            dispatcher.TryEnqueue(() =>
+            {
+                if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && !formatOpen &&
+                    palette is null && CanRun(PickerActionId.RowMenu) && screen?.RowMenuTarget is { } item &&
+                    (requested is null || item == requested))
+                    ShowRowMenu(item);
+            });
+            return Task.CompletedTask;
+        });
+    }
 
+    private void ShowRowMenu(ItemRef item)
+    {
         rowMenu.Items.Clear();
         foreach (var id in new[] { PickerActionId.Toggle, PickerActionId.Page, PickerActionId.Peek })
-            if (Action(id) is { } action)
+            if (Action(id) is { Enabled: true } action)
                 rowMenu.Items.Add(CommandItem(action));
         rowMenu.Items.Add(new MenuFlyoutSeparator());
         if (Action(PickerActionId.Copy) is { Enabled: true } copy)
             rowMenu.Items.Add(CommandItem(copy));
-        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(result.Row.Id))?.Commands ?? [];
+        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item))?.Commands ?? [];
         foreach (var command in commands)
-            rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, result.Row.Id))));
+            rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, item))));
         var open = new[] { PickerActionId.OpenReference, PickerActionId.OpenAtPage, PickerActionId.OpenSource }
             .Where(CanRun).Select(Action).OfType<PickerAction>().ToArray();
         if (open.Length > 0)
             rowMenu.Items.Add(new MenuFlyoutSeparator());
         foreach (var action in open)
             rowMenu.Items.Add(CommandItem(action));
-        rowMenu.ShowAt(container);
+        // A palette command can return before WinUI realizes the selected container.
+        FrameworkElement anchor = Search;
+        if (Results.SelectedItem is PickerResult result && result.Row.Id == item)
+            anchor = Results.ContainerFromItem(result) as ListViewItem ?? anchor;
+        else if (CitationPreviewButton.Visibility == Visibility.Visible)
+            anchor = CitationPreviewButton;
+        rowMenu.ShowAt(anchor);
     }
 
     private static void CopyText(string text)

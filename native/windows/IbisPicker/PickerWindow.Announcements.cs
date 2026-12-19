@@ -94,12 +94,12 @@ public sealed partial class PickerWindow
             return [];
         var before = previous.Citation.Where(entry => entry.Added || intent is PickerIntentStartOver).ToArray();
         var after = next.Citation.Where(entry => entry.Added).ToArray();
-        var beforeIds = before.Select(entry => entry.Row.Id).ToHashSet();
-        var afterIds = after.Select(entry => entry.Row.Id).ToHashSet();
-        var messages = after.Where(entry => !beforeIds.Contains(entry.Row.Id))
+        var beforeIds = before.Select(entry => (entry.Row.Id, entry.Occurrence)).ToHashSet();
+        var afterIds = after.Select(entry => (entry.Row.Id, entry.Occurrence)).ToHashSet();
+        var messages = after.Where(entry => !beforeIds.Contains((entry.Row.Id, entry.Occurrence)))
             .Select(entry => $"{entry.Row.Title}, {SettingsDeclaration.Text("cited")}").ToList();
         if (notice?.Kind != PickerNoticeKind.Removal)
-            messages.AddRange(before.Where(entry => !afterIds.Contains(entry.Row.Id))
+            messages.AddRange(before.Where(entry => !afterIds.Contains((entry.Row.Id, entry.Occurrence)))
                 .Select(entry => SettingsDeclaration.Text("removedToken", entry.Row.Title)));
 
         if (messages.Count == 0 && intent is PickerIntentUndo && previous.CanUndo && !next.CanUndo &&

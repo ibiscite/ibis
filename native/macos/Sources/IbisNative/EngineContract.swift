@@ -158,6 +158,14 @@ enum PickerPeekMethod: ReconnectableRPC {
     typealias Reply = PickerPeek
 }
 
+/// Read the native drag representations for a row or the whole citation on this revision.
+enum PickerDragMethod: ReconnectableRPC {
+    static let name = "picker/drag"
+    static let deadlineMs = 10000
+    typealias Parameters = PickerDragRequest
+    typealias Reply = PickerDragResult
+}
+
 /// Remember the page read in a previewed PDF and learn its printed page numbers.
 enum PickerPdfPlaceMethod: PickerRPC {
     static let name = "picker/pdf-place"
@@ -437,6 +445,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerFormatPreviewMethod.self,
     PickerWhyFormatMethod.self,
     PickerPeekMethod.self,
+    PickerDragMethod.self,
     PickerPdfPlaceMethod.self,
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
@@ -2611,6 +2620,17 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let suffix: String?
 }
 
+struct PickerDragRequest: Codable, Hashable, Sendable {
+    let item: ItemRef?
+    let revision: UInt64
+}
+
+struct PickerDragResult: Codable, Hashable, Sendable {
+    let html: String?
+    let rtf: String?
+    let text: String
+}
+
 struct PickerEditorDelivery: Codable, Hashable, Sendable {
     let copy: Bool
 }
@@ -2785,6 +2805,7 @@ struct PickerFormatMenu: Codable, Hashable, Sendable {
     let localeLabel: String
     let locales: [SettingsCatalogueOption]
     let noProjectLabel: String
+    let preferredSelection: String?
     let projectLabel: String
     let projects: [String]
     let rememberLabel: String?
@@ -2796,6 +2817,7 @@ struct PickerFormatMenu: Codable, Hashable, Sendable {
         case localeLabel = "locale_label"
         case locales = "locales"
         case noProjectLabel = "no_project_label"
+        case preferredSelection = "preferred_selection"
         case projectLabel = "project_label"
         case projects = "projects"
         case rememberLabel = "remember_label"
@@ -2806,6 +2828,7 @@ struct PickerFormatMenu: Codable, Hashable, Sendable {
 struct PickerFormatMenuRequest: Codable, Hashable, Sendable {
     let query: String
     let revision: UInt64
+    let selection: String?
 }
 
 struct PickerFormatOption: Codable, Hashable, Sendable {
@@ -2918,6 +2941,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case rowAction(action: PickerRowAction, item: ItemRef)
     case citeSuggestion
     case toggle(item: ItemRef)
+    case toggleHighlighted
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
     case reorder(item: ItemRef, occurrence: UInt64?, step: Int64)
@@ -3037,6 +3061,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .toggle(item):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
+        case .toggleHighlighted:
+            try container.encode("toggle-highlighted", forKey: .intent)
         case let .`repeat`(occurrence):
             try container.encode("repeat", forKey: .intent)
             try container.encode(occurrence, forKey: .occurrence)
@@ -3634,15 +3660,18 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let keys: [PickerKey]
     let noMatchActions: [PickerAction]
     let notice: PickerNotice?
+    let peekTarget: PickerRow?
     let preview: PickerPreviewResult?
     let previewPending: Bool?
     let referenceList: PickerReferenceList?
     let rememberedFormatOwner: String?
     let repeatReference: String?
+    let rowMenuTarget: ItemRef?
     let rowMenus: [PickerRowMenu]
     let scopeSuggestions: [PickerScopeSuggestion]?
     let searchPrompt: String?
     let sections: [PickerSection]
+    let shelf: PickerShelf?
     let showActionRow: Bool
     let shownPreview: PickerShownPreview?
     let size: PickerSize
@@ -3673,15 +3702,18 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case keys = "keys"
         case noMatchActions = "no_match_actions"
         case notice = "notice"
+        case peekTarget = "peek_target"
         case preview = "preview"
         case previewPending = "preview_pending"
         case referenceList = "reference_list"
         case rememberedFormatOwner = "remembered_format_owner"
         case repeatReference = "repeat_reference"
+        case rowMenuTarget = "row_menu_target"
         case rowMenus = "row_menus"
         case scopeSuggestions = "scope_suggestions"
         case searchPrompt = "search_prompt"
         case sections = "sections"
+        case shelf = "shelf"
         case showActionRow = "show_action_row"
         case shownPreview = "shown_preview"
         case size = "size"
@@ -3707,6 +3739,38 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
     case citedHere = "cited-here"
     case recentlyAdded = "recently-added"
     case pasted = "pasted"
+}
+
+enum PickerShelf: Codable, Hashable, Sendable {
+    case references
+    case edit(item: ItemRef, occurrence: UInt64?)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case item = "item"
+        case occurrence = "occurrence"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "references": self = .references
+        case "edit": self = .edit(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PickerShelf")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .references:
+            try container.encode("references", forKey: .kind)
+        case let .edit(item, occurrence):
+            try container.encode("edit", forKey: .kind)
+            try container.encode(item, forKey: .item)
+            try container.encodeIfPresent(occurrence, forKey: .occurrence)
+        }
+    }
 }
 
 struct PickerShownPreview: Codable, Hashable, Sendable {

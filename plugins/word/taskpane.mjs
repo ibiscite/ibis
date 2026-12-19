@@ -612,8 +612,8 @@ export function mountPane(page, office, word, host, platform) {
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
       } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
-        // The engine says when Tab adds (typed search, highlight, no palette), as in the desktop
-        // pickers; the field's own text is checked live. Otherwise Tab moves focus.
+        // Tab stages the pending references when the engine offers Add.
+        // An empty field keeps native focus traversal.
         event.preventDefault();
         add();
       } else if (step && shownRows.length) {
@@ -920,7 +920,7 @@ export function mountPane(page, office, word, host, platform) {
     add: () => addToCitation(),
     shown: showCitation,
   });
-  // The highlighted reference joins the citation, with what the options panel set for it.
+  // Add stages every pending reference. The options panel applies to the highlighted work.
   async function addHighlighted() {
     const item = library.seen() ?? library.state()?.highlight;
     const details = chosenDetails();

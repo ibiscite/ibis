@@ -398,7 +398,7 @@ public sealed partial class PickerWindow
     {
         if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
             return;
-        if (shownState?.Highlight == result.Row.Id)
+        if (shownState?.Screen.PeekTarget?.Id == result.Row.Id)
             TogglePeek();
         else
         {

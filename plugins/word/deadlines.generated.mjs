@@ -54,6 +54,7 @@ export const deadlineMs = {
   "picker/format-preview": 10000,
   "picker/why-format": 10000,
   "picker/peek": 10000,
+  "picker/drag": 10000,
   "picker/pdf-place": 20000,
   "picker/change-format": 20000,
   "picker/forms": 10000,

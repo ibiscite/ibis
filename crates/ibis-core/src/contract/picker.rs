@@ -806,9 +806,9 @@ pub struct PickerScreen {
     pub stay_rules: Vec<PickerStayRule>,
     pub keep_open: bool,
     pub size: PickerSize,
-    /// The work Peek tracks on the current surface.
+    /// The work Peek tracks, even when Commands replaces its result row.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub peek_target: Option<ItemRef>,
+    pub peek_target: Option<PickerRow>,
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
@@ -852,10 +852,8 @@ pub struct PickerScreen {
     /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
     /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
-    /// The key that adds the highlighted row and clears the search, present
-    /// only while it would: a typed search with a highlight, no palette and
-    /// no practice. A shell sends `add` on it while its own field still has
-    /// text; otherwise the key keeps its native meaning, such as moving focus.
+    /// The key that adds pending references and clears a typed search.
+    /// When the settled search has no match, the key moves focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
@@ -1292,7 +1290,7 @@ pub enum PickerIntent {
         /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
-    /// Tab: what is typed and highlighted joins the citation, and the field clears.
+    /// Tab stages all pending references and clears the search.
     Add,
     ReopenLast,
     RowAction {
@@ -1468,6 +1466,7 @@ pub struct PickerState {
     /// How many references the citation holds, in words, once it holds more
     /// than one: worded by the engine, which knows each language's plurals.
     pub added_label: Option<String>,
+    /// A visible result or command. A shelf-only selection leaves this empty.
     pub highlight: Option<ItemRef>,
     pub suggestion: Option<PickerSuggestion>,
     /// The opening started a suggestion read that can appear in a later state.

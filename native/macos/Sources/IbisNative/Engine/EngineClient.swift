@@ -348,7 +348,7 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerPdfPlaceMethod.self, request)
     }
 
-    private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+    private func readShown<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
         try await onQueue { try self.exchangeShown(method, request) }
     }
 
