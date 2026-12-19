@@ -33,7 +33,7 @@ rustPlatform.buildRustPackage {
   };
 
   env = ibis.passthru.env // {
-    IBIS_TOOL_PATH = lib.makeBinPath [ poppler-utils ];
+    IBIS_TOOL_PATH = ibis.passthru.env.IBIS_TOOL_PATH or (lib.makeBinPath [ poppler-utils ]);
   };
   # The engine's build script runs `cargo metadata` for its licence list,
   # which needs a writable Cargo home inside the build sandbox.

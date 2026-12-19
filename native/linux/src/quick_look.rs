@@ -37,15 +37,14 @@ async fn pages(path: &Path) -> Option<i32> {
         .filter(|count| *count > 0)
 }
 
-async fn render(path: &Path, page: i32) -> Option<gdk::Texture> {
+async fn render(path: &Path, page: i32) -> Option<glib::Bytes> {
     let page = page.to_string();
-    let bytes = poppler(
+    poppler(
         "pdftoppm",
         &["-png", "-singlefile", "-scale-to", "1600", "-f", &page, "-l", &page],
         path,
     )
-    .await?;
-    gdk::Texture::from_bytes(&bytes).ok()
+    .await
 }
 
 pub fn show(parent: &gtk::Widget, uris: Vec<String>) -> bool {
@@ -101,11 +100,20 @@ pub fn show(parent: &gtk::Widget, uris: Vec<String>) -> bool {
         choose,
         #[weak]
         dialog,
+        #[weak]
+        page,
+        #[weak]
+        problem,
+        #[weak]
+        stack,
         move |_| {
             if let Some(uri) = uris.get(choose.selected() as usize)
-                && open_link(uri, None)
+                && open_link(uri, std::num::NonZeroU32::new(page.value_as_int() as u32))
             {
                 dialog.close();
+            } else {
+                problem.set_text(&word("picker-native-request-failed"));
+                stack.set_visible_child(&problem);
             }
         }
     ));
@@ -153,7 +161,10 @@ pub fn show(parent: &gtk::Widget, uris: Vec<String>) -> bool {
                     ],
                 );
                 position.set_text(&label);
-                if let Some(texture) = render(&path, index).await {
+                if let Some(texture) = render(&path, index)
+                    .await
+                    .and_then(|bytes| gdk::Texture::from_bytes(&bytes).ok())
+                {
                     picture.set_alternative_text(Some(&label));
                     picture.set_paintable(Some(&texture));
                     stack.set_visible_child(&picture);
@@ -192,13 +203,18 @@ pub fn show(parent: &gtk::Widget, uris: Vec<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[gtk::test]
-    #[ignore = "requires Poppler and a disposable GTK display"]
+    #[test]
+    #[ignore = "requires Poppler"]
     fn renders_a_page_of_the_invented_notebook() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native-macos/tidal-notebook.pdf");
-        glib::MainContext::default().block_on(async {
-            assert_eq!(pages(&file).await, Some(3));
-            assert!(render(&file, 2).await.is_some());
-        });
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    assert_eq!(pages(&file).await, Some(3));
+                    assert!(render(&file, 2).await.unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+                })
+            })
+            .unwrap();
     }
 }

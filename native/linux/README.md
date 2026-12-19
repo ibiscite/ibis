@@ -51,7 +51,8 @@ owns windows, focus, clipboard and desktop integration.
 ## Build and verify
 
 The app targets GNOME 50. Install GTK 4.22 or later and libadwaita 1.9 or later
-development packages (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu 26.04). From the repository root,
+development packages (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu 26.04).
+Quick Look uses `pdfinfo` and `pdftoppm` from `poppler-utils`. From the repository root,
 build both executables into the repository's `target/` (set in `.cargo/config.toml`):
 
 ```sh
