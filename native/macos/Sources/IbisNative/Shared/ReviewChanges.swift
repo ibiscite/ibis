@@ -35,66 +35,87 @@ struct ReviewChangesWords {
 /// entry with its badge, field-level before → after, the unified diff on
 /// request, and a footer whose button names the change.
 struct ReviewChangesView: View {
-    let changes: ChangeSet
+    @ObservedObject var store: HomeStore
+    let review: HomeStore.ChangeReview
     let words: ReviewChangesWords
-    let busy: Bool
-    let apply: () -> Void
-    let cancel: () -> Void
     @State private var showsDiff = false
 
-    /// The title and summary, with the diff switch at the trailing edge.
+    private var changes: ChangeSet { review.changes }
+
+    var body: some View {
+        switch changes.presentation {
+        case .batch:
+            VStack(alignment: .leading, spacing: DesignTokens.gapSection) {
+                Text(words.title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
+                header
+                if showsDiff {
+                    UnifiedDiffView(diff: changes.diff)
+                        .frame(idealHeight: MacLayout.sheetSize.height)
+                } else {
+                    // Measure the wrapped rows at the sheet width. Scroll only when
+                    // they no longer fit alongside the header and actions.
+                    ViewThatFits(in: .vertical) {
+                        entries.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { entries }.frame(idealHeight: MacLayout.sheetSize.height)
+                    }
+                }
+                actions
+            }
+            .padding()
+            .frame(width: MacLayout.sheetSize.width)
+            .frame(maxHeight: MacLayout.sheetSize.height)
+            .interactiveDismissDisabled(store.busy)
+        case .inline, .diff:
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                header
+                if showsDiff || changes.presentation == .diff {
+                    UnifiedDiffView(diff: changes.diff)
+                        .frame(height: MacLayout.sheetSize.height / 2)
+                } else {
+                    entries
+                }
+                actions
+            }
+        case .unchanged:
+            Text(changes.summary)
+        }
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading) {
-                Text(words.title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
-                Text(changes.summary).fontWeight(.regular).foregroundStyle(supportingInk)
+                Text(changes.file)
+                    .fontWeight(.medium)
+                Text(changes.summary).foregroundStyle(supportingInk)
             }
             Spacer()
-            Toggle(words.showDiff, isOn: $showsDiff)
-                .toggleStyle(.switch)
-                .fontWeight(.regular)
-                .disabled(changes.diff.isEmpty)
+            if changes.presentation != .diff && !changes.diff.isEmpty {
+                Toggle(words.showDiff, isOn: $showsDiff).toggleStyle(.switch)
+            }
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // In the form the title lines up with the rows below it.
-            if showsDiff {
-                header.padding([.horizontal, .top])
-                UnifiedDiffView(diff: changes.diff)
-            } else {
-                Form {
-                    Section {
-                        ForEach(changes.entries, id: \.self) { EntryChangeRow(entry: $0, words: words) }
-                    } header: {
-                        header
-                    }
-                }
-                .formStyle(.grouped)
+    private var entries: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            ForEach(Array(changes.entries.enumerated()), id: \.offset) { index, entry in
+                if index > 0 { Divider() }
+                EntryChangeRow(entry: entry, words: words)
             }
-            HStack(spacing: DesignTokens.gapRelated) {
-                Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                Button(words.cancel, action: cancel).keyboardShortcut(.cancelAction)
-                Button(changes.apply, action: apply)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(busy || changes.diff.isEmpty)
-                    .anchor(.systemButton, if: ReviewState.requested != nil)
-            }
-            .padding([.horizontal, .bottom])
         }
-        .frame(minWidth: MacLayout.sheetSize.width, idealWidth: MacLayout.sheetSize.width,
-               minHeight: fittedHeight, idealHeight: fittedHeight, maxHeight: MacLayout.sheetSize.height)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Sized to the batch: one change gets a short sheet, a long list stops at the usual sheet
-    /// height and scrolls. The diff always gets the full height.
-    private var fittedHeight: CGFloat {
-        guard !showsDiff else { return MacLayout.sheetSize.height }
-        let chrome: CGFloat = 150, row: CGFloat = 56
-        return min(MacLayout.sheetSize.height, chrome + CGFloat(changes.entries.count) * row)
+    private var actions: some View {
+        HStack(spacing: DesignTokens.gapRelated) {
+            Spacer()
+            if store.busy { ProgressView().controlSize(.small) }
+            Button(words.cancel) { store.cancelReview(review) }.keyboardShortcut(.cancelAction)
+            Button(changes.apply) { store.applyReview(review) }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(changes.presentation == .batch ? .defaultAction : nil)
+                .anchor(.systemButton, if: ReviewState.requested != nil)
+        }
+        .disabled(store.busy)
     }
 }
 
@@ -107,30 +128,19 @@ struct EntryChangeRow: View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(spacing: DesignTokens.gapRelated) {
                 ChangeBadge(kind: entry.change, label: words.label(entry.change))
-                Text(entry.key).macTextStyle(.body, monospaced: true)
-                if let next = entry.newKey {
-                    Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
-                    Text(next).macTextStyle(.body, monospaced: true)
-                }
+                Text(entry.displayKey).macTextStyle(.body, monospaced: true)
             }
             if let title = entry.title {
-                Text(title).foregroundStyle(supportingInk).lineLimit(1)
+                Text(title).foregroundStyle(supportingInk)
             }
-            if entry.change != .removed, !entry.fields.isEmpty {
+            if !entry.fields.isEmpty {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: DesignTokens.gapRelated,
                      verticalSpacing: DesignTokens.gapTight) {
                     ForEach(entry.fields, id: \.self) { field in
                         GridRow {
                             Text(field.field).foregroundStyle(.primary)
                                 .gridColumnAlignment(.trailing)
-                            if entry.change == .added {
-                                Text(field.after ?? "").gridCellColumns(3)
-                            } else {
-                                Text(field.before ?? "").strikethrough(field.before != nil)
-                                    .foregroundStyle(.primary)
-                                Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
-                                Text(field.after ?? "")
-                            }
+                            Text(field.comparison)
                         }
                         .macTextStyle(.subheadline)
                         .textSelection(.enabled)

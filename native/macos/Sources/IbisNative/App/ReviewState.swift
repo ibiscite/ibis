@@ -468,7 +468,13 @@ enum ReviewState: String, CaseIterable {
                     store.checkLibrary()
                     await waitFor("the library report") {
                         store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
+                            && !store.busy && store.inlineReview() != nil
                     }
+                    _ = await readyWindows { [window] }
+                    reportSidebarRegions(store.reviewSidebar, in: window)
+                    reportFieldRegions(in: window, capture: window.frame)
+                    report("\(window.windowNumber)")
+                    return
                 } else {
                     guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
                     store.preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: .authorYear,

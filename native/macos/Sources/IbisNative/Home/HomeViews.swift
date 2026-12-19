@@ -139,10 +139,10 @@ struct HomeContent: View {
                 HomeShareSheet(store: store, words: model.words, title: title)
             } else { ProgressView().padding() }
         }
-        .sheet(item: $store.reviewing) { review in
+        .sheet(item: $store.batchReview) { review in
             if let words = store.model?.words {
-                ReviewChangesView(changes: review.changes, words: ReviewChangesWords(words), busy: store.busy,
-                                  apply: store.applyReview, cancel: { store.reviewing = nil })
+                ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words))
+                    .presentationSizing(.fitted)
                     .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
             }
         }
@@ -188,11 +188,14 @@ private struct HomeLibraryView: View {
                 } else {
                     ProgressView().controlSize(.small)
                 }
+                if let review = store.inlineReview() {
+                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
+                }
             }
             if let findings = store.reports[.thisDocument]?.findings, !findings.isEmpty {
                 Section(words.needsAttention) {
-                    ForEach(findings, id: \.self) { finding in
-                        HomeFindingRow(store: store, finding: finding, words: words)
+                    ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
+                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
                     }
                 }
             }
@@ -289,9 +292,19 @@ private struct HomeDocumentView: View {
                 if let report {
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
-                            // Each row's identity is its own value, so rows never trade places between sections.
-                            ForEach(report.findings, id: \.self) { finding in
-                                HomeFindingRow(store: store, finding: finding, words: words)
+                            if let additions = report.additions, additions.batch {
+                                LabeledContent {
+                                    Button(words.reviewChanges, action: store.reviewAdditions).disabled(store.busy)
+                                } label: {
+                                    Text(URL(fileURLWithPath: additions.file).lastPathComponent)
+                                    Text(additions.entries.map(\.key).joined(separator: ", "))
+                                }
+                                if let review = store.inlineReview() {
+                                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
+                                }
+                            }
+                            ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
+                                HomeFindingRow(store: store, index: index, finding: finding, words: words)
                             }
                         }
                     }
@@ -318,6 +331,7 @@ private struct HomeDocumentView: View {
 /// A finding: what is wrong and where, with the one action that helps.
 private struct HomeFindingRow: View {
     @ObservedObject var store: HomeStore
+    let index: Int
     let finding: HomeFinding
     let words: HomeWords
 
@@ -325,10 +339,12 @@ private struct HomeFindingRow: View {
         LabeledContent {
             if let url = finding.archiveUrl {
                 Button(words.archiveSnapshot) { store.archive(url) }.disabled(store.busy)
+            } else if store.inlineReview(at: index) != nil {
+                EmptyView()
             } else if case let .add(_, _, _, label)? = finding.fix {
-                Button(label) { store.fix(finding) }.disabled(store.busy)
+                Button(label) { store.fix(finding, at: index) }.disabled(store.busy)
             } else if case let .rename(_, _, _, label, _, _)? = finding.fix {
-                Button(label) { store.fix(finding) }.disabled(store.busy)
+                Button(label) { store.fix(finding, at: index) }.disabled(store.busy)
             } else {
                 Button(words.openDocument) { store.openDocument(finding.document) }
             }
@@ -349,6 +365,9 @@ private struct HomeFindingRow: View {
                     .symbolRenderingMode(.multicolor)
                     .accessibilityHidden(true)
             }
+        }
+        if let review = store.inlineReview(at: index) {
+            ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
         }
     }
 }
@@ -556,6 +575,9 @@ private struct HomeCitedView: View {
                     } label: {
                         Label(file.lastPathComponent, systemImage: "books.vertical")
                     }
+                }
+                if let review = store.inlineReview() {
+                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
             if let report = store.reports[.cited] {

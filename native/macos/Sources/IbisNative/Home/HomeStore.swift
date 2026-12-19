@@ -35,7 +35,18 @@ final class HomeStore: ObservableObject {
             }
         }
     }
-    @Published var reviewing: ChangeReview?
+    @Published private(set) var reviewing: ChangeReview?
+
+    var batchReview: ChangeReview? {
+        get { reviewing?.changes.presentation == .batch ? reviewing : nil }
+        set { if newValue == nil, !busy, reviewing?.changes.presentation == .batch { reviewing = nil } }
+    }
+
+    func inlineReview(at finding: Int? = nil) -> ChangeReview? {
+        guard let reviewing, reviewing.section == section, reviewing.finding == finding,
+              reviewing.changes.presentation != .batch else { return nil }
+        return reviewing
+    }
     @Published private(set) var receipt: ChangeReceipt?
     @Published private(set) var recentDocuments: [URL] = []
     weak var aiAdditions: AiAdditions?
@@ -82,24 +93,33 @@ final class HomeStore: ObservableObject {
         case references, document
     }
 
-    /// A change to a library file, shown in Review Changes before it is made.
+    /// A preview belongs to the tool section or the exact finding that requested it.
     struct ChangeReview: Identifiable {
+        let id = UUID()
         let changes: ChangeSet
+        let section: HomeSection
+        let finding: Int?
         /// The same request with the confirmation that makes exactly this change.
-        let apply: (Fingerprint) -> BibRequest
+        let request: BibRequest
         /// The document to check again once the change is made or undone.
-        var recheck: String?
-        var id: Fingerprint { changes.confirm }
+        let recheck: String?
     }
 
     /// What the last applied change did, with its Undo.
     struct ChangeReceipt {
         let text: String
-        let path: String
-        let undo: Fingerprint
-        var recheck: String?
-        /// A manuscript key change, undone by the engine's own work.
-        var manuscript = false
+        enum Undo {
+            case manuscript(HomeUndo)
+            case bibliography(path: String, token: Fingerprint, recheck: String?)
+        }
+        let undo: Undo
+
+        var document: String? {
+            switch undo {
+            case let .manuscript(change): change.path
+            case let .bibliography(_, _, recheck): recheck
+            }
+        }
     }
 
     weak var window: NSWindow?
@@ -213,6 +233,7 @@ final class HomeStore: ObservableObject {
         // Share is a sheet over the shown section, not a page of its own.
         if section == .share { sharing = true; return }
         guard self.section != section else { return }
+        if !busy { reviewing = nil }
         self.section = section
         if !busy { refresh() }
     }
@@ -429,11 +450,12 @@ final class HomeStore: ObservableObject {
     /// Check Library from the Library page: its findings show on that page.
     func checkLibraryHere() { run(.checkLibrary, in: .thisDocument) }
 
-    /// Asks the engine what `request` would change, and opens Review Changes.
-    func preview(in destination: HomeSection? = nil, recheck: String? = nil,
+    /// Only a batch opens a sheet. A no-op leaves no pending confirmation.
+    func preview(in destination: HomeSection? = nil, finding: Int? = nil, recheck: String? = nil,
                  _ request: @escaping (Fingerprint?) -> BibRequest) {
         guard !busy else { return }
         let destination = destination ?? section
+        reviewing = nil
         busy = true
         messages[destination] = nil
         Task {
@@ -441,7 +463,13 @@ final class HomeStore: ObservableObject {
             do {
                 switch try await engine.bib(request(nil)) {
                 case let .preview(changes, _, _, _, _, _, _, _, _, _):
-                    reviewing = ChangeReview(changes: changes, apply: { request($0) }, recheck: recheck)
+                    guard section == destination else { return }
+                    switch changes.presentation {
+                    case .unchanged: messages[destination] = changes.summary
+                    case .inline, .diff, .batch:
+                        reviewing = ChangeReview(changes: changes, section: destination, finding: finding,
+                                                 request: request(changes.confirm), recheck: recheck)
+                    }
                 case .refused:
                     messages[destination] = PickerWords.text(.requestFailed)
                 default: break
@@ -450,72 +478,97 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func reviewAdditions() {
+        guard let document, let additions = reports[.thisDocument]?.additions, additions.batch else { return }
+        let entries = additions.entries.map { CitedAs(item: .id(value: $0.item), key: $0.key) }
+        preview(in: .thisDocument, recheck: document.path) {
+            .add(apply: $0, entries: entries, path: additions.file)
+        }
+    }
+
     /// A finding's own fix: an added entry shown first, or a key the
     /// finding already shows before and after; then the document checked again.
-    func fix(_ finding: HomeFinding) {
+    func fix(_ finding: HomeFinding, at index: Int) {
+        guard !busy, let findings = reports[.thisDocument]?.findings,
+              findings.indices.contains(index), findings[index] == finding else { return }
         switch finding.fix {
         case let .add(file, item, key, _)?:
-            preview(in: .thisDocument, recheck: finding.document) {
+            preview(in: .thisDocument, finding: index, recheck: finding.document) {
                 .add(apply: $0, entries: [CitedAs(item: .id(value: item), key: key)], path: file)
             }
         case let .rename(_, _, from, _, line, to)?:
-            receipt = nil
             run(.renameKey(from: from, line: line, path: finding.document, to: to), in: .thisDocument)
         case nil: break
         }
     }
 
-    func applyReview() {
-        guard let review = reviewing, !busy else { return }
+    func cancelReview(_ review: ChangeReview) {
+        guard !busy, reviewing?.id == review.id else { return }
+        reviewing = nil
+    }
+
+    func applyReview(_ review: ChangeReview) {
+        guard !busy, reviewing?.id == review.id, review.section == section else { return }
         busy = true
         Task {
             var recheck: String?
             do {
-                let request = review.apply(review.changes.confirm)
-                switch try await engine.bib(request) {
+                switch try await engine.bib(review.request) {
                 case let .applied(changes, _, _, _, _, _, _, _, _, undo):
                     reviewing = nil
-                    if let undo {
-                        receipt = ChangeReceipt(text: changes.summary, path: request.path, undo: undo,
-                                                recheck: review.recheck)
+                    receipt = undo.map { token in
+                        ChangeReceipt(text: "\(changes.file) · \(changes.summary)",
+                                      undo: .bibliography(path: review.request.path, token: token, recheck: review.recheck))
                     }
-                    if let file = libraryFile { useLibrary(file) }
                     recheck = review.recheck
+                    if recheck == nil, let file = libraryFile { useLibrary(file) }
                 case .refused:
                     reviewing = nil
-                    messages[section] = PickerWords.text(.requestFailed)
+                    messages[review.section] = PickerWords.text(.requestFailed)
                 default: reviewing = nil
                 }
             } catch {
                 reviewing = nil
-                messages[section] = problem(error)
+                messages[review.section] = problem(error)
             }
+            endBib(in: review.section, recheck: recheck)
+        }
+    }
+
+    private func endBib(in destination: HomeSection, recheck: String?) {
+        // An unsuccessful recheck must not leave the previous Add available.
+        if let recheck, document?.path == recheck, pendingDocument == nil {
+            reports[.thisDocument] = nil
             busy = false
-            if let recheck { run(.checkDocument(path: recheck), in: .thisDocument) }
+            run(.checkDocument(path: recheck), in: .thisDocument)
+        } else {
+            end(section: destination)
         }
     }
 
     func undoReceipt() {
         guard let receipt, !busy else { return }
-        if receipt.manuscript {
+        reviewing = nil
+        switch receipt.undo {
+        case let .manuscript(change):
             self.receipt = nil
-            run(.undoRename(path: receipt.path, token: receipt.undo), in: .thisDocument)
-            return
-        }
-        busy = true
-        Task {
-            var recheck: String?
-            do {
-                if case .refused = try await engine.bib(.undo(path: receipt.path, token: receipt.undo)) {
-                    messages[section] = PickerWords.text(.requestFailed)
-                } else {
-                    recheck = receipt.recheck
-                }
-                self.receipt = nil
-                if let file = libraryFile { useLibrary(file) }
-            } catch { messages[section] = problem(error) }
-            busy = false
-            if let recheck { run(.checkDocument(path: recheck), in: .thisDocument) }
+            run(.undoRename(path: change.path, token: change.token), in: .thisDocument)
+        case let .bibliography(path, token, document):
+            let destination = section
+            busy = true
+            Task {
+                var recheck: String?
+                do {
+                    if case .undone = try await engine.bib(.undo(path: path, token: token)) {
+                        recheck = document
+                        if document == nil, let file = libraryFile { useLibrary(file) }
+                    } else {
+                        messages[destination] = PickerWords.text(.requestFailed)
+                    }
+                    self.receipt = nil
+                } catch { messages[destination] = problem(error) }
+                endBib(in: destination, recheck: recheck)
+            }
         }
     }
 
@@ -734,6 +787,7 @@ final class HomeStore: ObservableObject {
                      onReport: ((HomeReport) -> Void)? = nil) {
         guard !busy else { return }
         let destination = section ?? self.section
+        reviewing = nil
         busy = true
         cancelRequested = false
         job = nil
@@ -777,7 +831,7 @@ final class HomeStore: ObservableObject {
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
             if let undo = report.undo {
-                receipt = ChangeReceipt(text: undo.text, path: undo.path, undo: undo.token, manuscript: true)
+                receipt = ChangeReceipt(text: undo.text, undo: .manuscript(undo))
             }
             if case let .share(nil, folder, numbered, pdfs, files, source, style) = work {
                 guard sharing, source == packSource, pdfs == includeAttachments, files == includeReferenceFiles,
@@ -891,6 +945,7 @@ final class HomeStore: ObservableObject {
     // MARK: Recent documents
 
     private func setDocument(_ document: HomeDocument) {
+        if let path = receipt?.document, path != document.path { receipt = nil }
         self.document = document
         reports[.thisDocument] = nil
         bibliographies[.thisDocument] = nil

@@ -143,6 +143,54 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testDocumentAddPreviewsOnlyItsFindingAndRechecksAfterApplyAndUndo() async throws {
+        let fixture = try Fixture()
+        let library = fixture.root.appendingPathComponent("Library.bib")
+        let refs = fixture.root.appendingPathComponent("refs.bib")
+        let draft = fixture.root.appendingPathComponent("draft.tex")
+        let original = Data("@book{kept2020, title={Kept}, year={2020}}\n".utf8)
+        let manuscript = Data("\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n".utf8)
+        try Data("@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}}\n".utf8)
+            .write(to: library)
+        try original.write(to: refs)
+        try manuscript.write(to: draft)
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        var checks = 0
+        let store = HomeStore(engine: engine, libraryFile: library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              startHome: { request in
+                                  if request.work == .checkDocument(path: draft.path) { checks += 1 }
+                                  return try await engine.startHome(request)
+                              }, noteRecentDocument: { _ in })
+        store.openAndCheck(draft)
+        try await eventually { !store.busy }
+        let report = try XCTUnwrap(store.reports[.thisDocument])
+        XCTAssertEqual(report.additions?.batch, false)
+        let index = try XCTUnwrap(report.findings.firstIndex {
+            if case .add? = $0.fix { return true }
+            return false
+        })
+        store.fix(report.findings[index], at: index)
+        try await eventually { !store.busy }
+        let review = try XCTUnwrap(store.inlineReview(at: index))
+        XCTAssertNil(store.inlineReview(at: index + 1))
+        XCTAssertNil(store.inlineReview())
+        XCTAssertNil(store.batchReview)
+        XCTAssertEqual(try Data(contentsOf: refs), original)
+        store.applyReview(review)
+        try await eventually { !store.busy }
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(store.receipt?.document, draft.path)
+        XCTAssertTrue(try String(contentsOf: refs, encoding: .utf8).contains("{vale2026lantern,"))
+        store.undoReceipt()
+        try await eventually { !store.busy }
+        XCTAssertEqual(checks, 3)
+        XCTAssertEqual(try Data(contentsOf: refs), original)
+        XCTAssertEqual(try Data(contentsOf: draft), manuscript)
+    }
+
+    @MainActor
     func testCheckLibraryButtonReviewsOfflineFixesAndCanUndoThem() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
@@ -170,20 +218,30 @@ final class HomeWindowTests: XCTestCase {
             showedCheckLibrary && !store.busy
         }
         store.checkLibrary()
-        try await eventually(details: "The library check should open Review Changes.",
+        try await eventually(details: "The library check should preview one DOI correction inline.",
                              observed: store.messages[.cited]) {
-            !store.busy && controller.window?.attachedSheet?.isVisible == true
+            !store.busy && store.inlineReview() != nil
         }
 
         let report = try XCTUnwrap(store.reports[.cited])
         XCTAssertTrue(report.findings.contains { $0.kind == .identifier && $0.text.contains("not-a-doi") })
         XCTAssertNotNil(report.note)
-        let review = try XCTUnwrap(store.reviewing)
-        XCTAssertEqual(review.apply(review.changes.confirm),
+        XCTAssertNil(controller.window?.attachedSheet)
+        let cancelled = try XCTUnwrap(store.inlineReview())
+        XCTAssertEqual(cancelled.changes.presentation, .inline)
+        store.cancelReview(cancelled)
+        XCTAssertNil(store.reviewing)
+        store.checkLibrary()
+        try await eventually { !store.busy && store.inlineReview() != nil }
+        let review = try XCTUnwrap(store.inlineReview())
+        store.applyReview(cancelled)
+        XCTAssertFalse(store.busy)
+        XCTAssertEqual(review.request,
                        .fix(apply: review.changes.confirm, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil,
                             path: library.path, pdfs: nil, set: report.fixes, sort: nil))
         XCTAssertEqual(try Data(contentsOf: library), original)
-        store.applyReview()
+        store.applyReview(review)
+        store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
         let applied = try String(contentsOf: library, encoding: .utf8)
         XCTAssertTrue(applied.contains("{10.5555/Bridges}"))
