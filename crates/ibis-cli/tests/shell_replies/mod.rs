@@ -15,8 +15,9 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionsWatchResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult,
-    SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionsWatchResult, IntegrationRequest, IntegrationResult, MaintenanceRequest, MaintenanceResult,
+    SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -197,6 +198,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::AiAdditionsWatch => decode::<WatchRequest, AiAdditionsWatchResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
+                ShellMethod::Integration => decode::<IntegrationRequest, IntegrationResult>(turn),
                 ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsDetail => {

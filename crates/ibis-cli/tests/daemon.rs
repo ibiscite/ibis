@@ -2472,6 +2472,13 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&grant)["result"]["enabled"], true);
     transcripts.push(("system-spotlight-change", grant));
+    let integrations = shell_turn(
+        engine,
+        "system/integration",
+        json!({"language":"en-US","action":{"action":"obsidian-status"}}),
+    );
+    assert_eq!(reply(&integrations)["result"]["vaults"], json!([]));
+    transcripts.push(("system-integration", integrations));
     let repair = shell_turn(engine, "system/maintenance", json!({"action":"repair"}));
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
@@ -4870,6 +4877,109 @@ fn each_connection_speaks_the_language_its_shell_names() {
     let mut english = PrivateEngine::start(&home);
     let page = english.call("settings/detail", services);
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");
+}
+
+#[test]
+fn integration_vault_switches_are_localized_validated_and_refreshed() {
+    let home = Home::new();
+    let profile = home.config().join("obsidian");
+    let vault = home.0.path().join("Field notes");
+    let other = home.0.path().join("Unlisted");
+    let plugin = vault.join(".obsidian/plugins/ibis/main.js");
+    for path in [&vault, &other] {
+        std::fs::create_dir_all(path.join(".obsidian")).unwrap();
+    }
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("obsidian.json"),
+        json!({"vaults":{"one":{"path":vault}}}).to_string(),
+    )
+    .unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let method = "system/integration";
+    let ask = |action: Value| json!({"language":"es","action":action});
+    let status = ask(json!({"action":"obsidian-status"}));
+    let off = engine.call(method, status.clone());
+    let row = &off["vaults"][0];
+    assert_eq!(row["name"], "Field notes");
+    assert_eq!(row["status"], "Sin instalar");
+    let forged = engine.reply(method, ask(json!({"action":"set-up-vault","path":other})));
+    assert!(forged["error"].is_object());
+    assert!(!other.join(".obsidian/plugins").exists());
+    let setup = ask(row["toggle"].clone());
+    let on = engine.call(method, setup.clone());
+    assert!(on["vaults"][0]["status"].as_str().unwrap().contains('\n'));
+    assert!(plugin.is_file());
+    assert!(engine.reply(method, setup)["error"].is_object());
+    std::fs::write(&plugin, "old").unwrap();
+    let old = engine.call(method, status.clone());
+    let update = &old["vaults"][0]["update"];
+    assert_eq!(update["label"], "Actualizar");
+    let updated = engine.call(method, ask(update["action"].clone()));
+    assert!(updated["vaults"][0]["update"].is_null());
+    let remove = ask(updated["vaults"][0]["toggle"].clone());
+    let enabled = vault.join(".obsidian/community-plugins.json");
+    std::fs::write(&enabled, "[").unwrap();
+    let failed = engine.call(method, remove.clone());
+    assert_eq!(
+        failed["problem"],
+        ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "settings-obsidian-failed", &[])
+    );
+    assert_eq!(failed["vaults"][0]["installed"], true);
+    assert_eq!(failed["vaults"][0]["toggle"], remove["action"]);
+    std::fs::write(&enabled, "[]").unwrap();
+    assert_eq!(engine.call(method, remove), off);
+    assert!(!plugin.exists());
+    engine.close();
+}
+
+#[test]
+fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_consent() {
+    let home = Home::new();
+    let profile = home.0.path().join("writer");
+    let program = home.0.path().join("invented-soffice");
+    let mut engine = PrivateEngine::spawn(
+        home.command()
+            .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+            .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+            .arg("__picker_stdio"),
+    );
+    let method = "system/integration";
+    let ask = |action: Value| json!({"language":"es","action":action});
+    let status = ask(json!({"action":"libre-office-status"}));
+    assert!(engine.call(method, status.clone())["button"].is_null());
+    // This file exists but cannot be run, so setup must return localized recovery.
+    std::fs::write(&program, "").unwrap();
+    let offered = engine.call(method, status.clone());
+    let setup = ask(offered["button"]["action"].clone());
+    let failed = engine.call(method, setup.clone());
+    assert_eq!(
+        failed["problem"],
+        ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "libreoffice-addon-failed", &[])
+    );
+    assert_eq!(failed["button"], offered["button"]);
+    let installed = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
+    std::fs::create_dir_all(&installed).unwrap();
+    let install = |version: &str| {
+        std::fs::write(
+            installed.join("description.xml"),
+            format!(r#"<identifier value="org.ibiscite.ibis"/><version value="{version}"/>"#),
+        )
+        .unwrap()
+    };
+    install("0.0.1");
+    let update = engine.call(method, status.clone());
+    assert_ne!(update["button"]["label"], offered["button"]["label"]);
+    let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
+    install(&format!("{version}.1"));
+    let ready = engine.call(method, status);
+    assert!(ready["button"].is_null());
+    assert_eq!(
+        engine.call(method, setup),
+        ready,
+        "a stale action cannot reopen the installer"
+    );
+    engine.close();
 }
 
 #[test]

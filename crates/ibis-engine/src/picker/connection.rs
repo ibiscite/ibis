@@ -1058,6 +1058,9 @@ impl<'a> Connection<'a> {
                     crate::system_actions::perform(request, &self.settings, self.services.engine, &mut self.spotlight)
                 }
             }),
+            ShellMethod::Integration => {
+                answer::<shell_methods::Integration>(params, crate::system_actions::integration)
+            }
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
                 crate::system_actions::change_reference(request, &self.settings, self.services.engine)

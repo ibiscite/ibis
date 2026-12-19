@@ -6,6 +6,7 @@
 //! warm engine the picker shares; it holds the engine only while Word uses it.
 use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ibis_core::contract::system_actions::WordCopies;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
 use ibis_engine::{Cancellation, Engine, Method, WordStatus as Status, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
@@ -180,7 +181,7 @@ pub(super) fn run(
         #[cfg(any(target_os = "macos", windows))]
         "setup" => {
             let status = install::setup(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -188,22 +189,23 @@ pub(super) fn run(
             let directory = folder()?;
             let status = install::status(&directory);
             #[cfg(target_os = "macos")]
-            if json && let Some((manifest, targets)) = install::add_in_copies(&directory) {
-                let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                value["ready"] = status.ready().into();
-                value["state"] = json!(status.state());
-                value["manifest"] = manifest.display().to_string().into();
-                value["add_in_files"] = targets.iter().map(|target| target.display().to_string()).collect();
-                writeln!(output, "{value}").map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                return Ok(ExitCode::Ok);
-            }
-            report(&status, json, output)?;
+            let copies = if json {
+                install::add_in_copies(&directory).map(|(manifest, targets)| WordCopies {
+                    manifest: manifest.display().to_string(),
+                    add_in_files: targets.iter().map(|path| path.display().to_string()).collect(),
+                })
+            } else {
+                None
+            };
+            #[cfg(windows)]
+            let copies = None;
+            report(status, copies, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
         "remove" => {
             let status = install::remove(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -409,11 +411,15 @@ fn edit(
 }
 
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Failure> {
+fn report(status: Status, copies: Option<WordCopies>, json: bool, output: &mut impl Write) -> Result<(), Failure> {
     let written = if json {
-        let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        value["ready"] = status.ready().into();
-        value["state"] = json!(status.state());
+        let value = serde_json::to_string(&ibis_engine::WordReport {
+            details: status,
+            state: status.state(),
+            ready: status.ready(),
+            copies,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         writeln!(output, "{value}")
     } else {
         let yes = |done: bool| if done { "yes" } else { "no" };

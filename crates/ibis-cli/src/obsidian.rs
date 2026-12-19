@@ -2,7 +2,7 @@
 use crate::Failure;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, ExitCode};
-use ibis_engine::obsidian::{self, Vault};
+use ibis_engine::obsidian::{self, State as VaultState, Vault};
 use std::{io::Write, path::PathBuf};
 
 impl From<obsidian::Error> for Failure {
@@ -81,11 +81,11 @@ fn report(name: &str, vaults: &[Vault], json: bool, output: &mut impl Write) -> 
             });
         }
         for vault in vaults {
-            let state = match (vault.installed, vault.current, vault.enabled) {
-                (false, _, _) => "Ibis plugin not set up",
-                (true, false, _) => "Ibis plugin out of date: run ibis obsidian update",
-                (true, true, false) => "Ibis plugin up to date, turned off",
-                (true, true, true) => "Ibis plugin up to date and on",
+            let state = match vault.state() {
+                VaultState::Absent => "Ibis plugin not set up",
+                VaultState::Outdated => "Ibis plugin out of date: run ibis obsidian update",
+                VaultState::Disabled => "Ibis plugin up to date, turned off",
+                VaultState::Enabled => "Ibis plugin up to date and on",
             };
             text.push_str(&format!("{}  {state}\n", vault.path.display()));
         }

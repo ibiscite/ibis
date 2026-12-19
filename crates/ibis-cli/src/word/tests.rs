@@ -251,6 +251,21 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         ..Status::default()
     };
     assert_eq!(ready.state(), WordState::Ready);
+    for copies in [
+        None,
+        Some(WordCopies {
+            manifest: "/invented/manifest.xml".into(),
+            add_in_files: vec!["/invented/word.xml".into()],
+        }),
+    ] {
+        let has_copies = copies.is_some();
+        let mut bytes = Vec::new();
+        assert!(report(ready, copies, true, &mut bytes).is_ok());
+        let result: ibis_engine::WordReport = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result.details, ready);
+        assert_eq!(result.state, WordState::Ready);
+        assert_eq!(result.copies.is_some(), has_copies);
+    }
     assert_eq!(
         Status {
             serving: false,

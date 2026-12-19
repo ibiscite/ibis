@@ -732,7 +732,18 @@ impl WordStatus {
     }
 }
 
-#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+/// The platform helper reports its observations once, for the terminal and the RPC.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct WordReport {
+    #[serde(flatten)]
+    pub details: WordStatus,
+    pub state: WordState,
+    pub ready: bool,
+    #[serde(flatten)]
+    pub copies: Option<WordCopies>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WordState {
     PortBusy,
@@ -742,6 +753,223 @@ pub enum WordState {
     Expired,
     Outdated,
     Needed,
+}
+
+/// Both Settings and Welcome send back the exact control the engine offered.
+pub(crate) fn integration(request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+    use IntegrationAction::*;
+    let language = request.language;
+    let text = |id| crate::catalogue::say(language, id, &[]);
+    match &request.action {
+        WordStatus {} | SetUpWord {} | RemoveWord {} => word_integration(request),
+        LibreOfficeStatus {} | AddToLibreOffice {} => {
+            use crate::libreoffice::{self, State};
+            let mut state = libreoffice::status().state;
+            let mut problem = None;
+            if matches!(request.action, AddToLibreOffice {}) && matches!(state, State::Needed | State::Outdated) {
+                if libreoffice::setup().is_err() {
+                    problem = Some(text("libreoffice-addon-failed"));
+                }
+                // Opening the extension only starts LibreOffice's consent flow.
+                state = libreoffice::status().state;
+            }
+            let (status, label) = match state {
+                State::NoLibreOffice => ("settings-libreoffice-missing", None),
+                State::Ready => ("settings-libreoffice-ready", None),
+                State::Needed => ("settings-libreoffice-needed", Some("settings-libreoffice-add")),
+                State::Outdated => ("settings-libreoffice-outdated", Some("settings-libreoffice-update")),
+            };
+            Ok(IntegrationResult {
+                status: text(status),
+                problem,
+                button: label.map(|label| button(language, label, AddToLibreOffice {})),
+                ..Default::default()
+            })
+        }
+        ObsidianStatus {} | SetUpVault { .. } | RemoveVault { .. } | UpdateVaults {} => {
+            use crate::obsidian;
+            let profile = obsidian::profile();
+            let profile = profile.as_deref();
+            let mut problem = None;
+            let mut reopen = None;
+            if let SetUpVault { path } | RemoveVault { path } = &request.action {
+                let setup = matches!(request.action, SetUpVault { .. });
+                // A stale switch or an arbitrary path must never grant vault access.
+                let folder = Path::new(path);
+                if !folder.is_absolute()
+                    || !obsidian::status(profile)
+                        .iter()
+                        .any(|v| v.path == folder && v.installed != setup)
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                match obsidian::change(profile, folder, setup) {
+                    Ok(_) if setup => reopen = Some(folder),
+                    Ok(_) => (),
+                    Err(_) => problem = Some(text("settings-obsidian-failed")),
+                }
+            } else if matches!(request.action, UpdateVaults {}) && obsidian::update(profile).is_err() {
+                problem = Some(text("settings-obsidian-failed"));
+            }
+            let vaults = obsidian::status(profile);
+            Ok(IntegrationResult {
+                status: if vaults.is_empty() {
+                    text("settings-obsidian-none")
+                } else {
+                    String::new()
+                },
+                vaults: vaults
+                    .into_iter()
+                    .map(|v| {
+                        let mut row = vault_row(language, &v);
+                        if Some(v.path.as_path()) == reopen {
+                            row.status.push('\n');
+                            row.status.push_str(&text("settings-obsidian-reopen"));
+                        }
+                        row
+                    })
+                    .collect(),
+                problem,
+                ..Default::default()
+            })
+        }
+    }
+}
+
+fn button(language: Language, label: &str, action: IntegrationAction) -> IntegrationButton {
+    IntegrationButton {
+        label: crate::catalogue::say(language, label, &[]),
+        action,
+        progress: None,
+        before: None,
+    }
+}
+
+fn vault_row(language: Language, vault: &crate::obsidian::Vault) -> IntegrationVault {
+    use crate::obsidian::State as VaultState;
+    use IntegrationAction::*;
+    let path = vault.path.display().to_string();
+    let name = vault
+        .path
+        .file_name()
+        .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+    let status = match vault.state() {
+        VaultState::Absent => "settings-obsidian-vault-off",
+        VaultState::Outdated => "settings-obsidian-vault-outdated",
+        VaultState::Disabled => "settings-obsidian-vault-disabled",
+        VaultState::Enabled => "settings-obsidian-vault-on",
+    };
+    let toggle = if vault.installed {
+        RemoveVault { path: path.clone() }
+    } else {
+        SetUpVault { path: path.clone() }
+    };
+    IntegrationVault {
+        name,
+        path,
+        installed: vault.installed,
+        status: crate::catalogue::say(language, status, &[]),
+        toggle,
+        update: (vault.state() == VaultState::Outdated)
+            .then(|| button(language, "settings-obsidian-update", UpdateVaults {})),
+    }
+}
+
+/// The bundled command owns the platform-specific certificate and add-in
+/// installation. Never expose its terminal diagnostics to the app.
+fn word_integration(request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+    use IntegrationAction::*;
+    if !cfg!(any(target_os = "macos", windows)) {
+        return Err(ErrorCode::Usage.into());
+    }
+    let program = std::env::current_exe().map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    let run = |verb: &str| {
+        let mut command = std::process::Command::new(&program);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let output = command
+            .args(["--json", "word", verb])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        output.status.success().then_some(output.stdout)
+    };
+    let language = request.language;
+    let read = || {
+        let bytes = run("status")?;
+        let WordReport { mut state, copies, .. } = serde_json::from_slice(&bytes).ok()?;
+        if state == WordState::Stopped && request.server_ready == Some(true) {
+            state = WordState::Ready;
+        }
+        let mut result = word_row(
+            language,
+            state,
+            copies.is_some() && request.placement_blocked == Some(true),
+        );
+        result.copies = copies;
+        Some(result)
+    };
+    let failed = || crate::catalogue::say(language, "picker-native-request-failed", &[]);
+    let retry = || IntegrationResult {
+        status: failed(),
+        button: Some(button(language, "settings-word-try-again", WordStatus {})),
+        ..Default::default()
+    };
+    let Some(current) = read() else { return Ok(retry()) };
+    let verb = match request.action {
+        SetUpWord {} => "setup",
+        RemoveWord {} => "remove",
+        _ => return Ok(current),
+    };
+    if !current.button.is_some_and(|b| b.action == request.action) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let success = run(verb).is_some();
+    let mut result = read().unwrap_or_else(retry);
+    if success && matches!(request.action, RemoveWord {}) {
+        result.word_server = Some(WordServerChange::Stop);
+    } else if !success {
+        result.problem = Some(failed());
+    }
+    Ok(result)
+}
+
+fn word_row(language: Language, state: WordState, blocked: bool) -> IntegrationResult {
+    use IntegrationAction::*;
+    use WordEffect::*;
+    use WordState::*;
+    let (status, due) = match state {
+        Ready | Outdated if blocked => (
+            "refresh-blocked",
+            Some(("show-files", WordStatus {}, Some(RevealFiles))),
+        ),
+        Ready => ("ready", Some(("remove", RemoveWord {}, None))),
+        NoWord => ("missing", None),
+        Needed => ("needed", Some(("set-up", SetUpWord {}, Some(StopServer)))),
+        Expired => ("expired", Some(("renew", SetUpWord {}, Some(StopServer)))),
+        Outdated => ("outdated", Some(("update", SetUpWord {}, Some(StopServer)))),
+        Stopped => ("stopped", Some(("restart", WordStatus {}, Some(RestartServer)))),
+        PortBusy => ("port-busy", Some(("try-again", WordStatus {}, Some(RestartServer)))),
+    };
+    let text = |id: &str| crate::catalogue::say(language, &format!("settings-word-{id}"), &[]);
+    IntegrationResult {
+        status: text(status),
+        button: due.map(|(label, action, before)| IntegrationButton {
+            label: text(label),
+            before,
+            progress: match action {
+                SetUpWord {} => Some(text("working")),
+                RemoveWord {} => Some(text("removing")),
+                _ => None,
+            },
+            action,
+        }),
+        word_server: (state == Stopped).then_some(WordServerChange::Start),
+        ..Default::default()
+    }
 }
 
 /// Uninstall and repair, for Settings on every system: the plan, then the same
@@ -886,6 +1114,34 @@ fn maintenance_dialog(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn word_recovery_never_prompts_for_trust_to_restart_or_reveal() {
+        use IntegrationAction::*;
+        use WordEffect::*;
+        use WordState::*;
+        for language in Language::ALL {
+            let row = |state, blocked| word_row(language, state, blocked);
+            for state in [Stopped, PortBusy] {
+                let button = row(state, false).button.unwrap();
+                assert_eq!(button.before, Some(RestartServer));
+                assert_eq!(button.action, WordStatus {});
+                assert!(button.progress.is_none());
+            }
+            assert!(row(NoWord, false).button.is_none());
+            for state in [Ready, Outdated] {
+                let shown = row(state, true);
+                assert_eq!(shown.button.unwrap().before, Some(RevealFiles));
+                assert!(!shown.status.starts_with("settings-"));
+            }
+            for state in [Expired, Outdated, Needed] {
+                let button = row(state, false).button.unwrap();
+                assert_eq!(button.action, SetUpWord {});
+                assert!(button.progress.is_some());
+            }
+            assert_eq!(row(Ready, false).button.unwrap().action, RemoveWord {});
+        }
+    }
 
     const REFERENCES: &str = r#"
 @book{lantern, title={Invented Lanterns}, author={Vale, Ada}, year={2026}, doi={10.98765/invented}}

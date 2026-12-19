@@ -57,7 +57,24 @@ pub struct Vault {
     pub enabled: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Absent,
+    Outdated,
+    Disabled,
+    Enabled,
+}
+
 impl Vault {
+    pub fn state(&self) -> State {
+        match (self.installed, self.current, self.enabled) {
+            (false, _, _) => State::Absent,
+            (true, false, _) => State::Outdated,
+            (true, true, false) => State::Disabled,
+            (true, true, true) => State::Enabled,
+        }
+    }
+
     /// A vault Ibis was not set up in, which it does not look inside.
     fn unknown(path: &Path, open: bool) -> Self {
         Self {
@@ -121,18 +138,19 @@ pub fn update(profile: Option<&Path>) -> Result<Vec<Vault>, Error> {
 }
 
 pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vault, Error> {
-    let mut chosen = chosen();
     let folder = std::path::absolute(folder).map_err(|_| not_a_vault(folder))?;
     if !folder.join(".obsidian").is_dir() {
         return Err(not_a_vault(&folder));
     }
-    chosen.retain(|path| path != &folder);
-
-    change_plugin(&folder, setup)?;
     if setup {
+        change_plugin(&folder, true)?;
+        let mut chosen = chosen();
+        chosen.retain(|path| path != &folder);
         chosen.push(folder.clone());
+        save_chosen(&chosen)?;
+    } else {
+        take_out(&folder)?;
     }
-    save_chosen(&chosen)?;
 
     let open = listed(profile).iter().any(|(path, open)| path == &folder && *open);
     Ok(describe(&folder, open))
