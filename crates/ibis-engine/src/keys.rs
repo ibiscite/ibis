@@ -353,7 +353,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let windows = matches!(system, System::Windows);
     match command {
         // Not built on GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | QuickLookPdf => mac || windows,
+        VerifyCitations => mac || windows,
         // GTK 4 can't place a window, so GNOME keeps no position to reset.
         ResetPosition => mac || windows,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,

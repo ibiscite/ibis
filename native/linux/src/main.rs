@@ -15,6 +15,7 @@ mod kwin;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod quick_look;
 mod receipt;
 mod review;
 mod screen_text;
@@ -36,7 +37,7 @@ use ibis_core::contract::picker::{
     PickerAction, PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
     PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest,
     PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowMenu, PickerSection,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowAction, PickerRowMenu, PickerSection,
     PickerSectionKind, PickerState, PickerStatusKind, PickerStayRule,
 };
 use ibis_core::contract::settings::{
@@ -2712,6 +2713,10 @@ impl Picker {
     }
 
     fn escape(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        if let Some(dialog) = window.visible_dialog() {
+            dialog.close();
+            return;
+        }
         if self.composing.get() || self.row_menu_open.get() {
             return;
         }
@@ -4706,8 +4711,7 @@ impl Picker {
                 });
                 true
             }
-            // macOS only: the engine does not offer Quick Look on Linux.
-            PickerEffect::QuickLook { .. } => false,
+            PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));
@@ -5008,6 +5012,13 @@ impl Picker {
         });
     }
 
+    fn run_row_action(self: &Rc<Self>, action: PickerRowAction) {
+        let item = self.highlighted.borrow().clone();
+        if let Some(item) = item {
+            self.enqueue(Input::Edit(PickerIntent::RowAction { item, action }));
+        }
+    }
+
     /// Run one engine command chosen from Actions, as its key would.
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
@@ -5022,6 +5033,7 @@ impl Picker {
                 }
             }
             Peek => self.toggle_peek(),
+            QuickLookPdf => self.run_row_action(PickerRowAction::QuickLookPdf),
             // Opens or folds the citation, as clicking its shelf does.
             CitationDetails => {
                 if self.details_button.is_visible() {
@@ -5117,7 +5129,7 @@ impl Picker {
             // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
             WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
             // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            QuickLookPdf | VerifyCitations => {}
+            VerifyCitations => {}
         }
     }
 

@@ -7,10 +7,9 @@ pkgdesc='Find and cite references from anywhere'
 arch=(x86_64 aarch64)
 url='https://ibiscite.org'
 license=(AGPL-3.0-or-later)
-depends=(gtk4 libadwaita glib2 cairo pango gdk-pixbuf2 graphene hicolor-icon-theme gcc-libs glibc)
+depends=(gtk4 libadwaita poppler glib2 cairo pango gdk-pixbuf2 graphene hicolor-icon-theme gcc-libs glibc)
 makedepends=(cargo git)
 optdepends=(
-  'poppler: read scanned PDF pages'
   'tesseract: read scanned PDF pages and text on screen'
   'tesseract-data-eng: English for tesseract'
 )

@@ -9,6 +9,7 @@
   glib,
   gtk4,
   libadwaita,
+  poppler-utils,
   ibis,
 }:
 let
@@ -31,7 +32,9 @@ rustPlatform.buildRustPackage {
     ];
   };
 
-  inherit (ibis.passthru) env;
+  env = ibis.passthru.env // {
+    IBIS_TOOL_PATH = lib.makeBinPath [ poppler-utils ];
+  };
   # The engine's build script runs `cargo metadata` for its licence list,
   # which needs a writable Cargo home inside the build sandbox.
   preBuild = "export CARGO_HOME=$TMPDIR/cargo-home";

@@ -113,8 +113,8 @@ Architecture: $architecture
 Maintainer: Ibis project <diyanko@ibiscite.org>
 Section: text
 Priority: optional
-Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), $depends
-Recommends: tesseract-ocr, poppler-utils
+Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), poppler-utils, $depends
+Recommends: tesseract-ocr
 Homepage: https://ibiscite.org
 Description: $description
  Search a BibTeX library and copy the selected citation.
