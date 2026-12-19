@@ -237,7 +237,7 @@ public sealed partial class PickerWindow
 /// <summary>Measures native footer controls and flows them onto additional lines as needed.</summary>
 public sealed partial class PickerFooter : Panel
 {
-    private readonly List<List<UIElement>> rows = [];
+    private readonly List<List<FrameworkElement>> rows = [];
 
     protected override Size MeasureOverride(Size available)
     {
@@ -247,7 +247,7 @@ public sealed partial class PickerFooter : Panel
         double rowHeight = 0;
         double height = 0;
         rows.Clear();
-        foreach (var child in Children)
+        foreach (FrameworkElement child in Children)
         {
             if (child.Visibility != Visibility.Visible)
                 continue;
@@ -281,13 +281,13 @@ public sealed partial class PickerFooter : Panel
             double trailing = final.Width;
             foreach (var child in row.Where(child => Grid.GetColumn(child) == 0))
             {
-                child.Arrange(new Rect(leading, y, child.DesiredSize.Width, rowHeight));
+                child.Arrange(new Rect(new Point(leading, y), new Size(child.DesiredSize.Width, rowHeight)));
                 leading += child.DesiredSize.Width + gap;
             }
             foreach (var child in row.Where(child => Grid.GetColumn(child) != 0).Reverse())
             {
                 trailing -= child.DesiredSize.Width;
-                child.Arrange(new Rect(trailing, y, child.DesiredSize.Width, rowHeight));
+                child.Arrange(new Rect(new Point(trailing, y), new Size(child.DesiredSize.Width, rowHeight)));
                 trailing -= gap;
             }
             y += rowHeight + gap;

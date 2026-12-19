@@ -204,7 +204,7 @@ public sealed partial class WelcomeWindow : Window
                     panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
                     {
                         Header = SettingsDeclaration.Text(place.Title),
-                        Description = value,
+                        Description = value ?? "",
                         Content = check,
                     });
                 }

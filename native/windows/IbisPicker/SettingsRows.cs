@@ -841,7 +841,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             var card = new SettingsCard
             {
-                Header = Text(title), Description = line is null ? null : Text(line),
+                Header = Text(title), Description = line is null ? "" : Text(line),
                 HeaderIcon = new FontIcon { Glyph = glyph }, IsClickEnabled = true,
             };
             card.Click += (_, _) => choose();
