@@ -141,6 +141,25 @@ a CSL-JSON library: add the file in **Settings › Libraries** or pass it with
 `--file`, and its `citation-key` fields are the keys. Better CSL YAML and
 Pandoc's YAML `references` are not read; export as Better CSL JSON instead.
 
+### JabRef, Mendeley and EndNote files
+
+In **Settings › Libraries**, look under **Found on This Computer** and
+choose **Use**. Ibis offers recent JabRef libraries and looks for common
+export names such as `My Collection.bib` and `My EndNote Library.xml` in
+your home folder, Documents and Downloads. It also checks the top level of
+JabRef, Mendeley, Mendeley Desktop, Mendeley Reference Manager and EndNote
+folders there. You can choose a file anywhere else. Ibis leaves each
+manager's settings alone.
+
+Open a JabRef `.bib` directly. Search a saved group with
+`in:"Estuary maps"`. Ibis reads saved memberships and skips dynamic
+group queries. For Mendeley, export BibTeX. **Open PDF** follows local
+file links in both formats. Keep the linked PDFs in place when moving
+an export, including any folders named by relative paths.
+
+For [EndNote](#endnote), export XML. To update a Mendeley or EndNote
+export, export again to the same file.
+
 ### A folder of PDFs
 
 With no reference manager, a folder of PDFs is a library

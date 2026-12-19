@@ -56,7 +56,8 @@ pub fn read_settings(
                 Err(_) => Some(PreviousNightlyZotero::Unreadable),
             };
         }
-        result.found_libraries = Some(found_libraries(&result.libraries)).filter(|found| !found.is_empty());
+        let found = found_libraries(&result.libraries, ibis_sources::managers::library_files());
+        result.found_libraries = (!found.is_empty()).then_some(found);
         match discovery::find_zotero(InspectionPolicy::Setup, true, &Cancellation::default()) {
             Ok(presence) => result.zotero_presence = Some(presence),
             // A slow local API does not remove an independent saved choice.
@@ -101,10 +102,9 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     }
 }
 
-/// The libraries JabRef has open that are not chosen already, newest first.
-fn found_libraries(chosen: &[SettingsLibrary]) -> Vec<FoundLibrary> {
-    let extensions: Vec<&str> = ibis_sources::library_file_extensions().collect();
-    ibis_sources::managers::jabref_files(&extensions)
+/// Recent libraries and exported files that have not been chosen yet.
+fn found_libraries(chosen: &[SettingsLibrary], files: Vec<ibis_sources::managers::FoundFile>) -> Vec<FoundLibrary> {
+    files
         .into_iter()
         .filter_map(|found| {
             let file = found.path.to_str()?.to_owned();
@@ -116,7 +116,11 @@ fn found_libraries(chosen: &[SettingsLibrary]) -> Vec<FoundLibrary> {
             }
             Some(FoundLibrary {
                 name: ibis_sources::managers::display_name(&found.path),
-                found_in: catalogue::say(None, "settings-found-in", &[("app", found.manager.name())]),
+                found_in: if found.from_preferences {
+                    catalogue::say(None, "settings-found-in", &[("app", found.manager.name())])
+                } else {
+                    found.manager.name().to_owned()
+                },
                 file,
             })
         })
@@ -1798,6 +1802,33 @@ mod tests {
             count.fetch_add(1, Ordering::Relaxed);
         });
         mutations
+    }
+
+    #[test]
+    fn settings_offers_manager_exports_once_and_hides_the_chosen_library() {
+        use ibis_sources::managers::{FoundFile, Manager};
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("My Collection.bib");
+        std::fs::write(&path, include_str!("../../../../fixtures/bibtex/mendeley.bib")).unwrap();
+        let chosen = library_row(&LibrarySetting::Bibtex(path.clone()), None);
+        let files = vec![
+            FoundFile {
+                path,
+                manager: Manager::Mendeley,
+                from_preferences: false,
+            },
+            FoundFile {
+                path: folder.path().join("My EndNote Library.xml"),
+                manager: Manager::EndNote,
+                from_preferences: false,
+            },
+        ];
+        let all = found_libraries(&[], files.clone());
+        assert_eq!(all[0].found_in, "Mendeley");
+        let offered = found_libraries(&[chosen], files);
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].name, "My EndNote Library.xml");
+        assert_eq!(offered[0].found_in, "EndNote");
     }
 
     #[test]
