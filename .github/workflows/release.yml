@@ -21,8 +21,11 @@ concurrency:
 
 jobs:
   prepare:
-    name: Choose release
+    name: Choose and check release
     runs-on: ubuntu-26.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     outputs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
@@ -73,6 +76,13 @@ jobs:
           };
           appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([key, value]) => `${key}=${value}\n`).join(''));
           JS
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quick
+          save-if: false
+      - run: cargo fetch --locked
+      - name: Compare Ibis with Zotero Quick Copy
+        run: scripts/dev.sh check release
 
   notices:
     name: Collect licence notices

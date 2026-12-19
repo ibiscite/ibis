@@ -52,8 +52,8 @@ output differs, with both texts, and the records Ibis refuses because they have
 neither title nor author (`missing_details`), where Zotero prints what little
 there is, often only "(n.d.)". The test fails when a list changes; review the
 change like a snapshot, then run
-`IBIS_BLESS=1 cargo test -p ibis --test zotero_quick_copy`. The whole corpus runs
-on Linux, where it takes about a minute.
+`IBIS_BLESS=1 scripts/dev.sh check release`. The release workflow runs the
+comparison on Linux.
 
 ## What it shows (28 November 2026)
 

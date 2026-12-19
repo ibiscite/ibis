@@ -47,8 +47,9 @@ After a contract change, regenerate the Swift and C# bindings with
 ## Test
 
 `scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
-runs format, Clippy and every Rust test; `cargo nextest run -p CRATE FILTER`
+runs format, Clippy and the regular Rust tests. `cargo nextest run -p CRATE FILTER`
 runs one. Test the changed path with invented data, never a real library.
+`scripts/dev.sh check release` runs the Zotero Quick Copy comparison before every Nightly and numbered release.
 
 `IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
 no outside host is reached even after a test turns them on, and update
