@@ -13,8 +13,8 @@ try
     using var engine = new PickerEngine(binary, useDaemon: false);
     var token = CancellationToken.None;
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
-    while (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
-        opened = await engine.WaitLibraryAsync(opened.State.Revision, token);
+    if (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading)
+        await (engine.LibraryChange ?? throw new Exception("Missing library notification.")).WaitAsync(TimeSpan.FromSeconds(30));
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
     await engine.ActAsync(new PickerIntentType("lantern"), token);
     var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
