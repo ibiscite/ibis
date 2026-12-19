@@ -93,9 +93,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .unknown, .writeFailed: .info
             }
             if kind == .copy {
-                guard store?.showCopyReceipt != false else { return }
-                NoticeHUD.shared.showCopy(text, copied: store?.showCopiedText == false ? nil : copied,
-                                          animate: store?.smallSurprises == true)
+                NoticeHUD.shared.showCopy(text, copied: copied, animate: store?.smallSurprises == true)
             } else {
                 NoticeHUD.shared.show(text, kind: kind, animate: store?.smallSurprises == true)
             }

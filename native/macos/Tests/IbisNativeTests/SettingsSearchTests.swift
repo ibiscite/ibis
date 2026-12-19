@@ -21,6 +21,35 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
     }
 
+    func testSearchRevealsPickerPlacementMenuBarAndCopyControls() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+        let rows = [
+            SettingsDeclaration.pickerPlacement, SettingsDeclaration.monochromeMenuBar, SettingsDeclaration.showTips,
+            SettingsDeclaration.showCopyReceipt, SettingsDeclaration.showCopiedText,
+        ]
+        for row in rows {
+            XCTAssertTrue(model.capabilities.supports(row))
+            model.query = try XCTUnwrap(row.settingsKey)
+            try await eventually { !model.searching }
+            let hit = try XCTUnwrap(model.matches.first { $0.id == row.id })
+            model.reveal(hit)
+            XCTAssertEqual(model.pane, hit.pane)
+            XCTAssertEqual(model.revealed?.row, row.id)
+        }
+
+        let copiedText = SettingsDeclaration.showCopiedText
+        for on in [false, true] {
+            model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
+            try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
+            XCTAssertEqual(model.dependencyMet(for: copiedText), on)
+            XCTAssertEqual(model.saved?.preferences.showCopiedText, true)
+            XCTAssertTrue(model.dependencyMet(for: SettingsDeclaration.showTips))
+        }
+    }
+
     func testArrowsChooseWhichRankedResultReturnOpens() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

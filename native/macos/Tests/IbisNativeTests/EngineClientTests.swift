@@ -88,6 +88,8 @@ final class EngineClientTests: XCTestCase {
             return 1
         }
         XCTAssertEqual(receipt?.effect, .copied(reason: nil))
+        XCTAssertEqual(receipt?.show, true)
+        XCTAssertEqual(receipt?.copiedText, preview.text)
         let saved = try await client.readSettings()
         let app = try XCTUnwrap(saved.appDeliveries.first)
         XCTAssertEqual(app.name, "TextEdit")

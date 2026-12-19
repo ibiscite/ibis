@@ -234,7 +234,12 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
     .then_some(PickerFix::AllowPaste)
 }
 
-pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> DeliveryReceipt {
+pub(super) fn receipt(
+    system: System,
+    request: PickerDeliveryReceiptRequest,
+    preferences: &settings::Portable,
+    delivered_text: Option<String>,
+) -> DeliveryReceipt {
     let PickerDeliveryReceiptRequest {
         delivery: _,
         effect,
@@ -304,9 +309,22 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
             text = crate::catalogue::say(language, "picker-word-insert-failed", &[]);
         }
     }
+    // The switches govern ordinary copies. Refusals and write failures always surface.
+    let confirmation = !attempted_paste
+        && !word_refused
+        && matches!(
+            effect,
+            DeliveryEffect::Copied {
+                reason: None | Some(CopyReason::PasteOff | CopyReason::NoTarget | CopyReason::CopyOnly)
+            }
+        );
+    let show = !confirmation || preferences.show_copy_receipt();
+    let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     DeliveryReceipt {
         effect,
         text,
+        show,
+        copied_text,
         fix,
         counts_for_login,
     }

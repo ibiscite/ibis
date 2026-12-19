@@ -767,6 +767,10 @@ pub enum DeliveryEffect {
 pub struct DeliveryReceipt {
     pub effect: DeliveryEffect,
     pub text: String,
+    /// Whether the shell should present the receipt.
+    pub show: bool,
+    /// The citation preview, when the receipt can include copied text.
+    pub copied_text: Option<String>,
     pub fix: Option<PickerFix>,
     pub counts_for_login: bool,
 }

@@ -874,10 +874,14 @@ pub enum SettingsChangeRequest {
     },
     /// Apply the settings another computer kept in the backup folder. The
     /// reply carries an Undo, as a restore does.
-    ApplyFolderBackup {},
+    ApplyFolderBackup {
+        identity: Fingerprint,
+    },
     /// Keep this computer's settings over the copy another computer kept;
     /// that copy is not offered again.
-    KeepMySettings {},
+    KeepMySettings {
+        identity: Fingerprint,
+    },
 }
 
 /// An engine-declared destination within the Settings window.
@@ -1188,6 +1192,10 @@ pub struct SettingsBackupFolder {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFolderOffer {
+    /// Identifies the copy alone, so notifications survive local edits.
+    pub copy_fingerprint: Fingerprint,
+    /// Identifies this copy and the changes reviewed against local settings.
+    pub identity: Fingerprint,
     /// "Newer settings from your Mac", in words.
     pub text: String,
     /// When the other computer saved them, in seconds since 1970.
@@ -1206,8 +1214,11 @@ pub struct SettingsFolderChange {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsRecommendedState {
-    pub state: RecommendedState,
-    pub text: String,
+    /// The shell selects the outcome for the actual OS login registration.
+    pub login_on: RecommendedState,
+    pub login_off: RecommendedState,
+    pub login_unconfirmed: RecommendedState,
+    pub customised_text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1274,6 +1285,8 @@ pub struct SettingsResult {
     pub row_states: Vec<SettingsRowState>,
     /// Whether the recommended settings are on, customised or off, with the word to show.
     pub recommended: SettingsRecommendedState,
+    /// Welcome checks Sample for isolated practice until a library is chosen.
+    pub sample_selected: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.

@@ -1301,6 +1301,67 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
 }
 
 #[test]
+fn an_empty_service_selection_survives_cli_writes_and_restart() {
+    let home = Home::new();
+    let cli = |args: &[&str]| {
+        let output = home.command().arg("settings").args(args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(cli(&["get", "online_services"]), "null");
+    assert_eq!(cli(&["set", "online_services", "[]"]), "[]");
+    for on in ["true", "false", "true"] {
+        assert_eq!(cli(&["set", "online_actions", on]), on);
+        assert_eq!(cli(&["get", "online_services"]), "[]");
+    }
+    let export = cli(&["export"]);
+    assert!(!export.contains("online_services") && !export.contains("online_actions"));
+
+    let mut picker = PrivateEngine::start(&home);
+    let saved = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(saved["online_services"], json!([]));
+    let applied = picker.call("settings/change", json!({"operation":"use-recommended","on":true}));
+    let lookups = json!(ibis_core::contract::settings::OnlineService::LOOKUP);
+    assert_eq!(applied["online_services"], lookups);
+    picker.close();
+    assert_eq!(cli(&["get", "online_services"]), lookups.to_string());
+}
+
+#[test]
+fn a_picker_opening_a_fresh_profile_enables_history_cleanup_on_external_edits() {
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    let settings = profile.join("settings.json");
+    let history = profile.join("recents.json");
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let _connection = home.connect(Path::new(IBIS));
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    assert_eq!(picker.call("diagnostics/report", json!({}))["engine"], "daemon");
+    picker.call("settings/read", json!({"operation":"read"}));
+    assert!(!settings.exists());
+    std::fs::write(
+        &history,
+        r#"{"groups":[{"app":"invented-app","document":null,"items":[]}],"search":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    wait_for(
+        "the daemon to clear history after the first external settings save",
+        READINESS_TIMEOUT,
+        || {
+            let history = std::fs::read_to_string(&history).unwrap();
+            if history == r#"{"groups":[],"search":[]}"# {
+                Ok(())
+            } else {
+                Err(history)
+            }
+        },
+    )
+    .unwrap();
+    picker.close();
+}
+
+#[test]
 fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() {
     let home = Home::new();
     let profile = home.config().join(ibis_engine::settings::PROFILE);
@@ -3873,6 +3934,52 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
     let text = receipt["text"].as_str().unwrap();
     assert!(text.contains("Ctrl+V") && !text.contains("off in Settings"), "{text}");
     assert!(home.config().join(PICKER_PROFILE).join("deliveries.json").exists());
+    picker.close();
+}
+
+#[test]
+fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
+    let home = Home::new();
+    let file = home.library();
+    let mut picker = PrivateEngine::start(&home);
+    for (show, preview) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (key, value) in [("show_copy_receipt", show), ("show_copied_text", preview)] {
+            picker.call("settings/change", json!({"operation":"set","key":key,"value":value}));
+        }
+        picker.call("library/open", json!({"file":file,"language":"en-US"}));
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let citation = &state["screen"]["preview"];
+        let id = format!("{:032x}", picker.next);
+        let grant = picker.call(
+            "picker/deliver",
+            json!({
+                "ticket":citation["ticket"],"content_hash":citation["content_hash"],
+                "intent":{"action":"copy"},"delivery":id
+            }),
+        );
+        assert_eq!(grant["text"], citation["text"]);
+        write_frame(&mut picker.input, &json!("written")).unwrap();
+        let receipt = |delivery: &str| {
+            json!({
+                "delivery":delivery,"effect":{"outcome":"copied","reason":null},
+                "attempted_paste":false,"language":"en-US"
+            })
+        };
+        let other = picker.call("picker/delivery-receipt", receipt(&"f".repeat(32)));
+        assert!(other["copied_text"].is_null());
+        let result = picker.call("picker/delivery-receipt", receipt(&id));
+        assert_eq!(result["show"], show);
+        assert_eq!(
+            result["copied_text"],
+            if show && preview {
+                grant["text"].clone()
+            } else {
+                Value::Null
+            }
+        );
+        let repeated = picker.call("picker/delivery-receipt", receipt(&id));
+        assert!(repeated["copied_text"].is_null());
+    }
     picker.close();
 }
 

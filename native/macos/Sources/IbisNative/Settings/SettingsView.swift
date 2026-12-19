@@ -511,17 +511,9 @@ struct SettingsRowView: View {
         SettingsControlFocus(focus: focus, id: row.id, revealing: model.revealed?.row == row.id, activate: activate)
     }
 
-    /// The declaration dims a row until the switch it depends on is on.
-    private var dependencyOff: Bool {
-        switch row.enabledWhen {
-        case nil: false
-        case let .on(key): model.preference(key)?.isOn != true
-        }
-    }
-
     var body: some View {
         content
-            .disabled(locked || dependencyOff)
+            .disabled(locked || !model.dependencyMet(for: row))
             .help(help)
             .contextMenu {
                 if let key = row.settingsKey {
@@ -662,7 +654,7 @@ struct SettingsRowView: View {
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
         if row.binding == .native(key: .loginItem) {
-            return loginItem.status.isOn && loginItem.status.canToggle ? { loginItem.setEnabled(false) } : nil
+            return loginItem.canResetToDefault ? loginItem.resetToDefault : nil
         }
         guard model.saved?.changedRows.contains(row.id) == true else { return nil }
         return { model.apply(.resetRow(row: row.id)) }
