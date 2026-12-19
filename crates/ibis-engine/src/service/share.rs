@@ -1568,6 +1568,46 @@ mod tests {
     }
 
     #[test]
+    fn jabref_and_mendeley_search_results_open_the_linked_pdf() {
+        for (bib, query, pdf) in [
+            (
+                include_str!("../../../../fixtures/bibtex/jabref.bib"),
+                r#"in:"Estuary maps""#,
+                "Tidal clocks.pdf",
+            ),
+            (
+                include_str!("../../../../fixtures/bibtex/mendeley.bib"),
+                "harbour",
+                "Harbour lights.pdf",
+            ),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let papers = directory.path().join("papers");
+            std::fs::create_dir(&papers).unwrap();
+            let target = papers.join(pdf);
+            std::fs::write(&target, "%PDF-1.7\ninvented\n").unwrap();
+            let path = directory.path().join("library.bib");
+            std::fs::write(&path, bib).unwrap();
+            let engine = Engine::new().unwrap().without_file_watches();
+            let cancel = Cancellation::default();
+            engine
+                .dispatch(
+                    crate::Method::Libraries,
+                    &serde_json::json!({"action":"open-file","path":path}),
+                    &cancel,
+                )
+                .unwrap();
+            let request = serde_json::from_value(serde_json::json!({"query":query})).unwrap();
+            let results = engine.search(&request, &cancel).unwrap();
+            assert_eq!(results.hits.len(), 1, "{query}");
+            let item = results.hits[0].item.object.id();
+            let opened = engine.reference_pdf(item, &cancel).unwrap().unwrap();
+            let expected = url::Url::from_file_path(std::fs::canonicalize(target).unwrap()).unwrap();
+            assert_eq!(opened, expected.as_str());
+        }
+    }
+
+    #[test]
     fn a_reference_with_several_pdfs_opens_its_first() {
         let directory = tempfile::tempdir().unwrap();
         for name in ["main.pdf", "supplement.pdf"] {
