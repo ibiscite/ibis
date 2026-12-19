@@ -178,8 +178,8 @@ does, so choose the style first. Quote and Find in PDF work as in Word.
 
 ### Checks and fixtures
 
-`IBIS=target/debug/ibis node --test plugins/word/` exercises a Word
-object model stand-in against the built engine. `prepare.py --file refs.bib
+`cargo test --locked -p ibis --test all -- --exact plugins::word` exercises the
+Word object model stand-in and pane session against Cargo's build. `prepare.py --file refs.bib
 --key vale2024 --page 7 fixture.json` writes a citation, bibliography and
 preferences in the Zotero-field fixture format. Use invented references
 when making fixtures. The script also accepts `--zotero` for an invented

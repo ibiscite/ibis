@@ -28,6 +28,7 @@ mod pdf_attachments;
 mod pdf_details;
 mod pdf_folder;
 mod people;
+mod plugins;
 mod preview;
 mod project;
 mod proposals;
@@ -38,7 +39,6 @@ mod reference_set;
 mod rpc;
 mod server;
 mod share_outputs;
-mod word;
 mod writings;
 mod zotero;
 

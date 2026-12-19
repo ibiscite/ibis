@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The add-in's document side against the real `ibis` command, with a stand-in
-// for Word's object model: `IBIS=target/debug/ibis node --test plugins/word/office.test.mjs`.
-// crates/ibis-cli/tests/word.rs runs it with the built command. Real Word
-// is checked by hand (GUIDE.md).
+// The add-in's document side with a stand-in for Word's object model.
+// crates/ibis-cli/tests/plugins.rs supplies the built command.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,6 +11,8 @@ import { promisify } from "node:util";
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { document as wordDocument, editableWindow, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
+const executable = process.env.IBIS;
+assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
 `;
@@ -26,11 +26,11 @@ before(async () => {
 after(() => rm(folder, { recursive: true, force: true }));
 
 function ibis(params) {
-  return fields(process.env.IBIS || "ibis", ["--file", library], params);
+  return fields(executable, ["--file", library], params);
 }
 
 async function lookup(params) {
-  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+  const { stdout } = await promisify(execFile)(executable, [
     "call", "clues", "--file", library, "--params", JSON.stringify(params), "--json",
   ]);
   return JSON.parse(stdout).data;
@@ -452,7 +452,7 @@ test("the pane rewrites a selected field's page and fixes manual text using its 
   const [original] = await citations(doc);
   assert.equal(original.edited, false);
   assert.equal(original.missing, false);
-  const embeddedOnly = (params) => fields(process.env.IBIS || "ibis", [], params);
+  const embeddedOnly = (params) => fields(executable, [], params);
   await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
@@ -651,7 +651,7 @@ test("the works a document cites export once each, with a key for every one", as
     { items: [work("Lanterns", "Øster", 2024, { type: "book" }), work("Harbours", "Vale", 2019, { "citation-key": "vale-harbours" }), { csl: undefined }] },
   ]);
   assert.deepEqual(records.map(({ id, type }) => [id, type]), [["oster2024", "book"], ["oster2024a", "book"], ["vale-harbours", "document"]]);
-  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+  const { stdout } = await promisify(execFile)(executable, [
     "call", "records", "--params", JSON.stringify({ records, output: { kind: "preset", name: "bibtex" } }), "--json",
   ]);
   const text = JSON.parse(stdout).data.text;

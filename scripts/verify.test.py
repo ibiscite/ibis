@@ -1,0 +1,25 @@
+"""The diff gate selects the CLI plugin tests once."""
+
+import unittest
+from unittest.mock import patch
+
+import verify
+
+
+@patch.object(verify, "crates", return_value={"ibis": ("crates/ibis-cli", set())})
+class PluginChecks(unittest.TestCase):
+    def test_plugin_changes_use_one_filtered_cli_run(self, _crates):
+        steps, _ = verify.plan(["plugins/word/session.mjs", "plugins/obsidian/main.js"], "linux")
+        self.assertEqual(steps, [("plugin tests", [
+            "cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact",
+            "plugins::word", "plugins::obsidian",
+        ])])
+
+    def test_full_cli_run_already_covers_plugins(self, _crates):
+        steps, _ = verify.plan(["crates/ibis-cli/Cargo.toml", "plugins/word/session.mjs"], "linux")
+        self.assertIn(("Rust tests", ["bash", "scripts/check.sh", "tests", "-p", "ibis"]), steps)
+        self.assertNotIn("plugin tests", [name for name, _ in steps])
+
+
+if __name__ == "__main__":
+    unittest.main()

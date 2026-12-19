@@ -86,7 +86,13 @@ if [[ "$mode" == shots ]]; then
   out=${out:-"$root/target/native-macos/shots"}
   if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
 fi
-export CARGO_TARGET_DIR="$root/target"
+if [[ "$mode" == package || "$mode" == package-app ]]; then
+  export CARGO_TARGET_DIR="$root/target"
+else
+  CARGO_TARGET_DIR=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c \
+    'import json, sys; print(json.load(sys.stdin)["target_directory"])')
+  export CARGO_TARGET_DIR
+fi
 # The app needs the macOS 27 SDK (Swift 6.4) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
 if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[4-9]|[7-9])'; then
@@ -199,7 +205,7 @@ if [[ "$mode" == test ]]; then
     echo 'Capturing shell replies with the local engine.'
     cargo test --locked -p ibis --test daemon shell_replies
   fi
-  hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
+  hang_log="$(dirname "$app")/test-hang.txt"
   # The native CI evidence step uploads this directory even on failure.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     hang_log="$root/screenshots/native-macos-test-hang.txt"
@@ -425,7 +431,7 @@ fi
 if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   out=$(cd "$out" && pwd)
-  config=$(mktemp -d "$CARGO_TARGET_DIR/native-macos/review.XXXXXX")
+  config=$(mktemp -d "$(dirname "$app")/review.XXXXXX")
   mkdir -p "$config/contrast-regions"
   pid='' baseline=''
   cleanup_shots() {
