@@ -169,7 +169,8 @@ pub async fn watch(app: &adw::Application) -> Option<Rc<Windows>> {
         .register_object(PATH, &node.lookup_interface(INTERFACE)?)
         .method_call(move |_, sender, _, _, _, parameters, invocation| {
             if sender != Some(&expected) {
-                invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Expected KWin");
+                let error = "org.freedesktop.DBus.Error.AccessDenied";
+                invocation.return_dbus_error(error, error);
                 return;
             }
             let front = Window::parse(&parameters);

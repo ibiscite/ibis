@@ -550,7 +550,14 @@ pub fn answer(
     if let Some(manager) = ibis_core::PACKAGER {
         return Ok(managed(manager, checks, channel));
     }
-    let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), ibis_core::BUILD_STAMP) else {
+    // Review captures exercise the real check offline, including on an unstamped
+    // development build. Installing still requires a build stamp.
+    let installed = ibis_core::BUILD_STAMP.or_else(|| {
+        (matches!(request, UpdatesRequest::Read {} | UpdatesRequest::Check { .. })
+            && std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|profile| profile == "shots"))
+        .then_some(0)
+    });
+    let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), installed) else {
         return Ok(result(&Memory::default(), None, false, false, checks, channel, None));
     };
     let mut memory = remembered(&folder);
