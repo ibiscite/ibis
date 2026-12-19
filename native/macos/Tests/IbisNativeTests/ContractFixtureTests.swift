@@ -113,7 +113,7 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertEqual(settings.libraries.first?.name, "invented.bib")
         XCTAssertTrue(settings.libraries.first?.file?.hasSuffix("invented.bib") == true)
         XCTAssertFalse(settings.version.isEmpty)
-        let opened = try reply(LibraryOpenMethod.self, "picker-open.json")
+        let opened = try reply(LibraryOpenMethod.self, "library-open.json")
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
         XCTAssertEqual(both.citation.count, 2)

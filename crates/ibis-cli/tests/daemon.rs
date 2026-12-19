@@ -2198,7 +2198,7 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let open = json!({"app":"com.example.writer","language":"en-US"});
     let opened = shell_turn(engine, "library/open", open);
-    transcripts.push(("picker-open", opened));
+    transcripts.push(("library-open", opened));
     let suggestions = shell_turn(engine, "picker/act", json!({"intent":"type","query":"a:"}));
     let hint = reply(&suggestions);
     assert!(
@@ -2595,7 +2595,7 @@ fn shell_replies_are_captured_for_the_shells() {
     tips.close();
 
     transcripts.push(("picker-editor-wait", editor_transcript()));
-    transcripts.push(("picker-open.project-append", project_transcript()));
+    transcripts.push(("library-open.project-append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
     shell_replies::check_and_write(&transcripts);
 }

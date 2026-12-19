@@ -798,7 +798,7 @@ mod tests {
         let settings: SettingsResult = decode(reply, id).unwrap();
         assert_eq!(settings.libraries[0].name, "invented.bib");
         assert!(!settings.libraries[0].missing);
-        let (reply, id) = turn("picker-open", 0);
+        let (reply, id) = turn("library-open", 0);
         let opened: PickerOpenResult = decode(reply, id).unwrap();
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
         assert!(!opened.formats.is_empty());
@@ -848,7 +848,7 @@ mod tests {
             assert!(!error.to_string().is_empty(), "{refused}");
         }
         // A reply to another request is never taken for this one.
-        let (reply, id) = turn("picker-open", 0);
+        let (reply, id) = turn("library-open", 0);
         assert_eq!(
             decode::<Value>(reply, id + 1).unwrap_err().kind(),
             io::ErrorKind::InvalidData
