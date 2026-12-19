@@ -367,7 +367,9 @@ public sealed partial class PickerWindow
             SubmitAct(new PickerIntentHighlight(chosen));
         long input = inputRevision;
         long source = libraryRevision;
-        Enqueue(engine => Copy(engine, source, input, copyOnly: false, chosen, shownState?.Screen.DeliveryPlan, clicked: chosen));
+        string query = inputQuery;
+        var shownPlan = shownState?.Screen.DeliveryPlan;
+        Enqueue(engine => Copy(engine, source, input, query, copyOnly: false, chosen, shownPlan, clicked: chosen));
         return true;
     }
     /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>
