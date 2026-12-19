@@ -43,6 +43,8 @@ grep -qx "ObjectPath=/${id//.//}/search" "$provider"
 
 # Run the installed command with an invented library in a disposable profile.
 engine="$installed/usr/lib/$package/ibis"
+test -s "${engine%/*}/notices/pdfium/combined.txt"
+python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).FPDF_LoadDocument' "${engine%/*}/libpdfium.so"
 reported=$(timeout 30 "$engine" --version)
 if [ "$#" -eq 3 ] && [ "$reported" != "ibis $3" ]; then
   echo "The bundled CLI reports '$reported', expected 'ibis $3'." >&2

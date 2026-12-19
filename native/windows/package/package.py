@@ -44,8 +44,9 @@ def check(folder):
     runtime = json.loads((folder / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
     if not list((folder / "notices/nuget/microsoft.windowsappsdk").glob("*/*.nuspec")):
         raise ValueError("Missing Windows App SDK package notices")
-    if not (folder / "notices/pdfium/combined.txt").is_file():
-        raise ValueError("Missing PDFium notices")
+    for name in ("LICENSE", "licenses/pdfium.txt", "combined.txt"):
+        if not (folder / "notices/pdfium" / name).is_file():
+            raise ValueError(f"Missing PDFium notice: {name}")
     if not (folder / "notices/native-licences.json").is_file():
         raise ValueError("Missing native licence inventory")
     if not any(f["name"] == "Microsoft.NETCore.App" for f in runtime.get("includedFrameworks", [])):
@@ -175,12 +176,8 @@ def build(engine, notices, output):
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
         copy_nuget_notices(stage)
-        pdfium = scratch / "pdfium"
         subprocess.run([sys.executable, str(ROOT / "scripts/pdfium.py"), "win-x64",
-                        "--output", str(pdfium)], check=True)
-        shutil.copyfile(pdfium / "pdfium.dll", stage / "pdfium.dll")
-        subprocess.run([sys.executable, str(ROOT / "scripts/native-licences.py"), "pdfium",
-                        str(stage / "notices"), str(pdfium)], check=True)
+                        "--output", str(stage)], check=True)
         check(stage)
         archive = scratch / "picker.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as bundle:

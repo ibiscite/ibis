@@ -316,21 +316,10 @@ fi
 
 # Provision the same isolated renderer in local apps and exported packages.
 # The provisioning tool checks the pinned archive, architecture and build.
-pdfium_arch="$arch"
-if [[ "$pdfium_arch" == x86_64 ]]; then pdfium_arch=x64; fi
-pdfium_target="mac-$pdfium_arch"
-pdfium_dir="$root/.local/pdfium"
-pdfium_build=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["build"])' "$root/scripts/pdfium.json")
-if [[ ! -f "$pdfium_dir/libpdfium.dylib" || ! -f "$pdfium_dir/.ibis-pdfium" || ! -f "$pdfium_dir/VERSION" ]] ||
-   [[ "$(cat "$pdfium_dir/.ibis-pdfium")" != "$pdfium_target" ]] ||
-   ! grep -Fxq "BUILD=$pdfium_build" "$pdfium_dir/VERSION"; then
-  bash scripts/pdfium.sh "$pdfium_target"
-fi
-mkdir -p "$app/Contents/Frameworks"
-cp "$pdfium_dir/libpdfium.dylib" "$app/Contents/Frameworks/libpdfium.dylib.new"
-mv -f "$app/Contents/Frameworks/libpdfium.dylib.new" "$app/Contents/Frameworks/libpdfium.dylib"
+pdfium_target="mac-${arch/x86_64/x64}"
+"${PYTHON:-python3}" scripts/pdfium.py "$pdfium_target" --output "$app/Contents/Frameworks" \
+  --notices "$app/Contents/Resources/notices"
 codesign --force --sign "$identity" "$app/Contents/Frameworks/libpdfium.dylib"
-python3 scripts/native-licences.py pdfium "$app/Contents/Resources/notices" "$pdfium_dir"
 
 # SwiftPM does not run Xcode's App Intents extraction step. Compile the
 # constant values of each module and put its metadata in the owning bundle.

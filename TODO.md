@@ -46,8 +46,6 @@ development and [Later](docs/later.md) for deferred work.
 - [ ] Verify that the per-user Windows ZIP can be found, updated and removed
   consistently. Keep MSIX ownership separate and verify Writer cleanup. Start
   once the Preview package inventory is known.
-- [ ] Trace PDFium setup through each package and remove forwarding scripts
-  that have no callers. The Mac package build calls `scripts/pdfium.sh`.
 
 ## Device checks
 
