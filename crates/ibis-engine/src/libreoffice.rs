@@ -40,7 +40,7 @@ pub fn status() -> Status {
     let installed = installed();
     let version = version();
     let state = match (program(), &installed) {
-        (None, None) => State::NoLibreOffice,
+        (None, _) => State::NoLibreOffice,
         (_, None) => State::Needed,
         (_, Some(installed)) if installed != &version => State::Outdated,
         _ => State::Ready,

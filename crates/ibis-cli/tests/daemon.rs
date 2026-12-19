@@ -4958,6 +4958,15 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
         ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "libreoffice-addon-failed", &[])
     );
     assert_eq!(failed["button"], offered["button"]);
+    let file = std::fs::File::open(home.config().join(PICKER_PROFILE).join("ibis.oxt")).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut menu = String::new();
+    archive
+        .by_name("Addons.xcu")
+        .unwrap()
+        .read_to_string(&mut menu)
+        .unwrap();
+    assert!(menu.contains("Añadir cita"));
     let installed = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
     std::fs::create_dir_all(&installed).unwrap();
     let install = |version: &str| {
@@ -4972,12 +4981,18 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
     assert_ne!(update["button"]["label"], offered["button"]["label"]);
     let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
     install(&format!("{version}.1"));
-    let ready = engine.call(method, status);
+    let ready = engine.call(method, status.clone());
     assert!(ready["button"].is_null());
     assert_eq!(
         engine.call(method, setup),
         ready,
         "a stale action cannot reopen the installer"
+    );
+    std::fs::remove_file(program).unwrap();
+    install("0.0.1");
+    assert!(
+        engine.call(method, status)["button"].is_null(),
+        "a leftover profile cannot launch Writer"
     );
     engine.close();
 }
