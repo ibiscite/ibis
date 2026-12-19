@@ -328,24 +328,33 @@ enum ReviewState: String, CaseIterable {
     }
     """
 
-    /// Invented vaults in each state a vault's plugin can be in. Review never
-    /// runs the command, so the person's own vaults never show.
-    private var obsidianVaults: (vaults: [ObsidianVault], notes: [String: ObsidianPane.Note])? {
+    /// Review uses only invented replies. It never requests vault access.
+    private func showIntegrationsForReview() {
+        guard self == .welcomeOffice || self == .welcomeObsidian || self == .settingsObsidian else { return }
+        let setup = IntegrationButton(action: .setUpWord, before: .stopServer,
+                                      label: PickerWords.text(.settingsWordSetUp), progress: nil)
+        IntegrationPane.word.showForReview(IntegrationResult(
+            button: setup, copies: nil, problem: nil, status: PickerWords.text(.settingsWordNeeded),
+            vaults: [], wordServer: nil))
+        guard self != .welcomeOffice else { return }
         let folder = "/Users/mira/Documents/"
-        let on = ObsidianVault(path: folder + "Field Notes", open: true, installed: true, current: true, enabled: true)
-        let off = ObsidianVault(path: folder + "Thesis Drafts", installed: false, current: false, enabled: false)
-        let disabled = ObsidianVault(path: folder + "Reading Log", installed: true, current: true, enabled: false)
-        let outdated = ObsidianVault(path: folder + "Lecture Notes", installed: true, current: false, enabled: true)
-        let failed = ObsidianVault(path: folder + "Recipes", installed: false, current: false, enabled: false)
-        switch self {
-        case .welcomeObsidian:
-            return ([on, off, disabled], [on.path: .reopen])
-        case .settingsObsidian:
-            return ([on, outdated, disabled, off, failed],
-                    [on.path: .reopen, failed.path: .failed(PickerWords.text(.settingsObsidianFailed))])
-        default:
-            return nil
-        }
+        let update = IntegrationButton(action: .updateVaults, before: nil,
+                                       label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
+        let on = IntegrationVault(installed: true, name: "Field Notes", path: folder + "Field Notes",
+                                  status: PickerWords.text(.settingsObsidianVaultOn) + "\n" + PickerWords.text(.settingsObsidianReopen),
+                                  toggle: .removeVault(path: folder + "Field Notes"), update: nil)
+        let off = IntegrationVault(installed: false, name: "Thesis Drafts", path: folder + "Thesis Drafts",
+                                   status: PickerWords.text(.settingsObsidianVaultOff),
+                                   toggle: .setUpVault(path: folder + "Thesis Drafts"), update: nil)
+        let disabled = IntegrationVault(installed: true, name: "Reading Log", path: folder + "Reading Log",
+                                        status: PickerWords.text(.settingsObsidianVaultDisabled),
+                                        toggle: .removeVault(path: folder + "Reading Log"), update: nil)
+        let old = IntegrationVault(installed: true, name: "Lecture Notes", path: folder + "Lecture Notes",
+                                   status: PickerWords.text(.settingsObsidianVaultOutdated),
+                                   toggle: .removeVault(path: folder + "Lecture Notes"), update: update)
+        IntegrationPane.obsidian.showForReview(IntegrationResult(
+            button: nil, copies: nil, problem: self == .settingsObsidian ? PickerWords.text(.settingsObsidianFailed) : nil,
+            status: "", vaults: self == .settingsObsidian ? [on, old, disabled, off] : [on, off, disabled], wordServer: nil))
     }
 
     /// An invented updater for the Updates review states: builds without Sparkle have none.
@@ -549,7 +558,7 @@ enum ReviewState: String, CaseIterable {
             }
             return
         }
-        if let obsidian = obsidianVaults { ObsidianPane.shared.showForReview(obsidian.vaults, notes: obsidian.notes) }
+        showIntegrationsForReview()
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
@@ -557,7 +566,7 @@ enum ReviewState: String, CaseIterable {
             if self == .welcomePractice || self == .welcomeRecording { welcome.showStepForReview(.practice) }
             if self == .welcomeLanded { welcome.showLandedForReview() }
             if self == .welcomeWriting || self == .welcomeOffice || self == .welcomeObsidian {
-                welcome.chooseWritingForReview(office: self == .welcomeOffice)
+                welcome.chooseWritingForReview(integrations: self != .welcomeWriting)
             }
             if self == .welcomeMoves { welcome.showStepForReview(.moves) }
             if self == .welcomeSettings { welcome.showStepForReview(.settings) }

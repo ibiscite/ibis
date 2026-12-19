@@ -15,7 +15,7 @@ internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, SettingsRow[] Integrations, string IntegrationsTitle, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
@@ -23,27 +23,30 @@ internal sealed record OnboardingPartWords(OnboardingPart Id, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, OnboardingPart Part, long Rows, bool Skippable, string Title);
 internal enum OnboardingStepId { Hello, Library, Practice, Moves, Writing, Settings, Ready }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
-internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
-internal enum SettingsAction { ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, AddToLibreOffice, RevealWordAddIn, SetEditorEndpoint, SetUnpaywallEmail }
+internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, string Title);
+internal enum SettingsAction { ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onAction(this);
     }
     internal sealed record AiApps : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAiApps(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onAiApps(this);
+    }
+    internal sealed record Integration : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onIntegration(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, ObsidianVaults, PickerPlacement }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -52,37 +55,40 @@ internal abstract record SettingsCondition {
     }
 }
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
     internal sealed record Toggle(bool Default) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
     }
     internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
     }
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
     }
     internal sealed record Library : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
     }
     internal sealed record Detail(string? Button, SettingsDetailTarget Target) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onDetail(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onDetail(this);
+    }
+    internal sealed record Integration(WritingApp App) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onIntegration(this);
     }
     internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
     }
     internal sealed record Text(string? Placeholder) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
     }
     internal sealed record Action(string Button) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
     }
     internal sealed record EditorEndpoint : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
     }
 }
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane, ObsidianVaults, LibreOffice }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRecommended(SettingsRow[] Extras, string ExtrasTitle, string Line, SettingsRow[] Rows, string Title);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
@@ -90,6 +96,7 @@ internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
 internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, PasteAccess, AiAccess, Settings, Update, Help }
 internal sealed record StatusItem(StatusCommand Command, bool GroupStart);
+internal enum WritingApp { Word, Obsidian, LibreOffice }
 internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, SettingsPageId? Parent, string Reset, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
@@ -987,16 +994,9 @@ internal static partial class SettingsDeclaration {
                             SettingsPageId.Word
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.ObsidianVaults),
-                            SettingsCapability.ObsidianVaults,
-                            new SettingsControl.Status(
-                                [
-                                    new SettingsStatusState(null, "off", "settings-obsidian-vault-off"),
-                                    new SettingsStatusState(null, "on", "settings-obsidian-vault-on"),
-                                    new SettingsStatusState(null, "outdated", "settings-obsidian-vault-outdated"),
-                                    new SettingsStatusState(null, "disabled", "settings-obsidian-vault-disabled")
-                                ]
-                            ),
+                            new SettingsBinding.Integration(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Integration(WritingApp.Obsidian),
                             null,
                             "settings-obsidian-help",
                             "settings-obsidian-footer",
@@ -1007,24 +1007,9 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.LibreOffice),
+                            new SettingsBinding.Integration(),
                             SettingsCapability.Always,
-                            new SettingsControl.Status(
-                                [
-                                    new SettingsStatusState(null, "ready", "settings-libreoffice-ready"),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.AddToLibreOffice, "settings-libreoffice-add"),
-                                        "needed",
-                                        "settings-libreoffice-needed"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.AddToLibreOffice, "settings-libreoffice-update"),
-                                        "outdated",
-                                        "settings-libreoffice-outdated"
-                                    ),
-                                    new SettingsStatusState(null, "no-libreoffice", "settings-libreoffice-missing")
-                                ]
-                            ),
+                            new SettingsControl.Integration(WritingApp.LibreOffice),
                             null,
                             "settings-libreoffice-help",
                             "settings-libreoffice-line",
@@ -2096,50 +2081,9 @@ internal static partial class SettingsDeclaration {
                     "word",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.WordPane),
+                            new SettingsBinding.Integration(),
                             SettingsCapability.WordPane,
-                            new SettingsControl.Status(
-                                [
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
-                                        "ready",
-                                        "settings-word-ready"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
-                                        "needed",
-                                        "settings-word-needed"
-                                    ),
-                                    new SettingsStatusState(null, "working", "settings-word-working"),
-                                    new SettingsStatusState(null, "removing", "settings-word-removing"),
-                                    new SettingsStatusState(null, "no-word", "settings-word-missing"),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-restart"),
-                                        "stopped",
-                                        "settings-word-stopped"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-try-again"),
-                                        "port-busy",
-                                        "settings-word-port-busy"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-renew"),
-                                        "expired",
-                                        "settings-word-expired"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
-                                        "outdated",
-                                        "settings-word-outdated"
-                                    ),
-                                    new SettingsStatusState(
-                                        new SettingsStatusAction(SettingsAction.RevealWordAddIn, "settings-word-show-files"),
-                                        "refresh-blocked",
-                                        "settings-word-refresh-blocked"
-                                    )
-                                ]
-                            ),
+                            new SettingsControl.Integration(WritingApp.Word),
                             null,
                             "settings-word-help",
                             "settings-word-line",
@@ -2480,6 +2424,48 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-intro-note",
         "settings-welcome-home-windows",
         [
+            new SettingsRow(
+                new SettingsBinding.Integration(),
+                SettingsCapability.WordPane,
+                new SettingsControl.Integration(WritingApp.Word),
+                null,
+                "settings-word-help",
+                "settings-word-line",
+                SettingsRowId.WordPane,
+                "settings-word",
+                ["settings-word-words"],
+                null,
+                null
+            ),
+            new SettingsRow(
+                new SettingsBinding.Integration(),
+                SettingsCapability.Always,
+                new SettingsControl.Integration(WritingApp.Obsidian),
+                null,
+                "settings-obsidian-help",
+                "settings-obsidian-footer",
+                SettingsRowId.ObsidianVaults,
+                "settings-obsidian",
+                ["settings-obsidian-words"],
+                null,
+                null
+            ),
+            new SettingsRow(
+                new SettingsBinding.Integration(),
+                SettingsCapability.Always,
+                new SettingsControl.Integration(WritingApp.LibreOffice),
+                null,
+                "settings-libreoffice-help",
+                "settings-libreoffice-line",
+                SettingsRowId.ConnectionLibreOffice,
+                "settings-libreoffice",
+                ["settings-libreoffice-words"],
+                null,
+                null
+            )
+        ],
+        "settings-connection-writing",
+        [
             new OnboardingTip(
                 PickerActionId.Actions,
                 "Ctrl+K",
@@ -2536,7 +2522,6 @@ internal static partial class SettingsDeclaration {
                 "settings-welcome-tip-commands"
             )
         ],
-        "settings-welcome-office-button",
         "picker-native-open",
         [
             new OnboardingPartWords(OnboardingPart.SetUp, "onboarding-part-set-up"),
@@ -2758,35 +2743,30 @@ internal static partial class SettingsDeclaration {
                 "\\cite{key}",
                 WritingPlace.Latex,
                 null,
-                false,
                 "settings-welcome-writing-latex"
             ),
             new OnboardingWriting(
                 "[@key]",
                 WritingPlace.Markdown,
                 null,
-                false,
                 "settings-welcome-writing-markdown"
             ),
             new OnboardingWriting(
                 null,
                 WritingPlace.Word,
                 "settings-welcome-writing-word-line",
-                true,
                 "settings-welcome-writing-word"
             ),
             new OnboardingWriting(
                 "(García, 2021)",
                 WritingPlace.GoogleDocs,
                 null,
-                false,
                 "settings-welcome-writing-google-docs"
             ),
             new OnboardingWriting(
                 null,
                 WritingPlace.Anywhere,
                 "settings-welcome-writing-anywhere-line",
-                false,
                 "settings-welcome-writing-anywhere"
             )
         ],
@@ -3209,30 +3189,16 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "اقرأ أحدث المراجع من مكتبتك.",
             ["settings-library-source"] = "المصدر",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-add"] = "أضف إلى LibreOffice",
             ["settings-libreoffice-help"] = "يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. تُحفظ الاستشهادات بطريقة Zotero.",
             ["settings-libreoffice-line"] = "استشهادات قابلة للتحديث في Writer عبر المنتقي وقائمة Ibis.",
-            ["settings-libreoffice-missing"] = "لم يُثبّت LibreOffice على هذا الحاسوب.",
-            ["settings-libreoffice-needed"] = "لم تُضف بعد",
-            ["settings-libreoffice-outdated"] = "يتوفر تحديث للإضافة",
-            ["settings-libreoffice-ready"] = "تمت الإضافة. افتح المنتقي في Writer أو استخدم قائمة Ibis.",
-            ["settings-libreoffice-update"] = "حدّث الإضافة",
             ["settings-libreoffice-words"] = "LibreOffice Writer ODT إضافة امتداد استشهادات قائمة المراجع Zotero",
             ["settings-licence-no-text"] = "لم يُرفق نص ترخيص مع هذه الحزمة.",
             ["settings-licences-empty"] = "لا تراخيص مطابقة.",
             ["settings-licences-search"] = "ابحث في التراخيص",
             ["settings-more"] = "خيارات أخرى",
             ["settings-obsidian"] = "Obsidian",
-            ["settings-obsidian-failed"] = "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             ["settings-obsidian-footer"] = "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
             ["settings-obsidian-help"] = "فعّل الخزنة لتثبيت إضافة Ibis وتشغيلها فيها، ثم أعد فتحها في Obsidian. يزيل التعطيل الإضافة ويُبقي إعداداتها. يفحص Ibis الخزائن التي يسردها Obsidian فقط.",
-            ["settings-obsidian-none"] = "لم يجد Ibis خزنة يمكنه فتحها. افتح خزنة أو أنشئها في Obsidian ثم عُد إلى هنا وفعّل Ibis لها.",
-            ["settings-obsidian-reopen"] = "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
-            ["settings-obsidian-update"] = "حدّث",
-            ["settings-obsidian-vault-disabled"] = "مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian",
-            ["settings-obsidian-vault-off"] = "غير مثبّت",
-            ["settings-obsidian-vault-on"] = "مثبّت ومفعّل",
-            ["settings-obsidian-vault-outdated"] = "مثبّت · يوجد تحديث معلّق",
             ["settings-obsidian-words"] = "Obsidian خزنة إضافة Markdown ملاحظات إضافات المجتمع",
             ["settings-online-actions"] = "الإجراءات عبر الإنترنت",
             ["settings-online-actions-help"] = "يرسل معرّفًا أو رابطًا أو عبارة بحث حين تطلب.",
@@ -3389,9 +3355,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-library-line"] = "اختر مكان مراجعك.",
             ["settings-welcome-moves-line"] = "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
             ["settings-welcome-moves-title"] = "بعض الخطوات الإضافية",
-            ["settings-welcome-obsidian-more"] = "توجد خزائن أخرى في الإعدادات › الاستشهاد.",
-            ["settings-welcome-office-button"] = "أضف إلى Office",
-            ["settings-welcome-office-footer"] = "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
             ["settings-welcome-paste-sentence"] = "كما أظهرت نظرية المعلومات",
             ["settings-welcome-practice-prompt"] = "ابحث عن «shannon»",
             ["settings-welcome-ready-help"] = "يمكنك فتح شاشة الترحيب مجددًا من «مساعدة».",
@@ -3438,30 +3401,13 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-zotero-found-here"] = "موجود على هذا الحاسوب",
             ["settings-welcome-zotero-opening"] = "جارٍ فتح مكتبة Zotero…",
             ["settings-word"] = "لوحة Ibis في Word",
-            ["settings-word-expired"] = "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
             ["settings-word-fields"] = "استشهادات قابلة للتعديل في Word",
             ["settings-word-fields-line"] = "يُدرج Enter استشهادات تتحدّث، كما في Zotero؛ وعند إيقافه يلصق نصًا عاديًا.",
             ["settings-word-fields-words"] = "وورد حقول تحديث تلقائي قابل للتعديل نص عادي word microsoft office fields zotero docx",
             ["settings-word-help"] = "ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.",
             ["settings-word-line"] = "اختياري: لوحة بجانب مستندك تسرد استشهاداته.",
-            ["settings-word-missing"] = "Word غير موجود على هذا الحاسوب",
-            ["settings-word-needed"] = "غير مُعدّة",
-            ["settings-word-outdated"] = "في Word لوحة Ibis أقدم",
-            ["settings-word-port-busy"] = "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
-            ["settings-word-ready"] = "جاهز · في Word، انقر على Ibis في علامة التبويب «الصفحة الرئيسية». إذا لم يظهر عند بدء Word، فافتح Ibis مرة من «الوظائف الإضافية» › «وظائف المطوّرين الإضافية».",
-            ["settings-word-refresh-blocked"] = "يلزم تحديث وظيفة Word الإضافية · يمنع macOS وصول Ibis إلى مجلد Word. يفتح «إظهار الملفات» كلا المجلدين. اسحب ملف ibis-word.xml الجديد فوق القديم، واختر «استبدال»، ثم أعد تشغيل Word.",
-            ["settings-word-remove"] = "أزل",
-            ["settings-word-removing"] = "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
-            ["settings-word-renew"] = "جدّد…",
-            ["settings-word-restart"] = "أعد التشغيل",
-            ["settings-word-set-up"] = "أعِدّ Word…",
-            ["settings-word-show-files"] = "إظهار الملفات",
-            ["settings-word-stopped"] = "متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis",
             ["settings-word-title"] = "Microsoft Word",
-            ["settings-word-try-again"] = "حاول مجددًا",
-            ["settings-word-update"] = "حدّث",
             ["settings-word-words"] = "وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx",
-            ["settings-word-working"] = "يجري الإعداد · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             ["settings-zotero-profile"] = "ملف Zotero الشخصي",
             ["settings-zotero-profile-default"] = "اسأل عند الحاجة",
             ["settings-zotero-profile-line"] = "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
@@ -3991,30 +3937,16 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "Read the latest references from your library.",
             ["settings-library-source"] = "Source",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-add"] = "Add to LibreOffice",
             ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             ["settings-libreoffice-line"] = "Live citations in Writer, from the picker and an Ibis menu.",
-            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
-            ["settings-libreoffice-needed"] = "Not added yet",
-            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
-            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
-            ["settings-libreoffice-update"] = "Update Add-on",
             ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "No licence text was supplied with this package.",
             ["settings-licences-empty"] = "No matching licences.",
             ["settings-licences-search"] = "Search Licences",
             ["settings-more"] = "More options",
             ["settings-obsidian"] = "Obsidian",
-            ["settings-obsidian-failed"] = "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             ["settings-obsidian-footer"] = "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
             ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
-            ["settings-obsidian-reopen"] = "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
-            ["settings-obsidian-update"] = "Update",
-            ["settings-obsidian-vault-disabled"] = "Installed · Turned off in Obsidian’s community plugins",
-            ["settings-obsidian-vault-off"] = "Not installed",
-            ["settings-obsidian-vault-on"] = "Installed and on",
-            ["settings-obsidian-vault-outdated"] = "Installed · An update is pending",
             ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online-actions"] = "Online actions",
             ["settings-online-actions-help"] = "Send an identifier, link, or search phrase when you ask.",
@@ -4171,9 +4103,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-library-line"] = "Pick where your references live.",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
-            ["settings-welcome-obsidian-more"] = "More vaults are in Settings › Citing.",
-            ["settings-welcome-office-button"] = "Add to Office",
-            ["settings-welcome-office-footer"] = "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
             ["settings-welcome-paste-sentence"] = "as information theory showed",
             ["settings-welcome-practice-prompt"] = "Search for “shannon”",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
@@ -4220,30 +4149,13 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-welcome-zotero-opening"] = "Opening your Zotero library…",
             ["settings-word"] = "Ibis pane in Word",
-            ["settings-word-expired"] = "The pane’s certificate is ending · Renew it and confirm the security prompt",
             ["settings-word-fields"] = "Editable citations in Word",
             ["settings-word-fields-line"] = "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
             ["settings-word-fields-words"] = "word microsoft office fields live update editable plain text zotero docx",
             ["settings-word-help"] = "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
             ["settings-word-line"] = "Optional: a panel beside your document that lists its citations.",
-            ["settings-word-missing"] = "Word isn’t on this computer",
-            ["settings-word-needed"] = "Not set up",
-            ["settings-word-outdated"] = "Word has an older Ibis pane",
-            ["settings-word-port-busy"] = "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab. If Word starts without it, open Ibis once from Add-ins › Developer Add-ins.",
-            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
-            ["settings-word-remove"] = "Remove",
-            ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
-            ["settings-word-renew"] = "Renew…",
-            ["settings-word-restart"] = "Restart",
-            ["settings-word-set-up"] = "Set Up Word…",
-            ["settings-word-show-files"] = "Show Files",
-            ["settings-word-stopped"] = "Stopped · The Ibis pane in Word can’t reach Ibis",
             ["settings-word-title"] = "Microsoft Word",
-            ["settings-word-try-again"] = "Try Again",
-            ["settings-word-update"] = "Update",
             ["settings-word-words"] = "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            ["settings-word-working"] = "Setting up · Confirm the security prompt, which may be behind this window",
             ["settings-zotero-profile"] = "Zotero profile",
             ["settings-zotero-profile-default"] = "Ask when needed",
             ["settings-zotero-profile-line"] = "Choose the library Ibis reads when Zotero is closed.",
@@ -4773,30 +4685,16 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "Lee las últimas referencias de tu biblioteca.",
             ["settings-library-source"] = "Fuente",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-add"] = "Añadir a LibreOffice",
             ["settings-libreoffice-help"] = "«Añadir a LibreOffice» abre la extensión de Ibis en LibreOffice, que pide confirmación antes de instalarla. Reinicia LibreOffice. En Writer, el selector inserta citas actualizables y el menú de Ibis permite añadir una bibliografía y actualizar todas las citas. Se guardan igual que en Zotero.",
             ["settings-libreoffice-line"] = "Citas actualizables en Writer desde el selector y el menú de Ibis.",
-            ["settings-libreoffice-missing"] = "LibreOffice no está instalado en este equipo.",
-            ["settings-libreoffice-needed"] = "Sin añadir",
-            ["settings-libreoffice-outdated"] = "Hay una actualización de la extensión",
-            ["settings-libreoffice-ready"] = "Extensión añadida. Abre el selector o usa el menú de Ibis en Writer.",
-            ["settings-libreoffice-update"] = "Actualizar extensión",
             ["settings-libreoffice-words"] = "LibreOffice Writer ODT complemento extensión citas bibliografía Zotero",
             ["settings-licence-no-text"] = "No se proporcionó ningún texto de licencia con este paquete.",
             ["settings-licences-empty"] = "No hay licencias coincidentes.",
             ["settings-licences-search"] = "Buscar licencias",
             ["settings-more"] = "Más opciones",
             ["settings-obsidian"] = "Obsidian",
-            ["settings-obsidian-failed"] = "Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.",
             ["settings-obsidian-footer"] = "Ibis instala su complemento en las bóvedas en las que lo actives y lo mantiene actualizado.",
             ["settings-obsidian-help"] = "Activa una bóveda para instalar y habilitar el complemento de Ibis y vuelve a abrirla en Obsidian. Al desactivarla se quita el complemento y se conservan sus ajustes. Ibis solo consulta las bóvedas que enumera Obsidian.",
-            ["settings-obsidian-none"] = "Ibis no encontró bóvedas que pueda abrir. Abre o crea una en Obsidian, vuelve aquí y activa Ibis para esa bóveda.",
-            ["settings-obsidian-reopen"] = "Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.",
-            ["settings-obsidian-update"] = "Actualizar",
-            ["settings-obsidian-vault-disabled"] = "Instalado · Desactivado en los complementos de la comunidad de Obsidian",
-            ["settings-obsidian-vault-off"] = "Sin instalar",
-            ["settings-obsidian-vault-on"] = "Instalado y activado",
-            ["settings-obsidian-vault-outdated"] = "Instalado · Hay una actualización pendiente",
             ["settings-obsidian-words"] = "Obsidian bóveda complemento Markdown notas complementos de la comunidad",
             ["settings-online-actions"] = "Acciones en línea",
             ["settings-online-actions-help"] = "Envía un identificador, un enlace o un texto de búsqueda cuando se lo pides.",
@@ -4953,9 +4851,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-library-line"] = "Elige dónde guardas tus referencias.",
             ["settings-welcome-moves-line"] = "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
             ["settings-welcome-moves-title"] = "Algunos trucos más",
-            ["settings-welcome-obsidian-more"] = "Encontrarás más bóvedas en Ajustes › Citas.",
-            ["settings-welcome-office-button"] = "Añadir a Office",
-            ["settings-welcome-office-footer"] = "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
             ["settings-welcome-paste-sentence"] = "como lo demostró la teoría de la información",
             ["settings-welcome-practice-prompt"] = "Buscar “shannon”",
             ["settings-welcome-ready-help"] = "Puedes volver a ver la bienvenida desde Ayuda.",
@@ -5002,30 +4897,13 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-zotero-found-here"] = "Encontrada en este equipo",
             ["settings-welcome-zotero-opening"] = "Abriendo tu biblioteca de Zotero…",
             ["settings-word"] = "Panel de Ibis en Word",
-            ["settings-word-expired"] = "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
             ["settings-word-fields"] = "Citas editables en Word",
             ["settings-word-fields-line"] = "Pulsa Retorno para insertar citas que puedes actualizar, igual que en Zotero. Si desactivas esta opción, se pegan como texto sin formato.",
             ["settings-word-fields-words"] = "word microsoft office campos actualización en vivo texto sin formato editable zotero docx",
             ["settings-word-help"] = "Ibis crea un certificado exclusivo de este equipo, te pide que confíes en él y añade el panel de Ibis a Word. Las citas se guardan en el formato de Zotero para que Zotero también pueda actualizarlas.",
             ["settings-word-line"] = "Puedes añadir un panel junto a tu documento para ver la lista de tus citas.",
-            ["settings-word-missing"] = "Word no está instalado en este equipo",
-            ["settings-word-needed"] = "Sin configurar",
-            ["settings-word-outdated"] = "Word tiene una versión anterior del panel de Ibis",
-            ["settings-word-port-busy"] = "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
-            ["settings-word-ready"] = "Listo · En Word, haz clic en Ibis en la pestaña Inicio. Si no aparece al iniciar Word, abre Ibis una vez desde Complementos › Complementos de desarrollador.",
-            ["settings-word-refresh-blocked"] = "Hay que actualizar el complemento de Word · macOS impide que Ibis acceda a la carpeta de Word. Pulsa Mostrar archivos para abrir ambas carpetas. Arrastra el nuevo ibis-word.xml sobre el anterior, elige Reemplazar y reinicia Word.",
-            ["settings-word-remove"] = "Quitar",
-            ["settings-word-removing"] = "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
-            ["settings-word-renew"] = "Renovar…",
-            ["settings-word-restart"] = "Reanudar",
-            ["settings-word-set-up"] = "Configurar Word…",
-            ["settings-word-show-files"] = "Mostrar archivos",
-            ["settings-word-stopped"] = "Detenido · El panel de Ibis en Word no puede conectarse a Ibis",
             ["settings-word-title"] = "Microsoft Word",
-            ["settings-word-try-again"] = "Volver a intentar",
-            ["settings-word-update"] = "Actualizar",
             ["settings-word-words"] = "Word Microsoft Office complemento panel campos bibliografía Zotero DOCX",
-            ["settings-word-working"] = "Configurando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             ["settings-zotero-profile"] = "Perfil de Zotero",
             ["settings-zotero-profile-default"] = "Preguntar cuando haga falta",
             ["settings-zotero-profile-line"] = "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
@@ -5555,30 +5433,16 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "ライブラリから最新の参考文献を読み込みます。",
             ["settings-library-source"] = "ソース",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-add"] = "LibreOfficeに追加",
             ["settings-libreoffice-help"] = "「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。保存形式はZoteroと同じです。",
             ["settings-libreoffice-line"] = "ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。",
-            ["settings-libreoffice-missing"] = "このコンピュータにはLibreOfficeがインストールされていません。",
-            ["settings-libreoffice-needed"] = "未追加",
-            ["settings-libreoffice-outdated"] = "拡張機能の更新があります",
-            ["settings-libreoffice-ready"] = "追加しました。Writerでピッカーを開くかIbisメニューを使ってください。",
-            ["settings-libreoffice-update"] = "拡張機能を更新",
             ["settings-libreoffice-words"] = "LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero",
             ["settings-licence-no-text"] = "このパッケージにはライセンスの本文が付属していません。",
             ["settings-licences-empty"] = "一致するライセンスはありません。",
             ["settings-licences-search"] = "ライセンスを検索",
             ["settings-more"] = "その他のオプション",
             ["settings-obsidian"] = "Obsidian",
-            ["settings-obsidian-failed"] = "この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。",
             ["settings-obsidian-footer"] = "オンにした保管庫にIbisプラグインをインストールし、最新の状態に保ちます。",
             ["settings-obsidian-help"] = "保管庫をオンにしてIbisプラグインをインストールし、有効にしてからObsidianで保管庫を開き直してください。オフにするとプラグインが削除され、設定は残ります。IbisはObsidianの一覧にある保管庫だけを確認します。",
-            ["settings-obsidian-none"] = "開ける保管庫が見つかりません。Obsidianで保管庫を開くか作成し、ここに戻ってIbisを有効にしてください。",
-            ["settings-obsidian-reopen"] = "Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。",
-            ["settings-obsidian-update"] = "アップデート",
-            ["settings-obsidian-vault-disabled"] = "インストール済み · Obsidianの「コミュニティプラグイン」でオフ",
-            ["settings-obsidian-vault-off"] = "未インストール",
-            ["settings-obsidian-vault-on"] = "インストール済み · オン",
-            ["settings-obsidian-vault-outdated"] = "インストール済み · アップデート待ち",
             ["settings-obsidian-words"] = "Obsidian 保管庫 プラグイン Markdown ノート コミュニティプラグイン",
             ["settings-online-actions"] = "オンライン操作",
             ["settings-online-actions-help"] = "オンライン操作を実行すると、識別子、リンク、または検索語を送信します。",
@@ -5735,9 +5599,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-library-line"] = "参考文献の保存場所を選んでください。",
             ["settings-welcome-moves-line"] = "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
             ["settings-welcome-moves-title"] = "さらに便利な操作",
-            ["settings-welcome-obsidian-more"] = "ほかの保管庫は「設定」＞「引用」にあります。",
-            ["settings-welcome-office-button"] = "Officeに追加",
-            ["settings-welcome-office-footer"] = "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
             ["settings-welcome-paste-sentence"] = "情報理論が示したように",
             ["settings-welcome-practice-prompt"] = "「shannon」を検索",
             ["settings-welcome-ready-help"] = "「ヘルプ」からいつでも「ようこそ」を開けます。",
@@ -5784,30 +5645,13 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-zotero-found-here"] = "このコンピュータで検出",
             ["settings-welcome-zotero-opening"] = "Zoteroライブラリを開いています…",
             ["settings-word"] = "WordのIbis作業ウインドウ",
-            ["settings-word-expired"] = "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
             ["settings-word-fields"] = "Wordで編集できる引用",
             ["settings-word-fields-line"] = "Enterキーで、Zoteroと同じように更新できる引用を挿入します。オフの場合はプレーンテキストをペーストします。",
             ["settings-word-fields-words"] = "Word Microsoft Office フィールド 更新可能 編集 プレーンテキスト Zotero docx",
             ["settings-word-help"] = "Ibisはこのコンピュータ専用の証明書を作成し、信頼するか確認してから、WordにIbis作業ウインドウを追加します。引用はZoteroの形式で保存されるため、Zoteroでも更新できます。",
             ["settings-word-line"] = "必要に応じて、書類の横に引用の一覧を表示できます。",
-            ["settings-word-missing"] = "このコンピュータにWordがありません",
-            ["settings-word-needed"] = "未設定",
-            ["settings-word-outdated"] = "Wordに古いIbis作業ウインドウがあります",
-            ["settings-word-port-busy"] = "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
-            ["settings-word-ready"] = "準備完了 · Wordの「ホーム」タブでIbisをクリックしてください。起動時に表示されない場合は「アドイン」›「開発者用アドイン」から一度Ibisを開いてください。",
-            ["settings-word-refresh-blocked"] = "Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。",
-            ["settings-word-remove"] = "削除",
-            ["settings-word-removing"] = "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
-            ["settings-word-renew"] = "更新…",
-            ["settings-word-restart"] = "再起動",
-            ["settings-word-set-up"] = "Wordアドインを設定…",
-            ["settings-word-show-files"] = "ファイルを表示",
-            ["settings-word-stopped"] = "停止中 · WordのIbis作業ウインドウからIbisに接続できません",
             ["settings-word-title"] = "Microsoft Word",
-            ["settings-word-try-again"] = "再試行",
-            ["settings-word-update"] = "アップデート",
             ["settings-word-words"] = "Word Microsoft Office アドイン 作業ウインドウ プラグイン 文献リスト フィールド Zotero docx",
-            ["settings-word-working"] = "設定中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             ["settings-zotero-profile"] = "Zoteroプロファイル",
             ["settings-zotero-profile-default"] = "必要なときに確認",
             ["settings-zotero-profile-line"] = "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
@@ -6337,30 +6181,16 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "从你的文献库读取最新的参考文献。",
             ["settings-library-source"] = "来源",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-add"] = "添加到 LibreOffice",
             ["settings-libreoffice-help"] = "“添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。引用的存储方式与 Zotero 相同。",
             ["settings-libreoffice-line"] = "通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。",
-            ["settings-libreoffice-missing"] = "此电脑未安装 LibreOffice。",
-            ["settings-libreoffice-needed"] = "尚未添加",
-            ["settings-libreoffice-outdated"] = "扩展更新已就绪",
-            ["settings-libreoffice-ready"] = "已添加。在 Writer 中打开选取器或使用 Ibis 菜单。",
-            ["settings-libreoffice-update"] = "更新扩展",
             ["settings-libreoffice-words"] = "LibreOffice Writer ODT 加载项 扩展 引用 参考文献表 Zotero",
             ["settings-licence-no-text"] = "此软件包未附带许可证文本。",
             ["settings-licences-empty"] = "没有匹配的许可证。",
             ["settings-licences-search"] = "搜索许可证",
             ["settings-more"] = "更多选项",
             ["settings-obsidian"] = "Obsidian",
-            ["settings-obsidian-failed"] = "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             ["settings-obsidian-footer"] = "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
             ["settings-obsidian-help"] = "打开仓库开关以安装并启用 Ibis 插件，然后在 Obsidian 中重新打开仓库。关闭开关会移除插件并保留设置。Ibis 只检查 Obsidian 列出的仓库。",
-            ["settings-obsidian-none"] = "Ibis 找不到可打开的仓库。请在 Obsidian 中打开或创建仓库，然后回到这里为其启用 Ibis。",
-            ["settings-obsidian-reopen"] = "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
-            ["settings-obsidian-update"] = "更新",
-            ["settings-obsidian-vault-disabled"] = "已安装 · 已在 Obsidian 的第三方插件中关闭",
-            ["settings-obsidian-vault-off"] = "未安装",
-            ["settings-obsidian-vault-on"] = "已安装并打开",
-            ["settings-obsidian-vault-outdated"] = "已安装 · 有待更新",
             ["settings-obsidian-words"] = "Obsidian 仓库 插件 Markdown 笔记 社区插件",
             ["settings-online-actions"] = "在线操作",
             ["settings-online-actions-help"] = "在你请求时发送标识符、链接或搜索短语。",
@@ -6517,9 +6347,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-library-line"] = "选择你的参考文献存放的位置。",
             ["settings-welcome-moves-line"] = "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",
             ["settings-welcome-moves-title"] = "再学几招",
-            ["settings-welcome-obsidian-more"] = "更多仓库在“设置”›“引用”中。",
-            ["settings-welcome-office-button"] = "添加到 Office",
-            ["settings-welcome-office-footer"] = "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
             ["settings-welcome-paste-sentence"] = "正如信息论所表明的",
             ["settings-welcome-practice-prompt"] = "搜索“shannon”",
             ["settings-welcome-ready-help"] = "你随时可以从“帮助”重新打开“欢迎使用”。",
@@ -6566,30 +6393,13 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-zotero-found-here"] = "在本机上找到",
             ["settings-welcome-zotero-opening"] = "正在打开你的 Zotero 文献库…",
             ["settings-word"] = "Word 中的 Ibis 窗格",
-            ["settings-word-expired"] = "窗格的证书即将到期 · 请续期并确认安全提示",
             ["settings-word-fields"] = "Word 中的可编辑引用",
             ["settings-word-fields-line"] = "按 Enter 会插入可更新的引用（与 Zotero 相同）；关闭后则粘贴纯文本。",
             ["settings-word-fields-words"] = "域 实时 更新 可编辑 纯文本 word microsoft office fields live update editable plain text zotero docx",
             ["settings-word-help"] = "Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。",
             ["settings-word-line"] = "可选：在文稿旁显示一个列出其引用的面板。",
-            ["settings-word-missing"] = "这台电脑上没有 Word",
-            ["settings-word-needed"] = "未设置",
-            ["settings-word-outdated"] = "Word 中的 Ibis 窗格版本较旧",
-            ["settings-word-port-busy"] = "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
-            ["settings-word-ready"] = "就绪 · 在 Word 的“开始”选项卡上点按 Ibis。如果启动 Word 时没有看到它，请从“加载项”›“开发人员加载项”打开一次 Ibis。",
-            ["settings-word-refresh-blocked"] = "需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。",
-            ["settings-word-remove"] = "移除",
-            ["settings-word-removing"] = "正在移除 · 请确认安全提示，它可能在此窗口后面",
-            ["settings-word-renew"] = "续期…",
-            ["settings-word-restart"] = "重新启动",
-            ["settings-word-set-up"] = "设置 Word…",
-            ["settings-word-show-files"] = "显示文件",
-            ["settings-word-stopped"] = "已停止 · Word 中的 Ibis 窗格无法连接到 Ibis",
             ["settings-word-title"] = "Microsoft Word",
-            ["settings-word-try-again"] = "重试",
-            ["settings-word-update"] = "更新",
             ["settings-word-words"] = "加载项 窗格 插件 参考文献 域 word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            ["settings-word-working"] = "正在设置 · 请确认安全提示，它可能在此窗口后面",
             ["settings-zotero-profile"] = "Zotero 配置文件",
             ["settings-zotero-profile-default"] = "需要时询问",
             ["settings-zotero-profile-line"] = "选择 Zotero 关闭时 Ibis 读取的文献库。",

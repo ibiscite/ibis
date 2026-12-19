@@ -20,8 +20,9 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, CitationReview, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest,
-    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
+    MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
@@ -259,6 +260,15 @@ impl Stream {
         } else {
             self.call::<shell_methods::SettingsExport>(&request)
         }
+    }
+
+    pub fn integration(&mut self, action: IntegrationAction) -> io::Result<IntegrationResult> {
+        self.call::<shell_methods::Integration>(&IntegrationRequest {
+            language: catalogue::language(),
+            action,
+            server_ready: None,
+            placement_blocked: None,
+        })
     }
 
     pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
@@ -813,6 +823,7 @@ mod tests {
                 "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
+                "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

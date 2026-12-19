@@ -58,6 +58,7 @@ pub mod cayw;
 pub mod kept;
 pub mod libreoffice;
 pub mod lyx;
+pub mod obsidian;
 pub mod trials;
 
 pub mod catalogue;
@@ -82,6 +83,7 @@ pub mod keys;
 pub mod settings;
 pub mod settings_backup;
 mod system_actions;
+pub use system_actions::{WordReport, WordState, WordStatus};
 pub mod updates;
 /// Open an item's PDF in Zotero rather than the item, when it has one.
 pub use ibis_sources::zotero_local::open as zotero_open;

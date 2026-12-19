@@ -241,6 +241,7 @@ fn setup_renews_a_certificate_that_ends_within_a_month() {
 
 #[test]
 fn the_settings_row_names_what_keeps_the_pane_from_working() {
+    use ibis_engine::WordState;
     let ready = Status {
         word: true,
         certificate: true,
@@ -249,14 +250,29 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         serving: true,
         ..Status::default()
     };
-    assert_eq!(ready.state(), "ready");
+    assert_eq!(ready.state(), WordState::Ready);
+    for copies in [
+        None,
+        Some(WordCopies {
+            manifest: "/invented/manifest.xml".into(),
+            add_in_files: vec!["/invented/word.xml".into()],
+        }),
+    ] {
+        let has_copies = copies.is_some();
+        let mut bytes = Vec::new();
+        assert!(report(ready, copies, true, &mut bytes).is_ok());
+        let result: ibis_engine::WordReport = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result.details, ready);
+        assert_eq!(result.state, WordState::Ready);
+        assert_eq!(result.copies.is_some(), has_copies);
+    }
     assert_eq!(
         Status {
             serving: false,
             ..ready
         }
         .state(),
-        "stopped"
+        WordState::Stopped
     );
     assert_eq!(
         Status {
@@ -264,16 +280,16 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
             ..ready
         }
         .state(),
-        "port-busy"
+        WordState::PortBusy
     );
-    assert_eq!(Status { renew: true, ..ready }.state(), "expired");
+    assert_eq!(Status { renew: true, ..ready }.state(), WordState::Expired);
     assert_eq!(
         Status {
             outdated: true,
             ..ready
         }
         .state(),
-        "outdated"
+        WordState::Outdated
     );
     assert_eq!(
         Status {
@@ -281,9 +297,9 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
             ..ready
         }
         .state(),
-        "needed"
+        WordState::Needed
     );
-    assert_eq!(Status::default().state(), "no-word");
+    assert_eq!(Status::default().state(), WordState::NoWord);
 }
 
 #[test]

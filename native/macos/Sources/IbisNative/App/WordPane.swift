@@ -3,16 +3,11 @@ import Darwin
 import Foundation
 import OSLog
 
-/// The Ibis pane in Word: Settings sets it up with the bundled `ibis word setup`,
-/// and the app runs `ibis word serve` for as long as it runs, so nobody needs a
-/// terminal. The server stops when its standard input closes, so it ends with the
-/// app even after a crash.
+/// The app owns the pane server, which stops when its standard input closes.
 @MainActor
-final class WordPane: ObservableObject {
+final class WordPane {
     static let shared = WordPane()
 
-    /// The Settings row's state id: working, removing, or the one `ibis word status` names.
-    @Published private(set) var state = "needed"
     private var binary: URL?
     private var server: EngineProcess?
     private var serverReady = false
@@ -25,7 +20,7 @@ final class WordPane: ObservableObject {
     func start(binary: URL) {
         self.binary = binary
         startServer()
-        refresh()
+        IntegrationPane.word.refresh()
     }
 
     func stop() {
@@ -35,63 +30,37 @@ final class WordPane: ObservableObject {
         server = nil
     }
 
-    func refresh() {
-        guard !busy else { return }
-        run(["word", "status", "--json"]) { [weak self] result in
-            guard let self, !self.busy else { return }
-            // An older add-in: macOS keeps the command out of Word's container, so the app
-            // places the fresh manifest itself, then reads the state again.
-            if !self.placedAddIn {
-                self.placedAddIn = true
-                switch Self.placeNewerAddIn(from: result.output) {
-                case .placed:
-                    self.refresh()
-                    return
-                case let .blocked(files):
-                    self.blockedAddIn = files
-                case .current:
-                    self.blockedAddIn = []
-                }
-            }
-            var state = Self.state(from: result.output)
-            if !self.blockedAddIn.isEmpty, state == "ready" || state == "outdated" { state = "refresh-blocked" }
-            if state == "stopped" {
-                if self.serverReady && self.server?.peerIsOpen == true {
-                    state = "ready"
-                } else {
-                    self.startServer()
-                }
-            }
-            self.state = state
+    func perform(_ action: IntegrationAction, before: WordEffect?, engine: EngineClient) async throws -> IntegrationResult {
+        switch before {
+        case .stopServer: stop()
+        case .restartServer: stop(); startServer()
+        case .revealFiles: NSWorkspace.shared.activateFileViewerSelecting(blockedAddIn)
+        case nil: break
         }
-    }
-
-    /// macOS asks for the account's password or Touch ID before it trusts the certificate.
-    /// Also renews the certificate, updates the add-in and restarts the server.
-    func setUp() {
-        stop()
-        perform(["word", "setup"], as: "working") { [weak self] in self?.startServer() }
-    }
-
-    func remove() {
-        perform(["word", "remove"], as: "removing") { [weak self] in self?.stop() }
-    }
-
-    private var busy: Bool { state == "working" || state == "removing" }
-
-    private func perform(_ arguments: [String], as phase: String, then done: @escaping () -> Void) {
-        guard !busy else { return }
-        state = phase
-        run(arguments) { [weak self] result in
-            guard let self else { return }
-            self.state = "needed"
-            if result.status == 0 {
-                done()
-            } else {
-                Self.explain(result.errors)
-            }
-            self.refresh()
+        func request(_ action: IntegrationAction) async throws -> IntegrationResult {
+            try await engine.integration(IntegrationRequest(
+                action: action, language: PickerWords.language, placementBlocked: !blockedAddIn.isEmpty,
+                serverReady: serverReady && server?.peerIsOpen == true))
         }
+        var result = try await request(action)
+        // The app may have access to Office containers that the helper cannot read.
+        if !placedAddIn, let copies = result.copies {
+            placedAddIn = true
+            switch Self.placeNewerAddIn(copies) {
+            case .placed:
+                result = try await request(.wordStatus)
+            case let .blocked(files):
+                blockedAddIn = files
+                result = try await request(.wordStatus)
+            case .current: break
+            }
+        }
+        switch result.wordServer {
+        case .start: startServer()
+        case .stop: stop()
+        case nil: break
+        }
+        return result
     }
 
     /// `denied`: macOS has not let Ibis control Word.
@@ -144,21 +113,17 @@ final class WordPane: ObservableObject {
     /// Set once a refresh tried to place the add-in, so a copy macOS refuses is not retried in a loop.
     private var placedAddIn = false
     /// The new manifest, then each older copy macOS kept the app from replacing.
-    private(set) var blockedAddIn: [URL] = []
+    private var blockedAddIn: [URL] = []
 
     private enum Placement { case current, placed, blocked([URL]) }
     private static let log = Logger(subsystem: "org.ibiscite.ibis", category: "word")
 
-    /// Copies the manifest `ibis word status` names over each copy of the add-in that Word,
+    /// Copies the manifest the engine names over each copy of the add-in that Word,
     /// PowerPoint or Excel keeps, where one is there and differs. The app compares them itself:
     /// macOS can keep the command from reading those apps' containers.
-    private static func placeNewerAddIn(from output: Data) -> Placement {
-        guard let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
-              let manifest = status["manifest"] as? String,
-              let targets = status["add_in_files"] as? [String] else {
-            log.notice("Word add-in: status named no copies to check")
-            return .current
-        }
+    private static func placeNewerAddIn(_ copies: WordCopies) -> Placement {
+        let manifest = copies.manifest
+        let targets = copies.addInFiles
         guard let xml = FileManager.default.contents(atPath: manifest) else {
             log.error("Word add-in: could not read the new manifest")
             return .current
@@ -215,26 +180,6 @@ final class WordPane: ObservableObject {
         return placed ? .placed : .current
     }
 
-    /// Shows the new add-in file, already named for Word, and each older copy in Finder, for the
-    /// person to drag over: macOS lets Finder replace it where it refuses Ibis.
-    func revealBlockedAddIn() {
-        NSWorkspace.shared.activateFileViewerSelecting(blockedAddIn)
-    }
-
-    private static func state(from output: Data) -> String {
-        let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any]
-        return status?["state"] as? String ?? "needed"
-    }
-
-    /// The command's own sentence, without the program's name in front.
-    private static func explain(_ errors: Data) {
-        guard let text = message(errors) else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = text
-        alert.runModal()
-    }
-
     private static func message(_ errors: Data) -> String? {
         let lines = String(decoding: errors, as: UTF8.self).split(whereSeparator: \.isNewline)
         return lines.last.map { String($0.hasPrefix("ibis: ") ? $0.dropFirst(6) : $0) }
@@ -253,7 +198,7 @@ final class WordPane: ObservableObject {
             self.serverReady = status == "ready" && child.peerIsOpen
             if self.serverReady {
                 self.serverTask = nil
-                self.refresh()
+                IntegrationPane.word.refresh()
             } else {
                 self.server = nil
                 if status == "busy" || status == nil {
@@ -312,11 +257,7 @@ final class WordPane: ObservableObject {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
-                let milliseconds = switch arguments[1] {
-                case "setup", "remove": SystemMaintenanceMethod.deadlineMs
-                case "status": SettingsReadMethod.deadlineMs
-                default: PickerDeliveryReceiptMethod.deadlineMs
-                }
+                let milliseconds = PickerDeliveryReceiptMethod.deadlineMs
                 let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
                 defer { stop.cancel() }
                 let written = output.fileHandleForReading.readDataToEndOfFile()

@@ -77,6 +77,13 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(SystemIntegrationMethod.self, request, on: link)
+        }
+    }
+
     /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
     func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
         try await onQueue {

@@ -345,9 +345,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
             updates.start()
+            IntegrationPane.start(binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
-            ObsidianPane.shared.start(binary: engineBinary)
-            LibreOfficeAddOn.shared.start(binary: engineBinary)
             editorRequests.start()
             store.offerCrashReport(CrashReports.latest())
         }
