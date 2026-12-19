@@ -12,7 +12,7 @@ use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeCitedGroup, HomeDocument, HomeExportFormat, HomeFix, HomeJobState, HomeLibraryOverview, HomeModel,
-    HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
+    HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_engine::request::{BibRequest, CitedAs, ItemSelector};
@@ -1386,23 +1386,48 @@ impl Home {
         });
     }
 
-    fn export_menu(title: &str, words: &ibis_core::contract::home::HomeWords, prefix: &str) -> gtk::MenuButton {
-        let menu = gio::Menu::new();
-        menu.append(Some(&words.export_bibtex), Some(&format!("home.{prefix}-bib")));
-        menu.append(Some(&words.export_csl_json), Some(&format!("home.{prefix}-csl")));
-        gtk::MenuButton::builder().label(title).menu_model(&menu).valign(gtk::Align::Center).build()
+    fn append_exports(
+        menu: &gio::Menu,
+        words: &HomeWords,
+        prefix: &str,
+        mut bind: impl FnMut(&str, HomeExportFormat),
+    ) {
+        use HomeExportFormat::*;
+        let reading = gio::Menu::new();
+        for (target, label, format) in [
+            (menu, &words.export_bibtex, Bibtex),
+            (menu, &words.export_ris, Ris),
+            (menu, &words.export_csl_json, CslJson),
+            (menu, &words.export_csv, Csv),
+            (menu, &words.export_cff, CitationCff),
+            (&reading, &words.export_html, ReadingListHtml),
+            (&reading, &words.export_markdown, ReadingListMarkdown),
+            (&reading, &words.export_text, ReadingListText),
+        ] {
+            let name = format!("{prefix}-{}", extension(format));
+            target.append(Some(label), Some(&format!("home.{name}")));
+            bind(&name, format);
+        }
+        menu.append_submenu(Some(&words.reading_list), &reading);
     }
 
-    fn export_actions(
+    fn export_menu(
         self: &Rc<Self>,
         actions: &gio::SimpleActionGroup,
+        words: &HomeWords,
         prefix: &str,
         export: impl Fn(&Rc<Self>, HomeExportFormat) + Clone + 'static,
-    ) {
-        for (suffix, format) in [("bib", HomeExportFormat::Bibtex), ("csl", HomeExportFormat::CslJson)] {
+    ) -> gtk::MenuButton {
+        let menu = gio::Menu::new();
+        Self::append_exports(&menu, words, prefix, |name, format| {
             let export = export.clone();
-            self.action(actions, &format!("{prefix}-{suffix}"), move |home| export(home, format));
-        }
+            self.action(actions, name, move |home| export(home, format));
+        });
+        gtk::MenuButton::builder()
+            .label(&words.export_references)
+            .menu_model(&menu)
+            .valign(gtk::Align::Center)
+            .build()
     }
 
     /// The page the window starts on with no document: the library and what can be done
@@ -1517,8 +1542,7 @@ impl Home {
                 }
             });
             line.append(&check);
-            line.append(&Self::export_menu(&words.export_references, words, "document"));
-            self.export_actions(actions, "document", |home, format| home.export_document(format));
+            line.append(&self.export_menu(actions, words, "document", Self::export_document));
             if document.finish_extension.is_some() {
                 let finish = button(&words.finish_document, false);
                 self.on_click(&finish, |home| home.finish_document());
@@ -1679,13 +1703,12 @@ impl Home {
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
             let shown = adw::PreferencesGroup::builder().title(&group.title).build();
             let prefix = format!("group{group_index}");
-            shown.set_header_suffix(Some(&{
-                let menu = Self::export_menu(&words.export_references, words, &prefix);
-                menu.add_css_class("flat");
-                menu
-            }));
             let items: Vec<_> = group.references.iter().map(|reference| reference.item.clone()).collect();
-            self.export_actions(actions, &prefix, move |home, format| home.export_references(items.clone(), format));
+            let menu = self.export_menu(actions, words, &prefix, move |home, format| {
+                home.export_references(items.clone(), format);
+            });
+            menu.add_css_class("flat");
+            shown.set_header_suffix(Some(&menu));
             for (index, reference) in group.references.iter().enumerate() {
                 let row = adw::ActionRow::builder().title(&reference.title).title_lines(2).build();
                 let copy = gtk::Button::builder().label(&words.recopy).valign(gtk::Align::Center).build();
@@ -1703,8 +1726,10 @@ impl Home {
                     Some(&format!("home.{name}-preview")),
                 );
                 menu.append(Some(&words.open_reference), Some(&format!("home.{name}-open")));
-                menu.append(Some(&words.export_bibtex), Some(&format!("home.{name}-bib")));
-                menu.append(Some(&words.export_csl_json), Some(&format!("home.{name}-csl")));
+                Self::append_exports(&menu, words, &name, |action, format| {
+                    let item = reference.item.clone();
+                    self.action(actions, action, move |home| home.export_references(vec![item.clone()], format));
+                });
                 let more = gtk::MenuButton::builder()
                     .icon_name("view-more-symbolic")
                     .menu_model(&menu)
@@ -1721,10 +1746,6 @@ impl Home {
                 let item = reference.item.clone();
                 self.action(actions, &format!("{name}-preview"), move |home| {
                     (home.hooks.preview_reference)(item.clone(), home.library_file.borrow().clone());
-                });
-                let item = reference.item.clone();
-                self.export_actions(actions, &name, move |home, format| {
-                    home.export_references(vec![item.clone()], format);
                 });
                 shown.add(&row);
             }
@@ -2040,5 +2061,32 @@ impl Home {
         for file in &report.files {
             self.page.append(&label(file));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_menu_wires_reference_files_and_reading_lists() {
+        let model = ibis_engine::home::model(ibis_core::contract::home::HomeReadRequest {
+            language: ibis_engine::catalogue::language(),
+        });
+        let menu = gio::Menu::new();
+        let mut bound = Vec::new();
+        Home::append_exports(&menu, &model.words, "document", |name, _| bound.push(format!("home.{name}")));
+        let actions = |menu: &gio::MenuModel| {
+            (0..menu.n_items())
+                .filter_map(|i| menu.item_attribute_value(i, "action", None)?.get::<String>())
+                .collect::<Vec<_>>()
+        };
+        let files = actions(menu.upcast_ref());
+        assert_eq!(files.len(), 5);
+        let reading = menu.item_link(menu.n_items() - 1, "submenu").unwrap();
+        let lists = actions(&reading);
+        assert_eq!(lists.len(), 3);
+        assert_eq!(bound, [files, lists].concat());
+        assert_eq!(bound.iter().collect::<HashSet<_>>().len(), 8);
     }
 }
