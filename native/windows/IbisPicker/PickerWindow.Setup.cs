@@ -483,7 +483,8 @@ public sealed partial class PickerWindow
 
     private void UpdateSettingsRows(bool discovered = false)
     {
-        bool canEdit = !opening && !choosingLibraryFile && engine is not null && settingsReadProblem is null;
+        bool canSave = engine is not null && settingsReadProblem is null;
+        bool canEdit = canSave && !opening && !choosingLibraryFile;
         if (notificationArea is { } area)
             area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
@@ -510,8 +511,8 @@ public sealed partial class PickerWindow
                 ZoteroPresence = discovery.ZoteroPresence,
             };
         }
-        settingsWindow?.Rows.Show(rows, canEdit, engine is not null, discovered);
-        welcomeWindow?.Rows.Show(rows, canEdit, engine is not null, discovered);
+        settingsWindow?.Rows.Show(rows, canEdit, engine is not null, canSave, discovered);
+        welcomeWindow?.Rows.Show(rows, canEdit, engine is not null, canSave, discovered);
     }
 
     private void ShowSettingsReadProblem(string? problem)

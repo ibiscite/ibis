@@ -472,7 +472,10 @@ internal sealed class PickerEngine : IDisposable
                 if (property.NameEquals(first))
                     continue;
                 writer.WritePropertyName(property.Name);
-                WriteDiscriminated(writer, property.Value, tag);
+                // A Home result is tagged with outcome, but each finding carries
+                // its own fix discriminator after fields such as file or before.
+                string nested = tag == "outcome" && property.NameEquals("fix") ? "fix" : tag;
+                WriteDiscriminated(writer, property.Value, nested);
             }
             writer.WriteEndObject();
         }

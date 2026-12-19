@@ -109,6 +109,19 @@
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ReportNote" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid x:Name="Additions" Visibility="Collapsed" ColumnSpacing="{StaticResource GapGroup}"
+                              Padding="{StaticResource GapRelatedVerticalInset}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="{StaticResource GapTight}">
+                                <TextBlock x:Name="AdditionsFile" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="AdditionsKeys" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                            <Button x:Name="ReviewAdditions" Grid.Column="1" Click="ReviewAdditionsClicked" />
+                        </Grid>
                     </StackPanel>
                 </ListView.Header>
                 <ListView.ItemTemplate>

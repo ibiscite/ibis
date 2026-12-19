@@ -424,6 +424,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 if ($title -and $title.Current.Name -ceq $SettingsPage) {
                     $controls = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $label)
                     foreach ($control in $root.FindAll($descendants, $controls)) {
+                        # The card title alone can be visible with the recorder disabled.
+                        if ($SettingsPage -ceq 'General' -and (-not $control.Current.IsEnabled -or
+                            $control.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button)) {
+                            continue
+                        }
                         if (-not $control.Current.IsOffscreen) {
                             $found = $true
                             break

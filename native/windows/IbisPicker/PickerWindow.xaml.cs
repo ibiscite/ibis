@@ -239,7 +239,7 @@ public sealed partial class PickerWindow : Window
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
-            ApplyReply(state, source, input);
+            ApplyReply(state, source, input, restoreQuery: summoned);
             if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
                 _ = ShowLibraryChange(client, change, source, opened.Revision);
         }
@@ -317,15 +317,11 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
-    /// <summary>Set by a summon until its search is shown or typed into.</summary>
-    private bool selectKeptQuery;
-
     private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
-        selectKeptQuery = summoned;
         BeginLibraryOpen(keepTyping: summoned);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
@@ -383,7 +379,6 @@ public sealed partial class PickerWindow : Window
 
         CloseDetails();
         inputQuery = Search.Text;
-        selectKeptQuery = false;
         ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
@@ -399,22 +394,19 @@ public sealed partial class PickerWindow : Window
         Enqueue(client => Act(client, intent, source, input, started), intent);
     }
 
-    private void SetSearchText(string text)
+    private void SetSearchText(string text, bool restoreQuery = false)
     {
         inputQuery = text;
-        if (formatOpen)
+        if (formatOpen || Search.Text == text)
             return;
-        if (Search.Text != text)
-        {
-            Search.Text = text;
-            Search.SelectionStart = text.Length;
-        }
-        // A search kept from last time comes back selected, so the first key replaces it.
-        if (selectKeptQuery && text.Length > 0)
-        {
-            selectKeptQuery = false;
+        // Only a query restored into an empty field is replaceable. A later reply
+        // echoing the person's first keystrokes must leave the caret alone.
+        bool select = restoreQuery && Search.Text.Length == 0;
+        Search.Text = text;
+        if (select)
             Search.SelectAll();
-        }
+        else
+            Search.Select(text.Length, 0);
     }
 
     /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
@@ -462,7 +454,8 @@ public sealed partial class PickerWindow : Window
         Control focus = EmptyPrimary.IsEnabled && LibraryScreen ? EmptyPrimary :
             Search.IsEnabled ? Search : ActionsButton;
         // Focus set on open shows no keyboard ring until a key is used.
-        focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
+        if (focus.FocusState == FocusState.Unfocused)
+            focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
     /// <summary>Keep Search visible while a library is loading.</summary>
@@ -886,7 +879,7 @@ public sealed partial class PickerWindow : Window
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
         source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
-    private void ApplyReply(PickerState state, long source, long input, PickerIntent? intent = null)
+    private void ApplyReply(PickerState state, long source, long input, PickerIntent? intent = null, bool restoreQuery = false)
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
@@ -900,7 +893,7 @@ public sealed partial class PickerWindow : Window
             applying = true;
             try
             {
-                SetSearchText(state.Query);
+                SetSearchText(state.Query, restoreQuery);
                 ShowResults(state);
                 ShowScreen(state);
                 ShowFormat(state);

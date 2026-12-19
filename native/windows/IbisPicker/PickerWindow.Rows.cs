@@ -44,6 +44,17 @@ public sealed partial class PickerWindow
         };
     }
 
+    private void ShowHighlightedRowMenu()
+    {
+        if (!AppWindow.IsVisible || Results.SelectedItem is not PickerResult { Toggles: true } result)
+            return;
+        // Returning from the palette replaces the list. Realize the row before anchoring the flyout.
+        Results.ScrollIntoView(result);
+        Results.UpdateLayout();
+        if (Results.ContainerFromItem(result) is ListViewItem row)
+            ShowRowMenu(row);
+    }
+
     /// <summary>The row is highlighted first, so the engine's row commands act on it; then its menu opens.</summary>
     private void ShowRowMenu(ListViewItem container)
     {
@@ -62,12 +73,12 @@ public sealed partial class PickerWindow
         var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(result.Row.Id))?.Commands ?? [];
         foreach (var command in commands)
             rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, result.Row.Id))));
-        var open = new[] { PickerActionId.OpenReference, PickerActionId.OpenAtPage, PickerActionId.OpenSource }
-            .Where(CanRun).Select(Action).OfType<PickerAction>().ToArray();
-        if (open.Length > 0)
+        // Open PDF, Open at Page and Reveal in Zotero above belong to this specific row.
+        if (Action(PickerActionId.OpenSource) is { Enabled: true } open)
+        {
             rowMenu.Items.Add(new MenuFlyoutSeparator());
-        foreach (var action in open)
-            rowMenu.Items.Add(CommandItem(action));
+            rowMenu.Items.Add(CommandItem(open));
+        }
         rowMenu.ShowAt(container);
     }
 
