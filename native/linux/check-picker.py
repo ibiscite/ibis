@@ -309,14 +309,29 @@ def row_menu_keys(frame, _citation, _reopen):
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
     app = frame.getApplication()
+    search = named(frame, say("picker-search-label"))
+
+    def focused_item():
+        return next((plain(node.name) for node in walk(app) if node.getRole() == pyatspi.ROLE_MENU_ITEM
+                     and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+    key("shift+F10")
+    wait(lambda: focused_item() == say("key-add-to-citation"), "Shift+F10 did not focus Add to Citation")
+    key("Escape")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
     key("Menu")
-    wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and node.getState().contains(pyatspi.STATE_FOCUSED)
-                     for node in walk(app)), "the row menu did not take keyboard focus")
-    # GTK leaves model menu items unnamed in AT-SPI, so this counts: Add to Citation, Edit Page or
-    # Locator, Peek at Reference, then Copy Citation Key.
-    key("Down", "Down", "Down", "Return")
-    wait(lambda: clipboard() == b"Example2026", "Down and Return in the row menu did not copy the citation key")
-    print("The row menu took keyboard focus; Down and Return ran Copy Citation Key.")
+    current = wait(focused_item, "Menu did not focus a named action")
+    visited = set()
+    while current != say("picker-native-copy-key"):
+        assert current not in visited, "the row menu has no Copy Citation Key"
+        visited.add(current)
+        key("Down")
+        current = wait(lambda: (name := focused_item()) and name not in visited and name,
+                       "Down did not focus another named row action")
+    key("Return")
+    wait(lambda: clipboard() == b"Example2026", "Return did not copy the citation key")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
+    print("The row menu exposed named actions and returned focus to Search.")
 
 
 def move_then_copy(frame, citation, _reopen):

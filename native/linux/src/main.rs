@@ -2315,7 +2315,7 @@ impl Picker {
                     .action_keys
                     .borrow()
                     .iter()
-                    .find(|(_, keys)| keys::matches(keys, key, modifiers))
+                    .find(|(id, keys)| keys::matches_command(*id, keys, key, modifiers))
                     .map(|(command, _)| *command);
                 if let Some(command) = command {
                     held_submit.set(Some(code));
@@ -2330,20 +2330,6 @@ impl Picker {
                     held_submit.set(Some(code));
                     picker.submit(None, false);
                     return glib::Propagation::Stop;
-                }
-                // Shift+F10 and the Menu key open the highlighted row's menu.
-                if (modifiers == gdk::ModifierType::SHIFT_MASK && key == gdk::Key::F10)
-                    || (modifiers.is_empty() && key == gdk::Key::Menu)
-                {
-                    let index = picker
-                        .highlighted
-                        .borrow()
-                        .as_ref()
-                        .and_then(|item| picker.rows.borrow().iter().position(|row| &row.id == item));
-                    if let Some(row) = index.and_then(|index| picker.results.row_at_index(index as i32)) {
-                        picker.open_row_menu(&row);
-                        return glib::Propagation::Stop;
-                    }
                 }
                 // Alt+1 to 9 deliver that visible row, as Command+number does on the Mac.
                 if modifiers == gdk::ModifierType::ALT_MASK
@@ -2775,8 +2761,7 @@ impl Picker {
                 .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
                 .is_some_and(|focus| focus != self.search && !focus.is_ancestor(&self.search))
         {
-            self.search.grab_focus();
-            return true;
+            return self.search.grab_focus_without_selecting();
         }
         false
     }
@@ -4116,10 +4101,12 @@ impl Picker {
                 .iter()
                 .filter(|action| action.enabled)
                 .filter(|action| {
-                    matches!(action.id, PickerActionId::Toggle | PickerActionId::FocusFooter)
-                        || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
-                            && action.id != PickerActionId::Copy
-                            && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
+                    matches!(
+                        action.id,
+                        PickerActionId::Toggle | PickerActionId::FocusFooter | PickerActionId::RowMenu
+                    ) || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
+                        && action.id != PickerActionId::Copy
+                        && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
                 })
                 .map(|action| {
                     let keys = action
@@ -4635,6 +4622,7 @@ impl Picker {
         // focus (search drives them), and a menu there could not take the keyboard either.
         self.search.insert_action_group("row", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        name_row_menu_items(popover.upcast_ref());
         popover.set_parent(&self.search);
         if let Some(bounds) = row.compute_bounds(&self.search) {
             popover.set_pointing_to(Some(&gdk::Rectangle::new(
@@ -5803,6 +5791,21 @@ impl Picker {
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
         self.set_status(&word("picker-native-engine-disconnected"));
+    }
+}
+
+/// GTK model menu items can expose an empty name to AT-SPI. Use each item's
+/// own rendered label so shortcuts and section order cannot change its name.
+fn name_row_menu_items(widget: &gtk::Widget) {
+    let mut children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
+    if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
+        if let Some(label) = children.find_map(|child| child.downcast::<gtk::Label>().ok()) {
+            widget.update_property(&[gtk::accessible::Property::Label(&label.text())]);
+        }
+    } else {
+        for child in children {
+            name_row_menu_items(&child);
+        }
     }
 }
 
