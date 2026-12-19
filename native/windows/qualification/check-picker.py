@@ -326,6 +326,11 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     def invoke(action):
         wait(lambda: snapshot(action=action).get("chosen"), action)
 
+    def expect_reference_menu(query):
+        invoke("ReadReferenceMenu")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), query), "Reference Actions to return to the same search")
+
     def expect_page(value):
         wait(lambda: snapshot(action="ReadPage", review_query=value).get("chosen"),
              f"the focused page field with {value!r} and Format closed")
@@ -384,6 +389,12 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press(0x26), "invented")
         expect_selection(TITLES[0], first)
         print("UIA verified Up and Down move through the matches", flush=True)
+
+        send_checked(lambda: press(SHIFT, 0x79), "invented")  # Shift+F10
+        expect_reference_menu("invented")
+        invoke("Reference Actions")
+        expect_reference_menu("invented")
+        expect_selection(TITLES[0], first)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
         # Tab in a typed search adds the highlighted reference, so the walk starts elsewhere:
@@ -514,6 +525,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press(TAB), "harbour")
         wait(lambda: focused(snapshot(), "") and last.get("selected") == [] and
              last.get("preview") == "[@muller2019]", "Tab to keep only the shelf citation active")
+        send_checked(lambda: press(CTRL, 0x4B), "")
+        wait(lambda: focused(snapshot(), "") and not last.get("preview"), "Commands over the shelf")
+        send_checked(lambda: driver.text("reference actions"), "")
+        wait(lambda: focused(snapshot(), "reference actions") and last.get("selected") == ["Reference Actions"],
+             "Reference Actions selected in Commands")
+        send_checked(lambda: press(ENTER), "reference actions")
+        expect_reference_menu("")
         invoke("CitationPreviewButton")
         expect_page("")
         invalid = "17 [appendix]"
