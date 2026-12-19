@@ -5,8 +5,8 @@ use gtk::{gdk, glib};
 use ibis_core::contract::system_actions::{CitationReview, CitationReviewStatus, SystemAction, SystemReferenceChange};
 use std::{cell::RefCell, io, rc::Rc};
 
-pub fn show(parent: &gtk::Widget, file: Option<String>) {
-    let clipboard = parent.clipboard();
+pub fn show(search: &gtk::Entry, file: Option<String>) {
+    let clipboard = search.clipboard();
     let spinner = adw::Spinner::builder()
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
@@ -20,7 +20,14 @@ pub fn show(parent: &gtk::Widget, file: Option<String>) {
         .content_height(480)
         .child(&view)
         .build();
-    dialog.present(Some(parent));
+    dialog.connect_closed(glib::clone!(
+        #[weak]
+        search,
+        move |_| {
+            search.grab_focus_without_selecting();
+        }
+    ));
+    dialog.present(Some(search));
     let dialog = dialog.downgrade();
     glib::spawn_future_local(async move {
         let result = match clipboard.read_text_future().await {

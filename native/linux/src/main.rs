@@ -35,11 +35,12 @@ use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, DestinationSend, NoticeFeedback, NoticePrompt, PasteUncertainty,
-    PickerAction, PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
-    PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest,
-    PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowAction, PickerRowMenu, PickerSection,
-    PickerSectionKind, PickerState, PickerStatusKind, PickerStayRule,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest,
+    PickerDeliveryReceiptRequest, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep,
+    PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice,
+    PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest,
+    PickerResultAnnouncement, PickerRowAction, PickerRowMenu, PickerSection, PickerSectionKind, PickerState,
+    PickerStatusKind, PickerStayRule,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -52,7 +53,7 @@ use ibis_native::shortcut_portal::{Event, Failure};
 use layout_tokens::design;
 use receipt::Receipt;
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -935,6 +936,9 @@ impl PickerApplication {
                         }
                         return;
                     }
+                    if let Some(picker) = click_away.upgrade() {
+                        picker.cancel_speech();
+                    }
                     if !shown.is_visible() {
                         return;
                     }
@@ -1126,6 +1130,12 @@ impl Input {
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
 
+struct PendingSpeech {
+    query: String,
+    results: PickerResultAnnouncement,
+    timer: glib::SourceId,
+}
+
 struct Picker {
     search: gtk::Entry,
     search_icon: Cell<SearchIcon>,
@@ -1183,8 +1193,7 @@ struct Picker {
     section_heads: RefCell<Vec<SectionHead>>,
     /// The rows drawn with the citation's check, with their locators.
     marked: RefCell<Vec<(ItemRef, Option<String>)>>,
-    /// The result count screen readers last heard.
-    count_label: RefCell<Option<String>>,
+    pending_speech: RefCell<Option<PendingSpeech>>,
     action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
     applying_query: Cell<bool>,
     /// The selected text last used as the query, so a selection left behind is used once.
@@ -1248,7 +1257,6 @@ struct Picker {
     welcome: OnceCell<settings::Welcome>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
-    announced_notices: RefCell<BTreeSet<u64>>,
     /// When the other computer saved the backup-folder settings this Ibis last said are waiting.
     told_newer_settings: Cell<Option<u64>>,
     file: RefCell<Option<String>>,
@@ -1709,7 +1717,7 @@ impl Picker {
             offered_forms: RefCell::default(),
             section_heads: RefCell::default(),
             marked: RefCell::default(),
-            count_label: RefCell::default(),
+            pending_speech: RefCell::default(),
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             used_selection: RefCell::default(),
@@ -1754,7 +1762,6 @@ impl Picker {
             welcome: OnceCell::new(),
             first_open: RefCell::default(),
             shown_notice: Cell::default(),
-            announced_notices: RefCell::default(),
             told_newer_settings: Cell::default(),
             file: RefCell::new(file),
             editor: RefCell::new(None),
@@ -2655,6 +2662,7 @@ impl Picker {
     fn close(&self) {
         self.closed.set(true);
         self.cancel_notice_timer();
+        self.cancel_speech();
         self.close_details();
         self.delivery.stop();
         self.first_open.take();
@@ -2677,6 +2685,7 @@ impl Picker {
     fn hide(&self) {
         self.offering_sources.set(false);
         self.cancel_notice_timer();
+        self.cancel_speech();
         self.notice_hovered.set(false);
         self.notice_focused.set(false);
         if let Some(id) = self.notice_paused.take() {
@@ -2869,6 +2878,7 @@ impl Picker {
             self.format.search_changed();
             return;
         }
+        self.cancel_speech();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.search_started.set(timing_start());
         self.accept_row_input.set(false);
@@ -3040,6 +3050,7 @@ impl Picker {
                         continue;
                     }
                     self.close_peek();
+                    self.cancel_speech();
                     self.practice.set(true);
                     if welcome && let Some(view) = self.welcome.get() {
                         view.practice_opened();
@@ -3215,11 +3226,9 @@ impl Picker {
                         return;
                     }
                     if !self.deliver.get() {
-                        self.announce_status();
                         continue;
                     }
                     let Some(ticket) = self.ticket.take() else {
-                        self.announce_status();
                         continue;
                     };
                     let intent = if copy_only {
@@ -3268,7 +3277,7 @@ impl Picker {
     ) {
         let picker = self;
         if !completing {
-            picker.announced_notices.borrow_mut().clear();
+            picker.cancel_speech();
         }
         picker.practice.set(false);
         picker.practice_status.set_visible(false);
@@ -3989,6 +3998,9 @@ impl Picker {
         self.pin.set_active(state.screen.keep_open);
         self.pin.set_visible(state.screen.keep_open);
         self.screen_size.set(Some(state.screen.size));
+        if let Some(change) = state.announcement.take() {
+            self.announce_change(&state.query, change);
+        }
         if self.format.reference_query() != state.query {
             self.fit_frame();
             self.stream.set(Some(stream));
@@ -4185,7 +4197,6 @@ impl Picker {
         }
         self.show_notice_controls(notice.as_ref());
         self.schedule_notice_refresh(notice.as_ref());
-        let notice_id = notice.as_ref().map(|notice| notice.id);
         let notice = notice.map(|notice| notice.text);
         let highlight_changed = *self.highlighted.borrow() != state.highlight;
         self.highlighted.replace(state.highlight.clone());
@@ -4253,21 +4264,11 @@ impl Picker {
             adjustment.clamp_page(f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
         }
 
-        let changed_notice = notice.as_deref().filter(|_| {
-            self.search.is_mapped()
-                && self
-                    .search
-                    .root()
-                    .and_downcast::<gtk::Window>()
-                    .is_some_and(|window| window.is_active())
-                && notice_id.is_some_and(|id| self.announced_notices.borrow_mut().insert(id))
-        });
         // The highlighted command’s refusal belongs to this band alone.
         let hint = state
             .reads_as
             .as_deref()
             .filter(|text| Some(*text) != notice.as_deref());
-        let changed_hint = hint.filter(|text| self.hint.text() != *text);
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
             self.hint.set_visible(hint.is_some());
@@ -4299,18 +4300,6 @@ impl Picker {
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
         self.empty_detail.set_tooltip_text(detail);
-        // Screen readers hear how many results a new search found, as on the Mac.
-        let count = state.count_label.filter(|_| !palette);
-        let changed_count = (*self.count_label.borrow() != count).then(|| count.clone()).flatten();
-        self.count_label.replace(count);
-        self.announce(
-            &changed_notice
-                .into_iter()
-                .chain(changed_hint)
-                .chain(changed_count.as_deref())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        );
         let pending = !self.practice.get() && state.screen.preview_pending;
         // While the engine formats the highlighted row's citation, the last one stays in place.
         let shown = match (&state.screen.preview, &state.screen.shown_preview) {
@@ -4622,8 +4611,8 @@ impl Picker {
         // focus (search drives them), and a menu there could not take the keyboard either.
         self.search.insert_action_group("row", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
-        name_row_menu_items(popover.upcast_ref());
         popover.set_parent(&self.search);
+        name_row_menu_items(popover.upcast_ref());
         if let Some(bounds) = row.compute_bounds(&self.search) {
             popover.set_pointing_to(Some(&gdk::Rectangle::new(
                 bounds.x() as i32,
@@ -4646,6 +4635,7 @@ impl Picker {
                 picker.search.grab_focus_without_selecting();
             }
         ));
+        self.cancel_speech();
         self.row_menu_open.set(true);
         popover.popup();
     }
@@ -5145,7 +5135,10 @@ impl Picker {
             }
             // The engine never offers desktop Word automation on Linux.
             WordBibliography | WordRefresh | WordRestyle => self.set_status(&word("settings-word-missing")),
-            VerifyCitations => verification::show(self.search.upcast_ref(), self.file.borrow().clone()),
+            VerifyCitations => {
+                self.cancel_speech();
+                verification::show(&self.search, self.file.borrow().clone());
+            }
         }
     }
 
@@ -5719,25 +5712,65 @@ impl Picker {
         }
     }
 
-    fn announce_status(&self) {
-        let status = self.status.text();
-        let hint = self.hint.text();
-        let text = [hint, status, self.empty_title.text()]
-            .into_iter()
-            .find(|text| !text.is_empty());
-        self.announce(text.as_deref().unwrap_or_default());
+    fn cancel_speech(&self) -> Option<(String, PickerResultAnnouncement)> {
+        let pending = self.pending_speech.take()?;
+        pending.timer.remove();
+        Some((pending.query, pending.results))
     }
 
-    fn announce(&self, text: &str) {
-        if !text.is_empty()
-            && self.search.is_mapped()
+    fn announce_change(self: &Rc<Self>, query: &str, change: PickerAnnouncement) {
+        let pending = self
+            .cancel_speech()
+            .filter(|(old, _)| old == query)
+            .map(|(_, results)| results);
+        let results = match (change.results, pending) {
+            (Some(mut next), Some(old)) if next.keep_count && old.count.is_some() => {
+                next.count = old.count;
+                next.delay_ms = old.delay_ms;
+                Some(next)
+            }
+            (next, old) => next.or(old),
+        };
+        let mut parts = change.citation;
+        parts.extend(change.notice);
+        parts.extend(change.hint);
+        let results =
+            results.filter(|r| (r.count.is_some() || r.selection.is_some()) && self.format.reference_query() == query);
+        if !parts.is_empty() {
+            self.speak(parts, results);
+        } else if let Some(results) = results {
+            let picker = Rc::downgrade(self);
+            let timer = glib::timeout_add_local_once(Duration::from_millis(results.delay_ms.into()), move || {
+                if let Some(picker) = picker.upgrade()
+                    && let Some(pending) = picker.pending_speech.take()
+                    && pending.query == picker.format.reference_query()
+                {
+                    picker.speak(Vec::new(), Some(pending.results));
+                }
+            });
+            self.pending_speech.replace(Some(PendingSpeech {
+                query: query.to_owned(),
+                results,
+                timer,
+            }));
+        }
+    }
+
+    fn speak(&self, mut parts: Vec<String>, results: Option<PickerResultAnnouncement>) {
+        if let Some(results) = results {
+            parts.extend(results.count);
+            parts.extend(results.selection);
+        }
+        if self.search.is_mapped()
+            && !self.row_menu_open.get()
             && self
                 .search
                 .root()
-                .and_downcast::<gtk::Window>()
-                .is_some_and(|window| window.is_active())
+                .and_downcast::<adw::ApplicationWindow>()
+                .is_some_and(|window| window.is_active() && window.visible_dialog().is_none())
         {
-            self.search.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
+            self.search
+                .announce(&parts.join("\n"), gtk::AccessibleAnnouncementPriority::Medium);
         }
     }
 
@@ -5754,6 +5787,7 @@ impl Picker {
         self.refused_search.take();
         self.return_delivering.take();
         self.cancel_notice_timer();
+        self.cancel_speech();
         self.notice_paused.take();
         self.show_notice_controls(None);
         if let Some(first_open) = self.first_open.take() {

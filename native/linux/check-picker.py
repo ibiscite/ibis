@@ -279,6 +279,12 @@ def single_result(frame, citation, _reopen):
     # The first results arrive after typing; they must not select the query, or the next key replaces it.
     search = named(frame, say("picker-search-label"))
     assert search.queryText().getNSelections() == 0, "the first results selected what was typed"
+    key("shift+Tab")
+    wait(lambda: focused("Copy Citation"), "Shift+Tab did not reach the delivery button")
+    key("Escape")
+    wait(lambda: focused(search_label), "Escape did not return from delivery to Search")
+    assert search.queryText().getText(0, -1) == "Synthetic signals", "footer navigation changed Search"
+    assert search.queryText().getNSelections() == 0, "returning from the footer selected the query"
 
     key("ctrl+a")
     type_text("zz-no-such-reference")
