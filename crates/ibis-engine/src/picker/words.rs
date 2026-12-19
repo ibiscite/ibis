@@ -379,6 +379,17 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
     plugin_words("obsidian-", language)
 }
 
+/// The sidebar shares the pane's picker, citation actions and error words.
+pub fn google_docs_words(language: Language) -> WordPaneWords {
+    let mut pane = word_pane_words(language);
+    pane.words.extend(plugin_words("google-docs-", language));
+    pane.words.insert(
+        "app".into(),
+        PluginWord::Text(crate::catalogue::say(language, "picker-native-app", &[])),
+    );
+    pane
+}
+
 /// One of a plugin's words.
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(untagged)]

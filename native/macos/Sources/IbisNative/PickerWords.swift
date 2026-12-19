@@ -637,6 +637,9 @@ enum PickerWord {
     case settingsFormatDefault
     case settingsFoundTitle
     case settingsGeneral
+    case settingsGoogleDocs
+    case settingsGoogleDocsAdd
+    case settingsGoogleDocsLine
     case settingsImport
     case settingsImportButton
     case settingsImportConfirm
@@ -1714,6 +1717,9 @@ enum PickerWords {
             .settingsFormatDefault: "التنسيق المقترح",
             .settingsFoundTitle: "الموجود على هذا الحاسوب",
             .settingsGeneral: "عام",
+            .settingsGoogleDocs: "??????? Google",
+            .settingsGoogleDocsAdd: "????? ??? ??????? Google",
+            .settingsGoogleDocsLine: "???? ??????????? ??????? ?? ?????? ??????? ?? Ibis ?? ??????? Google.",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
             .settingsImportConfirm: "أتستورد الإعدادات؟",
@@ -2723,6 +2729,9 @@ enum PickerWords {
             .settingsFormatDefault: "Suggested format",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
             .settingsImportConfirm: "Import Settings?",
@@ -3732,6 +3741,9 @@ enum PickerWords {
             .settingsFormatDefault: "Formato sugerido",
             .settingsFoundTitle: "Encontrado en este equipo",
             .settingsGeneral: "General",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "A?adir a Google Docs",
+            .settingsGoogleDocsLine: "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
             .settingsImportConfirm: "¿Importar los ajustes?",
@@ -4741,6 +4753,9 @@ enum PickerWords {
             .settingsFormatDefault: "おすすめの形式",
             .settingsFoundTitle: "このコンピュータで見つかった項目",
             .settingsGeneral: "一般",
+            .settingsGoogleDocs: "Google ??????",
+            .settingsGoogleDocsAdd: "Google ?????????",
+            .settingsGoogleDocsLine: "Google ???????Ibis???????????????????",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
             .settingsImportConfirm: "設定を読み込みますか？",
@@ -5750,6 +5765,9 @@ enum PickerWords {
             .settingsFormatDefault: "建议格式",
             .settingsFoundTitle: "在本机上找到",
             .settingsGeneral: "通用",
+            .settingsGoogleDocs: "Google ??",
+            .settingsGoogleDocsAdd: "??? Google ??",
+            .settingsGoogleDocsLine: "?? Google ???? Ibis ???????????",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
             .settingsImportConfirm: "要导入设置吗？",

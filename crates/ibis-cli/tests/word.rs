@@ -1,5 +1,5 @@
-//! The Word clients against the built command: their own Node tests, with a
-//! stand-in for Word's Office.js object model. Skipped when Node is not installed.
+//! The shared client against the built command, with stand-ins for Office.js
+//! and Apps Script. Skipped when Node is not installed.
 #![cfg(test)]
 
 use ibis_engine::test_support::TestHome;
@@ -12,7 +12,7 @@ fn word_clients_cite_edit_and_refresh_in_zotero_fields() {
         eprintln!("node not found; Word client test skipped");
         return;
     }
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/word/office.test.mjs");
+    let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
     // A home with no Ibis settings, so no library of its own is opened.
     let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
     let out = home
@@ -20,7 +20,8 @@ fn word_clients_cite_edit_and_refresh_in_zotero_fields() {
         .env("IBIS", env!("CARGO_BIN_EXE_ibis"))
         .arg("--test")
         .arg("--test-reporter=tap")
-        .arg(&tests)
+        .arg(plugins.join("word/office.test.mjs"))
+        .arg(plugins.join("google-docs/gdocs.test.mjs"))
         .output()
         .unwrap_or_else(|e| panic!("can’t run node: {e}"));
     let report = String::from_utf8_lossy(&out.stdout);

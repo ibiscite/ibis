@@ -231,6 +231,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     card.Content = focus = Button(Text(action.Button), () => navigate(target));
                     return;
                 }
+                if (row.Binding is SettingsBinding.OpenLink link)
+                {
+                    card.Content = focus = Button(Text(action.Button), async () =>
+                        await Windows.System.Launcher.LaunchUriAsync(new Uri(link.Url)));
+                    return;
+                }
                 if (row.Binding is not SettingsBinding.Action { Key: var actionKey })
                     return;
                 Action? Go(SettingsPageId page) => Navigate is { } go ? () => go(page) : null;

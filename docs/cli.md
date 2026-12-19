@@ -777,6 +777,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
 
+**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
+
+**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
+
+| Option | Does |
+| --- | --- |
+| `--origin HTTPS_ORIGIN` | Exact HTTPS origin of the deployed sidebar or bridge |
+
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
 **`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
@@ -999,7 +1007,7 @@ Input is one UTF-8 JSON value, read to EOF with a 1 MiB limit. stdout holds
 the citation or `--json` envelope; reasons go to stderr. RPC cancellation
 answers `cancelled` without affecting the next request.
 
-### Citations in Word and LibreOffice
+### Citations in Word, LibreOffice and Google Docs
 
 Word and LibreOffice documents keep citations in Zotero's own format. Each
 citation is a Word field or a LibreOffice reference mark holding the CSL citation
@@ -1029,6 +1037,15 @@ embedded records or `set: {"revise":{"index":0,"item":null,"locator":{"term":"pa
 to change one reference's locator. The zero-based index names the reference
 within the field. Give an item selector to swap the reference, or null to
 keep it. A null locator clears it.
+
+The [Google Docs sidebar](../plugins/google-docs/README.md) uses the same
+`fields` method with `"app":"google-docs"`. Named ranges mark the text.
+Document properties hold the codes and preferences. This format uses
+`fieldType="NamedRange"` and supports in-text styles only. To test the
+local service, start `ibis gdocs serve --origin HTTPS_ORIGIN` with the
+exact origin printed by the test deployment. It listens only on
+`http://127.0.0.1:37478`. The app answers pairing notices on standard input.
+Closing the pipe ends the server and revokes the grant.
 
 ### Resolving typed citation clues
 

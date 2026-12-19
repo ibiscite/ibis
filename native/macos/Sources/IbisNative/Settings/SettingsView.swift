@@ -617,7 +617,13 @@ struct SettingsRowView: View {
                     }
             }
         case let .action(button):
-            if case let .action(key) = row.binding {
+            if case let .openLink(address) = row.binding, let url = URL(string: address) {
+                let activate = { _ = NSWorkspace.shared.open(url) }
+                LabeledContent {
+                    Button(SettingsDeclaration.text(button), action: activate)
+                        .modifier(revealFocus(activate: activate))
+                } label: { label }
+            } else if case let .action(key) = row.binding {
                 actionRow(key, button: button)
                 .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
                     Button(PickerWords.text(.cancel), role: .cancel) {}
@@ -684,7 +690,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey, .aiApps:
+        case .native, .action, .openLink, .pickerKey, .aiApps:
             nil
         }
     }

@@ -1156,6 +1156,7 @@ pub fn command() -> Command {
         .subcommand(proposals::command())
         .subcommand(sources::command())
         .subcommand(zotero_web::command())
+        .subcommand(word::gdocs::command([&file, &group, &source, &profile]))
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
         .subcommand(libreoffice::command())
@@ -1893,6 +1894,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         ("check", Some("names")) => ("suggest-names", args),
         _ => (name, args),
     };
+    if name == "gdocs" {
+        return word::gdocs::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
+    }
     if name == "word" {
         return word::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }

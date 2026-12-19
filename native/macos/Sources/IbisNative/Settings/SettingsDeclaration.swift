@@ -259,6 +259,7 @@ enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
+    case openLink(url: String)
     case aiApps
     case pickerKey(command: PickerActionId)
 }
@@ -1368,6 +1369,21 @@ enum SettingsDeclaration {
                             id: .connectionLibreOffice,
                             label: "settings-libreoffice",
                             searchWords: ["settings-libreoffice-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .openLink(
+                                url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                            ),
+                            capability: .always,
+                            control: .action(button: "settings-google-docs-add"),
+                            enabledWhen: nil,
+                            help: "settings-google-docs-line",
+                            helpLine: "settings-google-docs-line",
+                            id: .connectionGoogleDocs,
+                            label: "settings-google-docs",
+                            searchWords: [],
                             settingsKey: nil,
                             target: nil
                         ),
@@ -2612,7 +2628,8 @@ enum SettingsDeclaration {
     static let previewPanel = pages[2].groups[3].rows[2]
     static let connectionWord = pages[2].groups[4].rows[0]
     static let connectionLibreOffice = pages[2].groups[4].rows[1]
-    static let connectionEditors = pages[2].groups[4].rows[2]
+    static let connectionGoogleDocs = pages[2].groups[4].rows[2]
+    static let connectionEditors = pages[2].groups[4].rows[3]
     static let giveBackClipboard = pages[2].groups[5].rows[0]
     static let bibliographyFormat = pages[2].groups[5].rows[1]
     static let pinnedStyles = pages[2].groups[5].rows[2]
@@ -3693,6 +3710,9 @@ enum SettingsDeclaration {
         "settings-format-default": .settingsFormatDefault,
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
+        "settings-google-docs": .settingsGoogleDocs,
+        "settings-google-docs-add": .settingsGoogleDocsAdd,
+        "settings-google-docs-line": .settingsGoogleDocsLine,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,
         "settings-import-confirm": .settingsImportConfirm,

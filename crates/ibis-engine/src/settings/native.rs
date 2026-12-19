@@ -2885,10 +2885,10 @@ mod tests {
         // The command line names the folder by its settings-file key.
         let path = cloud.to_string_lossy().into_owned();
         set_key(&first, "backup_folder", serde_json::Value::String(path)).unwrap();
-        // Windows temp folders can be under the home directory, so the stored path may start with ~/.
+        let stored = get_key(&first, "backup_folder").unwrap();
         assert_eq!(
-            get_key(&first, "backup_folder").unwrap(),
-            serde_json::json!(super::super::folder::written(&cloud))
+            super::super::resolve_path(stored.as_str().unwrap(), std::env::home_dir().as_deref()),
+            cloud
         );
         set_key(&first, "backup_folder", serde_json::Value::Null).unwrap();
         assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::Value::Null);

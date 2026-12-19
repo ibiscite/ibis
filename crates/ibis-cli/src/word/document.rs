@@ -352,7 +352,7 @@ fn run_steps(
     };
     let code = match app {
         FieldsApp::Word => code,
-        FieldsApp::Libreoffice => code.trim().trim_start_matches("ADDIN "),
+        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
     let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
         // Resolve the new references before Word can change the selection or

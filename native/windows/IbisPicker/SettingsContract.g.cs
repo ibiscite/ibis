@@ -26,21 +26,24 @@ internal sealed record OnboardingTip(PickerActionId Command, string? Keys, strin
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
 internal enum SettingsAction { ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, AddToLibreOffice, RevealWordAddIn, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAction(this);
+    }
+    internal sealed record OpenLink(string Url) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onOpenLink(this);
     }
     internal sealed record AiApps : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAiApps(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAiApps(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, ObsidianVaults, PickerPlacement }
@@ -1031,6 +1034,21 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.ConnectionLibreOffice,
                             "settings-libreoffice",
                             ["settings-libreoffice-words"],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.OpenLink(
+                                "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                            ),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-google-docs-add"),
+                            null,
+                            "settings-google-docs-line",
+                            "settings-google-docs-line",
+                            SettingsRowId.ConnectionGoogleDocs,
+                            "settings-google-docs",
+                            [],
                             null,
                             null
                         ),
@@ -3172,6 +3190,9 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "التنسيق المقترح",
             ["settings-found-title"] = "الموجود على هذا الحاسوب",
             ["settings-general"] = "عام",
+            ["settings-google-docs"] = "??????? Google",
+            ["settings-google-docs-add"] = "????? ??? ??????? Google",
+            ["settings-google-docs-line"] = "???? ??????????? ??????? ?? ?????? ??????? ?? Ibis ?? ??????? Google.",
             ["settings-import"] = "استورد الإعدادات",
             ["settings-import-button"] = "استورد…",
             ["settings-import-confirm"] = "أتستورد الإعدادات؟",
@@ -4063,6 +4084,9 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "Suggested format",
             ["settings-found-title"] = "Found on This Computer",
             ["settings-general"] = "General",
+            ["settings-google-docs"] = "Google Docs",
+            ["settings-google-docs-add"] = "Add to Google Docs",
+            ["settings-google-docs-line"] = "Insert and update citations from the Ibis sidebar in Google Docs.",
             ["settings-import"] = "Import settings",
             ["settings-import-button"] = "Import…",
             ["settings-import-confirm"] = "Import Settings?",
@@ -4954,6 +4978,9 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "Formato sugerido",
             ["settings-found-title"] = "Encontrado en este equipo",
             ["settings-general"] = "General",
+            ["settings-google-docs"] = "Google Docs",
+            ["settings-google-docs-add"] = "A?adir a Google Docs",
+            ["settings-google-docs-line"] = "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             ["settings-import"] = "Importar ajustes",
             ["settings-import-button"] = "Importar…",
             ["settings-import-confirm"] = "¿Importar los ajustes?",
@@ -5845,6 +5872,9 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "おすすめの形式",
             ["settings-found-title"] = "このコンピュータで見つかった項目",
             ["settings-general"] = "一般",
+            ["settings-google-docs"] = "Google ??????",
+            ["settings-google-docs-add"] = "Google ?????????",
+            ["settings-google-docs-line"] = "Google ???????Ibis???????????????????",
             ["settings-import"] = "設定を読み込む",
             ["settings-import-button"] = "読み込む…",
             ["settings-import-confirm"] = "設定を読み込みますか？",
@@ -6736,6 +6766,9 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "建议格式",
             ["settings-found-title"] = "在本机上找到",
             ["settings-general"] = "通用",
+            ["settings-google-docs"] = "Google ??",
+            ["settings-google-docs-add"] = "??? Google ??",
+            ["settings-google-docs-line"] = "?? Google ???? Ibis ???????????",
             ["settings-import"] = "导入设置",
             ["settings-import-button"] = "导入…",
             ["settings-import-confirm"] = "要导入设置吗？",

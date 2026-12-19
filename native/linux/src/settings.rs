@@ -399,6 +399,14 @@ impl Settings {
                             ));
                             shown
                         }
+                        Control::Action { button } if let Binding::OpenLink { url } = row.binding => {
+                            let shown = action_row(row, &declaration.words);
+                            let link = gtk::LinkButton::with_label(url, text(button));
+                            link.set_valign(gtk::Align::Center);
+                            shown.add_suffix(&link);
+                            shown.set_activatable_widget(Some(&link));
+                            shown
+                        }
                         // About's actions open native GNOME pieces; they need nothing from the engine.
                         Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
                         {

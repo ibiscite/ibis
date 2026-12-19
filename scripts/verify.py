@@ -88,6 +88,17 @@ def plan(paths, system):
             steps.append((f"{folder} tests", ["node", "--test", folder + test], {"IBIS": str(ibis)}))
     if under("plugins/word/"):
         devices.append("Word pane: open it in real Word on Windows and Mac (docs/release-test.md section 3)")
+    if under("plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
+             "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
+             "crates/ibis-cli/src/word/gdocs.rs",
+             "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs"):
+        steps.append(("Google Docs CLI", ["cargo", "build", "--locked", "-p", "ibis"]))
+        tests = ["plugins/google-docs/connection.test.mjs"]
+        if "ibis" not in rust:  # The CLI's Word client test already runs the document tests.
+            tests.append("plugins/google-docs/gdocs.test.mjs")
+        steps.append(("Google Docs sidebar", ["node", "--test", *tests], {"IBIS": str(ibis)}))
+        devices.append("Google Docs: use a throwaway account in Chrome on Mac, Windows and Ubuntu "
+                       "for the connection, citation, Undo and copy checks (plugins/google-docs/README.md)")
     if under("scripts/"):
         steps.append(("script checks", ["bash", "scripts/check.sh", "scripts"]))
     if under("website/"):

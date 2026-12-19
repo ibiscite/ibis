@@ -360,6 +360,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if ReviewState.requested == nil {
             updates.start()
             WordPane.shared.start(binary: engineBinary)
+            GoogleDocs.start(binary: engineBinary)
             ObsidianPane.shared.start(binary: engineBinary)
             LibreOfficeAddOn.shared.start(binary: engineBinary)
             editorRequests.start()

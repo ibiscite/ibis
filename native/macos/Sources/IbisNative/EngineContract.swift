@@ -5901,6 +5901,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case installCli = "install-cli"
     case connectionWord = "connection-word"
     case connectionLibreOffice = "connection-libre-office"
+    case connectionGoogleDocs = "connection-google-docs"
     case connectionEditors = "connection-editors"
     case connectionAi = "connection-ai"
     case connectionOnline = "connection-online"

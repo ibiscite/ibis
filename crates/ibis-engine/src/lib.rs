@@ -55,6 +55,7 @@ pub use method::{Method, Needs, Network, Row, Selection, methods};
 
 pub mod authorities;
 pub mod cayw;
+pub mod google_docs;
 pub mod kept;
 pub mod libreoffice;
 pub mod lyx;
