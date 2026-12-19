@@ -450,7 +450,6 @@ pub fn choose_file(app: &adw::Application) {
                 None,
                 None,
                 None,
-                None,
                 || {},
             );
         }
@@ -480,7 +479,6 @@ pub fn open(
     library_file: Option<String>,
     printed: Option<String>,
     query: Option<String>,
-    fallback: Option<String>,
     picker_updated: impl Fn() + 'static,
 ) {
     if let Some(opened) = find_reader(|reader| {
@@ -672,6 +670,10 @@ pub fn open(
     reader.connect(reader.cite.clone(), |reader| reader.act("cite", None));
     reader.connect(share, |reader| reader.act("share", None));
     reader.connect(find_button, |reader| reader.show_find());
+    let fallback = target
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .map(|path| gio::File::for_path(path).uri().to_string());
     reader.connect(handoff, move |reader| {
         if reader.doc.get().is_some() {
             reader.act("open", None);
