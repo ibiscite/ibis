@@ -4012,7 +4012,7 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian-vault-outdated"] = "Installed · An update is pending",
             ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online-actions"] = "Online actions",
-            ["settings-online-actions-help"] = "Send an identifier, link, or search phrase when you ask.",
+            ["settings-online-actions-help"] = "Only selected services receive an identifier, link, or search phrase when you ask.",
             ["settings-online-actions-words"] = "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             ["settings-online-services"] = "Online services",
             ["settings-online-services-help"] = "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",

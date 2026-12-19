@@ -2663,7 +2663,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "Installed and on",
             .settingsObsidianVaultOutdated: "Installed · An update is pending",
             .settingsOnlineActions: "Online actions",
-            .settingsOnlineActionsHelp: "Send an identifier, link, or search phrase when you ask.",
+            .settingsOnlineActionsHelp: "Only selected services receive an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             .settingsOnlineServices: "Online services",
             .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",

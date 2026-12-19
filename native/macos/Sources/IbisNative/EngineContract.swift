@@ -1092,15 +1092,19 @@ struct DeliveryPlan: Codable, Hashable, Sendable {
 }
 
 struct DeliveryReceipt: Codable, Hashable, Sendable {
+    let copiedText: String?
     let countsForLogin: Bool
     let effect: DeliveryEffect
     let fix: PickerFix?
+    let show: Bool
     let text: String
 
     enum CodingKeys: String, CodingKey {
+        case copiedText = "copied_text"
         case countsForLogin = "counts_for_login"
         case effect = "effect"
         case fix = "fix"
+        case show = "show"
         case text = "text"
     }
 }
@@ -4232,8 +4236,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setOutsideFiles(enabled: Bool)
     case undoReset(token: UInt64)
     case setBackupFolder(folder: String?)
-    case applyFolderBackup
-    case keepMySettings
+    case applyFolderBackup(identity: Fingerprint)
+    case keepMySettings(identity: Fingerprint)
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
@@ -4271,6 +4275,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case text = "text"
         case token = "token"
         case folder = "folder"
+        case identity = "identity"
     }
 
     init(from decoder: Decoder) throws {
@@ -4324,8 +4329,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "undo-reset": self = .undoReset(token: try container.decode(UInt64.self, forKey: .token))
         case "set-backup-folder": self = .setBackupFolder(folder: try container.decodeIfPresent(String.self, forKey: .folder))
-        case "apply-folder-backup": self = .applyFolderBackup
-        case "keep-my-settings": self = .keepMySettings
+        case "apply-folder-backup": self = .applyFolderBackup(identity: try container.decode(Fingerprint.self, forKey: .identity))
+        case "keep-my-settings": self = .keepMySettings(identity: try container.decode(Fingerprint.self, forKey: .identity))
         default: throw DecodingError.dataCorruptedError(forKey: .operation, in: container, debugDescription: "Unknown SettingsChangeRequest")
         }
     }
@@ -4489,10 +4494,12 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .setBackupFolder(folder):
             try container.encode("set-backup-folder", forKey: .operation)
             try container.encodeIfPresent(folder, forKey: .folder)
-        case .applyFolderBackup:
+        case let .applyFolderBackup(identity):
             try container.encode("apply-folder-backup", forKey: .operation)
-        case .keepMySettings:
+            try container.encode(identity, forKey: .identity)
+        case let .keepMySettings(identity):
             try container.encode("keep-my-settings", forKey: .operation)
+            try container.encode(identity, forKey: .identity)
         }
     }
 }
@@ -4903,11 +4910,15 @@ struct SettingsFolderChange: Codable, Hashable, Sendable {
 
 struct SettingsFolderOffer: Codable, Hashable, Sendable {
     let changes: [SettingsFolderChange]
+    let copyFingerprint: Fingerprint
+    let identity: Fingerprint
     let savedAt: UInt64
     let text: String
 
     enum CodingKeys: String, CodingKey {
         case changes = "changes"
+        case copyFingerprint = "copy_fingerprint"
+        case identity = "identity"
         case savedAt = "saved_at"
         case text = "text"
     }
@@ -5157,8 +5168,17 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsRecommendedState: Codable, Hashable, Sendable {
-    let state: RecommendedState
-    let text: String
+    let customisedText: String
+    let loginOff: RecommendedState
+    let loginOn: RecommendedState
+    let loginUnconfirmed: RecommendedState
+
+    enum CodingKeys: String, CodingKey {
+        case customisedText = "customised_text"
+        case loginOff = "login_off"
+        case loginOn = "login_on"
+        case loginUnconfirmed = "login_unconfirmed"
+    }
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
@@ -5195,6 +5215,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
+    let sampleSelected: Bool
     let shortcut: String?
     let unpaywallEmail: String?
     let version: String
@@ -5239,6 +5260,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
+        case sampleSelected = "sample_selected"
         case shortcut = "shortcut"
         case unpaywallEmail = "unpaywall_email"
         case version = "version"
