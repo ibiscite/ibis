@@ -84,6 +84,10 @@ name = "daemon"
 path = "tests/daemon.rs"
 
 [[test]]
+name = "zotero_quick_copy"
+path = "tests/zotero_quick_copy.rs"
+
+[[test]]
 name = "source_adapters"
 path = "tests/source_adapters.rs"
 harness = false

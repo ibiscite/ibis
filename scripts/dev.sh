@@ -6,6 +6,7 @@
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
+#   scripts/dev.sh check release              compare Ibis with Zotero Quick Copy
 #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
 # Screens land in OUT_DIR/{light,dark}-ID.png on Mac and
 # OUT_DIR/{light,dark}/ID.png on Windows and Linux, with the same shared IDs.
@@ -21,6 +22,9 @@ else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 command=${1:-}
 shift || true
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
+if [[ $command == check && ${1:-} == release ]]; then
+  exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored
+fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
 
@@ -94,5 +98,5 @@ case "$system:$command" in
   windows:smoke) "$0" build
     exec python native/windows/qualification/check-picker.py "$windows_app" ;;
 
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
