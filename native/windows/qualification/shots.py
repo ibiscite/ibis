@@ -3,7 +3,6 @@ import argparse
 from contextlib import contextmanager
 import importlib.util
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -84,8 +83,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
     identifier = scenario["id"]
     cli = executable.with_name("ibis.exe")
     with tempfile.TemporaryDirectory(prefix="ibis-winui-shots-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
-        environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+        environment = check.profile_environment(profile, shots=True)
         for key, value in (("appearance", theme), ("output", REVIEW["format"]),
                            ("interface_language", "en-US"), ("paste", "false")):
             subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,

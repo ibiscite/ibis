@@ -41,6 +41,15 @@ def load_driver():
     return module
 
 
+def profile_environment(profile, *, shots=False):
+    """Isolate discovery as well as saved settings, as in the engine's test homes."""
+    env = dict(os.environ, IBIS_TEST_PROFILE="shots" if shots else "1")
+    env.pop("IBIS_PSEUDO_LANGUAGE", None)
+    for name in ("IBIS_CONFIG_DIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+        env[name] = profile
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
@@ -64,8 +73,9 @@ def main():
 
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
+    require_picker_closed()
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
+        environment = profile_environment(profile)
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
         if args.bibliography:
             subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],

@@ -1,7 +1,6 @@
 """Qualify Check Library on the WinUI start page and in Cited."""
 import argparse
 from hashlib import sha256
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -98,8 +97,7 @@ def main():
     trials.append((None, check.ROOT / "fixtures/matrix/same-doi.json"))
     for theme, source in trials:
         with tempfile.TemporaryDirectory(prefix="ibis-winui-library-") as profile:
-            environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-            environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+            environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("online_actions", "false")]
             if theme:
                 settings.append(("appearance", theme))

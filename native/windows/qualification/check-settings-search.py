@@ -1,7 +1,6 @@
 """Check WinUI Settings search with the keyboard in both navigation layouts."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -206,8 +205,7 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} Settings search", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
-                env = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-                env.pop("IBIS_PSEUDO_LANGUAGE", None)
+                env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
                                    ("paste", "false"), ("row_authors", "true")):
                     setting(cli, env, "set", key, value)
