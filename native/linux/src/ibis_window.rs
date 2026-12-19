@@ -2,14 +2,14 @@
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
 //! and every job; this window draws them and runs each job on its own engine connection, as the Mac does.
 //! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
-//! A `.bib` library gets Tidy File and Check Library in Cited: each change shows in Review Changes
-//! first, and an Undo row stays until the next change or the window closes.
+//! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
 use crate::engine::{Process, Stream};
 use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::{Fingerprint, ItemRef};
+use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeCitedGroup, HomeDocument, HomeExportFormat, HomeFix, HomeJobState, HomeLibraryOverview, HomeModel,
     HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
@@ -31,17 +31,30 @@ pub struct Hooks {
     pub use_library: Box<dyn Fn(String)>,
 }
 
-/// The last change made to the library file, which Undo restores.
+/// The reviewed request already holds its fingerprint. Its row number is
+/// meaningful only while this report remains on screen.
+struct InlineReview {
+    changes: ChangeSet,
+    request: BibRequest,
+    finding: Option<usize>,
+    recheck: Option<String>,
+}
+
 struct Receipt {
     text: String,
-    path: PathBuf,
-    undo: Fingerprint,
-    /// The write changed the open library, which reloads after an undo.
-    library: bool,
-    /// The document checked again after an undo, when a finding's fix made the write.
-    recheck: Option<String>,
-    /// A manuscript key change, undone by the engine's own work.
-    manuscript: bool,
+    undo: Undo,
+}
+
+enum Undo {
+    Manuscript {
+        path: String,
+        token: Fingerprint,
+    },
+    Bib {
+        path: PathBuf,
+        token: Fingerprint,
+        recheck: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,6 +122,7 @@ struct Home {
     include_reference_files: Cell<bool>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
+    reviewing: RefCell<Option<Rc<InlineReview>>>,
     receipt: RefCell<Option<Receipt>>,
     pending_document: RefCell<Option<String>>,
     paste_open: Cell<bool>,
@@ -252,6 +266,7 @@ impl IbisWindow {
             include_reference_files: Cell::new(false),
             draft: RefCell::default(),
             library_file: RefCell::default(),
+            reviewing: RefCell::default(),
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
             paste_open: Cell::new(false),
@@ -310,7 +325,10 @@ impl IbisWindow {
     }
 
     pub fn set_library_file(&self, file: Option<String>) {
-        self.0.library_file.replace(file);
+        if self.0.library_file.borrow().as_ref() != file.as_ref() {
+            self.0.reviewing.take();
+            self.0.library_file.replace(file);
+        }
     }
 
     /// A citation was delivered: Cited reads its history again when it shows.
@@ -419,6 +437,8 @@ impl Home {
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
+                home.reviewing.take();
+                home.receipt.take();
                 home.cited_refresh_pending.set(false);
             }
             glib::Propagation::Proceed
@@ -561,6 +581,7 @@ impl Home {
         if self.section.get() == section {
             return;
         }
+        self.reviewing.take();
         self.section.set(section);
         if !self.busy.get() {
             self.refresh();
@@ -801,6 +822,21 @@ impl Home {
     }
 
     fn set_document(&self, document: HomeDocument) {
+        self.reviewing.take();
+        if self
+            .receipt
+            .borrow()
+            .as_ref()
+            .is_some_and(|receipt| match &receipt.undo {
+                Undo::Manuscript { path, .. }
+                | Undo::Bib {
+                    recheck: Some(path), ..
+                } => *path != document.path,
+                Undo::Bib { recheck: None, .. } => false,
+            })
+        {
+            self.receipt.take();
+        }
         self.document.replace(Some(document));
         self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
         self.messages.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
@@ -808,10 +844,14 @@ impl Home {
     }
 
     fn run(self: &Rc<Self>, work: HomeWork) {
+        self.run_in(work, self.section.get());
+    }
+
+    fn run_in(self: &Rc<Self>, work: HomeWork, destination: HomeSection) {
         if self.busy.get() || self.model.borrow().is_none() {
             return;
         }
-        let destination = self.section.get();
+        self.reviewing.take();
         // A check or a new library changes what the Library page says.
         if self.document.borrow().is_none() {
             self.overview_stale.set(true);
@@ -876,7 +916,7 @@ impl Home {
             return;
         };
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
-        // A library check's fixes to a `.bib` open in Review Changes, as on the Mac.
+        // A library check contributes one preview for its file.
         let fixes = match &result {
             HomeResult::Report { report } if !report.fixes.is_empty() => report
                 .fixes_file
@@ -902,11 +942,10 @@ impl Home {
                     if let Some(undo) = &report.undo {
                         self.receipt.replace(Some(Receipt {
                             text: undo.text.clone(),
-                            path: PathBuf::from(&undo.path),
-                            undo: undo.token.clone(),
-                            library: false,
-                            recheck: None,
-                            manuscript: true,
+                            undo: Undo::Manuscript {
+                                path: undo.path.clone(),
+                                token: undo.token.clone(),
+                            },
                         }));
                     }
                     self.reports.borrow_mut()[slot(destination)] = Some(report);
@@ -961,9 +1000,13 @@ impl Home {
                 self.overview_stale.set(true);
             }
         }
-        self.end(destination);
-        if let Some((path, set)) = fixes {
-            self.preview(None, move |apply| BibRequest::Fix {
+        if let Some((path, set)) = fixes
+            && self.section.get() == destination
+            && self.pending_document.borrow().is_none()
+        {
+            self.busy.set(false);
+            self.job.take();
+            self.preview(None, None, move |apply| BibRequest::Fix {
                 path: path.clone(),
                 keys: None,
                 documents: Vec::new(),
@@ -975,6 +1018,8 @@ impl Home {
                 set: set.clone(),
                 apply,
             });
+        } else {
+            self.end(destination);
         }
     }
 
@@ -993,7 +1038,7 @@ impl Home {
     /// Tidy the `.bib`: journal names and protected capitals, shown first.
     fn tidy_library(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(None, move |apply| BibRequest::Fix {
+        self.preview(None, None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -1010,7 +1055,7 @@ impl Home {
     /// Rename the `.bib`'s attached files after their references, shown first.
     fn rename_files(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(None, move |apply| BibRequest::Fix {
+        self.preview(None, None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -1027,7 +1072,7 @@ impl Home {
     /// Save free PDFs beside the `.bib` and attach them, shown first.
     fn free_pdfs(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(None, move |apply| BibRequest::Fix {
+        self.preview(None, None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -1041,116 +1086,184 @@ impl Home {
         });
     }
 
-    /// One library-file turn on the window's connection, with the window busy meanwhile.
-    async fn bib(self: &Rc<Self>, request: BibRequest) -> Option<BibResult> {
+    /// Reserve the connection synchronously, before a second activation
+    /// can queue another preview, Apply or Undo.
+    fn begin_bib(self: &Rc<Self>) {
+        self.reviewing.take();
         self.busy.set(true);
-        self.show_busy();
+        self.messages.borrow_mut()[slot(self.section.get())] = None;
+        self.render();
+    }
+
+    async fn bib(self: &Rc<Self>, request: BibRequest, destination: HomeSection) -> Option<BibResult> {
         let answer = self.call(move |stream| stream.bib(&request)).await;
-        self.busy.set(false);
         let failed = match answer {
             Ok(BibResult::Refused { .. }) => word("picker-native-request-failed"),
-            Ok(result) => {
-                self.show_busy();
-                return Some(result);
-            }
+            Ok(result) => return Some(result),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => return None,
             Err(error) => problem(&error),
         };
-        self.messages.borrow_mut()[slot(self.section.get())] = Some(failed);
-        self.render();
+        self.messages.borrow_mut()[slot(destination)] = Some(failed);
+        self.end(destination);
         None
     }
 
-    /// Ask the engine what `request` would change, and show it in Review Changes.
-    /// `recheck` names the document a finding's fix is for, checked again after.
     fn preview(
         self: &Rc<Self>,
+        finding: Option<usize>,
         recheck: Option<String>,
         request: impl Fn(Option<Fingerprint>) -> BibRequest + 'static,
     ) {
         if self.busy.get() {
             return;
         }
-        self.messages.borrow_mut()[slot(self.section.get())] = None;
+        let destination = self.section.get();
+        self.begin_bib();
         let home = self.clone();
         glib::spawn_future_local(async move {
-            let Some(BibResult::Preview(preview)) = home.bib(request(None)).await else {
+            let Some(result) = home.bib(request(None), destination).await else {
                 return;
             };
-            let changes = preview.changes;
-            let confirm = changes.confirm.clone();
-            let weak = Rc::downgrade(&home);
-            home.words(|words| {
-                crate::review::present(&home.window, &changes, words, move |dialog| {
-                    if let Some(home) = weak.upgrade() {
-                        home.apply(request(Some(confirm.clone())), dialog.clone(), recheck.clone());
+            if home.section.get() != destination || home.pending_document.borrow().is_some() {
+                home.end(destination);
+                return;
+            }
+            if let BibResult::Preview(preview) = result {
+                let changes = preview.changes;
+                match changes.presentation {
+                    ChangePresentation::Unchanged => {
+                        home.messages.borrow_mut()[slot(destination)] = Some(changes.summary);
                     }
-                });
-            });
+                    ChangePresentation::Inline | ChangePresentation::Diff => {
+                        home.reviewing.replace(Some(Rc::new(InlineReview {
+                            request: request(Some(changes.confirm.clone())),
+                            changes,
+                            finding,
+                            recheck,
+                        })));
+                    }
+                    ChangePresentation::Batch => {
+                        // Keep the connection available for Apply while the modal dialog is up.
+                        home.busy.set(false);
+                        home.render();
+                        let confirmed = request(Some(changes.confirm.clone()));
+                        let weak = Rc::downgrade(&home);
+                        home.words(|words| {
+                            crate::review::present(&home.window, &changes, words, move || {
+                                if let Some(home) = weak.upgrade() {
+                                    home.apply(confirmed, recheck);
+                                }
+                            });
+                        });
+                        return;
+                    }
+                }
+            }
+            home.end(destination);
         });
     }
 
-    fn apply(self: &Rc<Self>, request: BibRequest, dialog: adw::Dialog, recheck: Option<String>) {
-        // Adding to a manuscript's `.bib` leaves the open library as it is.
-        let (path, library) = match &request {
-            BibRequest::Fix { path, .. } => (path.clone(), true),
-            BibRequest::Add { path, .. } => (path.clone(), false),
+    fn inline_review(self: &Rc<Self>, model: &HomeModel, finding: Option<usize>) -> Option<gtk::Box> {
+        let review = self
+            .reviewing
+            .borrow()
+            .clone()
+            .filter(|review| review.finding == finding)?;
+        let weak = Rc::downgrade(self);
+        let pending = review.clone();
+        Some(crate::review::inline(&review.changes, &model.words, move |apply| {
+            let Some(home) = weak.upgrade() else { return };
+            if home.busy.get()
+                || !home
+                    .reviewing
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|now| Rc::ptr_eq(now, &pending))
+            {
+                return;
+            }
+            home.reviewing.take();
+            if apply {
+                home.apply(pending.request.clone(), pending.recheck.clone());
+            } else {
+                home.render();
+            }
+        }))
+    }
+
+    fn apply(self: &Rc<Self>, request: BibRequest, recheck: Option<String>) {
+        if self.busy.get() {
+            return;
+        }
+        let path = match &request {
+            BibRequest::Fix { path, .. } | BibRequest::Add { path, .. } => path.clone(),
             _ => return,
         };
+        let destination = self.section.get();
+        self.begin_bib();
         let home = self.clone();
         glib::spawn_future_local(async move {
-            let applied = home.bib(request).await;
-            dialog.close();
-            let Some(BibResult::Applied(change)) = applied else {
+            let Some(result) = home.bib(request, destination).await else {
                 return;
             };
-            if let Some(undo) = change.undo {
-                home.receipt.replace(Some(Receipt {
-                    text: change.changes.summary,
-                    path: path.clone(),
-                    undo,
-                    library,
-                    recheck: recheck.clone(),
-                    manuscript: false,
+            if let BibResult::Applied(change) = result {
+                home.receipt.replace(change.undo.map(|token| Receipt {
+                    text: format!("{} · {}", change.changes.file, change.changes.summary),
+                    undo: Undo::Bib {
+                        path: path.clone(),
+                        token,
+                        recheck: recheck.clone(),
+                    },
                 }));
-            }
-            if library {
-                (home.hooks.use_library)(path.to_string_lossy().into_owned());
-            }
-            home.render();
-            if let Some(path) = recheck {
-                home.run(HomeWork::CheckDocument { path });
+                home.bib_changed(path, recheck, destination);
+            } else {
+                home.end(destination);
             }
         });
+    }
+
+    fn bib_changed(self: &Rc<Self>, path: PathBuf, recheck: Option<String>, destination: HomeSection) {
+        if let Some(path) = recheck {
+            self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+            if self.pending_document.borrow().is_none() {
+                self.busy.set(false);
+                self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
+                return;
+            }
+        } else {
+            (self.hooks.use_library)(path.to_string_lossy().into_owned());
+        }
+        self.end(destination);
     }
 
     fn undo_receipt(self: &Rc<Self>) {
-        let Some(receipt) = self.receipt.take() else { return };
-        if receipt.manuscript {
-            self.run(HomeWork::UndoRename {
-                path: receipt.path.to_string_lossy().into_owned(),
-                token: receipt.undo,
-            });
+        if self.busy.get() {
             return;
         }
-        let home = self.clone();
-        glib::spawn_future_local(async move {
-            let (path, library) = (receipt.path.clone(), receipt.library);
-            let undone = home
-                .bib(BibRequest::Undo {
-                    path: receipt.path,
-                    token: receipt.undo,
-                })
-                .await
-                .is_some();
-            if undone && library {
-                (home.hooks.use_library)(path.to_string_lossy().into_owned());
+        let Some(receipt) = self.receipt.take() else { return };
+        match receipt.undo {
+            Undo::Manuscript { path, token } => {
+                self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
             }
-            home.render();
-            if undone && let Some(path) = receipt.recheck {
-                home.run(HomeWork::CheckDocument { path });
+            Undo::Bib { path, token, recheck } => {
+                let destination = self.section.get();
+                self.begin_bib();
+                let home = self.clone();
+                glib::spawn_future_local(async move {
+                    let request = BibRequest::Undo {
+                        path: path.clone(),
+                        token,
+                    };
+                    if let Some(result) = home.bib(request, destination).await {
+                        if matches!(result, BibResult::Undone {}) {
+                            home.bib_changed(path, recheck, destination);
+                        } else {
+                            home.end(destination);
+                        }
+                    }
+                });
             }
-        });
+        }
     }
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
@@ -1170,6 +1283,7 @@ impl Home {
     fn show_busy(&self) {
         self.busy_bar.set_visible(self.busy.get());
         let job = self.job.borrow();
+        self.cancel.set_visible(job.is_some());
         self.job_status.set_label(job.as_ref().map_or("", |job| job.status.as_str()));
         self.cancel
             .set_sensitive(!self.cancel_requested.get() && job.as_ref().is_none_or(|job| job.cancellable));
@@ -1321,6 +1435,9 @@ impl Home {
             library.add(&adw::ActionRow::builder().child(&gtk::Spinner::builder().spinning(true).build()).build());
         }
         self.page.append(&library);
+        if let Some(review) = self.inline_review(model, None) {
+            self.page.append(&review);
+        }
 
         let documents = adw::PreferencesGroup::builder()
             .title(&words.documents)
@@ -1516,6 +1633,9 @@ impl Home {
             group.add(&row);
             group.add(&tools);
             self.page.append(&group);
+        }
+        if let Some(review) = self.inline_review(model, None) {
+            self.page.append(&review);
         }
         // The history's filter, as on Windows: everything, or what was cited since Ibis opened.
         let filter = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
@@ -1772,12 +1892,55 @@ impl Home {
         if let Some(note) = &report.note {
             self.page.append(&label(note));
         }
+        if let Some(additions) = report.additions.as_deref().filter(|offered| offered.batch)
+            && let Some(document) = self.document.borrow().as_ref()
+        {
+            let path = document.path.clone();
+            let file = PathBuf::from(&additions.file);
+            let entries: Vec<_> = additions
+                .entries
+                .iter()
+                .map(|entry| CitedAs {
+                    key: entry.key.clone(),
+                    item: ItemSelector::Id(entry.item.clone()),
+                })
+                .collect();
+            let keys = entries
+                .iter()
+                .map(|entry| entry.key.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&file.file_name().unwrap_or_default().to_string_lossy()).as_str())
+                .subtitle(glib::markup_escape_text(&keys).as_str())
+                .build();
+            let batch = button(&words.review_changes, false);
+            batch.set_valign(gtk::Align::Center);
+            self.on_click(&batch, move |home| {
+                let (file, entries) = (file.clone(), entries.clone());
+                home.preview(None, Some(path.clone()), move |apply| BibRequest::Add {
+                    path: file.clone(),
+                    entries: entries.clone(),
+                    apply,
+                });
+            });
+            row.add_suffix(&batch);
+            let group = adw::PreferencesGroup::new();
+            group.add(&row);
+            self.page.append(&group);
+            if let Some(review) = self.inline_review(model, None) {
+                self.page.append(&review);
+            }
+        }
         if !report.findings.is_empty() {
             let group = adw::PreferencesGroup::new();
-            for finding in &report.findings {
-                let row = adw::ActionRow::builder().title(&finding.text).title_selectable(true).build();
+            for (index, finding) in report.findings.iter().enumerate() {
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(&finding.text).as_str())
+                    .title_selectable(true)
+                    .build();
                 if let Some(location) = &finding.location {
-                    row.set_subtitle(location);
+                    row.set_subtitle(&glib::markup_escape_text(location));
                 }
                 // A library check's finding may name a page, such as a free copy, and no document.
                 if let Some(link) = finding.link.clone() {
@@ -1793,13 +1956,21 @@ impl Home {
                     });
                     row.add_suffix(&open);
                 }
+                if let Some(review) = self.inline_review(model, Some(index)) {
+                    group.add(&row);
+                    review.set_margin_top(design::GAP_RELATED);
+                    review.set_margin_bottom(design::GAP_RELATED);
+                    review.set_margin_start(design::GAP_GROUP);
+                    review.set_margin_end(design::GAP_GROUP);
+                    group.add(&adw::PreferencesRow::builder().child(&review).build());
+                    continue;
+                }
                 if let Some(HomeFix::Add { label, file, key, item }) = finding.fix.clone() {
-                    // The finding's own fix, shown in Review Changes before it is made.
                     let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
                     let document = finding.document.clone();
                     self.on_click(&fix, move |home| {
                         let (file, key, item) = (file.clone(), key.clone(), item.clone());
-                        home.preview(Some(document.clone()), move |apply| BibRequest::Add {
+                        home.preview(Some(index), Some(document.clone()), move |apply| BibRequest::Add {
                             path: PathBuf::from(&file),
                             entries: vec![CitedAs {
                                 key: key.clone(),
@@ -1824,7 +1995,6 @@ impl Home {
                     let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
                     let path = finding.document.clone();
                     self.on_click(&fix, move |home| {
-                        home.receipt.take();
                         home.run(HomeWork::RenameKey {
                             path: path.clone(),
                             line,
