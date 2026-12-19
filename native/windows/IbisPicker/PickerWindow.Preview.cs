@@ -177,6 +177,7 @@ public sealed partial class PickerWindow
         if (recentPreviews.Count > 8)
             recentPreviews.RemoveAt(8);
         if (notificationArea is { } tray)
-            tray.PreviewLabels = recentPreviews.Select(entry => entry.Title).ToArray();
+            tray.Previews = recentPreviews.Select(entry =>
+                new NotificationArea.RecentPreview(entry.Target, entry.Title, entry.LibraryFile)).ToArray();
     }
 }

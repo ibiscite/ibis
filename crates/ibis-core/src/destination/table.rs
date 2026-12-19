@@ -54,6 +54,11 @@ const TYPST: Option<OutputClass> = Some(Key("typst"));
 const WIKI_LINK: Option<OutputClass> = Some(Key("wiki-link"));
 const FORMATTED: Option<OutputClass> = Some(Formatted);
 
+pub const OBSIDIAN_MACOS: App = app(Macos, "md.obsidian", "Obsidian", PANDOC, Normal);
+pub const OBSIDIAN_WINDOWS: App = app(Windows, "obsidian.exe", "Obsidian", PANDOC, Normal);
+pub const OBSIDIAN_LINUX: App = app(Linux, "obsidian", "Obsidian", PANDOC, Normal);
+pub const OBSIDIAN_FLATPAK: App = app(Linux, "md.obsidian.obsidian", "Obsidian", PANDOC, Normal);
+
 pub const APPS: &[App] = &[
     // Browsers. These IDs identify an app, never its current document or page;
     // the site in front is read separately and reduced to its site name.
@@ -164,8 +169,8 @@ pub const APPS: &[App] = &[
     app(Macos, "com.gingerlabs.notability", "Notability", FORMATTED, Normal),
     app(Macos, "org.mozilla.thunderbird", "Thunderbird", FORMATTED, Normal),
     // Markdown writing apps: Pandoc citations.
-    app(Macos, "md.obsidian", "Obsidian", PANDOC, Normal),
-    app(Windows, "obsidian.exe", "Obsidian", PANDOC, Normal),
+    OBSIDIAN_MACOS,
+    OBSIDIAN_WINDOWS,
     app(Macos, "abnerworks.typora", "Typora", PANDOC, Normal),
     app(Windows, "typora.exe", "Typora", PANDOC, Normal),
     app(Macos, "com.zettlr.app", "Zettlr", PANDOC, Normal),
@@ -224,8 +229,8 @@ pub const APPS: &[App] = &[
     app(Linux, "org.mozilla.thunderbird", "Thunderbird", FORMATTED, Normal),
     app(Linux, "thunderbird", "Thunderbird", FORMATTED, Normal),
     app(Linux, "thunderbird-bin", "Thunderbird", FORMATTED, Normal),
-    app(Linux, "md.obsidian.obsidian", "Obsidian", PANDOC, Normal),
-    app(Linux, "obsidian", "Obsidian", PANDOC, Normal),
+    OBSIDIAN_FLATPAK,
+    OBSIDIAN_LINUX,
     app(Linux, "io.typora.typora", "Typora", PANDOC, Normal),
     app(Linux, "typora", "Typora", PANDOC, Normal),
     app(Linux, "com.zettlr.zettlr", "Zettlr", PANDOC, Normal),

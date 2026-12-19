@@ -11,16 +11,28 @@ python3 -m http.server 8097 --bind 127.0.0.1 --directory website/dist
 
 The build copies the shared app tokens and allowlisted brand
 exports into `website/dist`. It also generates `picker-tokens.css` from that
-same file, replacing only `:root` with the picture's `[data-app-tokens]` scope.
-Every declaration and conditional stays in order, including dark, contrast and
-notice rules; the page's prose colours cannot override the app pictures.
-There is no maintained second palette. Check with
-`node --test scripts/website*.test.mjs`.
+same file, replacing `:root` with `:where([data-app-tokens])` and preserving the
+cascade order. Open `http://127.0.0.1:8097/` and check the picker demo in light
+and dark themes and with increased contrast.
 
 The assistant section of [GUIDE.md](../GUIDE.md#connect-assistants) supplies `/setup` and `/setup.md`. The build
 publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
+
+## Test
+
+Run the offline build and download tests with `node --test website/tests/*.test.mjs`.
+They check the Worker with invented release data and inspect the published
+headers, sitemap, canonical URLs and robots rules.
+
+Run the Get page layout and keyboard checks with Playwright's Chromium:
+
+```sh
+npm install --prefix website --no-save --package-lock=false playwright-core@1.61.1
+npm exec --prefix website -- playwright-core install chromium
+node website/tests/browser.mjs
+```
 
 ## Publish
 
@@ -28,9 +40,13 @@ Use Cloudflare Workers static assets with its Git integration, on the free plan.
 Connect `ibiscite/ibis`, production branch `main`, root directory the repository
 root, build command `node website/build.mjs`, deploy command
 `npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`.
-A small Worker, `worker.mjs`, runs only for `/download/*`: `/download/mac`
-reads the Mac update feed and redirects to that release's disk image, or to
-the Nightly release page if the feed is missing or odd. Use Node 22.13 or newer in the build environment.
+A small Worker, `worker.mjs`, handles `/download/mac`, `/download/windows`
+and `/download/linux`. It reads GitHub's 30 recent releases and picks the
+newest published numbered or Nightly release with the requested asset.
+Each redirect requires an uploaded, nonempty disk image, ZIP or Debian
+package at the expected URL in the official repository. If discovery fails
+or the package is missing, the link opens GitHub Releases. The site build
+runs offline. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
 needed. Installers remain on GitHub Releases.
 
@@ -72,10 +88,8 @@ These tools report search-engine discovery and search performance; they add no
 visitor script to Ibis. A Search Console import also grants Bing access to Google
 search data; independent DNS verification avoids that account link. Do not add
 Google Analytics, Tag Manager or Microsoft Clarity. Use Cloudflare's hosting
-request statistics for interest; the website is intended to remain free of
-analytics scripts. See the configuration discrepancy below. No visitor
-cookies, cross-site identifiers or new app data flows are introduced by the
-website build.
+request statistics for interest. The website build adds no analytics scripts,
+visitor cookies or cross-site identifiers.
 
 After publication, verify the sitemap and robots URLs return 200, the homepage
 has its canonical URL and microdata, and preview deployments remain excluded
@@ -188,17 +202,11 @@ tools. Each claim matches the docs it links to; when a feature ships or
 changes, update its row in the same PR. Home links its integration rows to
 these anchors.
 
-`content/terminal.txt` contains real plain-output CLI transcripts using
-`fixtures/website/references.bib`. Successful output is stdout; refusals are stderr.
-`fixtures/website/sample.bib` is a different file: the invented sample library
-the native apps bundle for practice and their tests.
-`content/writing-apps.json` holds the four real citation outputs in the writing
-example. The CLI regression test runs the transcript commands and verifies these
-outputs against that fixture, so an output change requires updating the site:
-
-```sh
-CARGO_TARGET_DIR=target cargo test -p ibis --locked --test website_transcripts
-```
+`content/terminal.txt` and `content/writing-apps.json` supply the CLI
+transcripts and writing examples. When CLI output changes, check the displayed
+examples against Ibis using the bundled `fixtures/website/references.bib`.
+`fixtures/website/sample.bib` is the invented library bundled by the native
+apps for practice and tests.
 
 The typed-search example is a fixed input and its real APA result, not another
 parser. `DEFAULT_PICKER_SHORTCUT` in `website/shared/keys.ts` supplies setup

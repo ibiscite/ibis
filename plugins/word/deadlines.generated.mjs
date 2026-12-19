@@ -86,6 +86,7 @@ export const deadlineMs = {
   "system/ai-additions-watch": 30000,
   "system/reference-change": 20000,
   "system/spotlight-change": 20000,
+  "system/integration": 1800000,
   "system/maintenance": 1800000,
   "settings/search": 10000,
   "settings/detail": 10000,

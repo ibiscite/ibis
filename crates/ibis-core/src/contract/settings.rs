@@ -1226,9 +1226,11 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
-    /// The most recent confirmed picker deliveries in this engine.
+    pub tray_library: super::picker::TrayLibrary,
+    pub tray_paste: super::picker::TrayPaste,
+    /// Citation and bibliography commands for confirmed deliveries, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recent_picker_citations: Vec<super::picker::PickerRecentCitation>,
+    pub recent_copies: Vec<super::picker::RecentCopy>,
     pub preferences: Preferences,
     pub changed_rows: Vec<SettingsRowId>,
     pub default_format: Option<String>,

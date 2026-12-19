@@ -1,6 +1,16 @@
 #![cfg(test)]
-use ibis_core::{contract::*, identifier::Identifier, search::SnapshotIndex, syntax};
+use ibis_core::{
+    contract::*,
+    identifier::Identifier,
+    search::{SearchScope, SnapshotIndex},
+    syntax,
+};
 use std::sync::Arc;
+
+const ALL_LIBRARIES: SearchScope<'_> = SearchScope {
+    libraries: None,
+    items: None,
+};
 
 fn index() -> SnapshotIndex {
     index_with_keys(&["a", "b", "日本🌙", "any key", "doi"])
@@ -45,7 +55,10 @@ fn raw_lists_resolve_marker_keys_before_citation_syntax() {
         ("@a\nb", vec!["@a", "b"]),
         ("[A], B, c", vec!["[a]", "b", "c"]),
     ] {
-        let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -57,7 +70,7 @@ fn raw_lists_resolve_marker_keys_before_citation_syntax() {
         assert!(list.missing.is_empty(), "{query}");
     }
     let list = index
-        .pasted_list("[a], @a, b PMID:999", None, &|| false)
+        .pasted_list_within("[a], @a, b PMID:999", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -71,7 +84,13 @@ fn raw_lists_resolve_marker_keys_before_citation_syntax() {
     // A bracket without a citation is still a literal token. It cannot vanish
     // and turn an incomplete raw-key list into a successful partial list.
     for query in ["[absent], b", "[absent], b, c"] {
-        assert!(index.pasted_list(query, None, &|| false).unwrap().is_none(), "{query}");
+        assert!(
+            index
+                .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+                .unwrap()
+                .is_none(),
+            "{query}"
+        );
     }
 }
 
@@ -80,7 +99,10 @@ fn json_metadata_is_not_read_as_citation_syntax() {
     let index = index();
     for field in ["citation-key", "citationKey"] {
         let query = serde_json::json!([{field: "a", "title": "}][#b]", "note": "[@absent] #cite(<b>)"}]).to_string();
-        let list = index.pasted_list(&query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(&query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -91,7 +113,10 @@ fn json_metadata_is_not_read_as_citation_syntax() {
         );
         assert!(list.missing.is_empty(), "{query}");
         let followed = format!("{query} @b");
-        let list = index.pasted_list(&followed, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(&followed, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -101,7 +126,10 @@ fn json_metadata_is_not_read_as_citation_syntax() {
         );
     }
     for query in [r#"@a [{"title": "}][#b]",}] @日本🌙"#, r#"@a ["}][#b]",] @日本🌙"#] {
-        let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -127,7 +155,10 @@ fn citation_syntaxes_ignore_locators_and_preserve_paste_order() {
         "[[see @b]; @a]",
         "\\cite{b,a",
     ] {
-        let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         let keys: Vec<_> = list.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
         assert_eq!(keys, ["b", "a"], "{query}");
         assert!(list.missing.is_empty(), "{query}");
@@ -138,7 +169,7 @@ fn citation_syntaxes_ignore_locators_and_preserve_paste_order() {
         );
     }
     let list = index
-        .pasted_list("@{any key} @日本🌙", None, &|| false)
+        .pasted_list_within("@{any key} @日本🌙", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert_eq!(list.hits.len(), 2);
@@ -157,7 +188,10 @@ fn plain_keys_and_identifiers_require_every_entry_to_match() {
         "B,OLD-A",
         "10.1000/synthetic1 https://doi.org/10.1000/synthetic0",
     ] {
-        let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -168,17 +202,23 @@ fn plain_keys_and_identifiers_require_every_entry_to_match() {
         );
     }
     for query in ["", "a", "a missing", "a, missing", "sleep, memory", "a@example.invalid"] {
-        assert!(index.pasted_list(query, None, &|| false).unwrap().is_none(), "{query}");
+        assert!(
+            index
+                .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+                .unwrap()
+                .is_none(),
+            "{query}"
+        );
     }
     let list = index
-        .pasted_list("@missing @a @missing", None, &|| false)
+        .pasted_list_within("@missing @a @missing", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert_eq!(list.missing, ["missing"]);
     assert_eq!(list.hits.len(), 1);
     // Explicit citation syntax denotes keys, never a guessed DOI.
     let list = index
-        .pasted_list("@{10.1000/synthetic0}", None, &|| false)
+        .pasted_list_within("@{10.1000/synthetic0}", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert!(list.hits.is_empty());
@@ -188,20 +228,30 @@ fn plain_keys_and_identifiers_require_every_entry_to_match() {
 #[test]
 fn lists_keep_scope_cancellation_and_work_limits() {
     let index = index();
-    let list = index.pasted_list("@a @b", Some(&[]), &|| false).unwrap().unwrap();
+    let list = index
+        .pasted_list_within(
+            "@a @b",
+            SearchScope {
+                libraries: Some(&[]),
+                items: None,
+            },
+            &|| false,
+        )
+        .unwrap()
+        .unwrap();
     assert!(list.hits.is_empty());
     assert_eq!(list.missing, ["a", "b"]);
-    assert!(index.pasted_list("@a @b", None, &|| true).is_none());
+    assert!(index.pasted_list_within("@a @b", ALL_LIBRARIES, &|| true).is_none());
     // Overflow must never turn into a silently truncated list.
     assert!(
         index
-            .pasted_list(&"@a ".repeat(1001), None, &|| false)
+            .pasted_list_within(&"@a ".repeat(1001), ALL_LIBRARIES, &|| false)
             .unwrap()
             .is_none()
     );
     assert!(
         index
-            .pasted_list(&format!("@{{{}}}", "z".repeat(65_537)), None, &|| false)
+            .pasted_list_within(&format!("@{{{}}}", "z".repeat(65_537)), ALL_LIBRARIES, &|| false)
             .unwrap()
             .is_none()
     );
@@ -210,10 +260,13 @@ fn lists_keep_scope_cancellation_and_work_limits() {
 #[test]
 fn hostile_syntax_and_duplicate_aliases_remain_bounded() {
     let index = index();
-    let list = index.pasted_list("a,OLD-A,a", None, &|| false).unwrap().unwrap();
+    let list = index
+        .pasted_list_within("a,OLD-A,a", ALL_LIBRARIES, &|| false)
+        .unwrap()
+        .unwrap();
     assert_eq!(list.hits.len(), 1);
     let list = index
-        .pasted_list(&"@a ".repeat(1000), None, &|| false)
+        .pasted_list_within(&"@a ".repeat(1000), ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert_eq!(list.hits.len(), 1);
@@ -222,12 +275,12 @@ fn hostile_syntax_and_duplicate_aliases_remain_bounded() {
         "👩🏽‍💻 @a \\cite{日本🌙".into(),
         "\\cite".repeat(10_000),
     ] {
-        let _ = index.pasted_list(&query, None, &|| false).unwrap();
+        let _ = index.pasted_list_within(&query, ALL_LIBRARIES, &|| false).unwrap();
     }
     let checks = std::cell::Cell::new(0);
     assert!(
         index
-            .pasted_list("@a @b", None, &|| {
+            .pasted_list_within("@a @b", ALL_LIBRARIES, &|| {
                 checks.set(checks.get() + 1);
                 checks.get() > 1
             })
@@ -266,7 +319,10 @@ fn complete_identifiers_win_over_internal_citation_markers() {
         "DOI:\t10.1000/x;@b",
         "10.1000/x;@b",
     ] {
-        let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             list.hits
                 .iter()
@@ -278,7 +334,7 @@ fn complete_identifiers_win_over_internal_citation_markers() {
         assert!(list.missing.is_empty());
     }
     let list = index
-        .pasted_list("doi: 10.1000/x;@b @a", None, &|| false)
+        .pasted_list_within("doi: 10.1000/x;@b @a", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -291,7 +347,7 @@ fn complete_identifiers_win_over_internal_citation_markers() {
     assert!(list.missing.is_empty());
     for token in ["https://doi.org/10.1000/absent;@b", "doi: 10.1000/absent;@b"] {
         let list = index
-            .pasted_list(&format!("@a {token}"), None, &|| false)
+            .pasted_list_within(&format!("@a {token}"), ALL_LIBRARIES, &|| false)
             .unwrap()
             .unwrap();
         assert_eq!(list.hits.len(), 1, "{token}");
@@ -303,9 +359,9 @@ fn complete_identifiers_win_over_internal_citation_markers() {
 fn mixed_keys_and_identifiers_keep_order_and_report_every_missing_item() {
     let index = index();
     let list = index
-        .pasted_list(
+        .pasted_list_within(
             "@a; 10.1000/synthetic1; @日本🌙; https://doi.org/10.1000/synthetic0",
-            None,
+            ALL_LIBRARIES,
             &|| false,
         )
         .unwrap()
@@ -319,9 +375,9 @@ fn mixed_keys_and_identifiers_keep_order_and_report_every_missing_item() {
     );
     assert!(list.missing.is_empty());
     let list = index
-        .pasted_list(
+        .pasted_list_within(
             "PMID: 999; @b; doi: 10.1000/absent; @absent; pmid:0999; 10.1000/absent",
-            None,
+            ALL_LIBRARIES,
             &|| false,
         )
         .unwrap()
@@ -329,7 +385,7 @@ fn mixed_keys_and_identifiers_keep_order_and_report_every_missing_item() {
     assert_eq!(list.hits.len(), 1);
     assert_eq!(list.missing, ["PMID: 999", "doi: 10.1000/absent", "absent"]);
     let list = index
-        .pasted_list("PMID:999 10.1000/absent", None, &|| false)
+        .pasted_list_within("PMID:999 10.1000/absent", ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap();
     assert!(list.hits.is_empty());
@@ -414,7 +470,7 @@ fn round_trip(caps: &syntax::SyntaxCapabilities, keys: &[String], form: Citation
     );
     let index = SnapshotIndex::new(snapshot);
     let read = index
-        .pasted_list(&written.text, None, &|| false)
+        .pasted_list_within(&written.text, ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap_or_else(|| panic!("not a list: {caps:?}: {}", written.text));
     assert!(
@@ -434,7 +490,7 @@ fn round_trip(caps: &syntax::SyntaxCapabilities, keys: &[String], form: Citation
     );
     let followed = format!("{} PMID:999", written.text);
     let read = index
-        .pasted_list(&followed, None, &|| false)
+        .pasted_list_within(&followed, ALL_LIBRARIES, &|| false)
         .unwrap()
         .unwrap_or_else(|| panic!("not a list: {caps:?}: {followed}"));
     assert_eq!(read.missing, ["PMID:999"], "{caps:?}: {followed}");

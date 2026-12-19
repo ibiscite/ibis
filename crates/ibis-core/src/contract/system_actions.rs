@@ -335,3 +335,81 @@ pub struct MaintenanceResult {
     /// The other button: Cancel beside a confirm button, OK alone.
     pub dismiss: String,
 }
+
+/// One explicit turn. Setup may prompt for consent, so it must never be replayed.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationRequest {
+    pub language: Language,
+    pub action: IntegrationAction,
+    /// The native app can see its own server and Office containers even when
+    /// the helper cannot.
+    pub server_ready: Option<bool>,
+    pub placement_blocked: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum IntegrationAction {
+    WordStatus {},
+    SetUpWord {},
+    RemoveWord {},
+    ObsidianStatus {},
+    SetUpVault { path: String },
+    RemoveVault { path: String },
+    UpdateVaults {},
+    LibreOfficeStatus {},
+    AddToLibreOffice {},
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationButton {
+    pub label: String,
+    pub action: IntegrationAction,
+    pub progress: Option<String>,
+    /// Run this locally before asking the engine for the new state.
+    pub before: Option<WordEffect>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordEffect {
+    StopServer,
+    RestartServer,
+    RevealFiles,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordServerChange {
+    Start,
+    Stop,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WordCopies {
+    pub manifest: String,
+    pub add_in_files: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationVault {
+    pub name: String,
+    pub path: String,
+    pub status: String,
+    pub installed: bool,
+    pub toggle: IntegrationAction,
+    pub update: Option<IntegrationButton>,
+}
+
+/// The new state even after a failed change. All visible text, including
+/// recovery instructions, is in the requested language.
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationResult {
+    pub status: String,
+    pub problem: Option<String>,
+    pub button: Option<IntegrationButton>,
+    pub vaults: Vec<IntegrationVault>,
+    pub copies: Option<WordCopies>,
+    pub word_server: Option<WordServerChange>,
+}

@@ -51,9 +51,6 @@ pub struct FormatTask {
     receiver: Option<mpsc::Receiver<Result<Formatted, FormatError>>>,
 }
 impl FormatTask {
-    pub fn cancel(&self) {
-        self.cancellation.cancel();
-    }
     pub fn cancellation(&self) -> CancellationToken {
         self.cancellation.clone()
     }
@@ -79,7 +76,7 @@ impl FormatTask {
 }
 impl Drop for FormatTask {
     fn drop(&mut self) {
-        self.cancel();
+        self.cancellation.cancel();
     }
 }
 
@@ -326,7 +323,7 @@ mod tests {
         let (running, release) = hold_next_format(&service);
         let mut task = service.submit(prepared(1, true)).unwrap();
         running.recv_timeout(TEST_GATE_LIMIT).unwrap();
-        task.cancel();
+        task.cancellation().cancel();
         // Cancellation releases the caller even if the processor is still
         // returning from a native function and has not reached its interrupt.
         let cancelled = task

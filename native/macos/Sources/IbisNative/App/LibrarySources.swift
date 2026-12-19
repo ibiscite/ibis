@@ -16,25 +16,26 @@ final class LibrarySources: ObservableObject {
     @Published private(set) var replacementProblem: String?
     /// The inline engine refusal stays visible while another choice is checked.
     @Published private(set) var replacementMessage: String?
-    private(set) var hasSavedSnapshot = false
+    private(set) var savedTray: TrayLibrary?
 
     init(sessionFile: URL? = nil) {
         self.sessionFile = sessionFile
     }
 
-    func read(_ source: SettingsLibrary?) {
+    func read(_ settings: SettingsResult) {
+        let source = settings.libraries.first
         // A newer existence check can disprove the last opening's condition.
         // A present file still needs an opening to confirm that it can be read.
         if let source, let file = source.file, let library = opened?.libraries.first,
            library.isFile(at: URL(fileURLWithPath: file)), (library.condition == .missing) != source.missing {
             opened = nil
         }
-        guard !hasSavedSnapshot || saved != source else { return }
+        guard savedTray != settings.trayLibrary || saved != source else { return }
         // A source without a file is Zotero. Its status can change independently.
         if saved?.file != source?.file || (saved == nil) != (source == nil) {
             replacementMessage = nil
         }
-        hasSavedSnapshot = true
+        savedTray = settings.trayLibrary
         saved = source
     }
 
@@ -53,7 +54,7 @@ final class LibrarySources: ObservableObject {
             }
             sessionFile = nil
             opened = nil
-            read(result.libraries.first)
+            read(result)
             replacementMessage = nil
             return result
         } catch {

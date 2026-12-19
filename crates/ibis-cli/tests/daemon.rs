@@ -1741,11 +1741,21 @@ fn project_transcript() -> Vec<Value> {
     let delivered = shell_turn(&mut picker, "picker/deliver", copy(preview));
     write_frame(&mut picker.input, &json!("written")).unwrap();
     let appended = std::fs::read(&project).unwrap();
-    assert!(appended.starts_with(before) && String::from_utf8(appended).unwrap().contains("@book{lantern,"));
+    assert!(appended.starts_with(before) && std::str::from_utf8(&appended).unwrap().contains("@book{lantern,"));
     let grant = &delivered[1]["engine"]["result"];
     let undo = &grant["project_append"];
     assert_eq!(undo["project"], "Invented atlas", "{grant}");
     let request = json!({"project":undo["project"],"token":undo["token"],"language":"en-US"});
+    // Repeating exactly the same append after a declined delivery produces a
+    // new token even though both the title and the resulting bytes match.
+    let stale = &declined["project_append"];
+    assert_ne!(undo["token"], stale["token"]);
+    let refused = picker.call(
+        "picker/project-undo",
+        json!({"project":stale["project"],"token":stale["token"],"language":"en-US"}),
+    );
+    assert_eq!(refused["undone"], false);
+    assert_eq!(std::fs::read(&project).unwrap(), appended);
     let undone = shell_turn(&mut picker, "picker/project-undo", request.clone());
     assert_eq!(undone[1]["engine"]["result"]["undone"], true);
     assert_eq!(std::fs::read(&project).unwrap(), before);
@@ -2400,11 +2410,19 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let preview = held[4]["engine"]["result"]["screen"]["preview"].clone();
     let copied = engine.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(
-        copied["recent_picker_citations"][0]["text"],
-        reply(&held)["result"]["text"]
+    let copies = copied["recent_copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert_eq!(copies[0]["bibliography"], false);
+    assert_eq!(copies[1]["bibliography"], true);
+    assert_eq!(copies[0]["id"], copies[1]["id"]);
+    assert!(copies[0].get("text").is_none());
+    assert!(
+        copies[1]["label"]
+            .as_str()
+            .unwrap()
+            .contains(copies[0]["label"].as_str().unwrap())
     );
-    let recent = copied["recent_picker_citations"][0]["id"].clone();
+    let recent = &copies[0]["id"];
     let recopy = engine.call(
         "system/action",
         system_action(json!({"action":"recent","id":recent,"bibliography":false})),
@@ -2505,6 +2523,13 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&grant)["result"]["enabled"], true);
     transcripts.push(("system-spotlight-change", grant));
+    let integrations = shell_turn(
+        engine,
+        "system/integration",
+        json!({"language":"en-US","action":{"action":"obsidian-status"}}),
+    );
+    assert_eq!(reply(&integrations)["result"]["vaults"], json!([]));
+    transcripts.push(("system-integration", integrations));
     let repair = shell_turn(engine, "system/maintenance", json!({"action":"repair"}));
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
@@ -2920,9 +2945,53 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
         ["lookup-online"]
     );
     let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
-    assert!(cleared["recent_picker_citations"].is_null());
+    assert!(cleared["recent_copies"].is_null());
     let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
     assert!(refused[1]["engine"]["error"].is_object());
+    engine.close();
+}
+
+#[test]
+fn tray_copies_follow_the_delivered_citation_across_reordering_and_expire_on_clear() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let deliver = |engine: &mut PrivateEngine, query: &str, delivery: &str| {
+        engine.call("library/open", json!({"file":library,"language":"en-US"}));
+        engine.call("picker/act", json!({"intent":"use-format","id":"pandoc"}));
+        let typed = engine.call("picker/act", json!({"intent":"type","query":query}));
+        let preview = &typed["screen"]["preview"];
+        let grant = engine.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
+                "intent":{"action":"copy"},"delivery":delivery
+            }),
+        );
+        write_frame(&mut engine.input, &json!("written")).unwrap();
+        grant
+    };
+    let lantern = deliver(&mut engine, "lantern", &"a".repeat(32));
+    let settings = engine.call("settings/read", json!({"operation":"read"}));
+    let copies = settings["recent_copies"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    deliver(&mut engine, "bridge", &"b".repeat(32));
+    let newer = engine.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(&newer["recent_copies"].as_array().unwrap()[2..], copies);
+    let request = |copy: &Value| {
+        json!({"file":library,"language":"en-US",
+        "action":{"action":"recent", "id":copy["id"], "bibliography":copy["bibliography"]}})
+    };
+    let citation = engine.call("system/action", request(&copies[0]));
+    assert_eq!(citation["citation"]["text"], lantern["text"]);
+    let entry = engine.call("system/action", request(&copies[1]));
+    assert!(entry["citation"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    engine.call("settings/change", json!({"operation":"clear-history"}));
+    for copy in copies {
+        let reply = engine.reply("system/action", request(copy));
+        assert!(reply["error"].is_object(), "{reply}");
+    }
     engine.close();
 }
 
@@ -4948,6 +5017,124 @@ fn each_connection_speaks_the_language_its_shell_names() {
     let mut english = PrivateEngine::start(&home);
     let page = english.call("settings/detail", services);
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");
+}
+
+#[test]
+fn integration_vault_switches_are_localized_validated_and_refreshed() {
+    let home = Home::new();
+    let profile = home.config().join("obsidian");
+    let vault = home.0.path().join("Field notes");
+    let other = home.0.path().join("Unlisted");
+    let plugin = vault.join(".obsidian/plugins/ibis/main.js");
+    for path in [&vault, &other] {
+        std::fs::create_dir_all(path.join(".obsidian")).unwrap();
+    }
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("obsidian.json"),
+        json!({"vaults":{"one":{"path":vault}}}).to_string(),
+    )
+    .unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let method = "system/integration";
+    let ask = |action: Value| json!({"language":"es","action":action});
+    let status = ask(json!({"action":"obsidian-status"}));
+    let off = engine.call(method, status.clone());
+    let row = &off["vaults"][0];
+    assert_eq!(row["name"], "Field notes");
+    assert_eq!(row["status"], "Sin instalar");
+    let forged = engine.reply(method, ask(json!({"action":"set-up-vault","path":other})));
+    assert!(forged["error"].is_object());
+    assert!(!other.join(".obsidian/plugins").exists());
+    let setup = ask(row["toggle"].clone());
+    let on = engine.call(method, setup.clone());
+    assert!(on["vaults"][0]["status"].as_str().unwrap().contains('\n'));
+    assert!(plugin.is_file());
+    assert!(engine.reply(method, setup)["error"].is_object());
+    std::fs::write(&plugin, "old").unwrap();
+    let old = engine.call(method, status.clone());
+    let update = &old["vaults"][0]["update"];
+    assert_eq!(update["label"], "Actualizar");
+    let updated = engine.call(method, ask(update["action"].clone()));
+    assert!(updated["vaults"][0]["update"].is_null());
+    let remove = ask(updated["vaults"][0]["toggle"].clone());
+    let enabled = vault.join(".obsidian/community-plugins.json");
+    std::fs::write(&enabled, "[").unwrap();
+    let failed = engine.call(method, remove.clone());
+    assert_eq!(
+        failed["problem"],
+        ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "settings-obsidian-failed", &[])
+    );
+    assert_eq!(failed["vaults"][0]["installed"], true);
+    assert_eq!(failed["vaults"][0]["toggle"], remove["action"]);
+    std::fs::write(&enabled, "[]").unwrap();
+    assert_eq!(engine.call(method, remove), off);
+    assert!(!plugin.exists());
+    engine.close();
+}
+
+#[test]
+fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_consent() {
+    let home = Home::new();
+    let profile = home.0.path().join("writer");
+    let program = home.0.path().join("invented-soffice");
+    let mut engine = PrivateEngine::spawn(
+        home.command()
+            .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+            .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+            .arg("__picker_stdio"),
+    );
+    let method = "system/integration";
+    let ask = |action: Value| json!({"language":"es","action":action});
+    let status = ask(json!({"action":"libre-office-status"}));
+    assert!(engine.call(method, status.clone())["button"].is_null());
+    // This file exists but cannot be run, so setup must return localized recovery.
+    std::fs::write(&program, "").unwrap();
+    let offered = engine.call(method, status.clone());
+    let setup = ask(offered["button"]["action"].clone());
+    let failed = engine.call(method, setup.clone());
+    assert_eq!(
+        failed["problem"],
+        ibis_engine::catalogue::say(ibis_core::contract::Language::Spanish, "libreoffice-addon-failed", &[])
+    );
+    assert_eq!(failed["button"], offered["button"]);
+    let file = std::fs::File::open(home.config().join(PICKER_PROFILE).join("ibis.oxt")).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut menu = String::new();
+    archive
+        .by_name("Addons.xcu")
+        .unwrap()
+        .read_to_string(&mut menu)
+        .unwrap();
+    assert!(menu.contains("Añadir cita"));
+    let installed = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
+    std::fs::create_dir_all(&installed).unwrap();
+    let install = |version: &str| {
+        std::fs::write(
+            installed.join("description.xml"),
+            format!(r#"<identifier value="org.ibiscite.ibis"/><version value="{version}"/>"#),
+        )
+        .unwrap()
+    };
+    install("0.0.1");
+    let update = engine.call(method, status.clone());
+    assert_ne!(update["button"]["label"], offered["button"]["label"]);
+    let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
+    install(&format!("{version}.1"));
+    let ready = engine.call(method, status.clone());
+    assert!(ready["button"].is_null());
+    assert_eq!(
+        engine.call(method, setup),
+        ready,
+        "a stale action cannot reopen the installer"
+    );
+    std::fs::remove_file(program).unwrap();
+    install("0.0.1");
+    assert!(
+        engine.call(method, status)["button"].is_null(),
+        "a leftover profile cannot launch Writer"
+    );
+    engine.close();
 }
 
 #[test]

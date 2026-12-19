@@ -6,8 +6,9 @@
 //! warm engine the picker shares; it holds the engine only while Word uses it.
 use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ibis_core::contract::system_actions::WordCopies;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
-use ibis_engine::{Cancellation, Engine, Method, protocol};
+use ibis_engine::{Cancellation, Engine, Method, WordStatus as Status, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
 use serde_json::{Value, json};
 use std::{
@@ -181,7 +182,7 @@ pub(super) fn run(
         #[cfg(any(target_os = "macos", windows))]
         "setup" => {
             let status = install::setup(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -189,22 +190,23 @@ pub(super) fn run(
             let directory = folder()?;
             let status = install::status(&directory);
             #[cfg(target_os = "macos")]
-            if json && let Some((manifest, targets)) = install::add_in_copies(&directory) {
-                let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                value["ready"] = status.ready().into();
-                value["state"] = status.state().into();
-                value["manifest"] = manifest.display().to_string().into();
-                value["add_in_files"] = targets.iter().map(|target| target.display().to_string()).collect();
-                writeln!(output, "{value}").map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                return Ok(ExitCode::Ok);
-            }
-            report(&status, json, output)?;
+            let copies = if json {
+                install::add_in_copies(&directory).map(|(manifest, targets)| WordCopies {
+                    manifest: manifest.display().to_string(),
+                    add_in_files: targets.iter().map(|path| path.display().to_string()).collect(),
+                })
+            } else {
+                None
+            };
+            #[cfg(windows)]
+            let copies = None;
+            report(status, copies, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
         "remove" => {
             let status = install::remove(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -409,60 +411,16 @@ fn edit(
     Ok(ExitCode::Ok)
 }
 
-/// What setup has done on this computer. The app's Settings row reads it as
-/// JSON; people read it as lines.
-#[derive(serde::Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Status {
-    /// Desktop Word is on this computer.
-    pub word: bool,
-    /// The certificate and key exist and load.
-    pub certificate: bool,
-    /// This account trusts the certificate.
-    pub trusted: bool,
-    /// Word lists the add-in.
-    pub add_in: bool,
-    /// Something answers on the pane's port.
-    pub serving: bool,
-    /// What answers on the port is not Ibis.
-    pub port_busy: bool,
-    /// The certificate has ended or soon will: setup makes a new one.
-    pub renew: bool,
-    /// Word lists an older add-in than this Ibis serves.
-    pub outdated: bool,
-    /// Word lists the add-in, but this command cannot read Word's copy (on
-    /// a Mac, privacy protection can allow a look but not a read), so it
-    /// cannot tell whether it is current.
-    pub unreadable: bool,
-}
-
-impl Status {
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-    pub(crate) fn ready(self) -> bool {
-        self.certificate && self.trusted && self.add_in && !self.renew && !self.outdated
-    }
-
-    /// The Settings row's state: each one but ready and no-word offers setup,
-    /// which also restarts the app's pane server.
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-    fn state(self) -> &'static str {
-        match self {
-            _ if self.ready() && self.port_busy => "port-busy",
-            _ if self.ready() && !self.serving => "stopped",
-            _ if self.ready() => "ready",
-            Self { word: false, .. } => "no-word",
-            Self { renew: true, .. } => "expired",
-            Self { outdated: true, .. } => "outdated",
-            _ => "needed",
-        }
-    }
-}
-
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Failure> {
+fn report(status: Status, copies: Option<WordCopies>, json: bool, output: &mut impl Write) -> Result<(), Failure> {
     let written = if json {
-        let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        value["ready"] = status.ready().into();
-        value["state"] = status.state().into();
+        let value = serde_json::to_string(&ibis_engine::WordReport {
+            details: status,
+            state: status.state(),
+            ready: status.ready(),
+            copies,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         writeln!(output, "{value}")
     } else {
         let yes = |done: bool| if done { "yes" } else { "no" };

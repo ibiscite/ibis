@@ -12,7 +12,7 @@ use ibis_core::contract::picker::{
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
     PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, ShellError,
+    PickerWhyFormatRequest, RecentCopy, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
@@ -20,8 +20,9 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, CitationReview, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest,
-    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
+    MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
@@ -161,6 +162,7 @@ pub enum Turn {
     },
     ReadSettings,
     ReadAiAdditions,
+    CopyRecent(RecentCopy, Option<String>),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
@@ -217,6 +219,7 @@ pub enum Reply {
     Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
     AiAdditions(Box<AiAdditionState>),
+    Recent(SystemCitation),
 }
 
 pub type Row = PickerRow;
@@ -265,6 +268,15 @@ impl Stream {
         }
     }
 
+    pub fn integration(&mut self, action: IntegrationAction) -> io::Result<IntegrationResult> {
+        self.call::<shell_methods::Integration>(&IntegrationRequest {
+            language: catalogue::language(),
+            action,
+            server_ready: None,
+            placement_blocked: None,
+        })
+    }
+
     pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
         self.call::<shell_methods::Maintenance>(request)
     }
@@ -289,6 +301,20 @@ impl Stream {
                 self.app = app;
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
+            }
+            Turn::CopyRecent(copy, file) => {
+                let action = SystemAction::Recent {
+                    id: copy.id,
+                    bibliography: copy.bibliography,
+                };
+                match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+                    file,
+                    action,
+                    language: catalogue::language(),
+                })? {
+                    SystemActionResult::Citation { citation } => Ok(Reply::Recent(citation)),
+                    _ => Err(io::ErrorKind::InvalidData.into()),
+                }
             }
             Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self
@@ -828,6 +854,7 @@ mod tests {
                 "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
+                "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

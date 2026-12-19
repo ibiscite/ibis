@@ -414,6 +414,14 @@ enum SystemSpotlightChangeMethod: PickerRPC {
     typealias Reply = SpotlightChangeResult
 }
 
+/// Read or change a writing integration and return its localized controls.
+enum SystemIntegrationMethod: PickerRPC {
+    static let name = "system/integration"
+    static let deadlineMs = 1800000
+    typealias Parameters = IntegrationRequest
+    typealias Reply = IntegrationResult
+}
+
 /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
 enum SystemMaintenanceMethod: PickerRPC {
     static let name = "system/maintenance"
@@ -597,6 +605,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SystemAiAdditionsWatchMethod.self,
     SystemReferenceChangeMethod.self,
     SystemSpotlightChangeMethod.self,
+    SystemIntegrationMethod.self,
     SystemMaintenanceMethod.self,
     SettingsSearchMethod.self,
     SettingsDetailMethod.self,
@@ -2286,6 +2295,113 @@ enum HomeWork: Codable, Hashable, Sendable {
     }
 }
 
+enum IntegrationAction: Codable, Hashable, Sendable {
+    case wordStatus
+    case setUpWord
+    case removeWord
+    case obsidianStatus
+    case setUpVault(path: String)
+    case removeVault(path: String)
+    case updateVaults
+    case libreOfficeStatus
+    case addToLibreOffice
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case path = "path"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .action) {
+        case "word-status": self = .wordStatus
+        case "set-up-word": self = .setUpWord
+        case "remove-word": self = .removeWord
+        case "obsidian-status": self = .obsidianStatus
+        case "set-up-vault": self = .setUpVault(path: try container.decode(String.self, forKey: .path))
+        case "remove-vault": self = .removeVault(path: try container.decode(String.self, forKey: .path))
+        case "update-vaults": self = .updateVaults
+        case "libre-office-status": self = .libreOfficeStatus
+        case "add-to-libre-office": self = .addToLibreOffice
+        default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown IntegrationAction")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .wordStatus:
+            try container.encode("word-status", forKey: .action)
+        case .setUpWord:
+            try container.encode("set-up-word", forKey: .action)
+        case .removeWord:
+            try container.encode("remove-word", forKey: .action)
+        case .obsidianStatus:
+            try container.encode("obsidian-status", forKey: .action)
+        case let .setUpVault(path):
+            try container.encode("set-up-vault", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .removeVault(path):
+            try container.encode("remove-vault", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case .updateVaults:
+            try container.encode("update-vaults", forKey: .action)
+        case .libreOfficeStatus:
+            try container.encode("libre-office-status", forKey: .action)
+        case .addToLibreOffice:
+            try container.encode("add-to-libre-office", forKey: .action)
+        }
+    }
+}
+
+struct IntegrationButton: Codable, Hashable, Sendable {
+    let action: IntegrationAction
+    let before: WordEffect?
+    let label: String
+    let progress: String?
+}
+
+struct IntegrationRequest: Codable, Hashable, Sendable {
+    let action: IntegrationAction
+    let language: Language
+    let placementBlocked: Bool?
+    let serverReady: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case language = "language"
+        case placementBlocked = "placement_blocked"
+        case serverReady = "server_ready"
+    }
+}
+
+struct IntegrationResult: Codable, Hashable, Sendable {
+    let button: IntegrationButton?
+    let copies: WordCopies?
+    let problem: String?
+    let status: String
+    let vaults: [IntegrationVault]
+    let wordServer: WordServerChange?
+
+    enum CodingKeys: String, CodingKey {
+        case button = "button"
+        case copies = "copies"
+        case problem = "problem"
+        case status = "status"
+        case vaults = "vaults"
+        case wordServer = "word_server"
+    }
+}
+
+struct IntegrationVault: Codable, Hashable, Sendable {
+    let installed: Bool
+    let name: String
+    let path: String
+    let status: String
+    let toggle: IntegrationAction
+    let update: IntegrationButton?
+}
+
 enum InterfaceLanguage: String, Codable, Hashable, Sendable {
     case system = "system"
     case enUS = "en-US"
@@ -3533,6 +3649,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let state: PickerState
     let status: [PickerStatus]
     let textSize: TextSize
+    let trayLibrary: TrayLibrary
+    let trayPaste: TrayPaste?
 
     enum CodingKeys: String, CodingKey {
         case accent = "accent"
@@ -3555,6 +3673,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case state = "state"
         case status = "status"
         case textSize = "text_size"
+        case trayLibrary = "tray_library"
+        case trayPaste = "tray_paste"
     }
 }
 
@@ -3746,13 +3866,6 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noNotice = "no-notice"
     case pasteNotAllowed = "paste-not-allowed"
     case settingsUnreadable = "settings-unreadable"
-}
-
-struct PickerRecentCitation: Codable, Hashable, Sendable {
-    let bibliography: String?
-    let id: Fingerprint
-    let label: String
-    let text: String
 }
 
 struct PickerReferenceList: Codable, Hashable, Sendable {
@@ -4534,6 +4647,12 @@ struct ProjectUndoRequest: Codable, Hashable, Sendable {
 struct ProjectUndoResult: Codable, Hashable, Sendable {
     let message: String
     let undone: Bool
+}
+
+struct RecentCopy: Codable, Hashable, Sendable {
+    let bibliography: Bool
+    let id: Fingerprint
+    let label: String
 }
 
 enum RecommendedState: String, Codable, Hashable, Sendable {
@@ -5770,11 +5889,13 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let preferences: SettingsPreferences
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
-    let recentPickerCitations: [PickerRecentCitation]?
+    let recentCopies: [RecentCopy]?
     let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
+    let trayLibrary: TrayLibrary
+    let trayPaste: TrayPaste
     let unpaywallEmail: String?
     let version: String
     let versionLabel: String
@@ -5814,11 +5935,13 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case preferences = "preferences"
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
-        case recentPickerCitations = "recent_picker_citations"
+        case recentCopies = "recent_copies"
         case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"
+        case trayLibrary = "tray_library"
+        case trayPaste = "tray_paste"
         case unpaywallEmail = "unpaywall_email"
         case version = "version"
         case versionLabel = "version_label"
@@ -6367,6 +6490,31 @@ enum TextSize: String, Codable, Hashable, Sendable {
     case larger = "larger"
 }
 
+struct TrayLibrary: Codable, Hashable, Sendable {
+    let actions: [TrayLibraryAction]
+    let file: String?
+    let summary: String
+}
+
+struct TrayLibraryAction: Codable, Hashable, Sendable {
+    let command: TrayLibraryCommand
+    let label: String
+}
+
+enum TrayLibraryCommand: String, Codable, Hashable, Sendable {
+    case open = "open"
+    case reload = "reload"
+    case choose = "choose"
+    case locate = "locate"
+    case allowFileAccess = "allow-file-access"
+}
+
+struct TrayPaste: Codable, Hashable, Sendable {
+    let allow: String?
+    let enabled: Bool
+    let label: String
+}
+
 enum UpdateChannel: String, Codable, Hashable, Sendable {
     case stable = "stable"
     case nightly = "nightly"
@@ -6499,6 +6647,27 @@ struct WelcomeLookupRequest: Codable, Hashable, Sendable {
 
 struct WelcomeLookupResult: Codable, Hashable, Sendable {
     let citation: String
+}
+
+struct WordCopies: Codable, Hashable, Sendable {
+    let addInFiles: [String]
+    let manifest: String
+
+    enum CodingKeys: String, CodingKey {
+        case addInFiles = "add_in_files"
+        case manifest = "manifest"
+    }
+}
+
+enum WordEffect: String, Codable, Hashable, Sendable {
+    case stopServer = "stop-server"
+    case restartServer = "restart-server"
+    case revealFiles = "reveal-files"
+}
+
+enum WordServerChange: String, Codable, Hashable, Sendable {
+    case start = "start"
+    case stop = "stop"
 }
 
 enum WriteProblem: String, Codable, Hashable, Sendable {

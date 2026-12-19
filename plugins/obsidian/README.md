@@ -249,11 +249,15 @@ until a computer reads the note.
   `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`, `{{container}}`,
   `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
   `{{date}}`, written as `title: {{title}}` in front matter.
-- **ibis command:** a full path, if Ibis is not found. By default the plugin
-  looks in the Mac app, on PATH, in `~/.local/bin`, the Windows app's command
-  alias, and Homebrew. Obsidian from Flathub reaches it through
-  `flatpak-spawn` once allowed to talk to `org.freedesktop.Flatpak` (in
-  Flatseal or with `flatpak override`).
+- **ibis command:** a full path, if Ibis is not found. The plugin looks in the
+  Mac app, on PATH, in the usual local and Homebrew bin directories, and in
+  the Linux .deb package's install directory.
+  On Windows, extract the ZIP so that `ibis.exe` sits in
+  `%LOCALAPPDATA%\Programs\Ibis`, use **Install Command Line Tool** in Ibis to
+  add the extracted folder to PATH, or set the full path to `ibis.exe` here.
+  Obsidian from Flathub looks for Ibis on the host through `flatpak-spawn` once
+  allowed to talk to `org.freedesktop.Flatpak` (in Flatseal or with
+  `flatpak override`).
 
 The command path and your most-cited references stay on each computer. Other
 settings sync with the vault.

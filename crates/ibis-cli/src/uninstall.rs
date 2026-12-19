@@ -4,9 +4,10 @@
 //!
 //! Uninstall never touches libraries, documents or Ibis's own settings: a
 //! reinstall finds them, and Reset All in Settings clears the settings.
-use crate::{Failure, obsidian, word};
+use crate::{Failure, word};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::ExitCode;
+use ibis_engine::obsidian;
 use ibis_engine::{
     DispatchResult,
     agent_apps::{self, AgentAppState, Home, Outcome},
@@ -155,8 +156,8 @@ fn apply(step: &mut Step, home: Option<&Home>, repair: bool) {
         Kind::Word if repair => word::set_up_again(),
         Kind::Word => word::take_out(),
         Kind::Obsidian => match &step.vault {
-            Some(vault) if repair => obsidian::bring_up_to_date(vault),
-            Some(vault) => obsidian::take_out(vault),
+            Some(vault) if repair => obsidian::bring_up_to_date(vault).map_err(Failure::from),
+            Some(vault) => obsidian::take_out(vault).map_err(Failure::from),
             None => Ok(()),
         },
         Kind::AiApp => {

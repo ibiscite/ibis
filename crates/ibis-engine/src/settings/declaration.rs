@@ -4,7 +4,9 @@
 use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::picker::{
+    PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
+};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
@@ -73,6 +75,14 @@ pub const LINK_ROWS: [RowId; 4] = [
     RowId::BackupFolder,
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WritingApp {
+    Word,
+    Obsidian,
+    LibreOffice,
+}
+
 /// What a row draws. Each shell has one renderer per kind.
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -98,6 +108,10 @@ pub enum Control {
     Detail {
         button: Option<&'static str>,
         target: Detail,
+    },
+    /// Live state and actions from system/integration.
+    Integration {
+        app: WritingApp,
     },
     /// A system fact the shell reports, in words the engine chose for each state.
     Status {
@@ -168,6 +182,7 @@ pub enum Binding {
         url: &'static str,
     },
     AiApps,
+    Integration,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
         command: PickerActionId,
@@ -210,8 +225,6 @@ pub enum Capability {
     SettingsFile,
     // The Ibis pane in desktop Word, which the app sets up and serves.
     WordPane,
-    // Obsidian's vaults, each with the Ibis plugin in or out. The Mac draws its own under Citing.
-    ObsidianVaults,
     // The picker opens in the centre or a chosen corner of the display.
     PickerPlacement,
 }
@@ -234,12 +247,6 @@ pub enum Native {
     AutomaticUpdates,
     // Which release channel the updater follows: stable or nightly.
     UpdateChannel,
-    // The Ibis pane in Word, as `ibis word status --json` reports it.
-    WordPane,
-    // The Ibis plugin in each Obsidian vault, as `ibis obsidian status --json` lists them.
-    ObsidianVaults,
-    // The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` reports its `state`.
-    LibreOffice,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -291,16 +298,6 @@ pub enum Action {
     RemoveIbis,
     // Opens the picker, as the shortcut does.
     OpenPicker,
-    // Runs `ibis word setup --json`, then starts the pane's server.
-    SetUpWord,
-    // Runs `ibis word remove --json`.
-    RemoveWord,
-    // Runs `ibis libreoffice setup`, which hands the add-on to LibreOffice;
-    // LibreOffice asks the person before installing it.
-    AddToLibreOffice,
-    // Mac: shows the new add-in file and Word's older copy that macOS kept
-    // Ibis from replacing.
-    RevealWordAddIn,
     SetEditorEndpoint,
     // Saves the text the person typed as the Unpaywall email.
     SetUnpaywallEmail,
@@ -327,139 +324,6 @@ const PASTE_ACCESS: &[StatusState] = &[
         action: Some(StatusAction {
             id: Action::OpenCiting,
             label: "settings-permission-citing",
-        }),
-    },
-];
-
-/// The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` names its state.
-const LIBREOFFICE: &[StatusState] = &[
-    StatusState {
-        id: "ready",
-        text: "settings-libreoffice-ready",
-        action: None,
-    },
-    StatusState {
-        id: "needed",
-        text: "settings-libreoffice-needed",
-        action: Some(StatusAction {
-            id: Action::AddToLibreOffice,
-            label: "settings-libreoffice-add",
-        }),
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-libreoffice-outdated",
-        action: Some(StatusAction {
-            id: Action::AddToLibreOffice,
-            label: "settings-libreoffice-update",
-        }),
-    },
-    StatusState {
-        id: "no-libreoffice",
-        text: "settings-libreoffice-missing",
-        action: None,
-    },
-];
-
-/// One vault's plugin, as `ibis obsidian status` reports it.
-const OBSIDIAN_VAULT: &[StatusState] = &[
-    StatusState {
-        id: "off",
-        text: "settings-obsidian-vault-off",
-        action: None,
-    },
-    StatusState {
-        id: "on",
-        text: "settings-obsidian-vault-on",
-        action: None,
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-obsidian-vault-outdated",
-        action: None,
-    },
-    StatusState {
-        id: "disabled",
-        text: "settings-obsidian-vault-disabled",
-        action: None,
-    },
-];
-
-/// The Ibis pane in Word, from `ibis word status --json`: `ready` when setup
-/// is complete, `no-word` without desktop Word, and `needed` otherwise.
-const WORD_PANE: &[StatusState] = &[
-    StatusState {
-        id: "ready",
-        text: "settings-word-ready",
-        action: Some(StatusAction {
-            id: Action::RemoveWord,
-            label: "settings-word-remove",
-        }),
-    },
-    StatusState {
-        id: "needed",
-        text: "settings-word-needed",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-set-up",
-        }),
-    },
-    StatusState {
-        id: "working",
-        text: "settings-word-working",
-        action: None,
-    },
-    StatusState {
-        id: "removing",
-        text: "settings-word-removing",
-        action: None,
-    },
-    StatusState {
-        id: "no-word",
-        text: "settings-word-missing",
-        action: None,
-    },
-    // Setup repeats what already works and restarts the app's pane server.
-    StatusState {
-        id: "stopped",
-        text: "settings-word-stopped",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-restart",
-        }),
-    },
-    StatusState {
-        id: "port-busy",
-        text: "settings-word-port-busy",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-try-again",
-        }),
-    },
-    StatusState {
-        id: "expired",
-        text: "settings-word-expired",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-renew",
-        }),
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-word-outdated",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-update",
-        }),
-    },
-    // The Mac app found an older copy in Word's folder and macOS kept it from
-    // replacing it: the person copies the new file over the old one.
-    StatusState {
-        id: "refresh-blocked",
-        text: "settings-word-refresh-blocked",
-        action: Some(StatusAction {
-            id: Action::RevealWordAddIn,
-            label: "settings-word-show-files",
         }),
     },
 ];
@@ -1334,8 +1198,8 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         capability: Capability::WordPane,
                         ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
                     },
-                    obsidian_row(),
-                    libreoffice_row(),
+                    integration_row(WritingApp::Obsidian),
+                    integration_row(WritingApp::LibreOffice),
                     Row {
                         binding: Binding::OpenLink {
                             url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install",
@@ -1361,7 +1225,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
         ],
         PageId::Word => {
-            let mut rows = vec![word_pane_row()];
+            let mut rows = vec![integration_row(WritingApp::Word)];
             if matches!(platform, Platform::MacOS | Platform::Windows) {
                 rows.push(row(Preference::WordFields));
             }
@@ -2138,52 +2002,48 @@ fn ai_row() -> Row {
     }
 }
 
-/// The Ibis pane in Word, in Settings and on Welcome's last step.
-fn word_pane_row() -> Row {
-    Fact {
-        id: RowId::WordPane,
-        label: "settings-word",
-        help_line: "settings-word-line",
-        help: "settings-word-help",
-        search_words: &["settings-word-words"],
-        control: Control::Status { states: WORD_PANE },
-        key: Native::WordPane,
-        capability: Capability::WordPane,
+/// The same integration controls in Settings and Welcome's Writing page.
+fn integration_row(app: WritingApp) -> Row {
+    let (id, label, line, help, search) = match app {
+        WritingApp::Word => (
+            RowId::WordPane,
+            "settings-word",
+            "settings-word-line",
+            "settings-word-help",
+            &["settings-word-words"] as &[_],
+        ),
+        WritingApp::Obsidian => (
+            RowId::ObsidianVaults,
+            "settings-obsidian",
+            "settings-obsidian-footer",
+            "settings-obsidian-help",
+            &["settings-obsidian-words"] as &[_],
+        ),
+        WritingApp::LibreOffice => (
+            RowId::ConnectionLibreOffice,
+            "settings-libreoffice",
+            "settings-libreoffice-line",
+            "settings-libreoffice-help",
+            &["settings-libreoffice-words"] as &[_],
+        ),
+    };
+    Row {
+        id,
+        label,
+        help_line: line,
+        help,
+        search_words: search,
+        control: Control::Integration { app },
+        binding: Binding::Integration,
+        enabled_when: None,
+        capability: if app == WritingApp::Word {
+            Capability::WordPane
+        } else {
+            Capability::Always
+        },
+        settings_key: None,
+        target: None,
     }
-    .into()
-}
-
-/// The Ibis plugin in Obsidian's vaults: one line per vault, its state in
-/// these words, a switch that puts the plugin in or takes it out, and Update
-/// for an old copy. The shell runs `ibis obsidian`, so nobody needs a terminal.
-fn obsidian_row() -> Row {
-    Fact {
-        id: RowId::ObsidianVaults,
-        label: "settings-obsidian",
-        help_line: "settings-obsidian-footer",
-        help: "settings-obsidian-help",
-        search_words: &["settings-obsidian-words"],
-        control: Control::Status { states: OBSIDIAN_VAULT },
-        key: Native::ObsidianVaults,
-        capability: Capability::ObsidianVaults,
-    }
-    .into()
-}
-
-/// The Ibis add-on in LibreOffice: its state in these words, and the one
-/// action due. The shell runs `ibis libreoffice`, so nobody needs a terminal.
-fn libreoffice_row() -> Row {
-    Fact {
-        id: RowId::ConnectionLibreOffice,
-        label: "settings-libreoffice",
-        help_line: "settings-libreoffice-line",
-        help: "settings-libreoffice-help",
-        search_words: &["settings-libreoffice-words"],
-        control: Control::Status { states: LIBREOFFICE },
-        key: Native::LibreOffice,
-        capability: Capability::Always,
-    }
-    .into()
 }
 
 fn paste_row(platform: Platform) -> Row {
@@ -2354,7 +2214,7 @@ pub enum StatusCommand {
     IbisWindow,
     /// Open a recently previewed document.
     OpenPreview,
-    /// Look up and add a reference (Mac).
+    /// Look up and add a reference.
     AddReference,
     /// The last few citations, each copied again with one click.
     RecentCitations,
@@ -2362,9 +2222,9 @@ pub enum StatusCommand {
     Library,
     /// AI additions waiting for review, when there are any.
     ReviewAiAdditions,
-    /// Undo the last reference appended to a project's .bib (Mac).
+    /// Undo the last reference appended to a project's .bib.
     UndoProjectAppend,
-    /// Pause or resume pasting, or allow it (Mac).
+    /// Pause or resume pasting, or allow it.
     PasteAccess,
     /// Pause or resume AI access, with its last request.
     AiAccess,
@@ -2402,6 +2262,68 @@ pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
     items
 }
 
+pub fn tray_paste(language: Language, enabled: bool) -> TrayPaste {
+    let label = if enabled {
+        "settings-pause-paste"
+    } else {
+        "settings-resume-paste"
+    };
+    TrayPaste {
+        enabled,
+        label: catalogue::say(language, label, &[]),
+        allow: enabled.then(|| catalogue::say(language, "picker-native-allow-paste", &[])),
+    }
+}
+
+/// Use the same recovery for a saved source and a picker opening. Never
+/// offer to locate a file without a path or open an unavailable source.
+pub fn tray_library(
+    language: Language,
+    name: Option<&str>,
+    file: Option<&str>,
+    problem: Option<&str>,
+    fix: Option<PickerFix>,
+) -> TrayLibrary {
+    use TrayLibraryCommand::*;
+    let file = file.filter(|path| !path.is_empty());
+    let word = |id| catalogue::say(language, id, &[]);
+    let named = |id, name| catalogue::say(language, id, &[("name", name)]);
+    let item = |command, label| TrayLibraryAction { command, label };
+    let choose = || item(Choose, word(PickerFix::ChooseLibrary.label_id()));
+    let (summary, actions) = match (name, problem, fix) {
+        (None, ..) => (word("library-none-chosen"), vec![choose()]),
+        (Some(name), _, Some(PickerFix::LocateLibrary)) if file.is_some() => (
+            problem.map_or_else(|| named("picker-native-library-missing", name), str::to_owned),
+            vec![item(Locate, named("picker-native-find-library", name))],
+        ),
+        (Some(name), None, None) => (
+            name.to_owned(),
+            vec![
+                item(Open, named("app-tray-open-file", name)),
+                item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                item(Choose, word("picker-switch-library")),
+            ],
+        ),
+        (Some(name), _, _) => {
+            let action = match fix {
+                Some(PickerFix::ReloadLibrary) => item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                Some(PickerFix::OpenZotero) => item(Open, word(PickerFix::OpenZotero.label_id())),
+                Some(PickerFix::AllowFileAccess) => item(AllowFileAccess, word(PickerFix::AllowFileAccess.label_id())),
+                _ => choose(),
+            };
+            (
+                problem.map_or_else(|| named("picker-native-library-unreadable", name), str::to_owned),
+                vec![action],
+            )
+        }
+    };
+    TrayLibrary {
+        summary,
+        file: file.map(str::to_owned),
+        actions,
+    }
+}
+
 /// The first-run window and the optional actions it offers on this system.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
@@ -2422,8 +2344,9 @@ pub struct Onboarding {
     pub change: &'static str,
     pub open: &'static str,
     pub done: &'static str,
-    /// Where you write: the button that sets up Word, PowerPoint and Excel.
-    pub office_button: &'static str,
+    /// A single button in Writing's teaching column opens these Settings rows.
+    pub integrations: Vec<Row>,
+    pub integrations_title: &'static str,
     /// The recommended settings, offered on the Settings page as one switch.
     pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system, in three parts:
@@ -2455,7 +2378,7 @@ pub struct Onboarding {
     /// After the citation lands: practise again.
     pub try_done_button: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
-    /// sets the key format, and Word adds the Office row.
+    /// sets the key format.
     pub writing_footer: &'static str,
     pub writing: Vec<OnboardingWriting>,
     /// More moves: what to try in the practice picker after the first citation,
@@ -2537,7 +2460,7 @@ pub struct OnboardingTip {
     pub keys: Option<String>,
 }
 
-/// One place to write: its words, how it cites, and whether it brings the Office step.
+/// One place to write: its words and how it cites.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingWriting {
     pub id: WritingPlace,
@@ -2546,7 +2469,6 @@ pub struct OnboardingWriting {
     pub line: Option<&'static str>,
     /// A citation as this place gets it, from the outputs catalogue.
     pub example: Option<String>,
-    pub office: bool,
 }
 
 fn onboarding(platform: Platform) -> Onboarding {
@@ -2568,7 +2490,12 @@ fn onboarding(platform: Platform) -> Onboarding {
         change: "settings-welcome-change",
         open: "picker-native-open",
         done: "settings-welcome-done",
-        office_button: "settings-welcome-office-button",
+        integrations_title: "settings-connection-writing",
+        integrations: [WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
+            .into_iter()
+            .map(integration_row)
+            .filter(|row| platform.supports(row.capability))
+            .collect(),
         recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
@@ -2650,7 +2577,6 @@ fn writing() -> Vec<OnboardingWriting> {
             WritingPlace::GoogleDocs => example(crate::outputs::DEFAULT_STYLE),
             _ => key_format(id).and_then(example),
         },
-        office: id == WritingPlace::Word,
     };
     vec![
         place(WritingPlace::Latex, "settings-welcome-writing-latex", None),
@@ -2862,7 +2788,6 @@ impl Platform {
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
-            Capability::ObsidianVaults => matches!(self, Self::Windows | Self::Linux),
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
@@ -2952,7 +2877,7 @@ impl Control {
                 "citations-editor-copied",
             ],
             Self::Library => vec!["settings-found-title", "settings-use-found"],
-            Self::Toggle { .. } => Vec::new(),
+            Self::Toggle { .. } | Self::Integration { .. } => Vec::new(),
         }
     }
 }
@@ -3410,7 +3335,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.open,
         onboarding.done,
         onboarding.create,
-        onboarding.office_button,
+        onboarding.integrations_title,
         "settings-welcome-practice-prompt",
         "settings-welcome-filename",
         "settings-doi-field",
@@ -3478,18 +3403,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-welcome-shortcut-change",
         "settings-welcome-library-line",
         "settings-welcome-library-footer",
-        "settings-welcome-office-footer",
-        "settings-obsidian",
-        "settings-obsidian-footer",
-        "settings-obsidian-vault-off",
-        "settings-obsidian-vault-on",
-        "settings-obsidian-vault-outdated",
-        "settings-obsidian-vault-disabled",
-        "settings-obsidian-reopen",
-        "settings-obsidian-failed",
-        "settings-obsidian-update",
-        "settings-obsidian-none",
-        "settings-welcome-obsidian-more",
         "setup-open-without-shortcut",
         "about-fact-thoth",
         "about-fact-scarlet",
@@ -3505,7 +3418,27 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for row in [&onboarding.library, &onboarding.shortcut] {
+    if matches!(platform, Platform::MacOS) {
+        // Static review captures use invented vaults and never contact the engine.
+        for id in [
+            "settings-obsidian-vault-off",
+            "settings-obsidian-vault-on",
+            "settings-obsidian-vault-disabled",
+            "settings-obsidian-vault-outdated",
+            "settings-obsidian-failed",
+            "settings-obsidian-update",
+            "settings-obsidian-reopen",
+            "settings-word-needed",
+            "settings-word-set-up",
+            "settings-word-remove",
+        ] {
+            add(id)?;
+        }
+    }
+    for row in [&onboarding.library, &onboarding.shortcut]
+        .into_iter()
+        .chain(&onboarding.integrations)
+    {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     let recommended = &onboarding.recommended;
@@ -3720,7 +3653,8 @@ mod tests {
                     | Binding::OpenLink { .. }
                     | Binding::Action { .. }
                     | Binding::PickerKey { .. }
-                    | Binding::AiApps => None,
+                    | Binding::AiApps
+                    | Binding::Integration => None,
                 })
                 .collect();
             declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -3860,6 +3794,27 @@ mod tests {
             assert_eq!(picker_keys, rebindable, "{platform:?}");
             assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
             let welcome = &declaration.onboarding;
+            let apps: Vec<_> = welcome
+                .integrations
+                .iter()
+                .map(|row| {
+                    let Control::Integration { app } = row.control else {
+                        panic!("missing integration")
+                    };
+                    let settings = rows(&declaration).find(|r| r.id == row.id).unwrap();
+                    assert_eq!(
+                        serde_json::to_value(settings).unwrap(),
+                        serde_json::to_value(row).unwrap()
+                    );
+                    app
+                })
+                .collect();
+            let expected = if matches!(platform, Platform::Linux) {
+                vec![WritingApp::Obsidian, WritingApp::LibreOffice]
+            } else {
+                vec![WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
+            };
+            assert_eq!(apps, expected);
             assert_eq!(welcome.library.id, RowId::Library);
             assert_eq!(welcome.shortcut.id, RowId::Shortcut);
             assert_eq!(
@@ -4022,6 +3977,34 @@ mod tests {
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
         assert!(order(Platform::Windows).contains(&HelpCommand::About));
     }
+    #[test]
+    fn tray_access_and_recovery_follow_the_confirmed_source() {
+        use TrayLibraryCommand::*;
+        let language = Language::English;
+        let on = tray_paste(language, true);
+        let off = tray_paste(language, false);
+        assert!(on.enabled && on.allow.is_some());
+        assert!(!off.enabled && off.allow.is_none());
+        assert_ne!(on.label, off.label);
+        let commands = |file, fix| {
+            tray_library(language, Some("Atlas"), file, None, fix)
+                .actions
+                .into_iter()
+                .map(|item| item.command)
+                .collect::<Vec<_>>()
+        };
+        let path = Some("/invented/atlas.bib");
+        assert_eq!(commands(path, None), [Open, Reload, Choose]);
+        assert_eq!(commands(path, Some(PickerFix::LocateLibrary)), [Locate]);
+        for file in [Some(""), None] {
+            assert_eq!(commands(file, Some(PickerFix::LocateLibrary)), [Choose]);
+        }
+        assert_eq!(commands(path, Some(PickerFix::ChooseLibrary)), [Choose]);
+        assert_eq!(commands(path, Some(PickerFix::AllowFileAccess)), [AllowFileAccess]);
+        assert_eq!(commands(None, Some(PickerFix::OpenZotero)), [Open]);
+        assert_eq!(commands(None, Some(PickerFix::ReloadLibrary)), [Reload]);
+    }
+
     #[test]
     fn the_status_menu_is_one_order_on_every_system() {
         use StatusCommand::*;

@@ -416,7 +416,7 @@ final class PeekPDFPlaceTests: XCTestCase {
         picker.present(app: nil)
         try await eventually { picker.libraryReady }
         picker.type(query)
-        try await eventually { picker.settled && picker.librarySelection?.source.title == "An Invented Atlas of Lanterns" }
+        try await eventually { picker.settled && picker.rows.first(where: { $0.id == picker.highlight })?.title == "An Invented Atlas of Lanterns" }
         picker.togglePeek()
         try await eventually { picker.renderedPeek?.pdf != nil }
         return picker

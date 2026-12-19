@@ -1,5 +1,6 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
+use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 use ibis_engine::settings::declaration::Platform;
 use ibis_engine::{ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
@@ -101,6 +102,15 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(
         directory.join("obsidian-words.json"),
         serde_json::to_vec(&serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words }))?,
+    )?;
+    fs::write(
+        directory.join("obsidian-apps.json"),
+        serde_json::to_vec(&BTreeMap::from([
+            ("darwin", OBSIDIAN_MACOS.id),
+            ("linux", OBSIDIAN_LINUX.id),
+            ("flatpak", OBSIDIAN_FLATPAK.id),
+            ("win32", OBSIDIAN_WINDOWS.id),
+        ]))?,
     )?;
     fs::write(
         directory.join("layout.json"),

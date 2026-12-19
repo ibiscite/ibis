@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.System;
 
@@ -550,18 +551,21 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Command command, nint previous)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous)
     {
         if (closing.IsCancellationRequested)
             return;
 
+        if (selection.Library is { } expected && notificationArea?.Library != expected)
+            return;
+        var command = selection.Command;
         switch (command)
         {
             case NotificationArea.Command.Open:
                 Summon(forceForeground: true);
                 break;
             case NotificationArea.Command.LocateLibrary:
-                if (MissingLibrary?.File is { } missing)
+                if (selection.Library?.File is { } missing)
                     ChooseLibraryFile(this, missing: missing);
                 break;
             case NotificationArea.Command.ScreenSearch:
@@ -581,7 +585,13 @@ public sealed partial class PickerWindow
                 ChoosePreviewFile();
                 break;
             case NotificationArea.Command.OpenLibrary:
-                OpenSource();
+                OpenSource(selection.Library?.File);
+                break;
+            case NotificationArea.Command.ReloadLibrary:
+                ReloadLibrary();
+                break;
+            case NotificationArea.Command.AllowFileAccess:
+                Execute(PickerActionId.AllowFileAccess);
                 break;
             case NotificationArea.Command.IbisWindow:
                 OpenIbisWindow();
@@ -593,11 +603,11 @@ public sealed partial class PickerWindow
                 OpenIbisWindow()?.ReviewAiAdditions();
                 break;
             case NotificationArea.Command.UndoProjectAppend:
-                if (notificationArea?.ProjectAppend is { } append)
+                if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
                     RunTrayChange(async client =>
                     {
                         var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (result.Undone && notificationArea?.ProjectAppend?.Token == append.Token)
+                        if (notificationArea?.ProjectAppend == append)
                             notificationArea.ProjectAppend = null;
                         return result.Message;
                     });
@@ -615,20 +625,33 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Quit:
                 Close();
                 break;
-            case >= NotificationArea.Command.Preview when
-                command - NotificationArea.Command.Preview < (uint)recentPreviews.Count:
-                var preview = recentPreviews[(int)(command - NotificationArea.Command.Preview)];
+            case NotificationArea.Command.Preview when selection.Preview is { } preview:
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
                 break;
-            case >= NotificationArea.Command.Recent and < NotificationArea.Command.Preview
-                when savedSettings?.RecentPickerCitations is { } recent && command - NotificationArea.Command.Recent < (uint)recent.Length:
-                // Copied again, as the Mac's and GNOME's menus do; the person pastes it.
-                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                data.SetText(recent[command - NotificationArea.Command.Recent].Text);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            case NotificationArea.Command.Recent when selection.Copy is { } copy:
+                RunTrayChange(async client =>
+                {
+                    var request = new SystemActionRecent(copy.Bibliography, copy.Id);
+                    if (await client.SystemActionAsync(request, closing.Token)
+                        is not SystemActionResultCitation result)
+                        return SettingsDeclaration.Text("requestFailed");
+                    try
+                    {
+                        var data = new DataPackage();
+                        data.SetText(result.Citation.Text);
+                        if (result.Citation.Html is { } html)
+                            data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+                        if (result.Citation.Rtf is { } rtf)
+                            data.SetRtf(rtf);
+                        Clipboard.SetContent(data);
+                        Clipboard.Flush();
+                        return null;
+                    }
+                    catch (COMException) { return SettingsDeclaration.Text("requestFailed"); }
+                });
                 break;
-            case >= NotificationArea.Command.Help when command - NotificationArea.Command.Help < (uint)SettingsDeclaration.Help.Length:
-                RunHelp(SettingsDeclaration.Help[command - NotificationArea.Command.Help]);
+            case NotificationArea.Command.Help when selection.Help is { } help:
+                RunHelp(help);
                 break;
         }
     }
