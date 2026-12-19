@@ -34,7 +34,7 @@ pub(super) struct Owners {
     /// Each open adapter library with the adapter and library name that read it.
     adapters: Mutex<Adapters>,
     zotero: Mutex<ZoteroSource>,
-    /// The open zotero.org libraries; a sync holds it throughout.
+    /// The open zotero.org libraries and any refresh waiting for a search or opening.
     pub(super) web: super::zotero_web::WebLock,
     zotero_port: Option<u16>,
     #[cfg(test)]
@@ -877,6 +877,26 @@ impl Engine {
             }
         }
         Ok(found)
+    }
+
+    pub(super) fn reload_libraries(
+        &self,
+        library: Option<&LibraryId>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        if let Some(id) = library {
+            let web = self.state()?.libraries.get(id).and_then(|info| info.zotero_web);
+            return match web {
+                Some(web) => self.reload_zotero_web(Some(web), cancel),
+                None => self.reload_files(Some(id), cancel),
+            };
+        }
+
+        self.reload_files(None, cancel)?;
+        if self.state()?.libraries.values().any(|info| info.zotero_web.is_some()) {
+            self.reload_zotero_web(None, cancel)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {

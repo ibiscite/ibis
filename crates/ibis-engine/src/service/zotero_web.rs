@@ -9,7 +9,7 @@
 //! Read-only: writes stay in Zotero.
 
 use super::sources::info;
-use super::{Engine, LibraryInfo, State, error};
+use super::{Engine, State, error};
 use crate::Cancellation;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind};
 use ibis_core::zotero::WebLibrary;
@@ -20,15 +20,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The password-store account that holds the key.
 pub const ACCOUNT: &str = "zotero.org";
 /// An automatic sync waits this long after the last one.
 const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
-/// A sync asked for, or a first read, waits at least this long after the last.
-const SYNC_AGAIN: Duration = Duration::from_secs(10);
 /// One sync stops after this long, inside the app's two-minute bound for a
 /// read; a large first read carries on from there next time.
 const SYNC_WITHIN: Duration = Duration::from_secs(90);
@@ -61,17 +59,42 @@ pub struct ZoteroWebChoice {
 /// The open zotero.org libraries and their copies.
 #[derive(Default)]
 pub(super) struct WebOwner {
+    current: Selection,
+    active: Option<(Vec<WebLibrary>, Cancellation)>,
+    staged: Option<Prepared>,
+    #[cfg(test)]
+    pace: Pace,
+    #[cfg(test)]
+    pub(crate) test: Option<TestPlace>,
+}
+
+/// A worker shares unchanged copies and edits its own checkpoint.
+#[derive(Clone, Default)]
+struct Selection {
+    cache: Option<PathBuf>,
     chosen: Vec<WebLibrary>,
-    copies: BTreeMap<WebLibrary, WebCopy>,
+    copies: BTreeMap<WebLibrary, Arc<WebCopy>>,
     /// The failure of each library's last sync, cleared by a good one.
     failures: BTreeMap<WebLibrary, EngineError>,
     /// The kept file each copy came from or went to, so a copy another
     /// engine or process kept since is read instead of syncing again.
     stamps: BTreeMap<WebLibrary, Stamp>,
-    #[cfg(test)]
-    pace: Pace,
-    #[cfg(test)]
-    pub(crate) test: Option<TestPlace>,
+}
+
+struct Prepared {
+    cancel: Cancellation,
+    base: Arc<State>,
+    next: State,
+    selection: Selection,
+}
+
+impl WebOwner {
+    fn retire(&mut self) {
+        if let Some((_, active)) = self.active.take() {
+            active.cancel();
+        }
+        self.staged = None;
+    }
 }
 
 /// Where tests keep the key and the copies instead of the real places.
@@ -80,7 +103,7 @@ pub(crate) struct TestPlace {
     pub key: Mutex<Option<String>>,
     pub cache: PathBuf,
     pub http: std::sync::Arc<crate::online::http::Http>,
-    transport: Option<tests::InMemory>,
+    transport: Option<Arc<Mutex<dyn WebTransport + Send>>>,
 }
 
 pub(super) type WebLock = Mutex<WebOwner>;
@@ -129,13 +152,38 @@ fn store_error(_: ibis_os::secrets::SecretError) -> EngineError {
 }
 
 struct Transport<'a> {
-    http: &'a crate::online::http::Http,
-    key: &'a str,
+    web: &'a WebLock,
+    http: crate::online::http::Http,
+    key: String,
+    #[cfg(test)]
+    fake: Option<Arc<Mutex<dyn WebTransport + Send>>>,
 }
 
 impl WebTransport for Transport<'_> {
+    fn wait_seconds(&self) -> Option<u64> {
+        self.web.recover_lock().pace(|pace| {
+            pace.wait_until?
+                .checked_duration_since(Instant::now())
+                .map(|left| left.as_secs() + 1)
+        })
+    }
+
     fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError> {
-        self.http.zotero_web(path, self.key, known)
+        #[cfg(test)]
+        let response = match &self.fake {
+            Some(fake) => ibis_os::sync::recover(fake.lock()).get(path, known)?,
+            None => self.http.zotero_web(path, &self.key, known)?,
+        };
+        #[cfg(not(test))]
+        let response = self.http.zotero_web(path, &self.key, known)?;
+        // Even a cancelled read may have received a process-wide delay.
+        if let Some(seconds) = zotero_web::backoff(&response) {
+            let until = Instant::now() + Duration::from_secs(seconds);
+            self.web
+                .recover_lock()
+                .pace(|pace| pace.wait_until = pace.wait_until.max(Some(until)));
+        }
+        Ok(response)
     }
 }
 
@@ -160,11 +208,6 @@ impl WebOwner {
         return work(&mut self.pace);
         #[cfg(not(test))]
         work(&mut PACE.recover_lock())
-    }
-
-    fn wait(&mut self, seconds: u64) {
-        let until = Instant::now() + Duration::from_secs(seconds.clamp(1, 3600));
-        self.pace(|pace| pace.wait_until = Some(until));
     }
 
     fn cache(&self) -> Option<PathBuf> {
@@ -206,9 +249,27 @@ impl WebOwner {
         }
         .map_err(store_error)
     }
+}
+
+impl Selection {
+    fn missing_group(&self) -> bool {
+        self.failures.iter().any(|(id, failure)| {
+            matches!(id, WebLibrary::Group(_))
+                && matches!(
+                    failure.reason,
+                    Some(ErrorReason::SourceLibraryNotFound | ErrorReason::ZoteroWebKeyRefused)
+                )
+        })
+    }
 
     /// The kept copy of `library`, or a new one when none is kept or it is unreadable.
     fn load(&mut self, library: WebLibrary) -> WebCopy {
+        // A rejected older format may be replaced after an online rebuild.
+        if let Some(cache) = &self.cache
+            && let Some(old) = stamp(&cache.join(copy_name(library)))
+        {
+            self.stamps.insert(library, old);
+        }
         self.read_kept(library).unwrap_or_else(|| WebCopy::new(library))
     }
 
@@ -225,7 +286,7 @@ impl WebOwner {
     }
 
     fn kept(&self, library: WebLibrary) -> Option<(WebCopy, Stamp)> {
-        let path = self.cache()?.join(copy_name(library));
+        let path = self.cache.as_ref()?.join(copy_name(library));
         let before = stamp(&path)?;
         let file = std::fs::File::open(&path).ok()?;
         let mut bytes = Vec::new();
@@ -236,7 +297,10 @@ impl WebOwner {
 
     /// Whether the kept file changed since this engine read or kept it.
     fn kept_since(&self, library: WebLibrary) -> bool {
-        let now = self.cache().and_then(|cache| stamp(&cache.join(copy_name(library))));
+        let now = self
+            .cache
+            .as_ref()
+            .and_then(|cache| stamp(&cache.join(copy_name(library))));
         now.is_some() && now.as_ref() != self.stamps.get(&library)
     }
 
@@ -248,7 +312,7 @@ impl WebOwner {
         }
         match self.read_kept(library) {
             Some(kept) => {
-                self.copies.insert(library, kept);
+                self.copies.insert(library, Arc::new(kept));
                 true
             }
             None => false,
@@ -256,18 +320,18 @@ impl WebOwner {
     }
 
     /// Keep `copy` privately; a copy that cannot be kept is read again next time.
-    fn keep(&mut self, copy: &WebCopy) {
-        let Some(cache) = self.cache() else {
+    fn keep(&mut self, copy: &WebCopy, web: &WebLock, cancel: &Cancellation) {
+        let Some(cache) = &self.cache else {
             return;
         };
-        if std::fs::create_dir_all(&cache).is_err() {
+        if std::fs::create_dir_all(cache).is_err() {
             return;
         }
         // The copies hold the person's references: only they may read them.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700));
+            let _ = std::fs::set_permissions(cache, std::fs::Permissions::from_mode(0o700));
         }
         let path = cache.join(copy_name(copy.library()));
         // A checkpoint can hold both the old and new versions of many items.
@@ -276,7 +340,13 @@ impl WebOwner {
         if bytes.is_empty() || bytes.len() as u64 > zotero_web::MAX_COPY_BYTES {
             return;
         }
-        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &bytes)
+        let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &bytes) else {
+            return;
+        };
+        // Forget or a superseding read may have retired this worker during I/O.
+        let _owner = web.recover_lock();
+        if !cancel.is_cancelled()
+            && stamp(&path).as_ref() == self.stamps.get(&copy.library())
             && staged.replace().is_ok()
             && let Some(kept) = stamp(&path)
         {
@@ -285,229 +355,401 @@ impl WebOwner {
     }
 
     fn forget(&mut self, library: WebLibrary) {
-        if let Some(cache) = self.cache() {
+        if let Some(cache) = &self.cache {
             let _ = std::fs::remove_file(cache.join(copy_name(library)));
         }
         self.stamps.remove(&library);
     }
 }
 
+/// Only opening and explicit reload may publish on the calling thread.
+/// Picker checks already have a bounded worker and only stage their result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Open,
+    Reload(Option<WebLibrary>),
+    Check,
+}
+
+struct WebRead {
+    owners: Arc<super::sources::Owners>,
+    selection: Selection,
+    base: Arc<State>,
+    cancel: Cancellation,
+    changed: bool,
+}
+
+impl Drop for WebRead {
+    fn drop(&mut self) {
+        let mut owner = self.owners.web.recover_lock();
+        if owner
+            .active
+            .as_ref()
+            .is_some_and(|(_, active)| active.same(&self.cancel))
+        {
+            owner.active = None;
+        }
+    }
+}
+
+impl WebRead {
+    fn missing(&self) -> Option<EngineError> {
+        let selection = &self.selection;
+        selection
+            .chosen
+            .iter()
+            .find(|id| !selection.copies[id].complete())
+            .map(|id| {
+                selection
+                    .failures
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| web_error(WebError::Unfinished))
+            })
+    }
+
+    /// Build the index privately. A 304 or a failed check only changes
+    /// timestamps and health, never the published records or fingerprints.
+    fn prepare(&self) -> Result<Prepared, EngineError> {
+        let Self {
+            selection,
+            base,
+            cancel,
+            ..
+        } = self;
+        cancel.check()?;
+        let mut next = if self.changed {
+            let mut loaded = Vec::new();
+            for library in &selection.chosen {
+                let mut read = selection.copies[library]
+                    .loaded(&|| cancel.is_cancelled())
+                    .map_err(super::sources::zotero_error)?;
+                if let Some(read) = Arc::get_mut(&mut read) {
+                    read.snapshot.reuse_unchanged(base.index.snapshot());
+                }
+                let mut observed = info(&read);
+                observed.zotero_web = Some(*library);
+                loaded.push((observed, read));
+            }
+            let entries = loaded
+                .iter()
+                .map(|(info, read)| (info.clone(), &read.snapshot))
+                .collect();
+            State::replacement(base, entries, |old| old.kind == LibraryKind::ZoteroWeb)?
+        } else {
+            (**base).clone()
+        };
+        for info in next.libraries.values_mut() {
+            if let Some(library) = info.zotero_web {
+                let failure = selection.failures.get(&library);
+                info.updated_at_ms = selection.copies[&library].synced_at_ms().unwrap_or(info.updated_at_ms);
+                info.refresh_error = failure.map(|error| error.code);
+                info.refresh_reason = failure.and_then(|error| error.reason);
+            }
+        }
+        cancel.check()?;
+        Ok(Prepared {
+            base: base.clone(),
+            next,
+            selection: selection.clone(),
+            cancel: cancel.clone(),
+        })
+    }
+}
+
 impl Engine {
-    /// Open `libraries`, or the open ones again: kept copies at once, then a
-    /// sync when one is due, `reload` asks for one, or a library has never
-    /// been read whole. Fails only when a library has nothing to show.
     pub(crate) fn open_zotero_web(
         &self,
         libraries: Option<&[WebLibrary]>,
         reload: bool,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
+        self.read_web(libraries, if reload { Read::Reload(None) } else { Read::Open }, cancel)
+    }
+
+    pub(super) fn reload_zotero_web(
+        &self,
+        library: Option<WebLibrary>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        self.read_web(None, Read::Reload(library), cancel)
+    }
+
+    pub(crate) fn check_zotero_web(&self, libraries: &[WebLibrary], cancel: &Cancellation) -> Result<(), EngineError> {
+        self.read_web(Some(libraries), Read::Check, cancel)
+    }
+
+    fn read_web(&self, libraries: Option<&[WebLibrary]>, mode: Read, cancel: &Cancellation) -> Result<(), EngineError> {
         cancel.check()?;
+        if mode != Read::Check {
+            self.accept_web()?;
+        }
         let mut owner = self.resources.web.recover_lock();
-        let chosen = match libraries {
-            Some(libraries) => libraries.to_vec(),
-            None => owner.chosen.clone(),
-        };
+        let chosen = libraries.unwrap_or(&owner.current.chosen);
         if chosen.is_empty() {
             return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::NoLibraryChosen));
         }
-        // A different selection is staged independently. Until every copy
-        // can be published, the previous selection remains usable.
-        let previous = (!owner.chosen.is_empty() && owner.chosen != chosen).then(|| {
-            (
-                std::mem::take(&mut owner.chosen),
-                std::mem::take(&mut owner.copies),
-                std::mem::take(&mut owner.failures),
-                std::mem::take(&mut owner.stamps),
-            )
-        });
-        let result = self.open_web_selection(&mut owner, chosen, reload, cancel);
-        if result.is_err()
-            && let Some((chosen, copies, failures, stamps)) = previous
+        if let Read::Reload(Some(id)) = mode
+            && !chosen.contains(&id)
         {
-            owner.chosen = chosen;
-            owner.copies = copies;
-            owner.failures = failures;
-            owner.stamps = stamps;
+            return Err(error(ErrorCode::NotFound));
         }
-        result
-    }
-
-    fn open_web_selection(
-        &self,
-        owner: &mut WebOwner,
-        chosen: Vec<WebLibrary>,
-        reload: bool,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        let mut changed = Vec::new();
-        for &library in &chosen {
-            if !owner.copies.contains_key(&library) {
-                let copy = owner.load(library);
-                owner.copies.insert(library, copy);
-                changed.push(library);
-            } else if owner.catch_up(library) {
-                changed.push(library);
+        let same = chosen == owner.current.chosen;
+        if mode == Read::Check && !same {
+            return Err(error(ErrorCode::Cancelled));
+        }
+        let base = self.state()?;
+        let published = same
+            && chosen
+                .iter()
+                .all(|id| base.libraries.contains_key(&zotero_web::library_id(*id)));
+        if published && !matches!(mode, Read::Reload(_)) {
+            if let Some((pending, token)) = &owner.active
+                && !token.is_cancelled()
+                && (pending == chosen || mode == Read::Check)
+            {
+                return Ok(());
+            }
+            if owner.staged.is_some() {
+                return Ok(());
             }
         }
-        owner.chosen = chosen.clone();
-        let now = Instant::now();
-        let (waiting, tried) = owner.pace(|pace| (pace.wait_until.is_some_and(|until| now < until), pace.tried));
-        let incomplete = owner.copies.values().any(|copy| !copy.complete());
-        // A sync cut short by its time carries on at once, so a large library arrives in minutes.
-        let unfinished = owner
+        let selection = if same {
+            owner.current.clone()
+        } else {
+            let libraries = crate::settings::WebLibraries::new(chosen.to_vec()).ok_or(ErrorCode::BadInput)?;
+            Selection {
+                chosen: libraries.into(),
+                cache: owner.cache(),
+                ..Selection::default()
+            }
+        };
+        owner.retire();
+        let token = cancel.child();
+        owner.active = Some((selection.chosen.clone(), token.clone()));
+        drop(owner);
+
+        let mut read = WebRead {
+            owners: self.resources.clone(),
+            selection,
+            base,
+            changed: !published,
+            cancel: token,
+        };
+        for library in read.selection.chosen.clone() {
+            if let Read::Reload(Some(target)) = mode
+                && library != target
+            {
+                continue;
+            }
+            if !read.selection.copies.contains_key(&library) {
+                let copy = read.selection.load(library);
+                read.selection.copies.insert(library, Arc::new(copy));
+            } else if read.selection.catch_up(library) {
+                read.changed = true;
+            }
+        }
+        let complete = read.missing().is_none();
+        read.cancel.check()?;
+        if complete && read.changed && mode != Read::Check && (!published || mode == Read::Open) {
+            // A complete matching cache is usable before even consulting
+            // the password store. No partial selection is ever installed.
+            read.base = self.publish_web(read.prepare()?)?;
+            read.changed = false;
+        }
+        let unfinished = read
+            .selection
             .failures
             .values()
             .any(|failure| failure.reason == Some(ErrorReason::ZoteroWebUnfinished));
-        let since = tried.map(|tried| now.duration_since(tried));
-        let due = since.is_none_or(|since| since >= SYNC_EVERY);
-        // Asking again at once only repeats the answer just given.
-        let asked = since.is_none_or(|since| since >= SYNC_AGAIN);
-        if !waiting && (due || unfinished || (asked && (reload || incomplete))) {
-            owner.pace(|pace| pace.tried = Some(now));
-            changed.extend(self.sync_web(owner, cancel)?);
+        let sync = self.resources.web.recover_lock().pace(|pace| {
+            let now = Instant::now();
+            let due = pace.tried.is_none_or(|last| now.duration_since(last) >= SYNC_EVERY);
+            let sync = matches!(mode, Read::Reload(_)) || due || unfinished || !complete;
+            if sync && pace.wait_until.is_none_or(|until| now >= until) {
+                pace.tried = Some(now);
+            }
+            sync
+        });
+        if !sync && !read.changed {
+            return Ok(());
         }
-        if let Some(library) = chosen
-            .iter()
-            .find(|library| owner.copies.get(library).is_none_or(|copy| !copy.complete()))
-        {
-            return Err(owner.failures.get(library).copied().unwrap_or_else(|| {
-                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebUnfinished)
-            }));
+        if complete && mode == Read::Open {
+            let engine = self.clone();
+            std::thread::Builder::new()
+                .name("ibis-web-refresh".into())
+                .spawn(crate::catalogue::carried(move || {
+                    let _ = engine.finish_web(read, Read::Check, true);
+                }))
+                .map_err(|_| error(ErrorCode::ResourceLimit))?;
+            return Ok(());
         }
-        if !changed.is_empty() || !self.web_published(&chosen)? {
-            self.publish_web(owner, cancel)?;
+        self.finish_web(read, mode, sync)
+    }
+
+    fn finish_web(&self, mut read: WebRead, mode: Read, sync: bool) -> Result<(), EngineError> {
+        if sync {
+            self.sync_web(&mut read, mode)?;
+        }
+        read.cancel.check()?;
+        if let Some(failure) = read.missing() {
+            let mut owner = self.resources.web.recover_lock();
+            read.cancel.check()?;
+            if owner.current.chosen.is_empty() || owner.current.chosen == read.selection.chosen {
+                owner.current = std::mem::take(&mut read.selection);
+            }
+            return Err(failure);
+        }
+        let prepared = read.prepare()?;
+        if mode == Read::Check {
+            let mut owner = self.resources.web.recover_lock();
+            read.cancel.check()?;
+            owner.staged = Some(prepared);
+        } else {
+            self.publish_web(prepared)?;
         }
         Ok(())
     }
 
-    /// Sync every chosen library; returns those whose copy or health changed.
-    fn sync_web(&self, owner: &mut WebOwner, cancel: &Cancellation) -> Result<Vec<WebLibrary>, EngineError> {
-        let before = owner.failures.clone();
-        let key = match owner.read_key() {
-            Ok(Some(key)) => Some(key),
-            Ok(None) => {
-                let needed = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded);
-                for &library in &owner.chosen {
-                    owner.failures.insert(library, needed);
-                }
-                None
-            }
-            Err(failure) => {
-                for &library in &owner.chosen {
-                    owner.failures.insert(library, failure);
-                }
-                None
-            }
+    fn transport(&self, key: Option<String>) -> Result<Transport<'_>, EngineError> {
+        let web = &self.resources.web;
+        let owner = web.recover_lock();
+        let key = match key {
+            Some(key) => key,
+            None => owner
+                .read_key()?
+                .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?,
         };
-        let mut changed = Vec::new();
-        if let Some(key) = key {
-            let http = owner.http();
-            let mut transport = Transport { http: &http, key: &key };
+        Ok(Transport {
+            web,
+            http: owner.http(),
+            key,
             #[cfg(test)]
-            let mut fake = owner.test.as_ref().and_then(|test| test.transport.clone());
-            #[cfg(test)]
-            let transport: &mut dyn WebTransport = match &mut fake {
-                Some(fake) => fake,
-                None => &mut transport,
-            };
-            #[cfg(not(test))]
-            let transport = &mut transport;
-            let started = Instant::now();
-            let cancelled = || cancel.is_cancelled();
-            for library in owner.chosen.clone() {
-                let Some(mut copy) = owner.copies.remove(&library) else {
-                    continue;
-                };
-                let limits = Limits {
-                    elapsed: SYNC_WITHIN.saturating_sub(started.elapsed()),
-                    ..Limits::default()
-                };
-                let synced = copy.sync_within(transport, super::now_ms(), limits, &cancelled);
-                match synced {
-                    Ok(synced) => {
-                        if let Some(seconds) = synced.backoff {
-                            owner.wait(seconds);
-                        }
-                        owner.keep(&copy);
-                        owner.failures.remove(&library);
-                        if synced.changed {
-                            changed.push(library);
-                        }
-                    }
-                    Err(WebError::Cancelled) => {}
-                    Err(failure) => {
-                        if let WebError::Busy { seconds } = failure {
-                            owner.wait(seconds);
-                        }
-                        // Keep what the read fetched, so the next sync, here or in
-                        // another process, carries on instead of starting again.
-                        if !copy.complete() || copy.carrying_on() {
-                            owner.keep(&copy);
-                        }
-                        owner.failures.insert(library, web_error(failure));
-                    }
-                }
-                owner.copies.insert(library, copy);
-                if matches!(synced, Err(WebError::Cancelled)) {
-                    return Err(error(ErrorCode::Cancelled));
-                }
-            }
-        }
-        changed.extend(
-            owner
-                .chosen
-                .iter()
-                .copied()
-                .filter(|library| before.get(library) != owner.failures.get(library)),
-        );
-        Ok(changed)
+            fake: owner.test.as_ref().and_then(|test| test.transport.clone()),
+        })
     }
 
-    /// Whether every chosen library is published, and nothing else from zotero.org.
-    fn web_published(&self, chosen: &[WebLibrary]) -> Result<bool, EngineError> {
-        let state = self.state()?;
-        let published: Vec<WebLibrary> = state.libraries.values().filter_map(|info| info.zotero_web).collect();
-        Ok(published.len() == chosen.len() && chosen.iter().all(|library| published.contains(library)))
-    }
-
-    /// Publish every complete copy, with its last sync's failure, in place of
-    /// the zotero.org libraries published before.
-    fn publish_web(&self, owner: &WebOwner, cancel: &Cancellation) -> Result<(), EngineError> {
-        let cancelled = || cancel.is_cancelled();
-        let mut loaded = Vec::new();
-        for library in &owner.chosen {
-            let Some(copy) = owner.copies.get(library).filter(|copy| copy.complete()) else {
+    fn sync_web(&self, read: &mut WebRead, mode: Read) -> Result<(), EngineError> {
+        let mut transport = self.transport(None);
+        let started = Instant::now();
+        let selection = &mut read.selection;
+        let mut keep = Vec::new();
+        for library in selection.chosen.clone() {
+            if let Read::Reload(Some(target)) = mode
+                && library != target
+            {
                 continue;
+            }
+            read.cancel.check()?;
+            let transport = match &mut transport {
+                Ok(transport) => transport,
+                Err(failure) => {
+                    selection.failures.insert(library, *failure);
+                    continue;
+                }
             };
-            let read = copy.loaded(&cancelled).map_err(super::sources::zotero_error)?;
-            let mut observed: LibraryInfo = info(&read);
-            observed.zotero_web = Some(*library);
-            observed.updated_at_ms = copy.synced_at_ms().unwrap_or(observed.updated_at_ms);
-            if let Some(failure) = owner.failures.get(library) {
-                observed.refresh_error = Some(failure.code);
-                observed.refresh_reason = failure.reason;
+            if transport.wait_seconds().is_some() {
+                selection.failures.insert(
+                    library,
+                    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineLimited),
+                );
+                continue;
             }
-            loaded.push((observed, read));
+            let limits = Limits {
+                elapsed: SYNC_WITHIN.saturating_sub(started.elapsed()),
+                ..Limits::default()
+            };
+            let copy = selection
+                .copies
+                .get_mut(&library)
+                .ok_or_else(|| error(ErrorCode::Internal))?;
+            let resuming = copy.carrying_on();
+            let synced =
+                Arc::make_mut(copy).sync_within(transport, super::now_ms(), limits, &|| read.cancel.is_cancelled());
+            match synced {
+                Ok(synced) => {
+                    read.changed |= synced.changed;
+                    selection.failures.remove(&library);
+                }
+                Err(WebError::Cancelled) => return Err(error(ErrorCode::Cancelled)),
+                Err(failure) => {
+                    selection.failures.insert(library, web_error(failure));
+                }
+            }
+            if synced.is_ok() || resuming || copy.carrying_on() {
+                keep.push(copy.clone());
+            }
         }
-        cancel.check()?;
-        let _operation = self.resources.operation.recover_lock();
+        // A later group can disappear after an earlier one changed. Keep
+        // the last matching selection both in search and on disk. The first
+        // read can still checkpoint progress until every group is present.
+        if selection.missing_group() {
+            let owner = self.resources.web.recover_lock();
+            read.cancel.check()?;
+            let current = &owner.current;
+            if current.chosen == selection.chosen && current.copies.values().all(|copy| copy.complete()) {
+                selection.copies.clone_from(&current.copies);
+                selection.stamps.clone_from(&current.stamps);
+                read.changed = false;
+                return Ok(());
+            }
+        }
+        for copy in keep {
+            read.cancel.check()?;
+            selection.keep(&copy, &self.resources.web, &read.cancel);
+        }
+        Ok(())
+    }
+
+    /// Search never waits for a worker, a file publication or an active delivery.
+    pub(crate) fn accept_web(&self) -> Result<bool, EngineError> {
+        let Ok(mut owner) = self.resources.web.try_lock() else {
+            return Ok(false);
+        };
+        if owner.staged.is_none() {
+            return Ok(false);
+        }
+        let Ok(_publication) = self.shared.publication.try_lock() else {
+            return Ok(false);
+        };
+        let Some(prepared) = owner.staged.take() else {
+            return Ok(false);
+        };
+        if prepared.cancel.is_cancelled() || !prepared.base.same_publication(self.state()?.as_ref()) {
+            return Ok(false);
+        }
+        self.install_web(&mut owner, prepared)?;
+        Ok(true)
+    }
+
+    fn publish_web(&self, prepared: Prepared) -> Result<Arc<State>, EngineError> {
+        let mut owner = self.resources.web.recover_lock();
         let _publication = self.shared.publication.recover_lock();
-        let current = self.snapshot()?;
-        for (_, read) in &mut loaded {
-            if let Some(read) = std::sync::Arc::get_mut(read) {
-                read.snapshot.reuse_unchanged(current.as_ref());
+        prepared.cancel.check()?;
+        self.install_web(&mut owner, prepared)
+    }
+
+    fn install_web(&self, owner: &mut WebOwner, mut prepared: Prepared) -> Result<Arc<State>, EngineError> {
+        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
+        if !prepared.base.same_publication(&state) {
+            return Err(error(ErrorCode::Cancelled));
+        }
+        // Unrelated health and child enrichment can advance without replacing the index.
+        for (id, info) in &mut prepared.next.libraries {
+            if info.zotero_web.is_none()
+                && let Some(current) = state.libraries.get(id)
+            {
+                *info = current.clone();
             }
         }
-        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
-        let entries = loaded
-            .iter()
-            .map(|(observed, read)| (observed.clone(), &read.snapshot))
-            .collect();
-        let next = State::replacement(&state, entries, |old| old.kind == LibraryKind::ZoteroWeb)?;
-        *state = std::sync::Arc::new(next);
+        prepared.next.zotero_search = state.zotero_search.clone();
+        prepared.next.zotero_reread = state.zotero_reread;
+        owner.current = prepared.selection;
+        let next = Arc::new(prepared.next);
+        *state = next.clone();
         drop(state);
-        self.shared.notify()
+        self.shared.notify()?;
+        Ok(next)
     }
 
     /// Check `key` with zotero.org, then save it in the password store in
@@ -519,19 +761,17 @@ impl Engine {
     ) -> Result<ZoteroWebAccount, EngineError> {
         let key = valid_key(key)
             .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroWebKeyRefused))?;
+        let account = account(&mut self.transport(Some(key.to_owned()))?, cancel)?;
         let mut owner = self.resources.web.recover_lock();
-        let account = account(&owner.http(), key, cancel)?;
         owner.write_key(Some(key))?;
-        owner.pace(|pace| *pace = Pace::default());
+        owner.retire();
+        owner.pace(|pace| pace.tried = None);
         Ok(account)
     }
 
     /// What the saved key reads.
     pub(crate) fn zotero_web_account(&self, cancel: &Cancellation) -> Result<ZoteroWebAccount, EngineError> {
-        let (key, http) = self.glance(|owner, _| Ok::<_, EngineError>((owner.read_key()?, owner.http())))?;
-        let key =
-            key.ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
-        account(&http, &key, cancel)
+        account(&mut self.transport(None)?, cancel)
     }
 
     /// Whether a key is saved, without asking zotero.org.
@@ -544,9 +784,19 @@ impl Engine {
     /// failure. Copies not open yet are read from this computer.
     pub(crate) fn zotero_web_sync(&self, libraries: &[WebLibrary]) -> WebSync {
         self.glance(|owner, busy| {
-            if busy {
+            if busy || owner.active.is_some() {
                 return WebSync::Running;
             }
+            let unopened = Selection {
+                cache: owner.cache(),
+                ..Selection::default()
+            };
+            let current = if owner.current.chosen.is_empty() {
+                &unopened
+            } else {
+                &owner.current
+            };
+            let owner = owner.staged.as_ref().map_or(current, |ready| &ready.selection);
             let mut synced_at_ms: Option<u64> = None;
             let mut failure = None;
             for &library in libraries {
@@ -597,8 +847,10 @@ impl Engine {
         if key {
             owner.write_key(None)?;
         }
+        owner.retire();
+        owner.current.cache = owner.cache();
         for &library in libraries {
-            owner.forget(library);
+            owner.current.forget(library);
         }
         Ok(())
     }
@@ -606,19 +858,22 @@ impl Engine {
 
 #[cfg(test)]
 impl Engine {
+    fn wait_for_web(&self) {
+        let start = Instant::now();
+        while self.resources.web.recover_lock().active.is_some() {
+            assert!(start.elapsed() < Duration::from_secs(10), "Web sync stalled");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn owner_pace_reset(&self) {
         self.resources.web.recover_lock().pace = Pace::default();
     }
 }
 
-fn account(
-    http: &crate::online::http::Http,
-    key: &str,
-    cancel: &Cancellation,
-) -> Result<ZoteroWebAccount, EngineError> {
-    let mut transport = Transport { http, key };
+fn account(transport: &mut Transport<'_>, cancel: &Cancellation) -> Result<ZoteroWebAccount, EngineError> {
     let cancelled = || cancel.is_cancelled();
-    let access: KeyAccess = zotero_web::key_access(&mut transport, &cancelled).map_err(web_error)?;
+    let access: KeyAccess = zotero_web::key_access(transport, &cancelled).map_err(web_error)?;
     let mut libraries = Vec::new();
     if access.user_library {
         libraries.push(ZoteroWebChoice {
@@ -627,7 +882,7 @@ fn account(
         });
     }
     if access.all_groups || !access.groups.is_empty() {
-        let mut groups = zotero_web::groups(&mut transport, access.user_id, &cancelled).map_err(web_error)?;
+        let mut groups = zotero_web::groups(transport, access.user_id, &cancelled).map_err(web_error)?;
         groups.retain(|group| access.reads(WebLibrary::Group(group.id)));
         groups.sort_by_key(|group| group.name.to_lowercase());
         libraries.extend(groups.into_iter().map(|group| ZoteroWebChoice {
@@ -640,8 +895,11 @@ fn account(
 
 #[cfg(test)]
 mod tests {
+    mod delivery;
+    mod reload;
     use super::*;
     use crate::online::http::Http;
+    use crate::service::LibraryInfo;
     use serde_json::{Value, json};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
@@ -864,7 +1122,7 @@ mod tests {
         fn engine(&self, place: &std::path::Path) -> Engine {
             let mut engine = engine_at(url::Url::parse("http://127.0.0.1:0/").unwrap(), place, Some(KEY));
             let owners = Arc::get_mut(&mut engine.resources).unwrap();
-            owners.web.get_mut().unwrap().test.as_mut().unwrap().transport = Some(self.clone());
+            owners.web.get_mut().unwrap().test.as_mut().unwrap().transport = Some(Arc::new(Mutex::new(self.clone())));
             engine
         }
 
@@ -948,6 +1206,8 @@ mod tests {
             }
         );
         other.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        other.wait_for_web();
+        assert_eq!(titles(&other).len(), 2);
         assert_eq!(
             fake.asked(),
             [
@@ -1093,6 +1353,7 @@ mod tests {
         drop(closed);
         let offline = engine_at(unreachable, place.path(), Some(KEY));
         offline.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        offline.wait_for_web();
         assert_eq!(titles(&offline), ["Invented harbour tides", "Invented lantern signals"]);
         let info = web_info(&offline);
         assert_eq!(info.refresh_reason, Some(ErrorReason::OnlineOffline));
@@ -1136,7 +1397,7 @@ mod tests {
         // Another process, such as `ibis zotero-web sync`, reads the uploaded library and keeps it.
         fake.empty.store(false, Ordering::Relaxed);
         let cli = fake.engine(place.path(), Some(KEY));
-        cli.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        cli.open_zotero_web(Some(&[USER]), true, &cancel).unwrap();
         assert_eq!(titles(&cli), ["Invented harbour tides", "Invented lantern signals"]);
         fake.asked();
 
@@ -1153,7 +1414,7 @@ mod tests {
         ));
         // Its own write is not news to it.
         picker.open_zotero_web(None, false, &cancel).unwrap();
-        assert!(!picker.resources.web.recover_lock().kept_since(USER));
+        assert!(!picker.resources.web.recover_lock().current.kept_since(USER));
     }
 
     #[test]

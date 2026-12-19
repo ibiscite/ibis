@@ -787,6 +787,8 @@ impl Engine {
         })
     }
     pub fn search(&self, request: &SearchRequest, cancel: &Cancellation) -> Result<SearchResult, EngineError> {
+        cancel.check()?;
+        self.accept_web()?;
         self.search_with_total(request, &[], cancel).map(|(result, _)| result)
     }
 
@@ -797,6 +799,8 @@ impl Engine {
         attachments: &BTreeSet<LibraryId>,
         cancel: &Cancellation,
     ) -> Result<SearchResult, EngineError> {
+        cancel.check()?;
+        self.accept_web()?;
         self.search_with_sort(
             request,
             &[],
