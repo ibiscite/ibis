@@ -5,8 +5,8 @@ use crate::request::{ItemSelector, ShareRequest};
 use crate::{outputs, recents, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemRef,
-    LibraryObject, OutputSpec, Snapshot,
+    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemOutcome,
+    ItemRef, LibraryObject, OutputSpec, Snapshot,
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
@@ -194,9 +194,14 @@ impl Work {
             CitationForm::Normal
         };
         let references = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
-        references
-            .copy_content(count)
-            .ok_or_else(|| self.words.get("home-export-empty"))?;
+        if references.copy_content(count).is_none() {
+            for outcome in &references.outcomes {
+                if let ItemOutcome::Refused { error, .. } = outcome {
+                    return Err(self.words.problem(error.problem()));
+                }
+            }
+            return Err(self.words.get("home-export-empty"));
+        }
         self.write_new(&destination, export_text(format, &references).as_bytes())?;
         Ok(report(self.words.get("home-exported"), Vec::new(), Some(destination)))
     }
