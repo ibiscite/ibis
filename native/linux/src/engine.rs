@@ -761,6 +761,7 @@ mod tests {
     /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
+        use ibis_core::contract::picker::ProjectUndoResult;
         use ibis_core::contract::settings::{
             SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
         };
@@ -814,6 +815,7 @@ mod tests {
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
+                "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
@@ -831,6 +833,10 @@ mod tests {
             let (_, id, reply) = &turns[&(name.to_owned(), index)];
             (reply.clone(), *id)
         };
+        for (index, undone) in [(3, true), (4, false)] {
+            let (reply, id) = turn("picker-open.project-append", index);
+            assert_eq!(decode::<ProjectUndoResult>(reply, id).unwrap().undone, undone);
+        }
         let (reply, id) = turn("settings-change.choose-file", 0);
         let settings: SettingsResult = decode(reply, id).unwrap();
         assert_eq!(settings.libraries[0].name, "invented.bib");
