@@ -11,6 +11,7 @@ mod review;
 mod software;
 pub(crate) mod status;
 mod web;
+mod wikidata;
 pub(crate) mod zenodo;
 
 use crate::request::RecordsRequest;
@@ -52,7 +53,7 @@ const JSON: &str = "application/json";
 #[serde(deny_unknown_fields)]
 pub struct LookupRequest {
     /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record
-    /// or a `CITATION.cff` path), public URL, legal citation, pasted reference, title or search text.
+    /// or a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
     /// Use either this or a PDF.
     #[serde(default)]
     pub identifier: String,

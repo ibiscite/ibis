@@ -2618,7 +2618,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
@@ -2629,6 +2629,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         "arxiv" => OnlineService.Arxiv,
         "open-library" => OnlineService.OpenLibrary,
         "openalex" => OnlineService.Openalex,
+        "wikidata" => OnlineService.Wikidata,
         "wayback" => OnlineService.Wayback,
         "websites" => OnlineService.Websites,
         "unpaywall" => OnlineService.Unpaywall,
@@ -2643,6 +2644,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         OnlineService.Arxiv => "arxiv",
         OnlineService.OpenLibrary => "open-library",
         OnlineService.Openalex => "openalex",
+        OnlineService.Wikidata => "wikidata",
         OnlineService.Wayback => "wayback",
         OnlineService.Websites => "websites",
         OnlineService.Unpaywall => "unpaywall",
