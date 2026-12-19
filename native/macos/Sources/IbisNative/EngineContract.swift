@@ -2597,6 +2597,7 @@ enum OnlineService: String, Codable, Hashable, Sendable {
     case arxiv = "arxiv"
     case openLibrary = "open-library"
     case openalex = "openalex"
+    case wikidata = "wikidata"
     case wayback = "wayback"
     case websites = "websites"
     case unpaywall = "unpaywall"

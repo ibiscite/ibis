@@ -425,22 +425,51 @@ fn wikipedia_selects_web_and_book_templates_and_escapes_record_text() {
             "book",
             "{{cite book |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press}}",
         ),
+        (
+            "article-journal",
+            "{{cite journal |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press |doi=10.5555/atlas |url=https://example.org/atlas |access-date=2025-04-09 |archive-url=https://archive.example/atlas?part=a%7Cb |archive-date=2025-03-19}}",
+        ),
     ] {
         let mut record = article.clone();
         record.csl = serde_json::from_value(json!({
             "type": kind,
             "title": "Atlas | {{Test}}",
-            "URL": if kind == "webpage" { "https://example.org/atlas" } else { "file:///invented/private" },
+            "URL": if kind == "book" { "file:///invented/private" } else { "https://example.org/atlas" },
             "publisher": "Invented Press",
         }))
         .unwrap();
+        if kind == "webpage" {
+            record
+                .csl
+                .insert("archive-url".into(), json!("http://localhost/hidden-copy"));
+            record
+                .csl
+                .insert("archive-date".into(), json!({"date-parts":[[2025, 3, 19]]}));
+        }
+        if kind == "article-journal" {
+            record.csl.insert("DOI".into(), json!("10.5555/atlas"));
+            record
+                .csl
+                .insert("accessed".into(), json!({"date-parts":[[2025, 4, 9]]}));
+            record
+                .csl
+                .insert("archive-url".into(), json!("https://archive.example/atlas?part=a|b"));
+            record
+                .csl
+                .insert("archive-date".into(), json!({"date-parts":[[2025, 3, 19]]}));
+        }
         let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
-        let result = Engine::from_snapshot(Arc::new(snapshot))
-            .cite(
-                &request(&[(id.clone(), None)], CitationForm::Normal, preset("wikipedia")),
-                &Cancellation::default(),
-            )
-            .unwrap();
-        assert_eq!(result.text, expected);
+        let engine = Engine::from_snapshot(Arc::new(snapshot));
+        let cite = |format| {
+            engine
+                .cite(
+                    &request(&[(id.clone(), None)], CitationForm::Normal, preset(format)),
+                    &Cancellation::default(),
+                )
+                .unwrap()
+                .text
+        };
+        assert_eq!(cite("wikipedia"), expected);
+        assert_eq!(cite("wikipedia-ref"), format!("<ref>{expected}</ref>"));
     }
 }

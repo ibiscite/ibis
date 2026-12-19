@@ -73,6 +73,7 @@ impl CitableFields {
             apply_overrides(&mut fields, &note);
         }
         let fallback_url = fields.remove("URL");
+        let archive_url = fields.remove("archive-url");
         // Zotero's names for the short titles, which citeproc copies in when the
         // CSL ones are missing.
         for (alias, canonical) in [
@@ -107,7 +108,7 @@ impl CitableFields {
                 );
                 *names = export_names[name].iter().map(|name| json!(name)).collect();
                 !names.is_empty()
-            } else if DATES.contains(&name.as_str()) {
+            } else if name == "archive-date" || DATES.contains(&name.as_str()) {
                 let Value::Object(parts) = value else { return false };
                 normalize_date(parts, normalize_date_parts, scalar)
             } else if matches!(value, Value::String(_) | Value::Number(_)) {
@@ -131,6 +132,12 @@ impl CitableFields {
             .or_else(|| fallback_url.and_then(checked_url))
         {
             fields.insert("URL".into(), json!(url.as_str()));
+        }
+        if let Some(mut value) = archive_url
+            && project(&mut value, false).is_some()
+            && let Some(url) = value.as_str().and_then(crate::identifier::public_url)
+        {
+            fields.insert("archive-url".into(), json!(url));
         }
         let doi = fields.remove("DOI").and_then(|value| DoiLink::new(value.as_str()?));
         if let Some(doi) = &doi {
@@ -433,10 +440,10 @@ fn normalize_raw_date(date: &mut Map<String, Value>, has_raw: bool) {
     }
 }
 
-/// A CSL variable a note may set and an agent may see. Fields a source keeps
-/// beyond these (custom keys, processor state) are not bibliographic data.
+/// Fields allowed in the bibliographic projection. Ibis also accepts an
+/// archive date beside its public archive URL for Wikipedia citations.
 fn is_variable(name: &str) -> bool {
-    name == "type" || TEXT.contains(&name) || NAMES.contains(&name) || DATES.contains(&name)
+    matches!(name, "type" | "archive-date") || TEXT.contains(&name) || NAMES.contains(&name) || DATES.contains(&name)
 }
 
 /// Inspect the fully decoded projection, refusing values beyond the decoding bound.

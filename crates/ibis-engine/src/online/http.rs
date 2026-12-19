@@ -199,10 +199,15 @@ impl Http {
         offline_in_tests(url)?;
         let request = self.agent.get(url.as_str()).header("Accept", accept);
         // The Wayback Machine often takes 4-8 seconds to answer the first time.
-        let request = if matches!(url.host_str(), Some("archive.org" | "web.archive.org")) {
-            request.config().timeout_global(Some(Duration::from_secs(25))).build()
-        } else {
-            request
+        let request = match url.host_str() {
+            Some("archive.org" | "web.archive.org") => {
+                request.config().timeout_global(Some(Duration::from_secs(25))).build()
+            }
+            Some("www.wikidata.org") => request.header(
+                "User-Agent",
+                concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
+            ),
+            _ => request,
         };
         request.call().map_err(unreached)
     }
@@ -378,6 +383,7 @@ fn host_service(host: Option<&str>) -> Option<OnlineService> {
         "export.arxiv.org" => OnlineService::Arxiv,
         "openlibrary.org" => OnlineService::OpenLibrary,
         "api.openalex.org" => OnlineService::Openalex,
+        "www.wikidata.org" => OnlineService::Wikidata,
         "archive.org" | "web.archive.org" => OnlineService::Wayback,
         "api.unpaywall.org" => OnlineService::Unpaywall,
         "pub.orcid.org" => OnlineService::Orcid,

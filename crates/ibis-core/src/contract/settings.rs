@@ -337,6 +337,8 @@ pub enum OnlineService {
     OpenLibrary,
     /// OpenAlex: title and text lookups.
     Openalex,
+    /// Wikidata: item lookups by QID.
+    Wikidata,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -348,12 +350,13 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
+        Self::Wikidata,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -362,12 +365,13 @@ impl OnlineService {
 
     /// The services that look up a reference to add: what the picker's
     /// "Turn on Online actions to add references?" turns on.
-    pub const LOOKUP: [Self; 5] = [
+    pub const LOOKUP: [Self; 6] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
+        Self::Wikidata,
     ];
 
     /// The id the settings file and the command line use.
@@ -378,6 +382,7 @@ impl OnlineService {
             Self::Arxiv => "arxiv",
             Self::OpenLibrary => "open-library",
             Self::Openalex => "openalex",
+            Self::Wikidata => "wikidata",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",

@@ -1,7 +1,7 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
     LookupRequest, doi_record, http, input, isbn_record, legal, normalize_record, providers, pubmed_record, software,
-    web,
+    web, wikidata,
 };
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
@@ -18,6 +18,7 @@ pub(crate) fn accepts_text(text: &str) -> bool {
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
             || software::parse(text).is_some()
+            || wikidata::parse(text).is_some()
             || parse_lookup(text).is_some()
             || http::link(text).is_ok() && PublicUrl::new(text).is_some()
             || search_text(text)
@@ -48,7 +49,7 @@ fn search_text(text: &str) -> bool {
         && !text.starts_with(['/', '\\', '~', '>', ':'])
         && !text.starts_with("www.")
         && !text.chars().any(|c| c.is_control() && !c.is_whitespace())
-        && !["doi:", "isbn:", "pmid:", "arxiv:"].iter().any(|prefix| {
+        && !["doi:", "isbn:", "pmid:", "arxiv:", "wikidata:"].iter().any(|prefix| {
             text.get(..prefix.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
         })
@@ -87,6 +88,9 @@ pub(super) fn record(
     }
     if let Some(digits) = providers::openalex_id(text) {
         return providers::openalex_by_id(&engine.online_http(cancel)?, digits);
+    }
+    if let Some(id) = wikidata::parse(text) {
+        return wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| (record, None));
     }
     if let Some(identifier) = parse_lookup(text) {
         return identified(engine, identifier, cancel).map(|record| (record, None));

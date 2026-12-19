@@ -8854,7 +8854,7 @@
         "properties": {
           "identifier": {
             "default": "",
-            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
+            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
             "type": "string"
           },
           "pdf": {
