@@ -2803,6 +2803,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
+    assert!(matches!(open_reference_action(menu), Some(PickerRowAction::OpenLink)));
     let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
     for action in [
         PickerRowAction::CopyRis,

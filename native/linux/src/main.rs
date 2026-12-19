@@ -4117,7 +4117,7 @@ impl Picker {
                 .iter()
                 .filter(|action| action.enabled)
                 .filter(|action| {
-                    action.id == PickerActionId::Toggle
+                    matches!(action.id, PickerActionId::Toggle | PickerActionId::FocusFooter)
                         || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
                             && action.id != PickerActionId::Copy
                             && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
@@ -5053,7 +5053,9 @@ impl Picker {
                 self.search.set_text("");
                 self.search.grab_focus_without_selecting();
             }
-            ChooseLibrary => self.open_chooser(false),
+            Library | ChooseLibrary => self.open_chooser(false),
+            // Choosing the file again grants access through the document portal.
+            AllowFileAccess => self.open_file_chooser(true),
             LocateLibrary => self.open_chooser(true),
             SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(),
@@ -5123,12 +5125,39 @@ impl Picker {
                     self.enqueue(Input::Edit(PickerIntent::LookupText { text }));
                 }
             }
-            // Run before this by Return, the palette, a row and notices. Every command is named, so a
-            // new one fails to build until GNOME decides.
-            Library | OpenReference | OpenAtPage | RevealInZotero | Actions | Copy | Deliver | FocusFooter
-            | AllowFileAccess => {}
-            // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
-            WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
+            Actions => self.toggle_commands(false),
+            Copy | Deliver => self.submit(None, command == Copy),
+            FocusFooter => {
+                if !self.copy.is_mapped() || !self.copy.grab_focus() {
+                    self.commands.grab_focus();
+                }
+            }
+            OpenReference => {
+                let action = self.highlighted.borrow().as_ref().and_then(|item| {
+                    self.row_menus
+                        .borrow()
+                        .iter()
+                        .find(|menu| menu.items.contains(item))
+                        .and_then(ibis_engine::picker::open_reference_action)
+                });
+                if let Some(action) = action {
+                    self.run_row_action(action);
+                }
+            }
+            OpenAtPage => self.run_row_action(PickerRowAction::OpenAtPage),
+            RevealInZotero => self.run_row_action(PickerRowAction::RevealInZotero),
+            ResetPosition => {
+                // A fresh native surface asks the compositor to apply its initial
+                // placement again. Keep the GTK tree, draft and delivery target.
+                if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+                    window.set_visible(false);
+                    gtk::prelude::WidgetExt::unrealize(&window);
+                    window.present();
+                    self.search.grab_focus_without_selecting();
+                }
+            }
+            // The engine never offers desktop Word automation on Linux.
+            WordBibliography | WordRefresh | WordRestyle => self.set_status(&word("settings-word-missing")),
             VerifyCitations => verification::show(self.search.upcast_ref(), self.file.borrow().clone()),
         }
     }
@@ -6106,7 +6135,7 @@ fn runs_from_empty(id: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
         id,
-        ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload | Settings | AddReference
+        ChooseLibrary | LocateLibrary | AllowFileAccess | OpenSource | ClearSearch | Reload | Settings | AddReference
     )
 }
 
@@ -6136,6 +6165,7 @@ fn runs_from_notice(command: PickerActionId) -> bool {
             | Settings
             | RespondToNotice
             | AllowPaste
+            | AllowFileAccess
             | VerifyCitations
             | LookupOnline
             | EnableOnlineLookup
@@ -6229,7 +6259,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn picker_runs_clear_search_and_keep_open() {
+    fn picker_routes_commands_and_resets_its_surface_without_losing_search() {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .application_id("org.ibiscite.Test.PickerCommands")
@@ -6246,14 +6276,38 @@ mod tests {
             matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::Type { query })) if query.is_empty())
         );
 
-        assert!(!picker.keep_open.get());
-        assert!(!picker.pin.get_visible());
+        // No stream is attached here. The engine owns Keep Open and the pin
+        // follows its reply, so test the requests that actually leave GTK.
         picker.run_command(PickerActionId::KeepOpen);
-        assert!(picker.keep_open.get());
-        assert!(picker.pin.get_visible());
-        picker.run_command(PickerActionId::KeepOpen);
-        assert!(!picker.keep_open.get());
-        assert!(!picker.pin.get_visible());
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Command(PickerActionId::KeepOpen))
+        ));
+        picker.run_command(PickerActionId::Actions);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::OpenPalette))
+        ));
+        picker.run_command(PickerActionId::Library);
+        assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
+        let item = invented_row("2024").id;
+        picker.highlighted.replace(Some(item.clone()));
+        for (command, expected) in [
+            (PickerActionId::QuickLookPdf, PickerRowAction::QuickLookPdf),
+            (PickerActionId::OpenAtPage, PickerRowAction::OpenAtPage),
+            (PickerActionId::RevealInZotero, PickerRowAction::RevealInZotero),
+        ] {
+            picker.run_command(command);
+            assert!(
+                matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::RowAction {item: target, action})) if *action == expected && *target == item)
+            );
+        }
+        picker.search.set_text("lantern gardens");
+        window.present();
+        let surface = window.surface().unwrap();
+        picker.run_command(PickerActionId::ResetPosition);
+        assert_ne!(window.surface().unwrap(), surface);
+        assert_eq!(picker.search.text(), "lantern gardens");
         window.close();
     }
 
