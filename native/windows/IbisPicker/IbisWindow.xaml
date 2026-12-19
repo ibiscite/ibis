@@ -122,6 +122,7 @@
                             </StackPanel>
                             <Button x:Name="ReviewAdditions" Grid.Column="1" Click="ReviewAdditionsClicked" />
                         </Grid>
+                        <ContentPresenter x:Name="AdditionsPreview" />
                     </StackPanel>
                 </ListView.Header>
                 <ListView.ItemTemplate>
@@ -140,8 +141,9 @@
                                            FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBlock Text="{x:Bind Finding.Location}" TextWrapping="Wrap"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ContentPresenter Content="{x:Bind Preview, Mode=OneWay}" />
                             </StackPanel>
-                            <Button Grid.Column="2" Content="{x:Bind FixLabel}" Visibility="{x:Bind FixVisibility}"
+                            <Button Grid.Column="2" Content="{x:Bind FixLabel}" Visibility="{x:Bind FixVisibility, Mode=OneWay}"
                                     AutomationProperties.HelpText="{x:Bind Finding.Text}" Click="FixFindingClicked" />
                         </Grid>
                     </DataTemplate>
@@ -157,14 +159,7 @@
                             <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
                             <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
-                                      HorizontalContentAlignment="Stretch" Visibility="Collapsed">
-                                <StackPanel Spacing="{StaticResource GapGroup}">
-                                    <StackPanel x:Name="LibraryChangeRows" Spacing="{StaticResource GapTight}" />
-                                    <Button x:Name="ApplyChanges" Click="ApplyChangesClicked"
-                                            Style="{StaticResource AccentButtonStyle}" />
-                                </StackPanel>
-                            </Expander>
+                            <ContentPresenter x:Name="LibraryPreview" />
                         </StackPanel>
                         <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

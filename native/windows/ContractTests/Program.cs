@@ -64,13 +64,18 @@ try
         await Task.Delay(50, timeout.Token);
         job = await engine.PollHomeAsync(job.Id, false, timeout.Token);
     }
-    if (job.Result is not HomeResultReport { Report: var report } || report.Additions is not { Entries: [var entry] } additions
+    if (job.Result is not HomeResultReport { Report: var report }
+        || report.Additions is not { Batch: false, Entries: [var entry] } additions
         || additions.File != refs || entry.Key != "vale2026lantern"
         || !report.Findings.Any(f => f.Fix is HomeFixAdd add && add.File == refs && add.Item == entry.Item && add.Key == entry.Key))
         throw new Exception($"Missing reference was not offered on its finding: {job.Status}");
     var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], additions.File);
-    if (await engine.BibAsync(request, token) is not BibResultPreview review || File.ReadAllText(refs) != existing)
-        throw new Exception("Review Changes must leave the bibliography alone.");
+    if (await engine.BibAsync(request, token) is not BibResultPreview review
+        || review.Changes.Presentation != ChangePresentation.Inline
+        || review.Changes.Entries is not [var change] || change.DisplayKey != entry.Key
+        || !change.Fields.Any(field => field.Field == "title" && field.Comparison.Contains("Lantern"))
+        || File.ReadAllText(refs) != existing)
+        throw new Exception("Expected an inline preview of the addition with the bibliography unchanged.");
     if (await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
         || !File.ReadAllText(refs).Contains(entry.Key))
         throw new Exception("Applying the reviewed addition failed.");
