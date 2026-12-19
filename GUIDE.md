@@ -84,6 +84,15 @@ The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
+Build and check a local Nightly with `scripts/dev.sh package` in Bash.
+It uses the workspace version, the UTC time and the current commit. Packages
+and checksums go in `dist-local/VERSION/`. Install `cargo-about` 0.9.3 for
+licence notices, or pass a notices directory from the same checkout with
+`scripts/dev.sh package NOTICES [OUT]`. Linux also needs `cargo-about` for GTK
+and the [Debian test tools](native/linux/deb/README.md). OUT must be new.
+For a numbered build, set `IBIS_RELEASE_CHANNEL=stable` and
+`IBIS_RELEASE_VERSION=X.Y.Z`. Packaging never publishes.
+
 In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
 blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
 defaults to `mac`. Enter `mac,windows,linux` to ship all three.
