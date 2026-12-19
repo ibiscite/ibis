@@ -674,14 +674,8 @@ enum PickerWord {
     case settingsLibraryReloadLine
     case settingsLibrarySource
     case settingsLibreoffice
-    case settingsLibreofficeAdd
     case settingsLibreofficeHelp
     case settingsLibreofficeLine
-    case settingsLibreofficeMissing
-    case settingsLibreofficeNeeded
-    case settingsLibreofficeOutdated
-    case settingsLibreofficeReady
-    case settingsLibreofficeUpdate
     case settingsLibreofficeWords
     case settingsLicenceNoText
     case settingsLicencesEmpty
@@ -693,13 +687,14 @@ enum PickerWord {
     case settingsObsidian
     case settingsObsidianFailed
     case settingsObsidianFooter
-    case settingsObsidianNone
+    case settingsObsidianHelp
     case settingsObsidianReopen
     case settingsObsidianUpdate
     case settingsObsidianVaultDisabled
     case settingsObsidianVaultOff
     case settingsObsidianVaultOn
     case settingsObsidianVaultOutdated
+    case settingsObsidianWords
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
@@ -861,9 +856,6 @@ enum PickerWord {
     case settingsWelcomeLibraryLine
     case settingsWelcomeMovesLine
     case settingsWelcomeMovesTitle
-    case settingsWelcomeObsidianMore
-    case settingsWelcomeOfficeButton
-    case settingsWelcomeOfficeFooter
     case settingsWelcomePasteSentence
     case settingsWelcomePracticePrompt
     case settingsWelcomeReadyHelp
@@ -909,30 +901,16 @@ enum PickerWord {
     case settingsWelcomeZoteroFound
     case settingsWelcomeZoteroOpening
     case settingsWord
-    case settingsWordExpired
     case settingsWordFields
     case settingsWordFieldsLine
     case settingsWordFieldsWords
     case settingsWordHelp
     case settingsWordLine
-    case settingsWordMissing
     case settingsWordNeeded
-    case settingsWordOutdated
-    case settingsWordPortBusy
-    case settingsWordReady
-    case settingsWordRefreshBlocked
     case settingsWordRemove
-    case settingsWordRemoving
-    case settingsWordRenew
-    case settingsWordRestart
     case settingsWordSetUp
-    case settingsWordShowFiles
-    case settingsWordStopped
     case settingsWordTitle
-    case settingsWordTryAgain
-    case settingsWordUpdate
     case settingsWordWords
-    case settingsWordWorking
     case settingsZoteroProfile
     case settingsZoteroProfileDefault
     case settingsZoteroProfileLine
@@ -1689,14 +1667,8 @@ enum PickerWords {
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
             .settingsLibrarySource: "المصدر",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeAdd: "أضف إلى LibreOffice",
             .settingsLibreofficeHelp: "يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. تُحفظ الاستشهادات بطريقة Zotero.",
             .settingsLibreofficeLine: "استشهادات قابلة للتحديث في Writer عبر المنتقي وقائمة Ibis.",
-            .settingsLibreofficeMissing: "لم يُثبّت LibreOffice على هذا الحاسوب.",
-            .settingsLibreofficeNeeded: "لم تُضف بعد",
-            .settingsLibreofficeOutdated: "يتوفر تحديث للإضافة",
-            .settingsLibreofficeReady: "تمت الإضافة. افتح المنتقي في Writer أو استخدم قائمة Ibis.",
-            .settingsLibreofficeUpdate: "حدّث الإضافة",
             .settingsLibreofficeWords: "LibreOffice Writer ODT إضافة امتداد استشهادات قائمة المراجع Zotero",
             .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
             .settingsLicencesEmpty: "لا تراخيص مطابقة.",
@@ -1708,13 +1680,14 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             .settingsObsidianFooter: "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
-            .settingsObsidianNone: "لم يجد Ibis خزنة يمكنه فتحها. افتح خزنة أو أنشئها في Obsidian ثم عُد إلى هنا وفعّل Ibis لها.",
+            .settingsObsidianHelp: "فعّل الخزنة لتثبيت إضافة Ibis وتشغيلها فيها، ثم أعد فتحها في Obsidian. يزيل التعطيل الإضافة ويُبقي إعداداتها. يفحص Ibis الخزائن التي يسردها Obsidian فقط.",
             .settingsObsidianReopen: "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
             .settingsObsidianUpdate: "حدّث",
             .settingsObsidianVaultDisabled: "مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian",
             .settingsObsidianVaultOff: "غير مثبّت",
             .settingsObsidianVaultOn: "مثبّت ومفعّل",
             .settingsObsidianVaultOutdated: "مثبّت · يوجد تحديث معلّق",
+            .settingsObsidianWords: "Obsidian خزنة إضافة Markdown ملاحظات إضافات المجتمع",
             .settingsOnlineActions: "الإجراءات عبر الإنترنت",
             .settingsOnlineActionsHelp: "يرسل معرّفًا أو رابطًا أو عبارة بحث حين تطلب.",
             .settingsOnlineActionsWords: "الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback",
@@ -1876,9 +1849,6 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "اختر مكان مراجعك.",
             .settingsWelcomeMovesLine: "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
             .settingsWelcomeMovesTitle: "بعض الخطوات الإضافية",
-            .settingsWelcomeObsidianMore: "توجد خزائن أخرى في الإعدادات › الاستشهاد.",
-            .settingsWelcomeOfficeButton: "أضف إلى Office",
-            .settingsWelcomeOfficeFooter: "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
             .settingsWelcomePracticePrompt: "ابحث عن «shannon»",
             .settingsWelcomeReadyHelp: "يمكنك فتح شاشة الترحيب مجددًا من «مساعدة».",
@@ -1924,30 +1894,16 @@ enum PickerWords {
             .settingsWelcomeZoteroFound: "موجود على هذا الـ Mac",
             .settingsWelcomeZoteroOpening: "جارٍ فتح مكتبة Zotero…",
             .settingsWord: "لوحة Ibis في Word",
-            .settingsWordExpired: "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
             .settingsWordFields: "استشهادات قابلة للتعديل في Word",
             .settingsWordFieldsLine: "يُدرج Enter استشهادات تتحدّث، كما في Zotero؛ وعند إيقافه يلصق نصًا عاديًا.",
             .settingsWordFieldsWords: "وورد حقول تحديث تلقائي قابل للتعديل نص عادي word microsoft office fields zotero docx",
             .settingsWordHelp: "ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.",
             .settingsWordLine: "اختياري: لوحة بجانب مستندك تسرد استشهاداته.",
-            .settingsWordMissing: "Word غير موجود على هذا الحاسوب",
             .settingsWordNeeded: "غير مُعدّة",
-            .settingsWordOutdated: "في Word لوحة Ibis أقدم",
-            .settingsWordPortBusy: "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
-            .settingsWordReady: "جاهز · في Word، انقر على Ibis في علامة التبويب «الصفحة الرئيسية». إذا لم يظهر عند بدء Word، فافتح Ibis مرة من «الوظائف الإضافية» › «وظائف المطوّرين الإضافية».",
-            .settingsWordRefreshBlocked: "يلزم تحديث وظيفة Word الإضافية · يمنع macOS وصول Ibis إلى مجلد Word. يفتح «إظهار الملفات» كلا المجلدين. اسحب ملف ibis-word.xml الجديد فوق القديم، واختر «استبدال»، ثم أعد تشغيل Word.",
             .settingsWordRemove: "أزل",
-            .settingsWordRemoving: "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
-            .settingsWordRenew: "جدّد…",
-            .settingsWordRestart: "أعد التشغيل",
             .settingsWordSetUp: "أعِدّ Word…",
-            .settingsWordShowFiles: "إظهار الملفات",
-            .settingsWordStopped: "متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis",
             .settingsWordTitle: "Microsoft Word",
-            .settingsWordTryAgain: "حاول مجددًا",
-            .settingsWordUpdate: "حدّث",
             .settingsWordWords: "وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx",
-            .settingsWordWorking: "يجري الإعداد · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             .settingsZoteroProfile: "ملف Zotero الشخصي",
             .settingsZoteroProfileDefault: "اسأل عند الحاجة",
             .settingsZoteroProfileLine: "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
@@ -2636,14 +2592,8 @@ enum PickerWords {
             .settingsLibraryReloadLine: "Read the latest references from your library.",
             .settingsLibrarySource: "Source",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeAdd: "Add to LibreOffice",
             .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
-            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
-            .settingsLibreofficeNeeded: "Not added yet",
-            .settingsLibreofficeOutdated: "An update for the add-on is ready",
-            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
-            .settingsLibreofficeUpdate: "Update Add-on",
             .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No licence text was supplied with this package.",
             .settingsLicencesEmpty: "No matching licences.",
@@ -2655,13 +2605,14 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
+            .settingsObsidianHelp: "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
             .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
             .settingsObsidianUpdate: "Update",
             .settingsObsidianVaultDisabled: "Installed · Turned off in Obsidian’s community plugins",
             .settingsObsidianVaultOff: "Not installed",
             .settingsObsidianVaultOn: "Installed and on",
             .settingsObsidianVaultOutdated: "Installed · An update is pending",
+            .settingsObsidianWords: "obsidian vault plugin markdown notes community plugins",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -2823,9 +2774,6 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "Pick where your references live.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
-            .settingsWelcomeObsidianMore: "More vaults are in Settings › Citing.",
-            .settingsWelcomeOfficeButton: "Add to Office",
-            .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
             .settingsWelcomePasteSentence: "as information theory showed",
             .settingsWelcomePracticePrompt: "Search for “shannon”",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
@@ -2871,30 +2819,16 @@ enum PickerWords {
             .settingsWelcomeZoteroFound: "Found on this Mac",
             .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Ibis pane in Word",
-            .settingsWordExpired: "The pane’s certificate is ending · Renew it and confirm the security prompt",
             .settingsWordFields: "Editable citations in Word",
             .settingsWordFieldsLine: "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
             .settingsWordFieldsWords: "word microsoft office fields live update editable plain text zotero docx",
             .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
             .settingsWordLine: "Optional: a panel beside your document that lists its citations.",
-            .settingsWordMissing: "Word isn’t on this computer",
             .settingsWordNeeded: "Not set up",
-            .settingsWordOutdated: "Word has an older Ibis pane",
-            .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If Word starts without it, open Ibis once from Add-ins › Developer Add-ins.",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "Remove",
-            .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
-            .settingsWordRenew: "Renew…",
-            .settingsWordRestart: "Restart",
             .settingsWordSetUp: "Set Up Word…",
-            .settingsWordShowFiles: "Show Files",
-            .settingsWordStopped: "Stopped · The Ibis pane in Word can’t reach Ibis",
             .settingsWordTitle: "Microsoft Word",
-            .settingsWordTryAgain: "Try Again",
-            .settingsWordUpdate: "Update",
             .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            .settingsWordWorking: "Setting up · Confirm the security prompt, which may be behind this window",
             .settingsZoteroProfile: "Zotero profile",
             .settingsZoteroProfileDefault: "Ask when needed",
             .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
@@ -3583,14 +3517,8 @@ enum PickerWords {
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
             .settingsLibrarySource: "Fuente",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeAdd: "Añadir a LibreOffice",
             .settingsLibreofficeHelp: "«Añadir a LibreOffice» abre la extensión de Ibis en LibreOffice, que pide confirmación antes de instalarla. Reinicia LibreOffice. En Writer, el selector inserta citas actualizables y el menú de Ibis permite añadir una bibliografía y actualizar todas las citas. Se guardan igual que en Zotero.",
             .settingsLibreofficeLine: "Citas actualizables en Writer desde el selector y el menú de Ibis.",
-            .settingsLibreofficeMissing: "LibreOffice no está instalado en este equipo.",
-            .settingsLibreofficeNeeded: "Sin añadir",
-            .settingsLibreofficeOutdated: "Hay una actualización de la extensión",
-            .settingsLibreofficeReady: "Extensión añadida. Abre el selector o usa el menú de Ibis en Writer.",
-            .settingsLibreofficeUpdate: "Actualizar extensión",
             .settingsLibreofficeWords: "LibreOffice Writer ODT complemento extensión citas bibliografía Zotero",
             .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
             .settingsLicencesEmpty: "No hay licencias coincidentes.",
@@ -3602,13 +3530,14 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.",
             .settingsObsidianFooter: "Ibis instala su complemento en las bóvedas en las que lo actives y lo mantiene actualizado.",
-            .settingsObsidianNone: "Ibis no encontró bóvedas que pueda abrir. Abre o crea una en Obsidian, vuelve aquí y activa Ibis para esa bóveda.",
+            .settingsObsidianHelp: "Activa una bóveda para instalar y habilitar el complemento de Ibis y vuelve a abrirla en Obsidian. Al desactivarla se quita el complemento y se conservan sus ajustes. Ibis solo consulta las bóvedas que enumera Obsidian.",
             .settingsObsidianReopen: "Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.",
             .settingsObsidianUpdate: "Actualizar",
             .settingsObsidianVaultDisabled: "Instalado · Desactivado en los complementos de la comunidad de Obsidian",
             .settingsObsidianVaultOff: "Sin instalar",
             .settingsObsidianVaultOn: "Instalado y activado",
             .settingsObsidianVaultOutdated: "Instalado · Hay una actualización pendiente",
+            .settingsObsidianWords: "Obsidian bóveda complemento Markdown notas complementos de la comunidad",
             .settingsOnlineActions: "Acciones en línea",
             .settingsOnlineActionsHelp: "Envía un identificador, un enlace o un texto de búsqueda cuando se lo pides.",
             .settingsOnlineActionsWords: "privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar",
@@ -3770,9 +3699,6 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "Elige dónde guardas tus referencias.",
             .settingsWelcomeMovesLine: "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
             .settingsWelcomeMovesTitle: "Algunos trucos más",
-            .settingsWelcomeObsidianMore: "Encontrarás más bóvedas en Ajustes › Citas.",
-            .settingsWelcomeOfficeButton: "Añadir a Office",
-            .settingsWelcomeOfficeFooter: "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
             .settingsWelcomePracticePrompt: "Buscar “shannon”",
             .settingsWelcomeReadyHelp: "Puedes volver a ver la bienvenida desde Ayuda.",
@@ -3818,30 +3744,16 @@ enum PickerWords {
             .settingsWelcomeZoteroFound: "Encontrado en este Mac",
             .settingsWelcomeZoteroOpening: "Abriendo tu biblioteca de Zotero…",
             .settingsWord: "Panel de Ibis en Word",
-            .settingsWordExpired: "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
             .settingsWordFields: "Citas editables en Word",
             .settingsWordFieldsLine: "Pulsa Retorno para insertar citas que puedes actualizar, igual que en Zotero. Si desactivas esta opción, se pegan como texto sin formato.",
             .settingsWordFieldsWords: "word microsoft office campos actualización en vivo texto sin formato editable zotero docx",
             .settingsWordHelp: "Ibis crea un certificado exclusivo de este equipo, te pide que confíes en él y añade el panel de Ibis a Word. Las citas se guardan en el formato de Zotero para que Zotero también pueda actualizarlas.",
             .settingsWordLine: "Puedes añadir un panel junto a tu documento para ver la lista de tus citas.",
-            .settingsWordMissing: "Word no está instalado en este equipo",
             .settingsWordNeeded: "Sin configurar",
-            .settingsWordOutdated: "Word tiene una versión anterior del panel de Ibis",
-            .settingsWordPortBusy: "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
-            .settingsWordReady: "Listo · En Word, haz clic en Ibis en la pestaña Inicio. Si no aparece al iniciar Word, abre Ibis una vez desde Complementos › Complementos de desarrollador.",
-            .settingsWordRefreshBlocked: "Hay que actualizar el complemento de Word · macOS impide que Ibis acceda a la carpeta de Word. Pulsa Mostrar archivos para abrir ambas carpetas. Arrastra el nuevo ibis-word.xml sobre el anterior, elige Reemplazar y reinicia Word.",
             .settingsWordRemove: "Quitar",
-            .settingsWordRemoving: "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
-            .settingsWordRenew: "Renovar…",
-            .settingsWordRestart: "Reanudar",
             .settingsWordSetUp: "Configurar Word…",
-            .settingsWordShowFiles: "Mostrar archivos",
-            .settingsWordStopped: "Detenido · El panel de Ibis en Word no puede conectarse a Ibis",
             .settingsWordTitle: "Microsoft Word",
-            .settingsWordTryAgain: "Volver a intentar",
-            .settingsWordUpdate: "Actualizar",
             .settingsWordWords: "Word Microsoft Office complemento panel campos bibliografía Zotero DOCX",
-            .settingsWordWorking: "Configurando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             .settingsZoteroProfile: "Perfil de Zotero",
             .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
             .settingsZoteroProfileLine: "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
@@ -4530,14 +4442,8 @@ enum PickerWords {
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
             .settingsLibrarySource: "ソース",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeAdd: "LibreOfficeに追加",
             .settingsLibreofficeHelp: "「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。保存形式はZoteroと同じです。",
             .settingsLibreofficeLine: "ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。",
-            .settingsLibreofficeMissing: "このコンピュータにはLibreOfficeがインストールされていません。",
-            .settingsLibreofficeNeeded: "未追加",
-            .settingsLibreofficeOutdated: "拡張機能の更新があります",
-            .settingsLibreofficeReady: "追加しました。Writerでピッカーを開くかIbisメニューを使ってください。",
-            .settingsLibreofficeUpdate: "拡張機能を更新",
             .settingsLibreofficeWords: "LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero",
             .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
             .settingsLicencesEmpty: "一致するライセンスはありません。",
@@ -4549,13 +4455,14 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。",
             .settingsObsidianFooter: "オンにした保管庫にIbisプラグインをインストールし、最新の状態に保ちます。",
-            .settingsObsidianNone: "開ける保管庫が見つかりません。Obsidianで保管庫を開くか作成し、ここに戻ってIbisを有効にしてください。",
+            .settingsObsidianHelp: "保管庫をオンにしてIbisプラグインをインストールし、有効にしてからObsidianで保管庫を開き直してください。オフにするとプラグインが削除され、設定は残ります。IbisはObsidianの一覧にある保管庫だけを確認します。",
             .settingsObsidianReopen: "Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。",
             .settingsObsidianUpdate: "アップデート",
             .settingsObsidianVaultDisabled: "インストール済み · Obsidianの「コミュニティプラグイン」でオフ",
             .settingsObsidianVaultOff: "未インストール",
             .settingsObsidianVaultOn: "インストール済み · オン",
             .settingsObsidianVaultOutdated: "インストール済み · アップデート待ち",
+            .settingsObsidianWords: "Obsidian 保管庫 プラグイン Markdown ノート コミュニティプラグイン",
             .settingsOnlineActions: "オンライン操作",
             .settingsOnlineActionsHelp: "オンライン操作を実行すると、識別子、リンク、または検索語を送信します。",
             .settingsOnlineActionsWords: "プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ",
@@ -4717,9 +4624,6 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "参考文献の保存場所を選んでください。",
             .settingsWelcomeMovesLine: "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
             .settingsWelcomeMovesTitle: "さらに便利な操作",
-            .settingsWelcomeObsidianMore: "ほかの保管庫は「設定」＞「引用」にあります。",
-            .settingsWelcomeOfficeButton: "Officeに追加",
-            .settingsWelcomeOfficeFooter: "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
             .settingsWelcomePasteSentence: "情報理論が示したように",
             .settingsWelcomePracticePrompt: "「shannon」を検索",
             .settingsWelcomeReadyHelp: "「ヘルプ」からいつでも「ようこそ」を開けます。",
@@ -4765,30 +4669,16 @@ enum PickerWords {
             .settingsWelcomeZoteroFound: "このMacで検出",
             .settingsWelcomeZoteroOpening: "Zoteroライブラリを開いています…",
             .settingsWord: "WordのIbis作業ウインドウ",
-            .settingsWordExpired: "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
             .settingsWordFields: "Wordで編集できる引用",
             .settingsWordFieldsLine: "Enterキーで、Zoteroと同じように更新できる引用を挿入します。オフの場合はプレーンテキストをペーストします。",
             .settingsWordFieldsWords: "Word Microsoft Office フィールド 更新可能 編集 プレーンテキスト Zotero docx",
             .settingsWordHelp: "Ibisはこのコンピュータ専用の証明書を作成し、信頼するか確認してから、WordにIbis作業ウインドウを追加します。引用はZoteroの形式で保存されるため、Zoteroでも更新できます。",
             .settingsWordLine: "必要に応じて、書類の横に引用の一覧を表示できます。",
-            .settingsWordMissing: "このコンピュータにWordがありません",
             .settingsWordNeeded: "未設定",
-            .settingsWordOutdated: "Wordに古いIbis作業ウインドウがあります",
-            .settingsWordPortBusy: "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
-            .settingsWordReady: "準備完了 · Wordの「ホーム」タブでIbisをクリックしてください。起動時に表示されない場合は「アドイン」›「開発者用アドイン」から一度Ibisを開いてください。",
-            .settingsWordRefreshBlocked: "Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。",
             .settingsWordRemove: "削除",
-            .settingsWordRemoving: "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
-            .settingsWordRenew: "更新…",
-            .settingsWordRestart: "再起動",
             .settingsWordSetUp: "Wordアドインを設定…",
-            .settingsWordShowFiles: "ファイルを表示",
-            .settingsWordStopped: "停止中 · WordのIbis作業ウインドウからIbisに接続できません",
             .settingsWordTitle: "Microsoft Word",
-            .settingsWordTryAgain: "再試行",
-            .settingsWordUpdate: "アップデート",
             .settingsWordWords: "Word Microsoft Office アドイン 作業ウインドウ プラグイン 文献リスト フィールド Zotero docx",
-            .settingsWordWorking: "設定中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             .settingsZoteroProfile: "Zoteroプロファイル",
             .settingsZoteroProfileDefault: "必要なときに確認",
             .settingsZoteroProfileLine: "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
@@ -5477,14 +5367,8 @@ enum PickerWords {
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
             .settingsLibrarySource: "来源",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeAdd: "添加到 LibreOffice",
             .settingsLibreofficeHelp: "“添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。引用的存储方式与 Zotero 相同。",
             .settingsLibreofficeLine: "通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。",
-            .settingsLibreofficeMissing: "此电脑未安装 LibreOffice。",
-            .settingsLibreofficeNeeded: "尚未添加",
-            .settingsLibreofficeOutdated: "扩展更新已就绪",
-            .settingsLibreofficeReady: "已添加。在 Writer 中打开选取器或使用 Ibis 菜单。",
-            .settingsLibreofficeUpdate: "更新扩展",
             .settingsLibreofficeWords: "LibreOffice Writer ODT 加载项 扩展 引用 参考文献表 Zotero",
             .settingsLicenceNoText: "此软件包未附带许可证文本。",
             .settingsLicencesEmpty: "没有匹配的许可证。",
@@ -5496,13 +5380,14 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             .settingsObsidianFooter: "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
-            .settingsObsidianNone: "Ibis 找不到可打开的仓库。请在 Obsidian 中打开或创建仓库，然后回到这里为其启用 Ibis。",
+            .settingsObsidianHelp: "打开仓库开关以安装并启用 Ibis 插件，然后在 Obsidian 中重新打开仓库。关闭开关会移除插件并保留设置。Ibis 只检查 Obsidian 列出的仓库。",
             .settingsObsidianReopen: "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
             .settingsObsidianUpdate: "更新",
             .settingsObsidianVaultDisabled: "已安装 · 已在 Obsidian 的第三方插件中关闭",
             .settingsObsidianVaultOff: "未安装",
             .settingsObsidianVaultOn: "已安装并打开",
             .settingsObsidianVaultOutdated: "已安装 · 有待更新",
+            .settingsObsidianWords: "Obsidian 仓库 插件 Markdown 笔记 社区插件",
             .settingsOnlineActions: "在线操作",
             .settingsOnlineActionsHelp: "在你请求时发送标识符、链接或搜索短语。",
             .settingsOnlineActionsWords: "隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -5664,9 +5549,6 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "选择你的参考文献存放的位置。",
             .settingsWelcomeMovesLine: "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",
             .settingsWelcomeMovesTitle: "再学几招",
-            .settingsWelcomeObsidianMore: "更多仓库在“设置”›“引用”中。",
-            .settingsWelcomeOfficeButton: "添加到 Office",
-            .settingsWelcomeOfficeFooter: "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
             .settingsWelcomePracticePrompt: "搜索“shannon”",
             .settingsWelcomeReadyHelp: "你随时可以从“帮助”重新打开“欢迎使用”。",
@@ -5712,30 +5594,16 @@ enum PickerWords {
             .settingsWelcomeZoteroFound: "在这台 Mac 上找到",
             .settingsWelcomeZoteroOpening: "正在打开你的 Zotero 文献库…",
             .settingsWord: "Word 中的 Ibis 窗格",
-            .settingsWordExpired: "窗格的证书即将到期 · 请续期并确认安全提示",
             .settingsWordFields: "Word 中的可编辑引用",
             .settingsWordFieldsLine: "按 Enter 会插入可更新的引用（与 Zotero 相同）；关闭后则粘贴纯文本。",
             .settingsWordFieldsWords: "域 实时 更新 可编辑 纯文本 word microsoft office fields live update editable plain text zotero docx",
             .settingsWordHelp: "Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。",
             .settingsWordLine: "可选：在文稿旁显示一个列出其引用的面板。",
-            .settingsWordMissing: "这台电脑上没有 Word",
             .settingsWordNeeded: "未设置",
-            .settingsWordOutdated: "Word 中的 Ibis 窗格版本较旧",
-            .settingsWordPortBusy: "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
-            .settingsWordReady: "就绪 · 在 Word 的“开始”选项卡上点按 Ibis。如果启动 Word 时没有看到它，请从“加载项”›“开发人员加载项”打开一次 Ibis。",
-            .settingsWordRefreshBlocked: "需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。",
             .settingsWordRemove: "移除",
-            .settingsWordRemoving: "正在移除 · 请确认安全提示，它可能在此窗口后面",
-            .settingsWordRenew: "续期…",
-            .settingsWordRestart: "重新启动",
             .settingsWordSetUp: "设置 Word…",
-            .settingsWordShowFiles: "显示文件",
-            .settingsWordStopped: "已停止 · Word 中的 Ibis 窗格无法连接到 Ibis",
             .settingsWordTitle: "Microsoft Word",
-            .settingsWordTryAgain: "重试",
-            .settingsWordUpdate: "更新",
             .settingsWordWords: "加载项 窗格 插件 参考文献 域 word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            .settingsWordWorking: "正在设置 · 请确认安全提示，它可能在此窗口后面",
             .settingsZoteroProfile: "Zotero 配置文件",
             .settingsZoteroProfileDefault: "需要时询问",
             .settingsZoteroProfileLine: "选择 Zotero 关闭时 Ibis 读取的文献库。",

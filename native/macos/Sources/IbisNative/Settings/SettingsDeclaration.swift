@@ -134,10 +134,11 @@ struct Onboarding: Hashable, Sendable {
     let helloFound: String
     let helloNote: String
     let home: String
+    let integrations: [SettingsRow]
+    let integrationsTitle: String
     let keep: [OnboardingTip]
     let library: SettingsRow
     let moves: [OnboardingTip]
-    let officeButton: String
     let open: String
     let parts: [OnboardingPartWords]
     let readyHelp: String
@@ -206,7 +207,6 @@ struct OnboardingWriting: Hashable, Sendable {
     let example: String?
     let id: WritingPlace
     let line: String?
-    let office: Bool
     let title: String
 }
 enum SettingsAction: String, Hashable, Sendable {
@@ -248,10 +248,6 @@ enum SettingsAction: String, Hashable, Sendable {
     case repairIbis = "repair-ibis"
     case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
-    case setUpWord = "set-up-word"
-    case removeWord = "remove-word"
-    case addToLibreOffice = "add-to-libre-office"
-    case revealWordAddIn = "reveal-word-add-in"
     case setEditorEndpoint = "set-editor-endpoint"
     case setUnpaywallEmail = "set-unpaywall-email"
 }
@@ -260,6 +256,7 @@ enum SettingsBinding: Hashable, Sendable {
     case native(key: SettingsNative)
     case action(key: SettingsAction)
     case aiApps
+    case integration
     case pickerKey(command: PickerActionId)
 }
 enum SettingsCapability: String, Hashable, Sendable {
@@ -276,7 +273,6 @@ enum SettingsCapability: String, Hashable, Sendable {
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
-    case obsidianVaults = "obsidian-vaults"
     case pickerPlacement = "picker-placement"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
@@ -295,6 +291,7 @@ enum SettingsControl: Hashable, Sendable {
     case shortcut(recordable: Bool, unavailable: String?)
     case library
     case detail(button: String?, target: SettingsDetailTarget)
+    case integration(app: WritingApp)
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
@@ -319,9 +316,6 @@ enum SettingsNative: String, Hashable, Sendable {
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
     case updateChannel = "update-channel"
-    case wordPane = "word-pane"
-    case obsidianVaults = "obsidian-vaults"
-    case libreOffice = "libre-office"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -375,6 +369,11 @@ enum StatusCommand: String, Hashable, Sendable {
 struct StatusItem: Hashable, Sendable {
     let command: StatusCommand
     let groupStart: Bool
+}
+enum WritingApp: String, Hashable, Sendable {
+    case word = "word"
+    case obsidian = "obsidian"
+    case libreOffice = "libre-office"
 }
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
@@ -1343,24 +1342,22 @@ enum SettingsDeclaration {
                             target: .word
                         ),
                         SettingsRow(
-                            binding: .native(key: .libreOffice),
+                            binding: .integration,
                             capability: .always,
-                            control: .status(
-                                states: [
-                                    SettingsStatusState(action: nil, id: "ready", text: "settings-libreoffice-ready"),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-add"),
-                                        id: "needed",
-                                        text: "settings-libreoffice-needed"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-update"),
-                                        id: "outdated",
-                                        text: "settings-libreoffice-outdated"
-                                    ),
-                                    SettingsStatusState(action: nil, id: "no-libreoffice", text: "settings-libreoffice-missing")
-                                ]
-                            ),
+                            control: .integration(app: .obsidian),
+                            enabledWhen: nil,
+                            help: "settings-obsidian-help",
+                            helpLine: "settings-obsidian-footer",
+                            id: .obsidianVaults,
+                            label: "settings-obsidian",
+                            searchWords: ["settings-obsidian-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .integration,
+                            capability: .always,
+                            control: .integration(app: .libreOffice),
                             enabledWhen: nil,
                             help: "settings-libreoffice-help",
                             helpLine: "settings-libreoffice-line",
@@ -2445,50 +2442,9 @@ enum SettingsDeclaration {
                     id: "word",
                     rows: [
                         SettingsRow(
-                            binding: .native(key: .wordPane),
+                            binding: .integration,
                             capability: .wordPane,
-                            control: .status(
-                                states: [
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .removeWord, label: "settings-word-remove"),
-                                        id: "ready",
-                                        text: "settings-word-ready"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-set-up"),
-                                        id: "needed",
-                                        text: "settings-word-needed"
-                                    ),
-                                    SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
-                                    SettingsStatusState(action: nil, id: "removing", text: "settings-word-removing"),
-                                    SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing"),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-restart"),
-                                        id: "stopped",
-                                        text: "settings-word-stopped"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-try-again"),
-                                        id: "port-busy",
-                                        text: "settings-word-port-busy"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-renew"),
-                                        id: "expired",
-                                        text: "settings-word-expired"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
-                                        id: "outdated",
-                                        text: "settings-word-outdated"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
-                                        id: "refresh-blocked",
-                                        text: "settings-word-refresh-blocked"
-                                    )
-                                ]
-                            ),
+                            control: .integration(app: .word),
                             enabledWhen: nil,
                             help: "settings-word-help",
                             helpLine: "settings-word-line",
@@ -2610,8 +2566,9 @@ enum SettingsDeclaration {
     static let commandsInSearch = pages[2].groups[3].rows[1]
     static let previewPanel = pages[2].groups[3].rows[2]
     static let connectionWord = pages[2].groups[4].rows[0]
-    static let connectionLibreOffice = pages[2].groups[4].rows[1]
-    static let connectionEditors = pages[2].groups[4].rows[2]
+    static let obsidianVaults = pages[2].groups[4].rows[1]
+    static let connectionLibreOffice = pages[2].groups[4].rows[2]
+    static let connectionEditors = pages[2].groups[4].rows[3]
     static let giveBackClipboard = pages[2].groups[5].rows[0]
     static let bibliographyFormat = pages[2].groups[5].rows[1]
     static let pinnedStyles = pages[2].groups[5].rows[2]
@@ -2970,6 +2927,48 @@ enum SettingsDeclaration {
         helloFound: "settings-welcome-hello-found",
         helloNote: "settings-welcome-intro-note",
         home: "settings-welcome-home-mac",
+        integrations: [
+            SettingsRow(
+                binding: .integration,
+                capability: .wordPane,
+                control: .integration(app: .word),
+                enabledWhen: nil,
+                help: "settings-word-help",
+                helpLine: "settings-word-line",
+                id: .wordPane,
+                label: "settings-word",
+                searchWords: ["settings-word-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .integration,
+                capability: .always,
+                control: .integration(app: .obsidian),
+                enabledWhen: nil,
+                help: "settings-obsidian-help",
+                helpLine: "settings-obsidian-footer",
+                id: .obsidianVaults,
+                label: "settings-obsidian",
+                searchWords: ["settings-obsidian-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .integration,
+                capability: .always,
+                control: .integration(app: .libreOffice),
+                enabledWhen: nil,
+                help: "settings-libreoffice-help",
+                helpLine: "settings-libreoffice-line",
+                id: .connectionLibreOffice,
+                label: "settings-libreoffice",
+                searchWords: ["settings-libreoffice-words"],
+                settingsKey: nil,
+                target: nil
+            )
+        ],
+        integrationsTitle: "settings-connection-writing",
         keep: [
             OnboardingTip(
                 command: .actions,
@@ -3027,7 +3026,6 @@ enum SettingsDeclaration {
                 title: "settings-welcome-tip-commands"
             )
         ],
-        officeButton: "settings-welcome-office-button",
         open: "picker-native-open",
         parts: [
             OnboardingPartWords(id: .setUp, title: "onboarding-part-set-up"),
@@ -3249,35 +3247,30 @@ enum SettingsDeclaration {
                 example: "\\cite{key}",
                 id: .latex,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-latex"
             ),
             OnboardingWriting(
                 example: "[@key]",
                 id: .markdown,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-markdown"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .word,
                 line: "settings-welcome-writing-word-line",
-                office: true,
                 title: "settings-welcome-writing-word"
             ),
             OnboardingWriting(
                 example: "(García, 2021)",
                 id: .googleDocs,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-google-docs"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .anywhere,
                 line: "settings-welcome-writing-anywhere-line",
-                office: false,
                 title: "settings-welcome-writing-anywhere"
             )
         ],
@@ -3728,14 +3721,8 @@ enum SettingsDeclaration {
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
         "settings-libreoffice": .settingsLibreoffice,
-        "settings-libreoffice-add": .settingsLibreofficeAdd,
         "settings-libreoffice-help": .settingsLibreofficeHelp,
         "settings-libreoffice-line": .settingsLibreofficeLine,
-        "settings-libreoffice-missing": .settingsLibreofficeMissing,
-        "settings-libreoffice-needed": .settingsLibreofficeNeeded,
-        "settings-libreoffice-outdated": .settingsLibreofficeOutdated,
-        "settings-libreoffice-ready": .settingsLibreofficeReady,
-        "settings-libreoffice-update": .settingsLibreofficeUpdate,
         "settings-libreoffice-words": .settingsLibreofficeWords,
         "settings-licence-no-text": .settingsLicenceNoText,
         "settings-licences-empty": .settingsLicencesEmpty,
@@ -3747,13 +3734,14 @@ enum SettingsDeclaration {
         "settings-obsidian": .settingsObsidian,
         "settings-obsidian-failed": .settingsObsidianFailed,
         "settings-obsidian-footer": .settingsObsidianFooter,
-        "settings-obsidian-none": .settingsObsidianNone,
+        "settings-obsidian-help": .settingsObsidianHelp,
         "settings-obsidian-reopen": .settingsObsidianReopen,
         "settings-obsidian-update": .settingsObsidianUpdate,
         "settings-obsidian-vault-disabled": .settingsObsidianVaultDisabled,
         "settings-obsidian-vault-off": .settingsObsidianVaultOff,
         "settings-obsidian-vault-on": .settingsObsidianVaultOn,
         "settings-obsidian-vault-outdated": .settingsObsidianVaultOutdated,
+        "settings-obsidian-words": .settingsObsidianWords,
         "settings-online-actions": .settingsOnlineActions,
         "settings-online-actions-help": .settingsOnlineActionsHelp,
         "settings-online-actions-words": .settingsOnlineActionsWords,
@@ -3915,9 +3903,6 @@ enum SettingsDeclaration {
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-moves-line": .settingsWelcomeMovesLine,
         "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
-        "settings-welcome-obsidian-more": .settingsWelcomeObsidianMore,
-        "settings-welcome-office-button": .settingsWelcomeOfficeButton,
-        "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
         "settings-welcome-ready-help": .settingsWelcomeReadyHelp,
@@ -3963,30 +3948,16 @@ enum SettingsDeclaration {
         "settings-welcome-zotero-found": .settingsWelcomeZoteroFound,
         "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
-        "settings-word-expired": .settingsWordExpired,
         "settings-word-fields": .settingsWordFields,
         "settings-word-fields-line": .settingsWordFieldsLine,
         "settings-word-fields-words": .settingsWordFieldsWords,
         "settings-word-help": .settingsWordHelp,
         "settings-word-line": .settingsWordLine,
-        "settings-word-missing": .settingsWordMissing,
         "settings-word-needed": .settingsWordNeeded,
-        "settings-word-outdated": .settingsWordOutdated,
-        "settings-word-port-busy": .settingsWordPortBusy,
-        "settings-word-ready": .settingsWordReady,
-        "settings-word-refresh-blocked": .settingsWordRefreshBlocked,
         "settings-word-remove": .settingsWordRemove,
-        "settings-word-removing": .settingsWordRemoving,
-        "settings-word-renew": .settingsWordRenew,
-        "settings-word-restart": .settingsWordRestart,
         "settings-word-set-up": .settingsWordSetUp,
-        "settings-word-show-files": .settingsWordShowFiles,
-        "settings-word-stopped": .settingsWordStopped,
         "settings-word-title": .settingsWordTitle,
-        "settings-word-try-again": .settingsWordTryAgain,
-        "settings-word-update": .settingsWordUpdate,
         "settings-word-words": .settingsWordWords,
-        "settings-word-working": .settingsWordWorking,
         "settings-zotero-profile": .settingsZoteroProfile,
         "settings-zotero-profile-default": .settingsZoteroProfileDefault,
         "settings-zotero-profile-line": .settingsZoteroProfileLine,
