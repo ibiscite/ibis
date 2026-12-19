@@ -122,8 +122,9 @@ python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
 The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
 file in the Windows file dialog, and verifies that the offline check reports
 the missing citation. It then opens an unreadable Word file and verifies that
-it stays selected and the previous finding clears. It uses a disposable
-profile and library. Add `--shots target/windows-home-shots` to save the empty,
+it stays selected and the previous finding clears. It returns to Library and
+reopens the Markdown file from recent documents. It uses a disposable
+profile and library. Add `--shots target/windows-home-shots` to save the start,
 checked, and check error views in light and dark appearance.
 
 ## Check Cited History
@@ -148,10 +149,10 @@ check Copy Citation focus while preserving the clipboard. Add
 python -B native/windows/qualification/check-library.py "$bundle/IbisPicker.exe" --shots target/windows-library-shots
 ```
 
-The check runs offline with an invented BibTeX library. It opens Cited, starts
-Check Library with the keyboard, verifies the invalid DOI and the proposed
-correction, and compares the source SHA-256 before and after. It also verifies
-that a CSL-JSON source does not offer the action.
+The check runs offline with invented BibTeX and CSL-JSON libraries. It checks
+the start page, runs Check Library from the keyboard and verifies the last
+check updates. Only BibTeX offers Tidy. In Cited it verifies the invalid DOI
+and the proposed correction. Both source files must remain unchanged.
 
 ## Check editable citations in desktop Word
 
