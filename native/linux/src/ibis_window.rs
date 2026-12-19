@@ -1677,14 +1677,7 @@ impl Home {
         holder.add(&history);
         self.page.append(&holder);
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
-            // The engine knows the writing apps it names; any other app's desktop name replaces its ID here.
-            let title = group
-                .app
-                .as_deref()
-                .filter(|app| group.title.contains(app))
-                .and_then(|app| crate::desktop_focus::desktop_name(app).map(|name| group.title.replace(app, &name)))
-                .unwrap_or_else(|| group.title.clone());
-            let shown = adw::PreferencesGroup::builder().title(&title).build();
+            let shown = adw::PreferencesGroup::builder().title(&group.title).build();
             let prefix = format!("group{group_index}");
             shown.set_header_suffix(Some(&{
                 let menu = Self::export_menu(&words.export_references, words, &prefix);

@@ -132,6 +132,21 @@ fn delivery_rows_use_the_captured_app_name_or_a_readable_label() -> io::Result<(
 }
 
 #[test]
+fn cited_uses_the_captured_desktop_name_without_offering_paste_on_linux() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let app = AppId {
+        system: System::Linux,
+        id: "org.example.WritingDesk".into(),
+    };
+    grants_in(&directory).remember(&app, None, Some("Writing Desk"));
+    let grants = grants_in(&directory);
+    assert_eq!(grants.app_name(&app), "Writing Desk");
+    assert!(grants.delivery_apps(System::Linux)?.is_empty());
+    assert_eq!(grants.paste_for(&app, None), Ok(None));
+    Ok(())
+}
+
+#[test]
 fn an_app_is_named_as_people_know_it_never_by_its_id() {
     let directory = tempfile::tempdir().unwrap();
     let grants = grants_in(&directory);
