@@ -302,8 +302,6 @@ private struct SettingsPaneView: View {
                 if group.id == "appearance", let saved {
                     Section { AppearancePreview(preferences: saved.preferences) }
                 }
-                // Obsidian sits under the writing apps, once Obsidian lists a vault.
-                if group.id == "writing" { ObsidianSettings(pane: .shared) }
                 if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
             }
             if pageChanged {
@@ -315,8 +313,6 @@ private struct SettingsPaneView: View {
         }
         .formStyle(.grouped)
         .environment(\.backgroundMaterial, nil)
-        // Obsidian's vaults are read only where they show, so no other pane makes macOS ask for a folder.
-        .onAppear { if pane == .citing { ObsidianPane.shared.refresh() } }
         .alert(model.maintenance?.title ?? "", isPresented: Binding(
             get: { model.maintenance != nil },
             set: { if !$0 { model.maintenance = nil } }
@@ -469,8 +465,6 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    @ObservedObject var word = WordPane.shared
-    @ObservedObject var libreOffice = LibreOfficeAddOn.shared
     let fixLibrary: (PickerFix) -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
@@ -591,18 +585,11 @@ struct SettingsRowView: View {
                 )
                 .focused(focus, equals: row.id)
             }
+        case let .integration(app):
+            IntegrationRow(row: row, pane: IntegrationPane.forApp(app))
+                .focused(focus, equals: row.id)
         case let .status(states):
-            if let state = statusState(states) {
-                status(state)
-                    .onAppear {
-                        if row.binding == .native(key: .wordPane) { word.refresh() }
-                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
-                    }
-                    // LibreOffice installs the add-on once the person confirms there, so coming back reads it again.
-                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
-                    }
-            }
+            if let state = statusState(states) { status(state) }
         case let .action(button):
             if case let .action(key) = row.binding {
                 actionRow(key, button: button)
@@ -671,7 +658,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey, .aiApps:
+        case .native, .action, .pickerKey, .aiApps, .integration:
             nil
         }
     }
@@ -741,8 +728,6 @@ struct SettingsRowView: View {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
-        case .native(.wordPane): word.state
-        case .native(.libreOffice): libreOffice.state
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }
@@ -768,10 +753,6 @@ struct SettingsRowView: View {
         case .removeIbis: model.maintain(.uninstall)
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
-        case .setUpWord: word.setUp()
-        case .removeWord: word.remove()
-        case .addToLibreOffice: libreOffice.setUp()
-        case .revealWordAddIn: word.revealBlockedAddIn()
         case .reloadLibrary: fixLibrary(.reloadLibrary)
         case .openPage: if let target = row.target { model.choose(target) }
         case .openIntegrations: model.choose(row.target ?? .ai)

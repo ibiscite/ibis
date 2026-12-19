@@ -1,0 +1,50 @@
+import SwiftUI
+
+struct IntegrationRow: View {
+    let row: SettingsRow
+    @ObservedObject var pane: IntegrationPane
+
+    var body: some View {
+        LabeledContent {
+            if pane.busy {
+                ProgressView().controlSize(.small)
+            } else if let button = pane.result?.button {
+                Button(button.label) { pane.ask(button.action, before: button.before, progress: button.progress) }
+            }
+        } label: {
+            Text(SettingsDeclaration.text(row.label))
+            Text(SettingsDeclaration.text(row.helpLine)).foregroundStyle(supportingInk)
+            if let status = pane.progress ?? pane.result?.status, !status.isEmpty {
+                Text(status).foregroundStyle(supportingInk)
+            }
+            if let problem = pane.failure ?? pane.result?.problem {
+                SettingsWarning(message: problem)
+            }
+        }
+        .help(SettingsDeclaration.text(row.help))
+        .onAppear { pane.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if pane === IntegrationPane.libreOffice { pane.refresh() }
+        }
+        ForEach(pane.result?.vaults ?? [], id: \.path) { vault in
+            LabeledContent {
+                HStack(spacing: DesignTokens.gapTight) {
+                    if let update = vault.update {
+                        Button(update.label) { pane.ask(update.action) }
+                    }
+                    Toggle(vault.name, isOn: Binding(get: { vault.installed }, set: { _ in pane.ask(vault.toggle) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            } label: {
+                Text(vault.name)
+                Text(vault.status).foregroundStyle(supportingInk)
+            }
+            .disabled(pane.busy)
+            .help(vault.path)
+            .frame(minHeight: MacLayout.settingsRowHeight)
+            .accessibilityIdentifier("ibis.obsidian.\(vault.name)")
+            .anchor(.measure("obsidian-first"), if: ReviewState.requested != nil && vault == pane.result?.vaults.first)
+            .anchor(.measure("obsidian-last"), if: ReviewState.requested != nil && vault == pane.result?.vaults.last)
+        }
+    }
+}

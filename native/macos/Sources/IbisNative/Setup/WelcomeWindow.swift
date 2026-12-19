@@ -102,9 +102,8 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         if step != .hello { setup.places = Self.reviewPlaces }
         setup.step = step
     }
-    /// LaTeX first, then Word: the page shows two chosen places and, when asked, the Office row.
-    func chooseWritingForReview(office: Bool = false) {
-        setup.reviewOffice = office
+    func chooseWritingForReview(integrations: Bool) {
+        setup.showsIntegrations = integrations
         showStepForReview(.writing)
     }
     /// The Try it page after the citation landed, with an invented sample citation.
@@ -118,8 +117,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     private func refreshFacts() {
         loginItem.refresh()
         model.read()
-        // Obsidian's own list only: the vaults themselves are read on the writing page.
-        ObsidianPane.shared.look()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
@@ -175,8 +172,7 @@ private final class WelcomeSetup: ObservableObject {
     @Published var opened = false
     /// The practice citation, once it has landed on the first citation's page.
     @Published var landed: String?
-    /// A review capture of the writing page shows the Office row on a Mac without Office too.
-    @Published var reviewOffice = false
+    @Published var showsIntegrations = false
     var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
     var checks: CGRect?
 }
@@ -196,8 +192,6 @@ private struct WelcomeView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    @ObservedObject private var word = WordPane.shared
-    @ObservedObject private var obsidian = ObsidianPane.shared
     let choose: () -> Void
     let zoteroWeb: () -> Void
     let create: () -> Void
@@ -219,12 +213,6 @@ private struct WelcomeView: View {
     private var isLast: Bool { index == steps.count - 1 }
     private func words(_ step: OnboardingStepId) -> OnboardingStep? { declaration.steps.first { $0.id == step } }
     private var current: OnboardingStep? { words(setup.step) }
-
-    /// The Office row shows when a chosen place brings it and an Office app is installed.
-    private var showsOffice: Bool {
-        setup.reviewOffice
-            || (!Self.officeApps.isEmpty && declaration.writing.contains { $0.office && setup.places.contains($0.id) })
-    }
 
     /// Every page is two columns in a fixed window over a soft wash of the
     /// bird's colour: the left one teaches (illustration, title, one line and
@@ -342,13 +330,25 @@ private struct WelcomeView: View {
                 symbol("square.and.pencil")
             } teach: {
                 note(text(declaration.writingFooter))
+                Button(text(declaration.integrationsTitle)) { setup.showsIntegrations = true }
+                    .sheet(isPresented: $setup.showsIntegrations) {
+                        VStack {
+                            Form {
+                                ForEach(declaration.integrations, id: \.id) { row in
+                                    if case let .integration(app) = row.control {
+                                        Section { IntegrationRow(row: row, pane: IntegrationPane.forApp(app)) }
+                                    }
+                                }
+                            }
+                            .formStyle(.grouped)
+                            Button(text(declaration.done)) { setup.showsIntegrations = false }
+                                .keyboardShortcut(.defaultAction)
+                        }
+                        .padding()
+                        .frame(width: 520, height: 460)
+                    }
             } content: {
-                WelcomeForm {
-                    writing
-                    if showsOffice { office }
-                    if obsidian.shows { obsidianSetup }
-                }
-                .onAppear { obsidian.refresh() }
+                WelcomeForm { writing }
             }
         case .settings:
             WelcomePage(title: title, line: line) {
@@ -585,48 +585,6 @@ private struct WelcomeView: View {
         }
     }
 
-    /// Word, PowerPoint or Excel is installed: offer the add-in, which needs Ibis running.
-    private var office: some View {
-        Section {
-            Button(action: word.setUp) {
-                LabeledContent {
-                    if word.state == "ready" {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentColor)
-                            .accessibilityLabel(text(declaration.done))
-                    } else if word.state == "working" {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
-                    }
-                } label: {
-                    Text(text(declaration.officeButton))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(word.state == "ready" || word.state == "working")
-            .onAppear { word.refresh() }
-        }
-    }
-
-    /// Obsidian lists vaults: offer the plugin in each, the switches Settings shows.
-    /// The page never resizes, so only the newest fit: one beside Office, two alone;
-    /// the footer then says the others are in Settings.
-    private var obsidianSetup: some View {
-        let limit = showsOffice ? 1 : 2
-        return Section {
-            ObsidianVaultRows(pane: obsidian, limit: limit)
-        } header: {
-            // Beside Office, the vaults need their app's name; alone, the title says it.
-            if showsOffice { Text(PickerWords.text(.settingsObsidian)) }
-        } footer: {
-            if obsidian.vaults.count > limit {
-                Text(PickerWords.text(.settingsWelcomeObsidianMore)).foregroundStyle(supportingInk)
-            }
-        }
-    }
-
     // MARK: Ready
 
     /// Where Ibis waits and the opening shortcut, then the engine's keys to keep.
@@ -677,9 +635,6 @@ private struct WelcomeView: View {
         }
     }
 
-    /// The installed Office apps, in their usual order.
-    private static let officeApps = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Excel"]
-        .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
     private static let zoteroIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }
 
