@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace IbisPicker;
 
 /// <summary>
-/// The Ibis pane in Word: Settings sets it up with the bundled <c>ibis word setup</c>,
+/// The Ibis pane in Word: the engine sets it up,
 /// and the app runs <c>ibis word serve</c> for as long as it runs, so nobody needs a
 /// terminal. The server stops when its standard input closes, so it ends with the
 /// app even after a crash.
@@ -14,15 +14,6 @@ internal static class WordPane
     private static readonly string Program = Path.Combine(AppContext.BaseDirectory, "ibis.exe");
     private static readonly object Gate = new();
     private static Process? server;
-
-    /// <summary>The Settings row's state id: working, removing, or the one <c>ibis word status</c> names.</summary>
-    internal static string State { get; private set; } = "needed";
-
-    /// <summary>The last problem setup or removal reported, in the command's own words.</summary>
-    internal static string? Problem { get; private set; }
-
-    /// <summary>Raised on a thread-pool thread whenever <see cref="State"/> or <see cref="Problem"/> changes.</summary>
-    internal static event Action? Changed;
 
     internal static void StartServer()
     {
@@ -90,7 +81,7 @@ internal static class WordPane
         }
     }
 
-    private static void StopServer()
+    internal static void StopServer()
     {
         lock (Gate)
         {
@@ -110,41 +101,10 @@ internal static class WordPane
         }
     }
 
-    /// <summary>Reads the certificate, the add-in and the port apart, as <c>ibis word status</c> reports them. A
-    /// stopped pane server is the app's to run, so it starts it again and looks once more before it says so.</summary>
-    internal static async Task RefreshAsync()
-    {
-        if (Busy)
-            return;
-        string state = await StatusAsync();
-        if (state == "stopped" && !Busy)
-        {
-            RestartServer();
-            await Task.Delay(TimeSpan.FromSeconds(1));
-            state = await StatusAsync();
-        }
-        if (Busy)
-            return;
-        Set(state, Problem);
-    }
-
-    /// <summary>Restart for a stopped server or a busy port: no setup, so no security prompt.</summary>
-    internal static Task RestartAsync()
-    {
-        RestartServer();
-        return RefreshAsync();
-    }
-
-    private static void RestartServer()
+    internal static void RestartServer()
     {
         StopServer();
         StartServer();
-    }
-
-    private static async Task<string> StatusAsync()
-    {
-        var (_, output, _) = await RunAsync("word", "status", "--json");
-        return StateFrom(output);
     }
 
     /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
@@ -186,52 +146,6 @@ internal static class WordPane
         return report.Length == 0 ? SettingsDeclaration.Text("picker-word-done") : report;
     }
 
-    /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>
-    internal static Task SetUpAsync() => PerformAsync(StartServer, "working", "word", "setup");
-
-    internal static Task RemoveAsync() => PerformAsync(StopServer, "removing", "word", "remove");
-
-    private static bool Busy => State is "working" or "removing";
-
-    private static async Task PerformAsync(Action done, string phase, params string[] arguments)
-    {
-        if (Busy)
-            return;
-        Set(phase, null);
-        var (status, _, errors) = await RunAsync(arguments);
-        string? problem = null;
-        if (status == 0)
-            done();
-        else
-            problem = Explain(errors);
-        Set("needed", problem);
-        await RefreshAsync();
-    }
-
-    private static void Set(string state, string? problem)
-    {
-        State = state;
-        Problem = problem;
-        Changed?.Invoke();
-    }
-
-    private static string StateFrom(string output)
-    {
-        try
-        {
-            using var status = JsonDocument.Parse(output);
-            // The engine names the state: ready only when the pane server answers too.
-            return status.RootElement.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String
-                && state.GetString() is { Length: > 0 } named
-                ? named
-                : "needed";
-        }
-        catch (JsonException)
-        {
-            return "needed";
-        }
-    }
-
     /// <summary>The command's own sentence, without the program's name in front.</summary>
     private static string? Explain(string errors)
     {
@@ -241,13 +155,7 @@ internal static class WordPane
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
     {
-        int milliseconds = arguments[1] switch
-        {
-            "setup" or "remove" => EngineMethods.SystemMaintenance.DeadlineMs,
-            "status" => EngineMethods.SettingsRead.DeadlineMs,
-            _ => EngineMethods.PickerDeliveryReceipt.DeadlineMs,
-        };
-        using var deadline = new CancellationTokenSource(milliseconds);
+        using var deadline = new CancellationTokenSource(EngineMethods.PickerDeliveryReceipt.DeadlineMs);
         try
         {
             var result = await RunAsync("", deadline.Token, arguments);

@@ -194,6 +194,14 @@ public sealed partial class WelcomeWindow : Window
                 break;
             case OnboardingStepId.Writing:
                 teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.WritingFooter)));
+                var apps = new StackPanel { Spacing = DesignTokens.GapRelated, Width = 420 };
+                foreach (var row in Words.Integrations)
+                    Rows.Add(row, apps);
+                teach.Children.Add(new Button
+                {
+                    Content = SettingsDeclaration.Text(Words.IntegrationsTitle),
+                    Flyout = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = apps } },
+                });
                 foreach (var place in Words.Writing)
                 {
                     var check = new CheckBox { MinWidth = 0 };

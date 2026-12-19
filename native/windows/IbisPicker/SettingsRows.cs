@@ -210,16 +210,16 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 else if (detail.Button is null && LinkRows.Contains(row.Id))
                     focus = Link(card, row.Target, () => ShowDetail?.Invoke(detail.Target), row.Id);
             },
-            onStatus: status =>
+            onIntegration: integration => focus = integration.App switch
             {
-                if (row.Binding is SettingsBinding.Native { Key: SettingsNative.WordPane })
-                    focus = WordPaneControls(card, label, helpLine, status.States);
-                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
+                WritingApp.Obsidian => ObsidianVaults.Card(card, window, label, helpLine),
+                WritingApp.Word => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionWordStatus()),
+                WritingApp.LibreOffice => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionLibreOfficeStatus()),
+            },
+            onStatus: _ =>
+            {
+                if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
                     focus = updates.Status(card, label, helpLine);
-                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.ObsidianVaults })
-                    focus = ObsidianVaults.Card(card, window, label, helpLine, status.States);
-                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LibreOffice })
-                    focus = LibreOfficeAddOn.Card(card, window, label, helpLine, status.States);
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },
@@ -258,11 +258,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
                     // Only with a target, above.
                     SettingsAction.OpenPage => null,
-                    // Drawn by their own controls: the Word pane, LibreOffice, the editor switch and the email field.
-                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.AddToLibreOffice
-                        or SettingsAction.SetEditorEndpoint or SettingsAction.SetUnpaywallEmail => null,
-                    // Only the Mac app is kept out of Word's folder.
-                    SettingsAction.RevealWordAddIn => null,
+                    SettingsAction.SetEditorEndpoint or SettingsAction.SetUnpaywallEmail => null,
                     // The engine declares no such action row for Windows.
                     SettingsAction.ChooseLibrary
                         or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
@@ -436,46 +432,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         foreach (var (row, state) in rowStates)
             state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
-    }
-
-    /// <summary>The Word pane's state in the engine's words, with its one action while one is due.</summary>
-    private Button WordPaneControls(SettingsCard card, string label, string helpLine, SettingsStatusState[] states)
-    {
-        // The state line is long, so it sits under the description, where it wraps; beside the
-        // button it squeezed the title, or left the card blank in a narrow window.
-        var help = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var action = new Button();
-        AutomationProperties.SetName(action, label);
-        SettingsAction? actionKey = null;
-        action.Click += async (_, _) =>
-        {
-            if (actionKey == SettingsAction.SetUpWord && WordPane.State is "stopped" or "port-busy")
-                await WordPane.RestartAsync();
-            else if (actionKey == SettingsAction.SetUpWord)
-                await WordPane.SetUpAsync();
-            else if (actionKey == SettingsAction.RemoveWord)
-                await WordPane.RemoveAsync();
-        };
-        void Show()
-        {
-            var shown = states.FirstOrDefault(candidate => candidate.Id == WordPane.State) ?? states[0];
-            state.Text = Text(shown.Text);
-            help.Text = WordPane.Problem ?? helpLine;
-            actionKey = shown.Action?.Id;
-            action.Content = shown.Action is { } due ? Text(due.Label) : null;
-            action.Visibility = shown.Action is null ? Visibility.Collapsed : Visibility.Visible;
-        }
-        void Changed() => window.DispatcherQueue.TryEnqueue(Show);
-        WordPane.Changed += Changed;
-        window.Closed += (_, _) => WordPane.Changed -= Changed;
-        Show();
-        // Settings builds its pages once, so the state is read again each time the page shows: the pane
-        // server may have stopped since, and a stopped one is restarted or offers Restart.
-        card.Loaded += (_, _) => _ = WordPane.RefreshAsync();
-        card.Description = new StackPanel { Spacing = DesignTokens.GapTight, Children = { help, state } };
-        card.Content = action;
-        return action;
     }
 
     /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>
