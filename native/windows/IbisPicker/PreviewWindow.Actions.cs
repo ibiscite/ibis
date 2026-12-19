@@ -186,8 +186,8 @@ public sealed partial class PreviewWindow
             case "zoom-in": ZoomTo(Viewport.ZoomFactor * 1.25); break;
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
             case "zoom-reset": ZoomTo(1); break;
-            case "cite-page": _ = RunAction("cite"); break;
-            case "cite-through-page": _ = CiteThrough(); break;
+            case "cite-page" when CanCite: _ = RunAction("cite"); break;
+            case "cite-through-page" when CanCite: _ = CiteThrough(); break;
             case "sidebar": ToggleSidebar(); break;
             case "back": MoveHistory(back, forward); break;
             case "forward": MoveHistory(forward, back); break;
@@ -651,8 +651,11 @@ public sealed partial class PreviewWindow
             return;
         var menu = new MenuFlyout();
         Add("preview-copy", "copy");
-        Add("preview-copy-with-citation", "copy-with-citation");
-        Add("preview-cite-selection", "cite-selection");
+        if (CanCite)
+        {
+            Add("preview-copy-with-citation", "copy-with-citation");
+            Add("preview-cite-selection", "cite-selection");
+        }
         Add("preview-share", "share");
         if (args.TryGetPosition(Strip, out var point))
             menu.ShowAt(Strip, point);

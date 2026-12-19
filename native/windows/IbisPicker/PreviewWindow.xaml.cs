@@ -27,7 +27,7 @@ public sealed partial class PreviewWindow : Window
     private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, cite, share, original;
+    private readonly AppBarButton backButton, forwardButton, indicator, cite, citeThrough, share, original;
     private WinPreviewDoc? document;
     private WinPreviewPage? page;
     private WinPreviewOutline? outline;
@@ -77,7 +77,7 @@ public sealed partial class PreviewWindow : Window
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
-        Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
+        citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
         Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
@@ -342,12 +342,14 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
+    private bool CanCite => page is not null && document?.Reference is not null;
+
     private void UpdateActions()
     {
         indicator.IsEnabled = document is { Error: null, Pages: > 0 };
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
-        cite.IsEnabled = page is not null && target.Kind != "file";
+        cite.IsEnabled = citeThrough.IsEnabled = CanCite;
         share.IsEnabled = page is not null;
         original.IsEnabled = page is not null;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
