@@ -75,6 +75,7 @@ struct CachedPreview {
 
 #[derive(Default)]
 pub struct PickerSession {
+    pub(super) announcements: super::announcements::Announcements,
     language: Language,
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
@@ -406,6 +407,7 @@ impl PickerSession {
 
     pub(super) fn delivery_closed(&mut self) {
         self.surface.close();
+        self.announcements = Default::default();
         self.delivered();
     }
 
@@ -884,7 +886,14 @@ impl PickerSession {
                 }
             }
             Add if self.palette_input().is_none() => self.add_pending(engine, true, false)?,
-            Add => {}
+            TogglePending if self.palette_input().is_none() => {
+                if let Some(index) = self.highlight.as_ref().and_then(|item| self.added_index(item, None)) {
+                    self.remove_added(index);
+                } else {
+                    self.add_pending(engine, true, true)?;
+                }
+            }
+            Add | TogglePending => {}
             RunPalette { item } if self.palette_input().is_some() => {
                 return self.run_palette(engine, item.as_ref());
             }
@@ -2151,6 +2160,7 @@ impl PickerSession {
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
             .flatten();
         PickerState {
+            announcement: None,
             revision: self.revision,
             query: self.query.clone(),
             screen,

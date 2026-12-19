@@ -2675,6 +2675,138 @@ fn shell_wire_examples_hold_on_a_private_engine() {
 }
 
 #[test]
+fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    engine.call(
+        "library/open",
+        json!({"file":library,"language":"en-US","rows_first":true}),
+    );
+    let mut act = |intent| engine.call("picker/act", intent);
+    let found = act(json!({"intent":"type","query":"invented"}));
+    let speech = &found["announcement"]["results"];
+    assert_eq!(speech["count"], found["count_label"]);
+    assert_eq!(speech["delay_ms"], 500);
+    assert!(!speech["keep_count"].as_bool().unwrap());
+    assert!(speech["selection"].as_str().unwrap().contains("Invented"));
+    assert!(act(json!({"intent":"preview"})).get("announcement").is_none());
+
+    let moved = act(json!({"intent":"move","step":1}));
+    let selection = &moved["announcement"]["results"];
+    assert_ne!(selection["selection"], speech["selection"]);
+    assert_eq!(selection["delay_ms"], 120);
+    assert_eq!(selection["keep_count"], true);
+    assert!(selection["count"].is_null());
+
+    let empty = act(json!({"intent":"type","query":"xyzzy-unmatched"}));
+    let replacement = &empty["announcement"]["results"];
+    assert_eq!(replacement["keep_count"], false);
+    assert!(replacement["selection"].is_null());
+    let refused = act(json!({"intent":"enter","run_action":true}));
+    assert_eq!(refused["announcement"]["hint"], refused["screen"]["empty"]["title"]);
+
+    act(json!({"intent":"type","query":">clear search"}));
+    let command = act(json!({"intent":"run-palette"}));
+    assert_eq!(command["announcement"]["hint"], "Search cleared.");
+    assert!(act(json!({"intent":"preview"})).get("announcement").is_none());
+    engine.close();
+}
+
+#[test]
+fn picker_announcements_name_citation_edits_once_per_occurrence() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let open = json!({"file":home.library(),"language":"en-US","resume":true});
+    engine.call("library/open", open.clone());
+    let mut act = |intent| engine.call("picker/act", intent);
+    let found = act(json!({"intent":"type","query":"lantern"}));
+    let item = &found["highlight"];
+    assert_eq!(
+        found["announcement"]["results"]["selection"],
+        "Invented Lantern, Ada Vale"
+    );
+    let added = act(json!({"intent":"add"}));
+    let cited = json!(["Invented Lantern, In citation"]);
+    assert_eq!(added["announcement"]["citation"], cited);
+    let reset = &added["announcement"]["results"];
+    assert_eq!(reset["keep_count"], false);
+    assert!(reset["count"].is_null() && reset["selection"].is_null());
+
+    let repeated = act(json!({"intent":"repeat","occurrence":added["citation"][0]["occurrence"]}));
+    assert_eq!(repeated["announcement"]["citation"], cited);
+    let remove = json!({"intent":"remove","item":item,"occurrence":repeated["citation"][1]["occurrence"]});
+    let removed = act(remove);
+    let notice = &removed["screen"]["notice"];
+    assert_eq!(notice["kind"], "removal");
+    assert_eq!(removed["announcement"]["notice"], notice["text"]);
+    assert_eq!(removed["announcement"]["citation"], json!([]));
+    assert!(act(json!({"intent":"refresh-notice"})).get("announcement").is_none());
+    assert_eq!(act(json!({"intent":"undo"}))["announcement"]["citation"], cited);
+    let redo = act(json!({"intent":"redo"}));
+    assert_eq!(redo["announcement"]["notice"], notice["text"]);
+    assert_eq!(redo["announcement"]["citation"], json!([]));
+
+    act(json!({"intent":"dismiss"}));
+    let resumed = engine.call("library/open", open);
+    assert_eq!(resumed["state"]["citation"].as_array().unwrap().len(), 1);
+    assert!(
+        resumed["state"]["announcement"]["citation"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    let cleared = engine.call("picker/act", json!({"intent":"start-over"}));
+    assert!(
+        cleared["announcement"]["citation"][0]
+            .as_str()
+            .unwrap()
+            .contains("Invented Lantern")
+    );
+    engine.close();
+}
+
+#[test]
+fn picker_announcements_restore_a_group_edit_and_read_order_changes() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    engine.call("library/open", json!({"file":library,"language":"en-US"}));
+    let mut act = |intent| engine.call("picker/act", intent);
+    act(json!({"intent":"use-format","id":"keys"}));
+    let query = "lantern; bridge";
+    act(json!({"intent":"type","query":query}));
+    let added = act(json!({"intent":"toggle-pending"}));
+    assert_eq!(added["query"], query);
+    assert_eq!(
+        added["announcement"]["citation"],
+        json!(["Invented Lantern, In citation", "Invented Bridge, In citation"])
+    );
+    assert_eq!(
+        act(json!({"intent":"undo"}))["announcement"]["citation"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        act(json!({"intent":"redo"}))["announcement"]["citation"],
+        added["announcement"]["citation"]
+    );
+
+    act(json!({"intent":"clear-search"}));
+    let first = &added["citation"][0]["row"]["id"];
+    act(json!({"intent":"reorder","item":first,"step":1}));
+    for (intent, text) in [("undo", "lantern, bridge"), ("redo", "bridge, lantern")] {
+        let state = act(json!({"intent":intent}));
+        assert_eq!(state["screen"]["preview"]["text"], text);
+        assert_eq!(state["announcement"]["citation"], json!([text]));
+    }
+    engine.close();
+}
+
+#[test]
 fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
     let home = Home::new();
     let library = home.library();
@@ -4342,7 +4474,13 @@ fn word_pane_drafts_stay_in_their_own_sessions() {
     pane_open["presentation"] = json!({"word_pane":true});
     let mut cite = PrivateEngine::start(&home);
     let initial = cite.call("library/open", pane_open.clone());
-    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    assert!(
+        initial["state"]["citation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["added"] == false)
+    );
     cite.call("picker/act", json!({"intent":"type","query":"lantern 27"}));
     cite.call("picker/act", json!({"intent":"add"}));
     let warm = cite.call("library/open", pane_open.clone());
@@ -4351,7 +4489,13 @@ fn word_pane_drafts_stay_in_their_own_sessions() {
     let mut swap = PrivateEngine::start(&home);
     pane_open["resume"] = json!(false);
     let initial = swap.call("library/open", pane_open);
-    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    assert!(
+        initial["state"]["citation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["added"] == false)
+    );
     swap.call("picker/act", json!({"intent":"type","query":"lantern 31"}));
     swap.call("picker/act", json!({"intent":"add"}));
     swap.call("picker/act", json!({"intent":"start-over"}));

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod actions;
+mod announcements;
 pub mod assistant;
 pub mod connection;
 mod delivery;

@@ -1,6 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
+use super::announcements::Change;
 use super::editors::{self, Attached, Editors};
 use super::watches;
 use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
@@ -841,8 +842,19 @@ impl<'a> Connection<'a> {
             ShellMethod::Practice => answer::<shell_methods::Practice>(params, |request| {
                 self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
             }),
-            ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act(intent)),
-            ShellMethod::Format => answer::<shell_methods::Format>(params, |_| self.read_format()),
+            ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| {
+                let change = Change::from(&intent);
+                let mut state = self.act(intent)?;
+                self.session.announcements.update(&mut state, change, self.language);
+                Ok(state)
+            }),
+            ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
+                let mut state = self.read_format()?;
+                self.session
+                    .announcements
+                    .update(&mut state, Change::Refresh, self.language);
+                Ok(state)
+            }),
             ShellMethod::FormatMenu => answer::<shell_methods::FormatMenu>(params, |request| self.format_menu(request)),
             ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
                 self.session.format_preview(&self.engine, request)
@@ -865,9 +877,13 @@ impl<'a> Connection<'a> {
             ShellMethod::PdfPlace => {
                 answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
             }
-            ShellMethod::ChangeFormat => {
-                answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
-            }
+            ShellMethod::ChangeFormat => answer::<shell_methods::ChangeFormat>(params, |request| {
+                let mut state = self.change_format(request)?;
+                self.session
+                    .announcements
+                    .update(&mut state, Change::Refresh, self.language);
+                Ok(state)
+            }),
             ShellMethod::Forms => answer::<shell_methods::Forms>(params, |request| {
                 super::forms(&self.engine, request, Cancellation::default()).map_err(|error| {
                     self.services.problems.note(method.as_str(), error.problem());
@@ -1808,6 +1824,9 @@ impl<'a> Connection<'a> {
             };
             result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
         }
+        self.session
+            .announcements
+            .update(&mut result.state, Change::Refresh, language);
         result
     }
 

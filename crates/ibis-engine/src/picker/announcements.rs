@@ -1,0 +1,192 @@
+//! Speech is a delta between replies. An intent can render several intermediate
+//! screens, so advance this history only when returning a screen to the shell.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Announcements {
+    previous: Option<SpokenState>,
+    notices: HashSet<u64>,
+}
+
+struct SpokenState {
+    query: String,
+    count: Option<String>,
+    highlight: Option<ItemRef>,
+    hint: Option<String>,
+    citation: Vec<Reference>,
+    preview: Option<String>,
+    can_undo: bool,
+    can_redo: bool,
+}
+
+struct Reference {
+    item: ItemRef,
+    occurrence: Option<u64>,
+    title: String,
+    added: bool,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Change {
+    Refresh,
+    Add,
+    StartOver,
+    Undo,
+    Redo,
+    Enter,
+    Edit,
+}
+
+impl From<&PickerIntent> for Change {
+    fn from(intent: &PickerIntent) -> Self {
+        match intent {
+            PickerIntent::Add | PickerIntent::TogglePending => Self::Add,
+            PickerIntent::StartOver => Self::StartOver,
+            PickerIntent::Undo => Self::Undo,
+            PickerIntent::Redo => Self::Redo,
+            PickerIntent::Enter { .. } => Self::Enter,
+            _ => Self::Edit,
+        }
+    }
+}
+
+impl Announcements {
+    pub(super) fn update(&mut self, state: &mut PickerState, change: Change, language: Language) {
+        let previous = self.previous.as_ref();
+        let notice = state.screen.notice.as_ref().filter(|n| self.notices.insert(n.id));
+        let citation = previous.map_or_else(Vec::new, |before| {
+            before.citation_changes(state, &change, notice, language)
+        });
+        let mut hint = state.reads_as.as_ref().filter(|text| {
+            previous.and_then(|p| p.hint.as_ref()) != Some(text)
+                && state.screen.notice.as_ref().is_none_or(|n| n.text != **text)
+        });
+        // A refused Return can be the only way to hear why nothing happened.
+        if change == Change::Enter
+            && !state.deliver
+            && state.effect.is_none()
+            && state.screen.enter_action.is_none()
+            && notice.is_none()
+            && hint.is_none()
+        {
+            hint = state
+                .reads_as
+                .as_ref()
+                .or_else(|| state.screen.notice.as_ref().map(|n| &n.text))
+                .or_else(|| state.screen.empty.as_ref().map(|empty| &empty.title));
+        }
+        let results = results(previous, state, change == Change::Add && !citation.is_empty());
+        state.announcement =
+            (!citation.is_empty() || notice.is_some() || hint.is_some() || results.is_some()).then(|| {
+                PickerAnnouncement {
+                    citation,
+                    notice: notice.map(|n| n.text.clone()),
+                    hint: hint.cloned(),
+                    results,
+                }
+            });
+        self.previous = Some(SpokenState {
+            query: state.query.clone(),
+            count: state.count_label.clone(),
+            highlight: state.highlight.clone(),
+            hint: state.reads_as.clone(),
+            citation: state
+                .citation
+                .iter()
+                .map(|entry| Reference {
+                    item: entry.row.id.clone(),
+                    occurrence: entry.occurrence,
+                    title: entry.row.title.clone(),
+                    added: entry.added,
+                })
+                .collect(),
+            preview: state.screen.preview.as_ref().map(|p| p.text.clone()),
+            can_undo: state.can_undo,
+            can_redo: state.can_redo,
+        });
+    }
+}
+
+fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> Option<PickerResultAnnouncement> {
+    let search = previous.is_none_or(|p| p.query != state.query || p.count != state.count_label);
+    let moved = previous.and_then(|p| p.highlight.as_ref()) != state.highlight.as_ref();
+    if !added && !moved && !search {
+        return None;
+    }
+    // An add confirms the citation. Drop the pending search and, for Tab,
+    // the new list that replaced it in the same turn.
+    let count = state.count_label.clone().filter(|_| search && !added);
+    let selection = state.highlight.as_ref().filter(|_| !added).and_then(|id| {
+        let row = state
+            .screen
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .find(|r| r.id == *id)?;
+        let author = row
+            .authors
+            .first()
+            .or(row.first_author.as_ref())
+            .filter(|a| !a.is_empty());
+        Some(match author {
+            Some(author) => format!("{}, {author}", row.title),
+            None => row.title.clone(),
+        })
+    });
+    if previous.is_none() && count.is_none() && selection.is_none() {
+        return None;
+    }
+    Some(PickerResultAnnouncement {
+        count,
+        selection,
+        keep_count: !search && !added,
+        delay_ms: if search { 500 } else { 120 },
+    })
+}
+
+impl SpokenState {
+    fn citation_changes(
+        &self,
+        state: &PickerState,
+        change: &Change,
+        notice: Option<&PickerNotice>,
+        language: Language,
+    ) -> Vec<String> {
+        if *change == Change::Refresh {
+            return Vec::new();
+        }
+        let before = self
+            .citation
+            .iter()
+            .filter(|entry| entry.added || *change == Change::StartOver);
+        let after = state.citation.iter().filter(|entry| entry.added);
+        let old: HashSet<_> = before.clone().map(|entry| (&entry.item, entry.occurrence)).collect();
+        let new: HashSet<_> = after.clone().map(|entry| (&entry.row.id, entry.occurrence)).collect();
+        let mut messages = Vec::new();
+        for entry in after.filter(|entry| !old.contains(&(&entry.row.id, entry.occurrence))) {
+            messages.push(format!(
+                "{}, {}",
+                entry.row.title,
+                catalogue::say(language, "picker-native-cited", &[])
+            ));
+        }
+        // The removal notice names the reference itself.
+        if !notice.is_some_and(|n| n.kind == PickerNoticeKind::Removal) {
+            for entry in before.filter(|entry| !new.contains(&(&entry.item, entry.occurrence))) {
+                messages.push(catalogue::say(language, "undo-removed", &[("reference", &entry.title)]));
+            }
+        }
+        // Undoing or redoing an edit can change only the order or locator.
+        let replay = (*change == Change::Undo && self.can_undo && !state.can_undo)
+            || (*change == Change::Redo && self.can_redo && !state.can_redo);
+        if replay
+            && old == new
+            && let Some(preview) = &state.screen.preview
+            && !preview.text.is_empty()
+            && self.preview.as_ref() != Some(&preview.text)
+        {
+            messages.push(preview.text.clone());
+        }
+        messages
+    }
+}

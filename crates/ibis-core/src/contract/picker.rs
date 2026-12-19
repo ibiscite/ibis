@@ -1267,6 +1267,9 @@ pub enum PickerIntent {
     },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.
     Add,
+    /// Toggle the highlighted reference or stage a multi-part query as one edit,
+    /// leaving Search available for another choice.
+    TogglePending,
     ReopenLast,
     RowAction {
         item: ItemRef,
@@ -1457,8 +1460,30 @@ pub struct PickerSuggestion {
     pub action_label: String,
 }
 
+/// Changes to speak in order. Immediate feedback flushes any waiting results
+/// for the live query. A reply without an announcement leaves speech alone.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerAnnouncement {
+    pub citation: Vec<String>,
+    pub notice: Option<String>,
+    pub hint: Option<String>,
+    /// Absent keeps the pending results. An empty replacement cancels them.
+    pub results: Option<PickerResultAnnouncement>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerResultAnnouncement {
+    pub count: Option<String>,
+    pub selection: Option<String>,
+    /// A move during a search keeps its pending count and search delay.
+    pub keep_count: bool,
+    pub delay_ms: u32,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerState {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announcement: Option<PickerAnnouncement>,
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
