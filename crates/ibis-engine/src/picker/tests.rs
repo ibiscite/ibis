@@ -1300,6 +1300,7 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     assert_eq!(commands.screen.peek_target.as_ref().map(|row| &row.id), Some(&item));
     assert!(commands.screen.shelf.is_none());
     assert!(picker.peek(&engine, request(sharing.revision)).is_err());
+    assert!(show(&mut picker, commands.revision).unwrap().entry.is_some());
     let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
     assert_eq!(closed.screen.peek_target.as_ref().map(|row| &row.id), Some(&item));
     assert!(picker.peek(&engine, request(commands.revision)).is_err());
@@ -1618,7 +1619,7 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
         .act(
             &engine,
             PickerIntent::RowAction {
-                item: vale,
+                item: vale.clone(),
                 action: PickerRowAction::CopyKey,
             },
         )
@@ -1629,6 +1630,13 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
     assert_eq!(moved.screen.peek_target.as_ref().unwrap().id, fen);
     assert_eq!(moved.screen.row_menu_target.as_ref(), Some(&fen));
     assert_eq!(moved.citation.len(), 2);
+    // A delayed poll must not retarget the new revision to the old shelf work.
+    let stale = PickerPeekRequest {
+        item: vale,
+        revision: moved.revision,
+        include_pdf: None,
+    };
+    assert!(picker.peek(&engine, stale).is_err());
 }
 
 #[test]

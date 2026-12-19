@@ -18,6 +18,15 @@ public sealed partial class PickerWindow
         TrackFlyout(rowMenu);
         CitationPreviewButton.CanDrag = true;
         CitationPreviewButton.DragStarting += (_, args) => StartCitationDrag(args, null);
+        CitationPreviewButton.ContextRequested += (_, args) =>
+        {
+            if (mode != PickerMode.Results || InputPending || palette is not null ||
+                shownState is not { Highlight: null, Screen.RowMenuTarget: { } item } ||
+                !CanRun(PickerActionId.RowMenu))
+                return;
+            args.Handled = true;
+            ShowTargetRowMenu(item);
+        };
     }
 
     private void StartCitationDrag(DragStartingEventArgs args, ItemRef? item)
@@ -114,7 +123,7 @@ public sealed partial class PickerWindow
         {
             dispatcher.TryEnqueue(() =>
             {
-                if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && !formatOpen &&
+                if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && mode == PickerMode.Results &&
                     palette is null && CanRun(PickerActionId.RowMenu) && screen?.RowMenuTarget is { } item &&
                     (requested is null || item == requested))
                     ShowRowMenu(item);

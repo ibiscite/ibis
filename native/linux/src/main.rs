@@ -1044,7 +1044,7 @@ enum Input {
     FormatPreview,
     WhyFormat,
     /// The engine's formatted citation and entry for the reference Peek shows.
-    Peek(ItemRef),
+    Peek(ItemRef, u64),
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
     ChangeFormat(PickerChangeFormatRequest),
@@ -3201,12 +3201,12 @@ impl Picker {
                     };
                     Turn::WhyFormat(request)
                 }
-                Input::Peek(item) => {
-                    if self.peek.borrow().as_ref() != Some(&item) {
+                Input::Peek(item, revision) => {
+                    if self.peek.borrow().as_ref() != Some(&item) || self.revision.get() != revision {
                         continue;
                     }
                     Turn::Peek(PickerPeekRequest {
-                        revision: self.revision.get(),
+                        revision,
                         item,
                         include_pdf: None,
                     })
@@ -3887,13 +3887,14 @@ impl Picker {
                             .is_some_and(|row| row.id == request.item);
                     if current && result.pending {
                         // The citation is still rendering: ask again for the same revision.
-                        let item = request.item.clone();
+                        let revision = request.revision;
+                        let item = request.item;
                         glib::timeout_add_local_once(
                             Duration::from_millis(35),
                             glib::clone!(
                                 #[weak]
                                 picker,
-                                move || picker.enqueue(Input::Peek(item))
+                                move || picker.enqueue(Input::Peek(item, revision))
                             ),
                         );
                     } else if current {
@@ -5046,10 +5047,15 @@ impl Picker {
             ResetTextSize => self.save_text_size(TextSize::Default),
             EnableOnlineLookup => self.enqueue(Input::Online(command)),
             RowMenu => {
-                let target = self.row_menu_target.borrow().clone();
-                if self.palette.borrow().is_some() {
+                // A keyboard request follows any queued navigation. Commands
+                // must restore the same underlying reference before opening.
+                let target = if self.palette.borrow().is_some() {
+                    let target = self.row_menu_target.borrow().clone();
                     self.enqueue(Input::Edit(PickerIntent::ClosePalette));
-                }
+                    target
+                } else {
+                    None
+                };
                 self.enqueue(Input::ShowRowMenu(target));
             }
             OpenIbisWindow => {
@@ -5424,7 +5430,7 @@ impl Picker {
                         section.remove(&child);
                     }
                 }
-                self.enqueue(Input::Peek(id));
+                self.enqueue(Input::Peek(id, self.revision.get()));
             }
             return;
         }
@@ -5476,7 +5482,7 @@ impl Picker {
         self.peek_pane.vadjustment().set_value(0.0);
         self.peek_pane.set_visible(true);
         self.fit_frame();
-        self.enqueue(Input::Peek(id));
+        self.enqueue(Input::Peek(id, self.revision.get()));
     }
 
     /// The engine's citation and reference-list entry for the reference Peek shows,
