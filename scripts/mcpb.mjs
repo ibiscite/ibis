@@ -9,8 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 
@@ -74,7 +73,8 @@ function checkRelease(commands, version) {
 /** Writes OUT from the CLI archives of one system, built as VERSION. */
 export function bundle(out, version, archives) {
   const system = systemOf(archives);
-  const work = mkdtempSync(join(tmpdir(), "ibis-mcpb-"));
+  const output = resolve(out);
+  const work = mkdtempSync(join(dirname(output), ".ibis-mcpb-"));
   try {
     const content = join(work, "bundle");
     const binaries = archives.map((archive, index) => {
@@ -123,7 +123,7 @@ export function bundle(out, version, archives) {
     // Replace OUT only once the new bundle is whole.
     const zipped = join(work, "bundle.mcpb");
     writeFileSync(zipped, zip(content));
-    renameSync(zipped, resolve(out));
+    renameSync(zipped, output);
     return system;
   } finally {
     rmSync(work, { recursive: true, force: true });
