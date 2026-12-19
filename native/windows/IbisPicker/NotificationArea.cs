@@ -9,11 +9,12 @@ internal sealed partial class NotificationArea : IDisposable
     internal enum Command : uint
     {
         Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, IbisWindow,
-        AddReference, ReviewAiAdditions, UndoProjectAppend, PausePaste, ResumePaste, PauseAi, ResumeAi,
+        AddReference, ReviewAiAdditions, UndoProjectAppend, PausePaste, ResumePaste, PauseAi, ResumeAi, ChoosePreviewFile,
         /// <summary>The Help submenu's items count from here, in the order of <see cref="SettingsDeclaration.Help"/>.</summary>
         Help = 100,
         /// <summary>The recent citations count from here, newest first, as <see cref="RecentLabels"/> lists them.</summary>
         Recent = 200,
+        Preview = 300,
     }
 
     private const uint Callback = 0x8001;
@@ -43,6 +44,7 @@ internal sealed partial class NotificationArea : IDisposable
     internal bool CanOpenLibrary { get; set; }
     /// <summary>The last citations, newest first, each copied again with one click.</summary>
     internal IReadOnlyList<string> RecentLabels { get; set; } = [];
+    internal IReadOnlyList<string> PreviewLabels { get; set; } = [];
 
     internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke) : this(window, openingLabel, invoke, register: true) { }
 
@@ -130,6 +132,7 @@ internal sealed partial class NotificationArea : IDisposable
     private bool Shows(StatusCommand command) => command switch
     {
         StatusCommand.RecentCitations => RecentLabels.Count > 0,
+        StatusCommand.OpenPreview => true,
         StatusCommand.Update => UpdateLabel is not null,
         StatusCommand.ReviewAiAdditions => PendingAdditions is not null,
         StatusCommand.UndoProjectAppend => ProjectAppend is not null,
@@ -183,6 +186,20 @@ internal sealed partial class NotificationArea : IDisposable
                     break;
                 case StatusCommand.IbisWindow:
                     Item(Command.IbisWindow, Text("openIbisWindow"));
+                    break;
+                case StatusCommand.OpenPreview:
+                    if (PreviewLabels.Count == 0)
+                    {
+                        Item(Command.ChoosePreviewFile, Text("preview-recent"));
+                        break;
+                    }
+                    nint previews = CreatePopupMenu();
+                    AppendMenu(previews, 0, (nuint)Command.ChoosePreviewFile, Text("preview-choose-file"));
+                    for (int index = 0; index < PreviewLabels.Count; index++)
+                        AppendMenu(previews, 0, (nuint)(Command.Preview + (uint)index), Shorten(PreviewLabels[index]).Replace("&", "&&"));
+                    AppendMenu(menu, 0x0010, (nuint)previews, Text("preview-recent")); // MF_POPUP
+                    any = true;
+                    separated = false;
                     break;
                 case StatusCommand.RecentCitations:
                     for (int index = 0; index < RecentLabels.Count; index++)

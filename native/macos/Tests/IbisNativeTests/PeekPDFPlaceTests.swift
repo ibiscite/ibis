@@ -411,7 +411,7 @@ final class PeekPDFPlaceTests: XCTestCase {
         }
         """.write(to: library, atomically: true, encoding: .utf8)
         try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in 0 })
+        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in 0 }, legacyPeekPDF: true)
         picker.openExternal = { _ in XCTFail("Unexpected external open"); return false }
         picker.present(app: nil)
         try await eventually { picker.libraryReady }

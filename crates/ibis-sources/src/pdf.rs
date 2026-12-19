@@ -690,7 +690,7 @@ fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp,
 }
 
 /// Identity, size and modification time from a validated PDF handle.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PdfStamp {
     identity: [u64; 2],
     bytes: u64,

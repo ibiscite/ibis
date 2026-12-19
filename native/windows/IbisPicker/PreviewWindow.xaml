@@ -1,0 +1,76 @@
+<Window
+    x:Class="IbisPicker.PreviewWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:IbisPicker">
+    <Grid x:Name="Layout" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+          PreviewKeyDown="PreviewKeyDown">
+        <Grid.Resources>
+            <DataTemplate x:Key="PreviewNavigationTemplate" x:DataType="local:PreviewNavigationRow">
+                <StackPanel Spacing="4" Padding="0,3">
+                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" MaxHeight="150" MaxWidth="140" Stretch="Uniform"
+                           Visibility="{x:Bind ThumbnailVisibility, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap" />
+                </StackPanel>
+            </DataTemplate>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TitleBar x:Name="Chrome" />
+        <StackPanel Grid.Row="1" Spacing="8" Margin="16,8">
+            <TextBlock x:Name="ReferenceTitle" Style="{ThemeResource SubtitleTextBlockStyle}"
+                       AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
+            <TextBlock x:Name="ReferenceByline" TextWrapping="Wrap" />
+            <InfoBar x:Name="Notice" IsClosable="True" />
+            <StackPanel x:Name="PageField" Spacing="6" Visibility="Collapsed" />
+            <CommandBar x:Name="Toolbar" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
+                        HorizontalAlignment="Stretch" Background="Transparent" ClosedDisplayMode="Compact" />
+        </StackPanel>
+        <StackPanel Grid.Row="2" x:Name="FindBar" Orientation="Horizontal" Visibility="Collapsed"
+                    Padding="16,4,16,8" Spacing="8">
+            <TextBox x:Name="FindField" Width="240" TextChanged="FindChanged" />
+            <Button x:Name="PreviousMatch" Click="PreviousMatchClicked"><SymbolIcon Symbol="Up" /></Button>
+            <Button x:Name="NextMatch" Click="NextMatchClicked"><SymbolIcon Symbol="Down" /></Button>
+            <TextBlock x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
+        </StackPanel>
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Sidebar" Width="220" Padding="8,0" RowSpacing="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <ComboBox x:Name="SidebarMode" HorizontalAlignment="Stretch" SelectionChanged="SidebarModeChanged" />
+                <ListView x:Name="SidebarItems" Grid.Row="1" IsItemClickEnabled="True" ItemClick="SidebarItemClicked"
+                          SelectionMode="None" ItemTemplate="{StaticResource PreviewNavigationTemplate}"
+                          ContainerContentChanging="SidebarRowChanging" />
+            </Grid>
+            <ScrollViewer Grid.Column="1" x:Name="Viewport" ZoomMode="Enabled" MinZoomFactor="0.25" MaxZoomFactor="4"
+                          SizeChanged="ViewportResized"
+                          HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto"
+                          ViewChanged="ViewportChanged" IsTabStop="True"
+                          AutomationProperties.LandmarkType="Custom"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <Canvas x:Name="Strip" HorizontalAlignment="Center" FlowDirection="LeftToRight"
+                        Background="Transparent" PointerPressed="SelectionStarted" PointerMoved="SelectionMoved"
+                        PointerReleased="SelectionFinished" PointerCaptureLost="SelectionCancelled"
+                        ContextRequested="SelectionContext" />
+            </ScrollViewer>
+            <StackPanel Grid.Column="1" x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Margin="20" Spacing="12">
+                <TextBlock x:Name="Problem" TextAlignment="Center" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <StackPanel x:Name="RecoveryActions" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="8" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

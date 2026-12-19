@@ -166,6 +166,33 @@ impl PickerSession {
             .collect()
     }
 
+    pub(crate) fn stage_preview(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        locator: Locator,
+    ) -> Result<(), EngineError> {
+        if !self.opening.ready() {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        if let Some(index) = self.added_index(item, None) {
+            self.save_undo();
+            self.added[index].details.locator = Some(locator);
+        } else {
+            let row = self
+                .prepare_output_insert(engine, std::slice::from_ref(item))?
+                .pop()
+                .ok_or(ErrorCode::NotFound)?;
+            self.save_undo();
+            let mut details = self.typed_details(item);
+            details.locator = Some(locator);
+            self.stage(row, details);
+        }
+        self.rendered = None;
+        self.entries.clear();
+        Ok(())
+    }
+
     pub(super) fn stage_output_insert(&mut self, rows: Vec<PickerRow>) {
         self.save_undo();
         self.replace_added(rows.into_iter().map(|row| (row, PickerDetails::default())));

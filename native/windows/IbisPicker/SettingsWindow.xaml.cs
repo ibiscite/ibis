@@ -26,6 +26,7 @@ public sealed partial class SettingsWindow : Window
     private static SettingsPageId? lastPage;
     private NavigationViewItem? displayedPageItem;
     private long searchRevision;
+    private StackPanel? previewShortcuts;
     internal SettingsRows Rows { get; }
     internal event Action? DiscoveryPageChanged;
     internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
@@ -66,6 +67,26 @@ public sealed partial class SettingsWindow : Window
     }
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
+
+    internal void ShowPreviewKeys(IReadOnlyList<WinPreviewShortcut> keys)
+    {
+        if (previewShortcuts is not { } section || keys.Count == 0)
+            return;
+        section.Children.Clear();
+        var title = new TextBlock
+        {
+            Text = Text("preview-shortcuts"), Style = Style("BodyStrongTextBlockStyle"),
+            Margin = new Thickness(1, 12, 0, 4),
+        };
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        section.Children.Add(title);
+        foreach (var key in keys)
+        {
+            var card = new CommunityToolkit.WinUI.Controls.SettingsCard { Header = key.Title };
+            card.Content = new TextBlock { Text = key.Label, FlowDirection = FlowDirection.LeftToRight };
+            section.Children.Add(card);
+        }
+    }
 
     private static Style Style(string key) => (Style)Application.Current.Resources[key];
 
@@ -186,6 +207,11 @@ public sealed partial class SettingsWindow : Window
                 }
             }
 
+            if (page.Id == SettingsPageId.Shortcuts)
+            {
+                previewShortcuts = new StackPanel { Spacing = 4 };
+                content.Children.Add(previewShortcuts);
+            }
             var label = new TextBlock
             {
                 Text = title,

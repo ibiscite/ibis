@@ -4,6 +4,8 @@
   stdenv,
   rustPlatform,
   installShellFiles,
+  fetchurl,
+  python3,
   poppler-utils,
   tesseract,
   # Read scanned PDF pages. Off leaves the helper looking only in the
@@ -26,6 +28,16 @@ let
     poppler-utils
     (tesseract.override { enableLanguages = ocrLanguages; })
   ];
+  pin = builtins.fromJSON (builtins.readFile ../scripts/pdfium.json);
+  host = stdenv.hostPlatform;
+  system = if host.isDarwin then "mac" else if host.isMusl then "linux-musl" else "linux";
+  arch = if host.isAarch64 then "arm64" else "x64";
+  target = "${system}-${arch}";
+  pdfium = fetchurl {
+    url = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${pin.build}/pdfium-${target}.tgz";
+    sha256 = pin.sha256.${target};
+  };
+  pdfiumName = if host.isDarwin then "libpdfium.dylib" else "libpdfium.so";
   # Nix updates this copy, so Ibis never offers to update itself.
   env = {
     IBIS_PACKAGER = "Nix";
@@ -51,13 +63,19 @@ rustPlatform.buildRustPackage {
   # folder; CI runs them on every pull request.
   doCheck = false;
 
-  nativeBuildInputs = [ installShellFiles ];
+  nativeBuildInputs = [ installShellFiles python3 ];
 
   # The page helper sits beside the program it serves, out of PATH.
   postInstall = ''
     mkdir -p $out/libexec/ibis
     mv $out/bin/ibis $out/bin/IbisOCR $out/libexec/ibis/
     ln -s ../libexec/ibis/ibis $out/bin/ibis
+  ''
+  + lib.optionalString (builtins.hasAttr target pin.sha256) ''
+    mkdir -p "$TMPDIR/pdfium"
+    tar xf ${pdfium} -C "$TMPDIR/pdfium"
+    install -m755 "$TMPDIR/pdfium/lib/${pdfiumName}" "$out/libexec/ibis/${pdfiumName}"
+    python3 scripts/native-licences.py pdfium "$out/libexec/ibis/notices" "$TMPDIR/pdfium"
   ''
   + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
     installShellCompletion --cmd ibis \

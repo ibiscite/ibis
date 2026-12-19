@@ -76,10 +76,11 @@ def provision(target, folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", nargs="?", choices=PIN["sha256"], default=host())
+    parser.add_argument("--output", type=Path, default=HERE.parent / ".local" / "pdfium")
     args = parser.parse_args()
     if args.target not in PIN["sha256"]:
         parser.error(f"No PDFium archive for {args.target}")
-    destination = HERE.parent / ".local" / "pdfium"
+    destination = args.output.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     provision(args.target, destination)
     print(destination)

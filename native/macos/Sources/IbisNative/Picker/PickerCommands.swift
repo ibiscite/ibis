@@ -168,15 +168,19 @@ extension PickerStore {
             run(action)
             return
         }
+        if case let .preview(reference, printed) = effect {
+            panel?.openPreview?(reference, printed)
+            return
+        }
         // Peek reports the outcome once the requested PDF is ready.
-        if case let .open(page?, uri) = effect, let url = URL(string: uri), url.isFileURL {
+        if legacyPeekPDF, case let .open(page?, uri) = effect, let url = URL(string: uri), url.isFileURL {
             openPeek(url, page: page, item: item)
             return
         }
         let succeeded = switch effect {
-        case .run: true
+        case .run, .preview: true
         case .copy(let text): copyText(text)
-        case .open(_, let uri): URL(string: uri).map(openExternal) ?? false
+        case let .open(page, uri): openPickerLink(uri, at: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
             URL(string: uri).map { file in
@@ -187,6 +191,15 @@ extension PickerStore {
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
+    }
+
+    private func openPickerLink(_ uri: String, at page: UInt64?) -> Bool {
+        guard let url = URL(string: uri) else { return false }
+        if url.isFileURL, let page, var target = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            target.fragment = "page=\(page)"
+            return target.url.map(openExternal) ?? false
+        }
+        return openExternal(url)
     }
 
     /// The save panel asks before replacing a file; the engine then copies.

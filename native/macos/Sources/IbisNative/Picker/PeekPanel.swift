@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Metadata leaves the picker in charge of typing. The PDF can take the keyboard explicitly.
@@ -6,10 +7,18 @@ import SwiftUI
 final class PeekPanel: NSPanel, NSWindowDelegate {
     private let host = NSHostingView<PeekView?>(rootView: nil)
     private(set) var reader: PeekPDFReader?
+    private var engineReader: PreviewReader?
+    private var engineReaderObservation: AnyCancellable?
+    private var engineItem: ItemRef?
+    private var engineDelay: Task<Void, Never>?
+    var hasReader: Bool { reader != nil || engineReader?.isReady == true }
+    var loadingPreview: Bool { engineDelay != nil || (engineReader != nil && !hasReader && engineReader?.error == nil) }
     private(set) var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
     var returnToSearch: (() -> Void)?
     var readerLostFocus: (() -> Void)?
     var runReaderShortcut: ((NSEvent) -> Bool)?
+    var previewChanged: (() -> Void)?
+    var expandPreview: (() -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: MacLayout.popoverWidth, height: 200),
@@ -27,7 +36,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         delegate = self
     }
 
-    override var canBecomeKey: Bool { reader != nil }
+    override var canBecomeKey: Bool { hasReader }
 
     /// ⌘+ (with or without Shift), ⌘−, Actual Size ⌘0 and Zoom to Fit ⌘9, as in Preview.
     private static let zoom: [String: PeekPDFReader.Zoom] = [
@@ -40,6 +49,26 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         if (firstResponder as? NSTextInputClient)?.hasMarkedText() == true {
             super.sendEvent(event)
             return
+        }
+        if let engineReader, engineReader.isReady, event.type == .keyDown {
+            if engineReader.opensFullPreview(event) {
+                if !event.isARepeat {
+                    Task { [weak self] in
+                        await engineReader.savePlace()
+                        guard let self, self.engineReader === engineReader else { return }
+                        self.expandPreview?()
+                    }
+                }
+                return
+            }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if modifiers.isEmpty {
+                if event.keyCode == 53 { returnToSearch?(); return }
+                if (event.keyCode == 36 || event.keyCode == 76), (firstResponder as? NSTextView)?.isFieldEditor != true {
+                    if !event.isARepeat { engineReader.act(.cite) }
+                    return
+                }
+            }
         }
         if let reader, event.type == .keyDown {
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -87,6 +116,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     func hide() {
         reader?.close()
         reader = nil
+        closeEngineReader()
         parent?.removeChildWindow(self)
         orderOut(nil)
         host.rootView = nil
@@ -101,6 +131,15 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     }
     private var measured: (key: Measured, height: CGFloat)?
 
+    private func closeEngineReader() {
+        engineDelay?.cancel()
+        engineDelay = nil
+        engineReaderObservation = nil
+        engineReader?.close()
+        engineReader = nil
+        engineItem = nil
+    }
+
     func show(_ row: PickerRow?, rendered: PickerPeek? = nil, beside picker: NSRect, textSize: TextSize,
               visibleFrame: (NSScreen) -> NSRect, store: PickerStore? = nil) {
         guard let row else {
@@ -111,7 +150,31 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             reader?.close()
             reader = nil
         }
-        if let pdf = rendered?.pdf, let store {
+        let legacy = store?.needsLegacyPeekPDF == true || reader != nil
+        if engineItem != row.id || legacy { closeEngineReader() }
+        if !legacy, engineItem == nil, let store {
+            engineItem = row.id
+            engineDelay = Task { [weak self, weak store] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self, let store, store.peekRow?.id == row.id else { return }
+                self.engineDelay = nil
+                let locator = store.details(for: row.id).locator
+                let page = locator?.term == .page ? Self.firstPrintedPage(locator?.value) : nil
+                let next = PreviewReader(client: store.previewClient, request: PreviewOpenRequest(target: .item(row.id), printed: page),
+                    title: row.title, connectedPicker: { true },
+                    citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
+                next.window = self
+                self.engineReader = next
+                self.engineReaderObservation = next.$document.combineLatest(next.$error).dropFirst().sink { [weak self] _, _ in
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.host.rootView?.engineReader !== self.engineReader else { return }
+                        self.previewChanged?()
+                    }
+                }
+                next.open(compact: true)
+            }
+        }
+        if legacy, let pdf = rendered?.pdf, let store {
             if let reader, reader.source.uri == pdf.uri, reader.source.attachment == pdf.attachment {
                 reader.updateSource(pdf)
             } else {
@@ -129,27 +192,41 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         let display = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
         let area = display.map(visibleFrame) ?? picker
         let scale = PickerScale(textSize)
-        let width = min(scale.popoverWidth + (reader == nil ? 0 : 8 * scale.columnGap), area.width)
+        let width = min(scale.popoverWidth + (hasReader ? 8 * scale.columnGap : 0), area.width)
         // Metadata is as tall as it reads, up to the display; the PDF reader keeps the screen's.
         let height: CGFloat
-        if reader == nil {
+        if !hasReader {
             // Measured once per content: the picker's every change calls here, most of them leave Peek as it was.
             let key = Measured(row: row, rendered: rendered, textSize: textSize, width: width)
             let fitting = measured?.key == key ? measured!.height
                 : NSHostingView(rootView: PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
-                                                  height: nil, reader: nil, copy: { _ in }, record: { _ in }))
+                                                  height: nil, reader: nil, engineReader: nil, openPreview: {},
+                                                  copy: { _ in }, record: { _ in }))
                     .fittingSize.height.rounded(.up)
             measured = (key, fitting)
             height = min(fitting, area.height)
-        } else {
+        } else if reader != nil {
             height = area.height
+        } else {
+            height = min(area.height, 510)
         }
         let current = host.rootView
         let metadataChanged = reader == nil && (row != current?.row || rendered != current?.rendered)
+        let readyReader = engineReader?.isReady == true ? engineReader : nil
         if metadataChanged || textSize != current?.textSize
-            || width != current?.width || height != current?.height || reader !== current?.reader {
+            || width != current?.width || height != current?.height || reader !== current?.reader
+            || readyReader !== current?.engineReader {
             host.rootView = PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
-                                     height: height, reader: reader, copy: { [weak store] text in
+                                     height: height, reader: reader, engineReader: readyReader,
+                                     openPreview: { [weak self, weak readyReader] in
+                                         Task { [weak self, weak readyReader] in
+                                             guard let readyReader else { return }
+                                             await readyReader.savePlace()
+                                             guard let self, self.engineReader === readyReader else { return }
+                                             self.expandPreview?()
+                                         }
+                                     },
+                                     copy: { [weak store] text in
                 _ = store?.copyText(text)
             }, record: { [weak self] in self?.reviewAnchors = $0 })
         }
@@ -177,6 +254,14 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             }
         }
     }
+
+    private static func firstPrintedPage(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let range = value.range(of: "–|—|--|(?<=\\d)-(?=\\d)", options: .regularExpression)
+        let first = range.map { String(value[..<$0.lowerBound]) } ?? value
+        let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 }
 
 extension EngineClient {
@@ -198,6 +283,8 @@ private struct PeekView: View {
     /// Nil measures the metadata at its natural height.
     let height: CGFloat?
     let reader: PeekPDFReader?
+    let engineReader: PreviewReader?
+    let openPreview: () -> Void
     let copy: (String) -> Void
     let record: ([PickerStore.Anchor: CGRect]) -> Void
 
@@ -207,6 +294,9 @@ private struct PeekView: View {
         if let reader {
             PeekPDFReaderView(reader: reader, scale: scale, width: width, height: height ?? 0)
                 .onPreferenceChange(AnchorFrames.self, perform: record)
+        } else if let engineReader {
+            PeekEngineView(reader: engineReader, metadata: AnyView(metadata), openPreview: openPreview)
+                .frame(width: width, height: height)
         } else if let height {
             // Scrolls only when the entry is taller than the display.
             ScrollView { metadata }
@@ -320,6 +410,64 @@ private struct PeekView: View {
     private func copyButton(_ action: PickerWord, text: String) -> some View {
         RowButton(symbol: "document.on.document", label: action, ink: .secondary) { copy(text) }
         .allowsWindowActivationEvents()
+    }
+}
+
+private struct PeekEngineView: View {
+    @ObservedObject var reader: PreviewReader
+    let metadata: AnyView
+    let openPreview: () -> Void
+    @Environment(\.displayScale) private var displayScale
+    @State private var tile: CGImage?
+    @State private var drawFailed = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView { metadata }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 140)
+            if let document = reader.document, document.doc != 0 {
+                Group {
+                    if let tile {
+                        Image(decorative: tile, scale: min(2, displayScale)).resizable().scaledToFit()
+                    } else if drawFailed {
+                        Text(reader.word("error-page")).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: 240)
+                .accessibilityHidden(tile != nil)
+                .task(id: document.doc) {
+                    do {
+                        tile = try await reader.thumbnail(reader.current.page, in: document.doc,
+                            backingScale: displayScale, edge: 240, prefetch: false)
+                    } catch {
+                        if !Task.isCancelled { drawFailed = true }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(reader.pageInfo[reader.current.page]?.indicator ?? "").monospacedDigit().lineLimit(1)
+                    if let page = reader.askedPage {
+                        Text(reader.word("print-page", [("page", String(page))]))
+                        HStack {
+                            TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.confirmPage)
+                            Button(reader.word("use-page"), action: reader.confirmPage)
+                            Button(PickerWords.text(.cancel), action: reader.cancelPage)
+                        }
+                    }
+                    HStack {
+                        Button(reader.word("open"), action: openPreview)
+                        Button(reader.word("cite-page")) { reader.act(.cite) }.disabled(!reader.canCite)
+                        Menu(PickerWords.text(.actionsTitle)) {
+                            Button(reader.word("open-zotero")) { reader.act(.zotero) }.disabled(!reader.canCite)
+                            Button(reader.word("open-in")) { reader.act(.open) }
+                        }
+                    }
+                }
+                .padding(8)
+            }
+        }
     }
 }
 

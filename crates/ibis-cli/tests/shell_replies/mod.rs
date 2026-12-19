@@ -20,7 +20,7 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
-use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
+use ibis_engine::{ShellMethod, ShellRow, protocol::MAX_RESPONSE_BYTES, shell_methods, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,7 +115,11 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         .collect();
     for method in schemas().keys() {
         // The capture runs offline. Welcome lookup exercises the no-consent refusal.
-        let covered = if method == "welcome/lookup" {
+        // PDFium is optional on the test host. The preview transcript
+        // exercises a missing document and refuses work on its closed handle.
+        let covered = if method.starts_with("preview/") {
+            turns().any(|turn| turn.method == *method)
+        } else if method == "welcome/lookup" {
             turns().any(|turn| turn.method == *method && turn.reply.get("error").is_some())
         } else {
             replied.contains(method.as_str())
@@ -179,6 +183,21 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
                 ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
                 ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
+                ShellMethod::PreviewOpen => decode_preview::<shell_methods::PreviewOpen>(turn),
+                ShellMethod::PreviewPage => decode_preview::<shell_methods::PreviewPage>(turn),
+                ShellMethod::PreviewOutline => decode_preview::<shell_methods::PreviewOutline>(turn),
+                ShellMethod::PreviewTile => decode_preview::<shell_methods::PreviewTile>(turn),
+                ShellMethod::PreviewRelease => decode_preview::<shell_methods::PreviewRelease>(turn),
+                ShellMethod::PreviewText => decode_preview::<shell_methods::PreviewText>(turn),
+                ShellMethod::PreviewFind => decode_preview::<shell_methods::PreviewFind>(turn),
+                ShellMethod::PreviewSelect => decode_preview::<shell_methods::PreviewSelect>(turn),
+                ShellMethod::PreviewAct => decode_preview::<shell_methods::PreviewAct>(turn),
+                ShellMethod::PreviewPlace => decode_preview::<shell_methods::PreviewPlace>(turn),
+                ShellMethod::PreviewClose => decode_preview::<shell_methods::PreviewClose>(turn),
+                ShellMethod::PreviewPoll => decode_preview::<shell_methods::PreviewPoll>(turn),
+                ShellMethod::PreviewCancel => decode_preview::<shell_methods::PreviewCancel>(turn),
+                ShellMethod::PreviewKeys => decode_preview::<shell_methods::PreviewKeys>(turn),
+                ShellMethod::PreviewWords => decode_preview::<shell_methods::PreviewWords>(turn),
                 ShellMethod::PdfPlace => decode::<PickerPdfPlaceRequest, PickerPdfPlace>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
@@ -375,6 +394,16 @@ fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(turn: &Turn) -> 
         Ok(reply) => serde_json::to_value(reply).unwrap(),
         Err(error) => panic!("{} result: {error}", turn.at),
     }
+}
+
+fn decode_preview<M: ShellRow>(turn: &Turn) -> Value {
+    let mut decoded = decode::<M::Params, M::Result>(turn);
+    // The same envelope serves a pending job and its several final shapes.
+    // Its unused optional fields can be omitted on the wire.
+    if let Some(fields) = decoded.as_object_mut() {
+        fields.retain(|name, value| !value.is_null() || turn.reply["result"].get(name).is_some());
+    }
+    decoded
 }
 
 /// The part of JSON Schema 2020-12 the method schemas use. Any other keyword

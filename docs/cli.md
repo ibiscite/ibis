@@ -49,6 +49,17 @@ page, page range or other place. Optional `require` lists fields that every
 rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
 or `latex` escaping for inserted fields. Malformed files are skipped.
 
+## Preview a PDF
+
+```sh
+ibis preview fixture.pdf --page 17
+ibis preview fixture.pdf --find "fig 1"
+ibis preview atlas-study
+```
+
+The desktop app opens or focuses Preview. `--page` takes the printed label,
+such as `17` or `iv`. A citation key or DOI uses the app’s selected library.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -612,6 +623,15 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--stdio` | Use stdin and stdout, the only transport |
 
 **`ibis mcp`**: Serve Ibis to AI agents: search, cite, check, read attachments, look up and add references, over MCP on stdio
+
+**`ibis preview`**: Open a PDF or library reference in the desktop Preview window
+
+| Option | Does |
+| --- | --- |
+| `TARGET` | PDF path, citation key, or DOI |
+| `--page LABEL` | Go to a printed page |
+| `--find QUERY` | Find text or a caption in the PDF |
+| `--app PATH` | Use a specific Ibis app |
 
 **`ibis toggle`**: Show or hide the desktop picker
 

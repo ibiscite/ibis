@@ -2337,6 +2337,8 @@ pub enum StatusCommand {
     SearchFromScreen,
     /// The Ibis window: the library or the open document.
     IbisWindow,
+    /// Open a recently previewed document.
+    OpenPreview,
     /// Look up and add a reference (Mac).
     AddReference,
     /// The last few citations, each copied again with one click.
@@ -2372,6 +2374,7 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
             (Open, true),
             (SearchFromScreen, true),
             (IbisWindow, true),
+            (OpenPreview, true),
             (AddReference, true),
         ],
         &[(RecentCitations, true)],
@@ -4010,6 +4013,7 @@ mod tests {
             Open,
             SearchFromScreen,
             IbisWindow,
+            OpenPreview,
             AddReference,
             RecentCitations,
             Library,
@@ -4026,6 +4030,7 @@ mod tests {
             Open,
             SearchFromScreen,
             IbisWindow,
+            OpenPreview,
             RecentCitations,
             Library,
             ReviewAiAdditions,

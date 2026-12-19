@@ -1,0 +1,542 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace IbisPicker;
+
+public sealed partial class PreviewWindow : Window
+{
+    private const double DipPerMillipoint = 4d / 3000;
+    private const uint TileSize = 768;
+    private WinPreviewTarget target;
+    private string? initialPage, initialFind;
+    private string? libraryFile;
+    private WinPreviewPlace? resumeAt;
+    private readonly Action<WinPreviewDoc, WinPreviewPlace>? settled;
+    private Action? refreshPicker;
+    private PickerEngine? origin;
+    private readonly Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument;
+    private sealed record OpenRequest(PickerEngine? Origin, Func<Func<PickerEngine, Task>, Task>? Turn,
+        Action? Refresh, string? Printed, string? Find, uint? Physical, bool Cite, WinPreviewTarget? Alias, string? Library);
+    private OpenRequest? pendingOpen;
+    private bool handlingOpen;
+    private PreviewEngine engine;
+    private PreviewConnection? ownConnection;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
+    private readonly List<WinPreviewPlace> back = [], forward = [];
+    private readonly List<WinPreviewHit> hits = [];
+    private readonly AppBarButton backButton, forwardButton, indicator, cite, share, original;
+    private WinPreviewDoc? document;
+    private WinPreviewPage? page;
+    private WinPreviewOutline? outline;
+    private WinPreviewPlace place = new(1);
+    private WinPreviewSelection? selection;
+    private WinPreviewPoint? selectionOrigin;
+    private bool regionSelection;
+    private int navigationTurn, renderTurn, matchIndex = -1;
+    private CancellationTokenSource? navigation, rendering, search;
+    private double? rasterScale;
+    private XamlRoot? xamlRoot;
+    private bool opening;
+    private bool navigating;
+
+    internal PreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null, string? libraryFile = null,
+        Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
+        Action<WinPreviewDoc, WinPreviewPlace>? settled = null, WinPreviewPlace? resumeAt = null,
+        PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null)
+    {
+        this.target = target;
+        initialPage = printed;
+        initialFind = find;
+        this.libraryFile = libraryFile;
+        this.resumeAt = resumeAt;
+        this.origin = origin;
+        this.registerDocument = registerDocument;
+        this.settled = settled;
+        this.refreshPicker = refreshPicker;
+        InitializeComponent();
+        Layout.FlowDirection = SettingsDeclaration.Flow;
+        if (pickerTurn is null)
+        {
+            ownConnection = new PreviewConnection();
+            pickerTurn = ownConnection.Turn;
+        }
+        engine = new PreviewEngine(pickerTurn);
+        WindowChrome.Extend(this, Chrome, Word("preview-window"));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760));
+
+        Button("preview-sidebar", Symbol.List, ToggleSidebar);
+        backButton = Button("preview-back", Symbol.Back, () => MoveHistory(back, forward));
+        forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
+        indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
+        Button("reader-find", Symbol.Find, ShowFind);
+        cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
+        share = Button("preview-share", Symbol.Share, () => _ = Share());
+        original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
+        Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
+        Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
+        Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
+        Button("preview-previous-page", Symbol.Up, () => StepPage(-1), secondary: true);
+        Button("preview-next-page", Symbol.Down, () => StepPage(1), secondary: true);
+        Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
+        Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
+        Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);
+        Button("preview-zoom-reset", Symbol.Zoom, () => ZoomTo(1), secondary: true);
+        FindField.PlaceholderText = Word("reader-find");
+        AutomationProperties.SetName(FindField, FindField.PlaceholderText);
+        AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
+        AutomationProperties.SetName(NextMatch, Word("reader-next-match"));
+        AutomationProperties.SetName(CloseFind, Word("reader-close-find"));
+        AutomationProperties.SetName(SidebarMode, Word("preview-sidebar"));
+        SidebarMode.ItemsSource = new[] { Word("preview-contents"), Word("reader-thumbnails"), Word("preview-matches") };
+        SidebarMode.SelectedIndex = 0;
+
+        Layout.Loaded += (_, _) =>
+        {
+            if (xamlRoot is not null)
+                return;
+            xamlRoot = Layout.XamlRoot;
+            rasterScale = xamlRoot.RasterizationScale;
+            var work = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,
+                Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(
+                Math.Min((int)(1000 * rasterScale.Value), work.Width),
+                Math.Min((int)(760 * rasterScale.Value), work.Height)));
+            xamlRoot.Changed += RasterChanged;
+            _ = ReadShortcuts();
+            _ = Load();
+        };
+        accessibility.HighContrastChanged += ContrastChanged;
+        Closed += (_, _) => CloseDocument();
+        UpdateActions();
+        UpdateContrast();
+    }
+
+    internal void SetReaderTheme(ElementTheme theme) => Layout.RequestedTheme = theme;
+
+    private static string Word(string id) => SettingsDeclaration.Text(id);
+
+    private AppBarButton Button(string key, Symbol symbol, Action clicked, bool secondary = false)
+    {
+        var button = new AppBarButton { Label = Word(key), Icon = new SymbolIcon(symbol) };
+        button.Click += (_, _) => clicked();
+        (secondary ? Toolbar.SecondaryCommands : Toolbar.PrimaryCommands).Add(button);
+        return button;
+    }
+
+    private async Task Load()
+    {
+        if (opening || lifetime.IsCancellationRequested)
+            return;
+        opening = true;
+        Problem.Text = Word("preview-loading");
+        RecoveryActions.Children.Clear();
+        try
+        {
+            if (document is { Doc: > 0 } previous)
+                await engine.Close(previous.Doc, lifetime.Token);
+            var opened = await engine.Open(target, initialPage, libraryFile, lifetime.Token);
+            if (lifetime.IsCancellationRequested)
+            {
+                if (opened.Doc > 0)
+                    await engine.Close(opened.Doc, CancellationToken.None);
+                return;
+            }
+            document = opened;
+            ReferenceTitle.Text = opened.Title;
+            ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(Viewport, opened.Title);
+            AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
+            if (opened.Error is { } error)
+            {
+                ShowProblem(Word(error), retry: error == "preview-error-slow", zotero: target.Kind == "item");
+                return;
+            }
+            if (registerDocument?.Invoke(this, opened) == false)
+                return;
+            EmptyState.Visibility = Visibility.Collapsed;
+            SetDocumentPages(opened);
+            await Navigate(initialPage is null ? resumeAt ?? opened.OpenAt : opened.OpenAt, jump: false);
+            if (opened.RequestedMissing is { } missing)
+            {
+                SetNotice(Phrase("preview-no-printed-page", ("page", missing)));
+                if (uint.TryParse(missing, out uint physical) && physical > 0 && physical <= opened.Pages)
+                {
+                    var go = new Button { Content = Phrase("preview-go-to-pdf-page", ("page", Number(physical))) };
+                    go.Click += (_, _) => { Notice.IsOpen = false; NavigateTo(new(physical)); };
+                    Notice.ActionButton = go;
+                }
+            }
+            _ = LoadOutline(opened);
+            if (!string.IsNullOrWhiteSpace(initialFind))
+            {
+                ShowFind();
+                FindField.Text = initialFind;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (PickerRequestException error) { ShowProblem(error.Error.Text, retry: true); }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            ShowProblem(Word("requestFailed"), retry: true);
+        }
+        finally
+        {
+            opening = false;
+            if (!lifetime.IsCancellationRequested)
+            {
+                UpdateActions();
+                _ = ApplyOpenRequests();
+            }
+        }
+    }
+
+    internal void Reopen(PickerEngine? picker, Func<Func<PickerEngine, Task>, Task>? turn, Action? refresh,
+        string? printed = null, string? find = null, uint? physical = null, bool cite = false,
+        WinPreviewTarget? alias = null, string? library = null)
+    {
+        if (lifetime.IsCancellationRequested)
+            return;
+        if (pendingOpen is { } pending && printed is null && find is null && physical is null && !cite)
+            pendingOpen = pending with { Origin = picker, Turn = turn, Refresh = refresh, Alias = alias, Library = library };
+        else
+            pendingOpen = new(picker, turn, refresh, printed, find, physical, cite, alias, library);
+        if (xamlRoot is not null && !opening)
+            _ = ApplyOpenRequests();
+    }
+
+    private async Task ApplyOpenRequests()
+    {
+        if (handlingOpen || opening || lifetime.IsCancellationRequested)
+            return;
+        handlingOpen = true;
+        try
+        {
+            while (pendingOpen is { } request && !lifetime.IsCancellationRequested)
+            {
+                pendingOpen = null;
+                if (request.Origin != origin || request.Origin is not null && request.Alias is { Kind: "item" } alias && alias != target)
+                {
+                    cancelPageField?.Invoke();
+                    resumeAt = place;
+                    initialPage = initialFind = null;
+                    navigation?.Cancel();
+                    rendering?.Cancel();
+                    search?.Cancel();
+                    ClearSidebarImages();
+                    var previous = document;
+                    document = null;
+                    try
+                    {
+                        if (previous is { Doc: > 0 })
+                            await engine.Close(previous.Doc, lifetime.Token);
+                    }
+                    finally
+                    {
+                        ownConnection?.Dispose();
+                        ownConnection = null;
+                    }
+                    var turn = request.Turn;
+                    if (turn is null)
+                    {
+                        ownConnection = new PreviewConnection();
+                        turn = ownConnection.Turn;
+                    }
+                    engine = new PreviewEngine(turn);
+                    if (request.Origin is not null && request.Alias is { Kind: "item" } itemTarget)
+                    {
+                        target = itemTarget;
+                        libraryFile = request.Library;
+                    }
+                    origin = request.Origin;
+                    refreshPicker = request.Refresh;
+                    await Load();
+                }
+                if (document is not { Error: null, Pages: > 0 } opened || lifetime.IsCancellationRequested)
+                    continue;
+
+                if (request.Printed is { } printed)
+                {
+                    cancelPageField?.Invoke();
+                    if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
+                        await Navigate(destination, jump: true);
+                }
+                else if (request.Physical is { } physical && physical > 0 && physical <= opened.Pages)
+                    await Navigate(new(physical), jump: true);
+                if (!string.IsNullOrWhiteSpace(request.Find))
+                {
+                    ShowFind();
+                    if (FindField.Text == request.Find && hits.Count > 0)
+                        MoveMatch(-matchIndex);
+                    else
+                        FindField.Text = request.Find;
+                }
+                if (request.Cite)
+                    await RunAction("cite", toPage: request.Physical);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
+        finally { handlingOpen = false; }
+    }
+
+    private async Task LoadOutline(WinPreviewDoc opened)
+    {
+        try
+        {
+            outline = await engine.Outline(opened.Doc, lifetime.Token);
+            if (SidebarMode.SelectedIndex == 0)
+            {
+                if (outline.Entries.Length == 0)
+                    SidebarMode.SelectedIndex = 1;
+                else
+                    UpdateSidebar();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            if (SidebarMode.SelectedIndex == 0 && !lifetime.IsCancellationRequested)
+                SidebarMode.SelectedIndex = 1;
+        }
+    }
+
+    private void SetNotice(string message)
+    {
+        Notice.Message = message;
+        Notice.ActionButton = null;
+        Notice.IsOpen = true;
+    }
+
+    private void ShowProblem(string text, bool retry = false, bool zotero = false)
+    {
+        if (lifetime.IsCancellationRequested)
+            return;
+        Problem.Text = text;
+        EmptyState.Visibility = Visibility.Visible;
+        RecoveryActions.Children.Clear();
+        if (retry)
+        {
+            var button = new Button { Content = Word("preview-retry") };
+            button.Click += (_, _) => _ = document is { Error: null } ? Navigate(place, jump: false) : Load();
+            RecoveryActions.Children.Add(button);
+        }
+        if (document?.RecoveryUri is { } recovery)
+        {
+            var button = new Button
+            {
+                Content = recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
+                    ? Word("reader-open-in-zotero") : Word("openLibrary"),
+            };
+            button.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery);
+            RecoveryActions.Children.Add(button);
+        }
+        else if (zotero && document is { Doc: > 0 })
+        {
+            var button = new Button { Content = Word("reader-open-in-zotero") };
+            button.Click += (_, _) => _ = RunAction("zotero");
+            RecoveryActions.Children.Add(button);
+        }
+    }
+
+    private void UpdateActions()
+    {
+        indicator.IsEnabled = document is { Error: null, Pages: > 0 };
+        backButton.IsEnabled = back.Count > 0;
+        forwardButton.IsEnabled = forward.Count > 0;
+        cite.IsEnabled = page is not null && target.Kind != "file";
+        share.IsEnabled = page is not null;
+        original.IsEnabled = page is not null;
+        PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
+    }
+
+    private void NavigateTo(WinPreviewPlace where) => _ = Navigate(where, jump: true);
+
+    private async Task Navigate(WinPreviewPlace where, bool jump, bool move = true)
+    {
+        if (document is not { Error: null, Pages: > 0 } opened)
+            return;
+        where = where with { Page = Math.Clamp(where.Page, 1, opened.Pages) };
+        if (jump && where != place)
+        {
+            back.Add(place);
+            forward.Clear();
+            selection = null;
+            CancelDrag();
+        }
+        if (move)
+            SetVertical(where);
+        if (where.Page == page?.Page && !navigating)
+        {
+            place = where;
+            DrawMarks();
+            UpdateActions();
+            _ = DrawTiles();
+            if (selectionOrigin is null)
+                _ = Remember();
+            return;
+        }
+
+        int turn = ++navigationTurn;
+        navigating = true;
+        navigation?.Cancel();
+        navigation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var operation = navigation;
+        var token = operation.Token;
+        place = where;
+        EmptyState.Visibility = Visibility.Collapsed;
+        try
+        {
+            var info = await ReadPageInfo(opened.Doc, where.Page, token);
+            if (turn != navigationTurn || token.IsCancellationRequested)
+                return;
+            page = info;
+            if (move)
+                SetVertical(where);
+            UpdateIndicator(info.Indicator);
+            _ = DrawTiles();
+            if (selectionOrigin is null)
+                _ = Remember();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            if (turn == navigationTurn)
+            {
+                page = null;
+                DrawPageFailure(where.Page);
+            }
+        }
+        finally
+        {
+            if (turn == navigationTurn)
+            {
+                navigating = false;
+                navigation = null;
+                UpdateActions();
+            }
+        }
+    }
+
+    private void UpdateIndicator(string label)
+    {
+        indicator.Label = label;
+        AutomationProperties.SetName(indicator, label);
+        AutomationProperties.SetLiveSetting(indicator, AutomationLiveSetting.Polite);
+        FrameworkElementAutomationPeer.FromElement(indicator)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void SetVertical(WinPreviewPlace where)
+    {
+        if (pageTops.Length < 3)
+            return;
+        layingOut = true;
+        try
+        {
+            Layout.UpdateLayout();
+            var offset = (PageTop(where.Page) - PageGap + where.Y * DipPerMillipoint) * Viewport.ZoomFactor;
+            Viewport.ChangeView(null, Math.Clamp(offset, 0, Viewport.ScrollableHeight), null, disableAnimation: true);
+        }
+        finally { layingOut = false; }
+    }
+
+    private void MoveHistory(List<WinPreviewPlace> from, List<WinPreviewPlace> to)
+    {
+        if (from.Count == 0)
+            return;
+        var where = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(place);
+        _ = Navigate(where, jump: false);
+    }
+
+    private async Task Remember()
+    {
+        if (document is not { Error: null } opened || page is null || lifetime.IsCancellationRequested)
+            return;
+        var where = place;
+        try
+        {
+            await engine.Place(opened.Doc, where, null, lifetime.Token);
+            if (place == where && !lifetime.IsCancellationRequested)
+                settled?.Invoke(opened, where);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+    }
+
+    private void RasterChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (rasterScale != sender.RasterizationScale)
+        {
+            rasterScale = sender.RasterizationScale;
+            _ = DrawTiles();
+        }
+    }
+
+    private void ViewportResized(object sender, SizeChangedEventArgs args)
+    {
+        if (!navigating)
+            _ = DrawTiles();
+    }
+
+    private void ViewportChanged(object sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (pageTops.Length < 3 || layingOut || navigating)
+            return;
+        if (args.IsIntermediate)
+        {
+            if (rendering is null)
+                _ = DrawTiles();
+            return;
+        }
+
+        double offset = Viewport.VerticalOffset / Viewport.ZoomFactor + PageGap;
+        uint number = PageAt(offset);
+        if (Viewport.ScrollableHeight > 0 && Viewport.VerticalOffset >= Viewport.ScrollableHeight - 1)
+            number = PageAt(offset + Math.Min(Viewport.ViewportHeight / Viewport.ZoomFactor / 2, PageHeight(number)));
+        int y = (int)Math.Clamp((offset - PageTop(number)) / DipPerMillipoint, 0, PageHeight(number) / DipPerMillipoint);
+        var where = new WinPreviewPlace(number, y);
+        if (place != where)
+            _ = Navigate(where, jump: false, move: false);
+        else
+            _ = DrawTiles();
+    }
+
+    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+        DispatcherQueue.TryEnqueue(UpdateContrast);
+
+    private void UpdateContrast()
+    {
+        foreach (var view in visiblePages.Values)
+            ApplyPaperContrast(view);
+        if (accessibility.HighContrast)
+            ClearSidebarImages();
+        else if (SidebarMode.SelectedIndex == 1)
+            UpdateSidebar();
+        _ = DrawTiles();
+    }
+
+    private async void CloseDocument()
+    {
+        lifetime.Cancel();
+        cancelPageField?.Invoke();
+        DetachShare();
+        CancelDrag();
+        ClearSidebarImages();
+        accessibility.HighContrastChanged -= ContrastChanged;
+        if (xamlRoot is not null)
+            xamlRoot.Changed -= RasterChanged;
+        try
+        {
+            if (document is { Doc: > 0 } opened)
+                await engine.Close(opened.Doc, CancellationToken.None);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+        finally { ownConnection?.Dispose(); }
+    }
+}

@@ -7,6 +7,11 @@ use std::path::Path;
 /// command, started again, shows the picker of the copy already running.
 #[cfg(not(target_os = "macos"))]
 pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
+    launch_with(app, &[])
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn launch_with(app: Option<&Path>, arguments: &[&str]) -> Result<(), EngineError> {
     let name = if cfg!(windows) { "IbisPicker.exe" } else { "ibis-gtk" };
     let beside = || {
         let command = std::env::current_exe().ok()?.canonicalize().ok()?;
@@ -18,6 +23,7 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
         .filter(|path| path.is_file())
         .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
     std::process::Command::new(app)
+        .args(arguments)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -26,6 +32,8 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
         .map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use macos::preview;
 #[cfg(target_os = "macos")]
 pub use macos::run;
 
@@ -39,14 +47,70 @@ mod macos {
     const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 
     pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
-        let bundle = app
-            .map(Path::to_path_buf)
+        launch_native(&bundle(app)?)
+    }
+
+    fn bundle(app: Option<&Path>) -> Result<PathBuf, EngineError> {
+        app.map(Path::to_path_buf)
             .or_else(bundled_app)
-            .or_else(installed_native_bundle);
-        let bundle = bundle
+            .or_else(installed_native_bundle)
             .filter(|path| path.join("Contents/MacOS/IbisNative").is_file())
-            .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
-        launch_native(&bundle)
+            .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
+    }
+
+    pub(crate) fn preview(app: Option<&Path>, request: &serde_json::Value) -> Result<(), EngineError> {
+        use std::io::Write;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        struct RequestFile(PathBuf);
+        impl Drop for RequestFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let failed = |_| EngineError::new(ErrorCode::Internal);
+        let bundle = bundle(app)?;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?
+            .as_nanos();
+        let path = PathBuf::from(format!(
+            "/private/tmp/ibis-preview-{}-{nonce}.ibis-preview-request",
+            std::process::id()
+        ));
+        let mut file = ibis_os::atomic_file::create_private(&path).map_err(failed)?;
+        let request_file = RequestFile(path);
+        serde_json::to_writer(&mut file, request).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        file.flush().map_err(failed)?;
+        drop(file);
+        let mut child = std::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(bundle)
+            .arg(&request_file.0)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
+        let deadline = Instant::now() + ANSWER_TIMEOUT;
+        loop {
+            if std::fs::read(&request_file.0).is_ok_and(|answer| answer == b"ibis preview\n") {
+                return Ok(());
+            }
+            if child
+                .try_wait()
+                .is_ok_and(|status| status.is_some_and(|status| !status.success()))
+            {
+                return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing));
+            }
+            if Instant::now() >= deadline {
+                return Err(EngineError::because(
+                    ErrorCode::SourceUnavailable,
+                    ErrorReason::NoAnswer,
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 
     fn bundled_app() -> Option<PathBuf> {

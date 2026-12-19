@@ -158,6 +158,126 @@ enum PickerPeekMethod: ReconnectableRPC {
     typealias Reply = PickerPeek
 }
 
+/// Open a PDF preview, optionally at a printed page.
+enum PreviewOpenMethod: PickerRPC {
+    static let name = "preview/open"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireOpenRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read one physical page’s dimensions and printed label.
+enum PreviewPageMethod: PickerRPC {
+    static let name = "preview/page"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWirePageRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read the document contents.
+enum PreviewOutlineMethod: PickerRPC {
+    static let name = "preview/outline"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireDocRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Request a pixel tile and lease its cache entry.
+enum PreviewTileMethod: PickerRPC {
+    static let name = "preview/tile"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireTileRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Release a tile after the shell decodes it.
+enum PreviewReleaseMethod: PickerRPC {
+    static let name = "preview/release"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireReleaseRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read selectable text and its geometry.
+enum PreviewTextMethod: PickerRPC {
+    static let name = "preview/text"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWirePageRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Find matches in the next batch of pages.
+enum PreviewFindMethod: PickerRPC {
+    static let name = "preview/find"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireFindRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Select text or a region between two page points.
+enum PreviewSelectMethod: PickerRPC {
+    static let name = "preview/select"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireSelectRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Cite, copy or open the current page or selection.
+enum PreviewActMethod: PickerRPC {
+    static let name = "preview/act"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireActRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Remember the current place or confirm a printed label.
+enum PreviewPlaceMethod: PickerRPC {
+    static let name = "preview/place"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWirePlaceRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Close a preview and cancel its work.
+enum PreviewCloseMethod: PickerRPC {
+    static let name = "preview/close"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireDocRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Take the result of a pending preview job.
+enum PreviewPollMethod: PickerRPC {
+    static let name = "preview/poll"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireJobRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Cancel a pending preview job.
+enum PreviewCancelMethod: PickerRPC {
+    static let name = "preview/cancel"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireJobRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read the preview shortcuts for this desktop.
+enum PreviewKeysMethod: PickerRPC {
+    static let name = "preview/keys"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireCatalogueRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read the preview’s catalogue words.
+enum PreviewWordsMethod: PickerRPC {
+    static let name = "preview/words"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireCatalogueRequest
+    typealias Reply = PreviewWireReply
+}
+
 /// Remember the page read in a previewed PDF and learn its printed page numbers.
 enum PickerPdfPlaceMethod: PickerRPC {
     static let name = "picker/pdf-place"
@@ -437,6 +557,21 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerFormatPreviewMethod.self,
     PickerWhyFormatMethod.self,
     PickerPeekMethod.self,
+    PreviewOpenMethod.self,
+    PreviewPageMethod.self,
+    PreviewOutlineMethod.self,
+    PreviewTileMethod.self,
+    PreviewReleaseMethod.self,
+    PreviewTextMethod.self,
+    PreviewFindMethod.self,
+    PreviewSelectMethod.self,
+    PreviewActMethod.self,
+    PreviewPlaceMethod.self,
+    PreviewCloseMethod.self,
+    PreviewPollMethod.self,
+    PreviewCancelMethod.self,
+    PreviewKeysMethod.self,
+    PreviewWordsMethod.self,
     PickerPdfPlaceMethod.self,
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
@@ -2344,6 +2479,47 @@ enum PasteUncertainty: String, Codable, Hashable, Sendable {
     case wordField = "word-field"
 }
 
+struct PdfRenderBookmark: Codable, Hashable, Sendable {
+    let level: UInt64
+    let place: PdfRenderPreviewPlace
+    let title: String
+}
+
+struct PdfRenderPixelRect: Codable, Hashable, Sendable {
+    let height: UInt64
+    let width: UInt64
+    let x: UInt64
+    let y: UInt64
+}
+
+struct PdfRenderPreviewChar: Codable, Hashable, Sendable {
+    let fontSize: Int64
+    let rect: PdfRenderPreviewRect?
+
+    enum CodingKeys: String, CodingKey {
+        case fontSize = "font_size"
+        case rect = "rect"
+    }
+}
+
+struct PdfRenderPreviewPlace: Codable, Hashable, Sendable {
+    let page: UInt64
+    let y: Int64
+}
+
+struct PdfRenderPreviewRect: Codable, Hashable, Sendable {
+    let bottom: Int64
+    let left: Int64
+    let right: Int64
+    let top: Int64
+}
+
+struct PdfRenderPreviewRun: Codable, Hashable, Sendable {
+    let end: UInt64
+    let rect: PdfRenderPreviewRect
+    let start: UInt64
+}
+
 struct PersonName: Codable, Hashable, Sendable {
     let droppingParticle: String?
     let family: String?
@@ -2642,6 +2818,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case run(action: PickerActionId)
     case copy(text: String)
     case open(page: UInt64?, uri: String)
+    case preview(item: ItemRef, printed: String?)
     case quickLook(uris: [String])
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
@@ -2652,8 +2829,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case text = "text"
         case page = "page"
         case uri = "uri"
-        case uris = "uris"
         case item = "item"
+        case printed = "printed"
+        case uris = "uris"
         case name = "name"
     }
 
@@ -2663,6 +2841,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "run": self = .run(action: try container.decode(PickerActionId.self, forKey: .action))
         case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
+        case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
@@ -2683,6 +2862,10 @@ enum PickerEffect: Codable, Hashable, Sendable {
             try container.encode("open", forKey: .effect)
             try container.encodeIfPresent(page, forKey: .page)
             try container.encode(uri, forKey: .uri)
+        case let .preview(item, printed):
+            try container.encode("preview", forKey: .effect)
+            try container.encode(item, forKey: .item)
+            try container.encodeIfPresent(printed, forKey: .printed)
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
@@ -3574,6 +3757,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case copyCslJson = "copy-csl-json"
     case copyEntry = "copy-entry"
     case copyLink = "copy-link"
+    case openPreview = "open-preview"
     case openAtPage = "open-at-page"
     case quickLookPdf = "quick-look-pdf"
     case addLookupBibtex = "add-lookup-bibtex"
@@ -3937,6 +4121,280 @@ enum PreferenceValue: Codable, Hashable, Sendable {
         case let .string(value): try container.encode(value)
         }
     }
+}
+
+struct PreviewWireActRequest: Codable, Hashable, Sendable {
+    let action: PreviewWireAction
+    let doc: UInt64
+    let fromPage: UInt64?
+    let page: UInt64?
+    let selection: UInt64?
+
+    enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case doc = "doc"
+        case fromPage = "from_page"
+        case page = "page"
+        case selection = "selection"
+    }
+}
+
+enum PreviewWireAction: String, Codable, Hashable, Sendable {
+    case cite = "cite"
+    case copy = "copy"
+    case copyWithCitation = "copy-with-citation"
+    case citeSelection = "cite-selection"
+    case share = "share"
+    case open = "open"
+    case zotero = "zotero"
+}
+
+struct PreviewWireCatalogueRequest: Codable, Hashable, Sendable {
+}
+
+struct PreviewWireCatalogueWord: Codable, Hashable, Sendable {
+    let id: String
+    let text: String
+}
+
+struct PreviewWireDocRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+}
+
+enum PreviewWireEffect: String, Codable, Hashable, Sendable {
+    case copy = "copy"
+    case added = "added"
+    case file = "file"
+    case uri = "uri"
+    case ask = "ask"
+    case none = "none"
+}
+
+struct PreviewWireFindRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+    let from: UInt64?
+    let query: String
+}
+
+struct PreviewWireHit: Codable, Hashable, Sendable {
+    let place: PdfRenderPreviewPlace
+    let rects: [PdfRenderPreviewRect]
+    let snippet: String
+}
+
+struct PreviewWireJobRequest: Codable, Hashable, Sendable {
+    let job: UInt64
+}
+
+struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
+    let libraryFile: String?
+    let printed: String?
+    let target: PreviewWireTargetRequest
+
+    enum CodingKeys: String, CodingKey {
+        case libraryFile = "library_file"
+        case printed = "printed"
+        case target = "target"
+    }
+}
+
+struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let description: String
+    let height: Int64
+    let indicator: String
+    let label: String?
+    let page: UInt64
+    let rotation: UInt64
+    let width: Int64
+}
+
+struct PreviewWirePageRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+    let page: UInt64
+}
+
+struct PreviewWirePlaceRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+    let page: UInt64
+    let printed: String?
+    let y: Int64?
+}
+
+struct PreviewWirePoint: Codable, Hashable, Sendable {
+    let page: UInt64
+    let x: Int64
+    let y: Int64
+}
+
+struct PreviewWireReleaseRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+    let lease: UInt64
+}
+
+struct PreviewWireReply: Codable, Hashable, Sendable {
+    let authors: String?
+    let chars: [PdfRenderPreviewChar]?
+    let description: String?
+    let doc: UInt64?
+    let done: Bool?
+    let entries: [PdfRenderBookmark]?
+    let error: String?
+    let first: PreviewWirePageReply?
+    let from: String?
+    let height: Int64?
+    let hits: [PreviewWireHit]?
+    let html: String?
+    let id: UInt64?
+    let identity: Fingerprint?
+    let indicator: String?
+    let inferred: Bool?
+    let kind: PreviewWireEffect?
+    let label: String?
+    let lease: UInt64?
+    let name: String?
+    let openAt: PdfRenderPreviewPlace?
+    let page: UInt64?
+    let pages: UInt64?
+    let path: String?
+    let pending: UInt64?
+    let recoveryUri: String?
+    let rectsByPage: [PreviewWireSelectionPage]?
+    let reference: ItemRef?
+    let requestedMissing: String?
+    let rotation: UInt64?
+    let rtf: String?
+    let runs: [PdfRenderPreviewRun]?
+    let searchedPages: UInt64?
+    let shortcuts: [PreviewWireShortcut]?
+    let text: String?
+    let title: String?
+    let to: String?
+    let unknownPage: UInt64?
+    let uri: String?
+    let width: Int64?
+    let words: [PreviewWireCatalogueWord]?
+    let x: UInt64?
+    let y: UInt64?
+    let year: String?
+
+    enum CodingKeys: String, CodingKey {
+        case authors = "authors"
+        case chars = "chars"
+        case description = "description"
+        case doc = "doc"
+        case done = "done"
+        case entries = "entries"
+        case error = "error"
+        case first = "first"
+        case from = "from"
+        case height = "height"
+        case hits = "hits"
+        case html = "html"
+        case id = "id"
+        case identity = "identity"
+        case indicator = "indicator"
+        case inferred = "inferred"
+        case kind = "kind"
+        case label = "label"
+        case lease = "lease"
+        case name = "name"
+        case openAt = "open_at"
+        case page = "page"
+        case pages = "pages"
+        case path = "path"
+        case pending = "pending"
+        case recoveryUri = "recovery_uri"
+        case rectsByPage = "rects_by_page"
+        case reference = "reference"
+        case requestedMissing = "requested_missing"
+        case rotation = "rotation"
+        case rtf = "rtf"
+        case runs = "runs"
+        case searchedPages = "searched_pages"
+        case shortcuts = "shortcuts"
+        case text = "text"
+        case title = "title"
+        case to = "to"
+        case unknownPage = "unknown_page"
+        case uri = "uri"
+        case width = "width"
+        case words = "words"
+        case x = "x"
+        case y = "y"
+        case year = "year"
+    }
+}
+
+struct PreviewWireSelectRequest: Codable, Hashable, Sendable {
+    let doc: UInt64
+    let from: PreviewWirePoint
+    let mode: PreviewWireSelectionMode
+    let to: PreviewWirePoint
+}
+
+enum PreviewWireSelectionMode: String, Codable, Hashable, Sendable {
+    case text = "text"
+    case region = "region"
+}
+
+struct PreviewWireSelectionPage: Codable, Hashable, Sendable {
+    let page: UInt64
+    let rects: [PdfRenderPreviewRect]
+}
+
+struct PreviewWireShortcut: Codable, Hashable, Sendable {
+    let id: String
+    let key: PickerKeyChord
+    let label: String
+    let title: String
+}
+
+enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
+    case item(attachment: Fingerprint?, item: ItemSelector)
+    case key(key: String)
+    case file(path: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case attachment = "attachment"
+        case item = "item"
+        case key = "key"
+        case path = "path"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "item": self = .item(attachment: try container.decodeIfPresent(Fingerprint.self, forKey: .attachment), item: try container.decode(ItemSelector.self, forKey: .item))
+        case "key": self = .key(key: try container.decode(String.self, forKey: .key))
+        case "file": self = .file(path: try container.decode(String.self, forKey: .path))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireTargetRequest")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .item(attachment, item):
+            try container.encode("item", forKey: .kind)
+            try container.encodeIfPresent(attachment, forKey: .attachment)
+            try container.encode(item, forKey: .item)
+        case let .key(key):
+            try container.encode("key", forKey: .kind)
+            try container.encode(key, forKey: .key)
+        case let .file(path):
+            try container.encode("file", forKey: .kind)
+            try container.encode(path, forKey: .path)
+        }
+    }
+}
+
+struct PreviewWireTileRequest: Codable, Hashable, Sendable {
+    let clip: PdfRenderPixelRect?
+    let doc: UInt64
+    let page: UInt64
+    let prefetch: Bool?
+    let scale: UInt64
 }
 
 enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
