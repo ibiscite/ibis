@@ -523,6 +523,34 @@ def enable_paste(desktop, app_id, environment):
     return settings
 
 
+def verify_citations(frame, _citation, _reopen):
+    original = "Café [@vale2024lanterns].\nFen, O. (2020). Clockwork clouds."
+
+    def put(text):
+        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=text.encode(),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    put(original)
+    action = say("verify-command")
+    type_text(f">{action.lower()}")
+    wait(lambda: selected(frame, action), "Check Citations was not selected in Commands")
+    key("Return")
+    desktop = pyatspi.Registry.getDesktop(0)
+    wait(lambda: named(desktop, say("verify-copy-original")), "the clipboard review did not open")
+    put("Clipboard changed during review")
+    click(desktop, say("verify-copy-original"))
+    wait(lambda: clipboard("UTF8_STRING") == original.encode(), "Copy Original lost the snapshot")
+    click(desktop, say("verify-fix"))
+    corrected = say("verify-copy-corrected", count="1")
+    wait(lambda: named(desktop, corrected), "Fix did not update the correction count")
+    assert clipboard("UTF8_STRING") == original.encode(), "Fix wrote to the clipboard before Copy"
+    click(desktop, corrected)
+    wait(lambda: clipboard("UTF8_STRING") == original.replace("2020", "2023").encode(),
+         "Copy Corrected changed more than the year")
+    key("Escape")
+    print("Check Citations kept its clipboard snapshot and copied the selected correction.")
+
+
 def bibliography_delivery(frame, citation, reopen):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
@@ -1049,6 +1077,7 @@ if __name__ == "__main__":
             if not args.first_citation:
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+                exercise(build, "website/sample.bib", verify_citations, "app.quit")
                 exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 resume_draft(build)

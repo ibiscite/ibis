@@ -1,14 +1,9 @@
-//! Check the clipboard snapshot, show the engine's findings and copy only on request.
-use super::{engine, joined, word, word_with};
+//! A review always refers to the clipboard snapshot taken when the dialog opened.
+use super::{engine, joined, word};
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use ibis_core::contract::system_actions::{CitationReview, CitationReviewStatus, SystemReferenceChange};
-use ibis_engine::Verification;
-use std::{
-    cell::{Cell, RefCell},
-    collections::BTreeSet,
-    rc::Rc,
-};
+use ibis_core::contract::system_actions::{CitationReview, CitationReviewStatus, SystemAction, SystemReferenceChange};
+use std::{cell::RefCell, io, rc::Rc};
 
 pub fn show(parent: &gtk::Widget, file: Option<String>) {
     let clipboard = parent.clipboard();
@@ -28,206 +23,189 @@ pub fn show(parent: &gtk::Widget, file: Option<String>) {
     dialog.present(Some(parent));
     let dialog = dialog.downgrade();
     glib::spawn_future_local(async move {
-        let text = clipboard
-            .read_text_future()
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-            .to_string();
-        let request = (file.clone(), text.clone());
-        let answer = engine::system_call(move |stream| stream.verify_citations(request.0, request.1)).await;
+        let result = match clipboard.read_text_future().await {
+            Ok(value) => {
+                let text = value.unwrap_or_default().to_string();
+                let source = file.clone();
+                engine::system_call(move |stream| {
+                    stream.citation_review(source, SystemAction::VerifyCitations { text })
+                })
+                .await
+            }
+            Err(_) => Err(word("picker-native-request-failed")),
+        };
         let Some(dialog) = dialog.upgrade() else { return };
-        match answer {
+        let message = match result {
             Ok(review) if !review.rows.is_empty() => {
-                let copy = gtk::Button::builder()
-                    .label(word("verify-copy-original"))
-                    .css_classes(["suggested-action"])
-                    .build();
-                let bottom = gtk::ActionBar::new();
-                bottom.pack_end(&copy);
-                view.add_bottom_bar(&bottom);
-                dialog.set_default_widget(Some(&copy));
-                let state = Rc::new(Review {
-                    review,
-                    file,
-                    text,
-                    copy,
-                    clipboard,
-                    fixed: RefCell::default(),
-                    added: RefCell::default(),
-                    adding: Cell::default(),
-                    rows: RefCell::default(),
-                    group: adw::PreferencesGroup::new(),
-                });
-                let page = adw::PreferencesPage::new();
-                page.add(&state.group);
-                view.set_content(Some(&page));
-                state.copy.connect_clicked(glib::clone!(
-                    #[weak]
-                    state,
-                    move |_| state.copy_text()
-                ));
-                state.build_rows();
-                dialog.connect_closed(move |_| drop(Rc::clone(&state)));
+                Review::present(&dialog, &view, file, clipboard, review);
+                return;
             }
-            other => {
-                let title = match other {
-                    Ok(review) => review.message.unwrap_or(review.report),
-                    Err(message) => message,
-                };
-                view.set_content(Some(&adw::StatusPage::builder().title(title).build()));
-            }
-        }
+            Ok(review) => review.message.unwrap_or(review.report),
+            Err(message) => message,
+        };
+        view.set_content(Some(&adw::StatusPage::builder().title(message).build()));
     });
 }
 
-type Finding = (adw::ActionRow, gtk::Image, Option<gtk::Button>);
+struct Finding {
+    row: adw::ActionRow,
+    mark: gtk::Image,
+    fix: gtk::Button,
+    add: gtk::Button,
+}
 
 struct Review {
-    review: CitationReview,
     file: Option<String>,
-    text: String,
-    clipboard: gdk::Clipboard,
-    fixed: RefCell<BTreeSet<usize>>,
-    added: RefCell<BTreeSet<String>>,
-    adding: Cell<bool>,
-    rows: RefCell<Vec<Finding>>,
+    original: String,
+    review: RefCell<CitationReview>,
     group: adw::PreferencesGroup,
+    rows: Vec<Finding>,
     copy: gtk::Button,
 }
 
 impl Review {
-    fn corrected(&self) -> Option<(String, usize)> {
-        Verification::corrected_text(
-            &self.text,
-            self.fixed
-                .borrow()
-                .iter()
-                .flat_map(|&index| &self.review.rows[index].fix),
-        )
-    }
-
-    fn copy_text(&self) {
-        if let Some((text, _)) = self.corrected()
-            && self
-                .clipboard
-                .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
-                .is_ok()
-        {
-            self.copy.set_label(&word("verify-copied"));
-        } else {
-            self.group.set_description(Some(&word("picker-native-request-failed")));
+    fn present(
+        dialog: &adw::Dialog,
+        view: &adw::ToolbarView,
+        file: Option<String>,
+        clipboard: gdk::Clipboard,
+        review: CitationReview,
+    ) {
+        let group = adw::PreferencesGroup::new();
+        let page = adw::PreferencesPage::new();
+        page.add(&group);
+        view.set_content(Some(&page));
+        let copy = gtk::Button::builder()
+            .label(&review.copy.label)
+            .css_classes(["suggested-action"])
+            .build();
+        let bottom = gtk::ActionBar::new();
+        bottom.pack_end(&copy);
+        view.add_bottom_bar(&bottom);
+        dialog.set_default_widget(Some(&copy));
+        let rows = review
+            .rows
+            .iter()
+            .map(|finding| {
+                let row = adw::ActionRow::builder()
+                    .use_markup(false)
+                    .title(&finding.citation)
+                    .build();
+                let mark = gtk::Image::new();
+                row.add_prefix(&mark);
+                let button = |id| {
+                    let button = gtk::Button::builder()
+                        .label(word(id))
+                        .valign(gtk::Align::Center)
+                        .build();
+                    row.add_suffix(&button);
+                    button
+                };
+                let fix = button("verify-fix");
+                let add = button("verify-add");
+                group.add(&row);
+                Finding { row, mark, fix, add }
+            })
+            .collect();
+        let state = Rc::new(Self {
+            file,
+            original: review.copy.text.clone(),
+            review: RefCell::new(review),
+            group,
+            rows,
+            copy,
+        });
+        for (index, finding) in state.rows.iter().enumerate() {
+            finding.fix.connect_clicked(glib::clone!(
+                #[weak]
+                state,
+                move |_| {
+                    let action = SystemAction::FixCitation {
+                        index,
+                        review: Box::new(state.review.borrow().clone()),
+                        text: state.original.clone(),
+                    };
+                    state.run(move |stream| stream.citation_review(None, action));
+                }
+            ));
+            finding.add.connect_clicked(glib::clone!(
+                #[weak]
+                state,
+                move |_| {
+                    let change = SystemReferenceChange::AddVerifiedCitation {
+                        index,
+                        file: state.file.clone(),
+                        language: ibis_engine::catalogue::language(),
+                        review: Box::new(state.review.borrow().clone()),
+                    };
+                    state.run(move |stream| {
+                        stream
+                            .change_reference(&change)?
+                            .review
+                            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+                    });
+                }
+            ));
         }
+        state.copy.connect_clicked(glib::clone!(
+            #[weak]
+            state,
+            move |button| {
+                let review = state.review.borrow();
+                let content = gdk::ContentProvider::for_value(&review.copy.text.to_value());
+                if clipboard.set_content(Some(&content)).is_ok() {
+                    button.set_label(&word("verify-copied"));
+                    state.group.set_description(review.message.as_deref());
+                } else {
+                    button.set_label(&review.copy.label);
+                    state.group.set_description(Some(&word("picker-native-request-failed")));
+                }
+            }
+        ));
+        state.update(None);
+        // The dialog owns the state. Signals on its children hold only weak references.
+        dialog.connect_closed(move |_| drop(Rc::clone(&state)));
     }
 
-    fn build_rows(self: &Rc<Self>) {
-        for (index, finding) in self.review.rows.iter().enumerate() {
-            let row = adw::ActionRow::builder()
-                .use_markup(false)
-                .title(&finding.citation)
-                .build();
-            let icon = match finding.status {
+    fn run(self: &Rc<Self>, request: impl FnOnce(&mut engine::Stream) -> io::Result<CitationReview> + Send + 'static) {
+        self.group.set_sensitive(false);
+        self.copy.set_sensitive(false);
+        let state = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = engine::system_call(request).await;
+            let Some(state) = state.upgrade() else { return };
+            state.group.set_sensitive(true);
+            state.copy.set_sensitive(true);
+            match result {
+                Ok(review) => {
+                    if review.copy.count != state.review.borrow().copy.count {
+                        state.copy.set_label(&review.copy.label);
+                    }
+                    state.review.replace(review);
+                    state.update(None);
+                    state.copy.grab_focus();
+                }
+                Err(error) => state.update(Some(&error)),
+            }
+        });
+    }
+
+    fn update(&self, error: Option<&str>) {
+        let review = self.review.borrow();
+        self.group.set_description(error.or(review.message.as_deref()));
+        for (widgets, row) in self.rows.iter().zip(&review.rows) {
+            let icon = match row.status {
+                _ if row.fixed => "object-select-symbolic",
                 CitationReviewStatus::InLibrary => "object-select-symbolic",
                 CitationReviewStatus::Mismatch => "dialog-warning-symbolic",
                 CitationReviewStatus::FoundOnline => "web-browser-symbolic",
                 CitationReviewStatus::NotFound => "dialog-question-symbolic",
             };
-            let mark = gtk::Image::from_icon_name(icon);
-            row.add_prefix(&mark);
-            if !finding.fix.is_empty() {
-                let fix = gtk::Button::builder()
-                    .label(word("verify-fix"))
-                    .valign(gtk::Align::Center)
-                    .build();
-                fix.connect_clicked(glib::clone!(
-                    #[weak(rename_to = state)]
-                    self,
-                    move |button| {
-                        state.fixed.borrow_mut().insert(index);
-                        let Some((_, count)) = state.corrected() else {
-                            state.fixed.borrow_mut().remove(&index);
-                            state.group.set_description(Some(&word("picker-native-request-failed")));
-                            return;
-                        };
-                        state
-                            .copy
-                            .set_label(&word_with("verify-copy-corrected", &[("count", &count.to_string())]));
-                        button.set_visible(false);
-                        state.update(None);
-                        state.copy.grab_focus();
-                    }
-                ));
-                row.add_suffix(&fix);
-            }
-            let add = finding.identifier.clone().map(|identifier| {
-                let add = gtk::Button::builder()
-                    .label(word("verify-add"))
-                    .valign(gtk::Align::Center)
-                    .build();
-                add.connect_clicked(glib::clone!(
-                    #[weak(rename_to = state)]
-                    self,
-                    move |_| state.add(identifier.clone())
-                ));
-                row.add_suffix(&add);
-                add
-            });
-            self.group.add(&row);
-            self.rows.borrow_mut().push((row, mark, add));
+            widgets.mark.set_icon_name(Some(icon));
+            widgets.row.set_subtitle(&joined([&row.label, &row.detail], " · "));
+            widgets.fix.set_visible(!row.fixed && !row.fix.is_empty());
+            widgets.add.set_visible(row.identifier.is_some());
+            widgets.add.set_sensitive(review.library.is_some());
         }
-        self.update(None);
-    }
-
-    fn update(&self, error: Option<&str>) {
-        self.group.set_description(error.or(self.review.message.as_deref()));
-        for (index, (row, mark, add)) in self.rows.borrow().iter().enumerate() {
-            let finding = &self.review.rows[index];
-            let fixed = self.fixed.borrow().contains(&index);
-            let added = finding
-                .identifier
-                .as_ref()
-                .is_some_and(|id| self.added.borrow().contains(id));
-            let subtitle = if fixed {
-                word("verify-fixed")
-            } else if added {
-                word("verify-added")
-            } else {
-                joined([&finding.label, &finding.detail], " · ")
-            };
-            row.set_subtitle(&subtitle);
-            if added || fixed {
-                mark.set_icon_name(Some("object-select-symbolic"));
-            }
-            if let Some(button) = add {
-                button.set_visible(!added);
-                button.set_sensitive(!self.adding.get() && self.review.library.is_some());
-            }
-        }
-    }
-
-    fn add(self: &Rc<Self>, identifier: String) {
-        let Some(library) = self.review.library.clone() else {
-            return;
-        };
-        if self.adding.replace(true) {
-            return;
-        }
-        self.update(None);
-        let change = SystemReferenceChange::AddVerifiedCitation {
-            file: self.file.clone(),
-            library,
-            identifier: identifier.clone(),
-        };
-        let state = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
-            let result = engine::system_call(move |stream| stream.change_reference(&change)).await;
-            let Some(state) = state.upgrade() else { return };
-            if result.is_ok() {
-                state.added.borrow_mut().insert(identifier);
-            }
-            state.adding.set(false);
-            state.update(result.err().as_deref());
-        });
     }
 }

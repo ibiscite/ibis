@@ -860,9 +860,10 @@ mod tests {
         assert!(!rebindable(WordRefresh, System::Linux));
         let reset = BTreeMap::from([(ResetPosition, "Control+Shift+w".to_owned())]);
         assert_eq!(picker_keys(System::Linux, None, &reset)[&ResetPosition].len(), 1);
-        // GNOME runs Cited Since Opening, so it takes a custom key there too.
-        let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
-        assert_eq!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].len(), 1);
+        for command in [CitedSinceOpening, VerifyCitations] {
+            let custom = BTreeMap::from([(command, "Control+Shift+w".to_owned())]);
+            assert_eq!(picker_keys(System::Linux, None, &custom)[&command].len(), 1);
+        }
     }
 
     #[test]

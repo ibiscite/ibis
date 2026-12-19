@@ -20,8 +20,8 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult,
-    SystemReferenceChange,
+    AiAdditionState, CitationReview, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest,
+    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
@@ -47,7 +47,7 @@ pub async fn system_call<T: Send + 'static>(
     .await
     {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => Err(error.to_string()),
+        Ok(Err(error)) if error.get_ref().is_some_and(|cause| cause.is::<Refusal>()) => Err(error.to_string()),
         _ => Err(crate::word("picker-native-request-failed")),
     }
 }
@@ -485,21 +485,6 @@ impl Stream {
         })
     }
 
-    pub fn verify_citations(
-        &mut self,
-        file: Option<String>,
-        text: String,
-    ) -> io::Result<ibis_core::contract::system_actions::CitationReview> {
-        match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
-            action: SystemAction::VerifyCitations { text },
-            file,
-            language: catalogue::language(),
-        })? {
-            SystemActionResult::CitationReview { review } => Ok(review),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
         let reply = self.call::<shell_methods::SystemAction>(&SystemActionRequest {
             action: SystemAction::AiAdditions { offset },
@@ -512,8 +497,19 @@ impl Stream {
         }
     }
 
-    pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<()> {
-        self.call::<shell_methods::SystemReferenceChange>(change).map(|_| ())
+    pub fn citation_review(&mut self, file: Option<String>, action: SystemAction) -> io::Result<CitationReview> {
+        match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+            file,
+            action,
+            language: catalogue::language(),
+        })? {
+            SystemActionResult::CitationReview { review } => Ok(review),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<SystemReferenceChanged> {
+        self.call::<shell_methods::SystemReferenceChange>(change)
     }
 
     /// Check, preview, make or undo a change to a `.bib` file.
@@ -765,7 +761,6 @@ mod tests {
         use ibis_core::contract::settings::{
             SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
         };
-        use ibis_core::contract::system_actions::SystemReferenceChanged;
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
         let files = std::fs::read_dir(&folder)
             .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
