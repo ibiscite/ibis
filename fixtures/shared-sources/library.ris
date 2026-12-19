@@ -1,0 +1,107 @@
+TY  - JOUR
+ID  - SFIX222A
+TI  - Escapements for a paper tide clock
+AU  - Marlowe, Neri
+PY  - 2026
+T2  - Transactions of the Clockwork Shore
+VL  - 7
+IS  - 2
+DO  - 10.0000/sfix.paper-clock
+SP  - 14
+EP  - 24
+L1  - storage/SFIXPDF2/paper-tide-clock.pdf
+ER  -
+
+TY  - BOOK
+ID  - SFIX222B
+TI  - A gazetteer of folding islands
+AU  - Ternwick, Sela
+PY  - 2025
+PB  - Paper Headland Press
+ER  -
+
+TY  - CHAP
+ID  - SFIX222C
+TI  - Harbors that fit in a pocket
+AU  - Nacre, Venn
+PY  - 2025
+T2  - A gazetteer of folding islands
+PB  - Paper Headland Press
+SP  - 41
+EP  - 48
+ER  -
+
+TY  - THES
+ID  - SFIX222D
+TI  - Calibration of a cardboard horizon
+AU  - Finchwell, Eda
+PY  - 2024
+PB  - Foldwick Institute of Measurement
+M3  - PhD thesis
+ER  -
+
+TY  - WEB
+ID  - SFIX222E
+TI  - Field notes from the paper headland
+AU  - Vellum, Orin
+PY  - 2026
+UR  - https://example.org/sfix/field-notes
+Y2  - 2026/04/08/
+ER  -
+
+TY  - DATA
+ID  - SFIX222F
+TI  - سجل منارات المد الورقية
+AU  - Spindle, Iona
+PY  - 2025
+DO  - 10.0000/sfix.paper-beacons
+ER  -
+
+TY  - UNPB
+ID  - SFIX222G
+TI  - A draft theory of folding fog
+AU  - Kestrelane, Imri
+PY  - 2026
+DO  - 10.0000/sfix.folding-fog
+ER  -
+
+TY  - CASE
+ID  - SFIX222H
+TI  - Parchment Quay v. Foldwick Ferry Board
+PY  - 2023
+PB  - Invented Paper Coast Court
+ER  -
+
+TY  - RPRT
+ID  - SFIX222I
+TI  - Paper Headland wrist-rest trial
+AU  - Reedmere, Lio
+PY  - 2026
+UR  - https://example.org/sfix/trials/014
+M1  - SFIX-TRIAL-014
+M3  - Clinical trial registration
+ER  -
+
+TY  - BOOK
+ID  - SFIX222J
+TI  - 月影の潮汐手帖
+AU  - Moonfold, Sumi
+PY  - 2024
+ER  -
+
+TY  - BOOK
+ID  - SFIX222K
+TI  - The unlabelled folio
+ER  -
+
+TY  - JOUR
+ID  - SFIX222L
+TI  - Escapements for a paper tide clock
+AU  - Marlowe, Neri
+PY  - 2026
+T2  - Transactions of the Clockwork Shore
+VL  - 7
+DO  - 10.0000/sfix.paper-clock
+SP  - 14
+EP  - 24
+ER  -
