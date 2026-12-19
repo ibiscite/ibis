@@ -21,7 +21,7 @@ final class LibrarySourcesTests: XCTestCase {
         try Data("{".utf8).write(to: fixture.library, options: .atomic)
         let readback = try await engine.readSettings()
         XCTAssertEqual(readback.libraries.first?.missing, false)
-        libraries.read(readback.libraries.first)
+        libraries.read(readback)
 
         let reloaded = try await engine.openWhenRead(request)
         state.opened(reloaded)
@@ -30,20 +30,16 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual(refreshNotice.placement, .banner)
         XCTAssertEqual(refreshNotice.status?.cause, .libraryRefreshFailed)
         XCTAssertEqual(refreshNotice.status?.fix, .reloadLibrary)
-        guard case let .source(name, _) = state.library(selection: nil) else {
-            return XCTFail("The source should stay available while the last good copy is usable.")
-        }
-        XCTAssertEqual(name, fixture.library.lastPathComponent)
+        XCTAssertEqual(state.library?.summary, fixture.library.lastPathComponent)
+        XCTAssertEqual(state.library?.actions.first?.command, .open)
 
         // A fresh picker has no last good copy to fall back to.
         let cold = try await fixture.client().openWhenRead(request)
         state.opened(cold)
         XCTAssertEqual(libraries.savedCondition, .unreadable)
         XCTAssertNil(libraries.missingFile)
-        guard case let .unavailable(problem, .choose) = state.library(selection: nil) else {
-            return XCTFail("The menu and Settings should show that the saved file cannot be opened.")
-        }
-        XCTAssertEqual(problem, try XCTUnwrap(cold.status.first { $0.kind == .library }).text)
+        XCTAssertEqual(state.library?.actions.map(\.command), [.choose])
+        XCTAssertEqual(state.library?.summary, try XCTUnwrap(cold.status.first { $0.kind == .library }).text)
     }
 
     @MainActor
@@ -62,17 +58,15 @@ final class LibrarySourcesTests: XCTestCase {
 
         let moved = fixture.root.appendingPathComponent("Moved.csljson")
         try FileManager.default.moveItem(at: fixture.library, to: moved)
-        libraries.read(try await engine.readSettings().libraries.first)
+        libraries.read(try await engine.readSettings())
         XCTAssertEqual(libraries.savedCondition, .missing)
         XCTAssertEqual(libraries.missingFile, fixture.library)
-        guard case .unavailable(_, .locate(_, let file)) = state.library(selection: nil) else {
-            return XCTFail("The Library pane and status menu should offer to find the moved file.")
-        }
-        XCTAssertEqual(file, fixture.library)
+        XCTAssertEqual(state.library?.actions.map(\.command), [.locate])
+        XCTAssertEqual(state.library?.file, fixture.library.path)
 
         state.opened(try await engine.openWhenRead(request))
         try FileManager.default.moveItem(at: moved, to: fixture.library)
-        libraries.read(try await engine.readSettings().libraries.first)
+        libraries.read(try await engine.readSettings())
         XCTAssertNil(libraries.savedCondition)
         XCTAssertNil(libraries.missingFile)
         state.opened(try await engine.openWhenRead(request))
@@ -135,13 +129,13 @@ final class LibrarySourcesTests: XCTestCase {
         let message = try XCTUnwrap(libraries.replacementMessage)
         let replacement = fixture.root.appendingPathComponent("New collection.csljson")
         try FileManager.default.moveItem(at: fixture.library, to: replacement)
-        libraries.read(try await engine.readSettings().libraries.first)
+        libraries.read(try await engine.readSettings())
         XCTAssertEqual(libraries.saved?.missing, true)
         XCTAssertEqual(libraries.replacementMessage, message)
         XCTAssertNotNil(libraries.replacementProblem)
         XCTAssertEqual(libraries.saved?.file, fixture.library.path)
 
-        libraries.read(try await fixture.client().chooseLibrary(replacement).libraries.first)
+        libraries.read(try await fixture.client().chooseLibrary(replacement))
         XCTAssertEqual(libraries.saved?.file, replacement.path)
         XCTAssertNil(libraries.replacementMessage)
     }

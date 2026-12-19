@@ -26,10 +26,9 @@ final class LibraryEvidenceTests: XCTestCase {
         try await eventually { picker.libraryReady }
         picker.type("Invented Atlas")
         try await eventually {
-            picker.settled && picker.librarySelection?.source.title == "An Invented Atlas"
+            picker.settled && picker.rows.first(where: { $0.id == picker.highlight })?.title == "An Invented Atlas"
         }
-        let selected = try XCTUnwrap(picker.librarySelection)
-        XCTAssertEqual(selected.file, library)
+        XCTAssertEqual(picker.catalog?.trayLibrary.file, library.path)
 
         picker.togglePeek()
         try await eventually { picker.renderedPeek?.pdf != nil }

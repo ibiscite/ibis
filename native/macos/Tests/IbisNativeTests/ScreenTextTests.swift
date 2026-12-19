@@ -53,8 +53,7 @@ final class ScreenTextTests: XCTestCase {
         store.canCaptureScreen = { true }
         store.captureScreen = { _ in image }
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
-                  pasteEnabled: true, pasteGranted: true)
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil, paste: nil, pasteGranted: true)
         }, perform: { action in
             if action == .searchFromScreen { panel.searchFromScreen() }
         })

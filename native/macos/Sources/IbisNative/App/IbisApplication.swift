@@ -97,7 +97,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
-            libraries.read(saved.libraries.first)
+            libraries.read(saved)
             settingsWindow?.didSave(saved)
             menuState.appliedSettings(saved)
             statusMenu.update()
@@ -238,7 +238,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var reloadingLibrary = false
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
-              library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
+              library: menuState.library, paste: menuState.paste,
               pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
               pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
@@ -618,15 +618,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    private func openSavedSource() {
-        let source = libraries.opened?.libraries.first
-        if let path = source?.file ?? libraries.saved?.file {
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
-        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     private func reloadLibrary() {
         guard !reloadingLibrary, !libraries.isReplacing else { return }
         if panel.pickerIsOpen {
@@ -777,14 +768,23 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case .openHome: showHome()
         case .verifyCitations: checkClipboardCitations()
         case .reviewAiAdditions: showHome(section: .addedByAi)
-        case .resetPosition: panel.resetPosition()
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)
-        case .openLibrary, .openSource: openSavedSource()
-        case .reloadLibrary: reloadLibrary()
-        case .recover(.choose): chooseLibrary(missing: nil)
-        case let .recover(.locate(_, file)): chooseLibrary(missing: file)
+        case let .library(command, library):
+            switch command {
+            case .open:
+                if let path = library.file {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
+                    NSWorkspace.shared.open(url)
+                }
+            case .reload: reloadLibrary()
+            case .choose: chooseLibrary(missing: nil)
+            case .locate:
+                if let file = library.file { chooseLibrary(missing: URL(fileURLWithPath: file)) }
+            case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
+            }
         case let .copyRecent(id, bibliography):
             let token = ibis_native_begin()
             Task {
@@ -802,7 +802,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:
-            PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
+            PermissionHelper.shared.show(ifEnabled: menuState.paste?.enabled == true)
         case let .pausePaste(paused):
             Task {
                 do {
@@ -823,7 +823,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .settings: showSettings()
-        case .about: showAbout()
         case let .help(item): runHelp(item)
         case let .update(action): updates.status?.performMenuEntry(action)
         case .quit: quit()
