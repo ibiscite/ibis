@@ -155,7 +155,7 @@ impl SyntaxCapabilities {
             .filter(|form| self.forms.contains(form) || *form == Narrative && self.narrative.is_some())
             .collect()
     }
-    pub fn prefix_support(&self, form: CitationForm) -> FieldSupport {
+    fn prefix_support(&self, form: CitationForm) -> FieldSupport {
         self.prefix
             .iter()
             .find_map(|(candidate, support)| (*candidate == form).then_some(*support))

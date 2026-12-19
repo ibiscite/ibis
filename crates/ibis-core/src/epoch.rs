@@ -19,7 +19,7 @@
 //! them in the same order.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// State that newer work replaces, with the one identity allowed to commit.
 ///
@@ -68,14 +68,6 @@ pub struct Closed;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("newer work replaced this result")]
 pub struct Stale;
-
-/// Why [`Stamp::try_commit`] did not commit.
-pub enum TryCommit<S, F> {
-    Stale,
-    /// Someone else held the state. The stamp and the update that did not run
-    /// come back, to retry or drop.
-    Busy(Stamp<S>, F),
-}
 
 impl<S> Epoch<S> {
     pub fn new(initial: S) -> Self {
@@ -156,17 +148,6 @@ impl<S> Stamp<S> {
         let mut inner = lock(&self.shared);
         inner.accept(self.identity, update)
     }
-
-    /// [`Self::commit`] without waiting for someone else's turn.
-    pub fn try_commit<R, F: FnOnce(&mut S) -> R>(self, update: F) -> Result<R, TryCommit<S, F>> {
-        let shared = Arc::clone(&self.shared);
-        let mut inner = match shared.try_lock() {
-            Ok(inner) => inner,
-            Err(TryLockError::Poisoned(poisoned)) => broken(poisoned.into_inner()),
-            Err(TryLockError::WouldBlock) => return Err(TryCommit::Busy(self, update)),
-        };
-        inner.accept(self.identity, update).map_err(|Stale| TryCommit::Stale)
-    }
 }
 
 impl<S> Inner<S> {
@@ -220,15 +201,6 @@ impl<S> fmt::Debug for Epoch<S> {
 impl<S> fmt::Debug for Stamp<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Stamp")
-    }
-}
-
-impl<S, F> fmt::Debug for TryCommit<S, F> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Stale => "Stale",
-            Self::Busy(..) => "Busy",
-        })
     }
 }
 
@@ -338,32 +310,6 @@ mod tests {
         assert!(after.revision > before);
     }
 
-    #[test]
-    fn try_commit_hands_back_the_stamp_and_update_while_busy() {
-        let epoch = Arc::new(Epoch::new(Vec::new()));
-        let old = epoch.begin(|_| {}).unwrap();
-        let (entered, wait_entered) = mpsc::channel();
-        let (release, wait_release) = mpsc::channel::<()>();
-        let holder = {
-            let epoch = Arc::clone(&epoch);
-            thread::spawn(move || {
-                epoch.invalidate(|log| {
-                    entered.send(()).unwrap();
-                    wait_release.recv().unwrap();
-                    log.push("reset");
-                });
-            })
-        };
-        wait_entered.recv().unwrap();
-        let Err(TryCommit::Busy(old, update)) = old.try_commit(|log: &mut Vec<&str>| log.push("late")) else {
-            panic!("the state was held, so the commit is busy");
-        };
-        release.send(()).unwrap();
-        holder.join().unwrap();
-        assert!(matches!(old.try_commit(update), Err(TryCommit::Stale)));
-        assert_eq!(epoch.snapshot().state, ["reset"]);
-    }
-
     /// A begin cannot pass between a commit's check and its update: once the
     /// newer begin returns, the older update has finished. A broken lock could
     /// let this pass by luck, never fail it.
@@ -432,7 +378,6 @@ mod tests {
         Complete {
             pick: usize,
             ok: bool,
-            try_first: bool,
         },
         Invalidate,
         Close,
@@ -442,8 +387,7 @@ mod tests {
     fn action() -> impl Strategy<Value = Action> {
         prop_oneof![
             4 => Just(Action::Begin),
-            4 => (any::<usize>(), any::<bool>(), any::<bool>())
-                .prop_map(|(pick, ok, try_first)| Action::Complete { pick, ok, try_first }),
+            4 => (any::<usize>(), any::<bool>()).prop_map(|(pick, ok)| Action::Complete { pick, ok }),
             2 => Just(Action::Invalidate),
             1 => Just(Action::Close),
             1 => Just(Action::Reopen),
@@ -504,7 +448,7 @@ mod tests {
                             outstanding.push((at, token, stamp));
                         }
                     }
-                    Action::Complete { pick, ok, try_first } => {
+                    Action::Complete { pick, ok } => {
                         if outstanding.is_empty() {
                             continue;
                         }
@@ -514,15 +458,7 @@ mod tests {
                             ran = true;
                             log.push(Entry::Finished(work, ok));
                         };
-                        let committed = if try_first {
-                            match stamp.try_commit(update) {
-                                Ok(()) => true,
-                                Err(TryCommit::Stale) => false,
-                                Err(TryCommit::Busy(..)) => panic!("nothing else holds the state"),
-                            }
-                        } else {
-                            stamp.commit(update).is_ok()
-                        };
+                        let committed = stamp.commit(update).is_ok();
                         let model = &mut models[owner];
                         let current = !model.closed && model.current == Some(work);
                         prop_assert_eq!(committed, current);

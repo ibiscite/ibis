@@ -139,7 +139,7 @@ const LABELS: [Label; 29] = {
 
 /// A short English label for `term`, as a reader writes it before a value:
 /// "ch.", "fig.", "s.v."; empty for a timestamp.
-pub fn short_label(term: LocatorTerm) -> String {
+pub(crate) fn short_label(term: LocatorTerm) -> String {
     match term {
         LocatorTerm::SubVerbo => return "s.v.".into(),
         LocatorTerm::Timestamp => return String::new(),
@@ -252,7 +252,7 @@ pub fn read_field(term: LocatorTerm, text: &str) -> Result<Locator, FieldError> 
 
 /// Split a trailing locator off `query`, or `None` when there is none or
 /// nothing would be left to search for.
-pub fn parse_trailing(query: &str) -> Option<TrailingLocator> {
+pub(crate) fn parse_trailing(query: &str) -> Option<TrailingLocator> {
     trailing(query, None, 0)
 }
 

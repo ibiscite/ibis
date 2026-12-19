@@ -400,22 +400,6 @@ impl SnapshotIndex {
         &self.snapshot
     }
     /// `None` means cancellation; `Some(None)` means ordinary search should run.
-    pub fn pasted_list(
-        &self,
-        query: &str,
-        scope: Option<&[LibraryId]>,
-        stop: &dyn Fn() -> bool,
-    ) -> Option<Option<PastedList<'_>>> {
-        self.pasted_list_within(
-            query,
-            SearchScope {
-                libraries: scope,
-                items: None,
-            },
-            stop,
-        )
-    }
-
     pub fn pasted_list_within(
         &self,
         query: &str,
@@ -605,33 +589,17 @@ impl SnapshotIndex {
         scope: Option<&[LibraryId]>,
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<RecordHit<'_>>> {
-        self.search_with_total(
-            query,
+        self.search_parsed(
+            &ParsedQuery::parse(query, stop)?,
             limit,
             SearchScope {
                 libraries: scope,
                 items: None,
             },
-            stop,
-        )
-        .map(|(hits, _)| hits)
-    }
-
-    /// The same ranked page, with the match count before truncation.
-    pub fn search_with_total(
-        &self,
-        query: &str,
-        limit: usize,
-        scope: SearchScope<'_>,
-        stop: &dyn Fn() -> bool,
-    ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        self.search_parsed(
-            &ParsedQuery::parse(query, stop)?,
-            limit,
-            scope,
             SearchOptions::default(),
             stop,
         )
+        .map(|(hits, _)| hits)
     }
 
     /// Rank with local citation evidence. Equal text scores stay equal in
