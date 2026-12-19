@@ -3443,6 +3443,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let state: PickerState
     let status: [PickerStatus]
     let textSize: TextSize
+    let trayLibrary: TrayLibrary
+    let trayPaste: TrayPaste?
 
     enum CodingKeys: String, CodingKey {
         case accent = "accent"
@@ -3465,6 +3467,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case state = "state"
         case status = "status"
         case textSize = "text_size"
+        case trayLibrary = "tray_library"
+        case trayPaste = "tray_paste"
     }
 }
 
@@ -3656,13 +3660,6 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noNotice = "no-notice"
     case pasteNotAllowed = "paste-not-allowed"
     case settingsUnreadable = "settings-unreadable"
-}
-
-struct PickerRecentCitation: Codable, Hashable, Sendable {
-    let bibliography: String?
-    let id: Fingerprint
-    let label: String
-    let text: String
 }
 
 struct PickerReferenceList: Codable, Hashable, Sendable {
@@ -4131,6 +4128,12 @@ struct ProjectUndoRequest: Codable, Hashable, Sendable {
 struct ProjectUndoResult: Codable, Hashable, Sendable {
     let message: String
     let undone: Bool
+}
+
+struct RecentCopy: Codable, Hashable, Sendable {
+    let bibliography: Bool
+    let id: Fingerprint
+    let label: String
 }
 
 enum RecommendedState: String, Codable, Hashable, Sendable {
@@ -5367,11 +5370,13 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let preferences: SettingsPreferences
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
-    let recentPickerCitations: [PickerRecentCitation]?
+    let recentCopies: [RecentCopy]?
     let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
+    let trayLibrary: TrayLibrary
+    let trayPaste: TrayPaste
     let unpaywallEmail: String?
     let version: String
     let versionLabel: String
@@ -5411,11 +5416,13 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case preferences = "preferences"
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
-        case recentPickerCitations = "recent_picker_citations"
+        case recentCopies = "recent_copies"
         case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"
+        case trayLibrary = "tray_library"
+        case trayPaste = "tray_paste"
         case unpaywallEmail = "unpaywall_email"
         case version = "version"
         case versionLabel = "version_label"
@@ -5961,6 +5968,31 @@ enum TextSize: String, Codable, Hashable, Sendable {
     case smaller = "smaller"
     case `default` = "default"
     case larger = "larger"
+}
+
+struct TrayLibrary: Codable, Hashable, Sendable {
+    let actions: [TrayLibraryAction]
+    let file: String?
+    let summary: String
+}
+
+struct TrayLibraryAction: Codable, Hashable, Sendable {
+    let command: TrayLibraryCommand
+    let label: String
+}
+
+enum TrayLibraryCommand: String, Codable, Hashable, Sendable {
+    case open = "open"
+    case reload = "reload"
+    case choose = "choose"
+    case locate = "locate"
+    case allowFileAccess = "allow-file-access"
+}
+
+struct TrayPaste: Codable, Hashable, Sendable {
+    let allow: String?
+    let enabled: Bool
+    let label: String
 }
 
 enum UpdateChannel: String, Codable, Hashable, Sendable {

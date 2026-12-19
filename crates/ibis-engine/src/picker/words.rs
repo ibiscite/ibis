@@ -532,12 +532,6 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("readerPageUnavailable", "reader-page-unavailable", "index", VALUE),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
         ("checkDocument", "picker-native-check-document", "name", VALUE),
-        (
-            "recentBibliographyEntry",
-            "picker-tray-recent-bibliography",
-            "citation",
-            VALUE,
-        ),
         ("lastAiRequest", "picker-tray-last-ai-request", "time", VALUE),
         ("spotlightNamedLibrary", "picker-spotlight-named-library", "name", VALUE),
         ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),

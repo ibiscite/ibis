@@ -190,7 +190,6 @@ enum PickerWord {
     case readerQuoteTip
     case readerRecentlyCited
     case readingScreenText
-    case recentBibliographyEntry
     case recentPickerCitations
     case recentlyAdded
     case recordShortcut
@@ -1183,7 +1182,6 @@ enum PickerWords {
             .readerQuoteTip: "انسخ التحديد مع استشهاده",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
             .readingScreenText: "تجري القراءة…",
-            .recentBibliographyEntry: "انسخ مدخل قائمة المراجع · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
             .recordShortcut: "اكتب اختصارًا…",
@@ -2108,7 +2106,6 @@ enum PickerWords {
             .readerQuoteTip: "Copy the selection with its citation",
             .readerRecentlyCited: "Recently cited in",
             .readingScreenText: "Reading…",
-            .recentBibliographyEntry: "Copy Bibliography Entry · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -3033,7 +3030,6 @@ enum PickerWords {
             .readerQuoteTip: "Copia la selección con su cita.",
             .readerRecentlyCited: "Citado recientemente en",
             .readingScreenText: "Leyendo el texto de la pantalla…",
-            .recentBibliographyEntry: "Copiar entrada bibliográfica · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "Citas recientes",
             .recentlyAdded: "Añadidas recientemente",
             .recordShortcut: "Pulsa las teclas del atajo…",
@@ -3958,7 +3954,6 @@ enum PickerWords {
             .readerQuoteTip: "選択したテキストを出典付きでコピー",
             .readerRecentlyCited: "最近の引用先",
             .readingScreenText: "読み取り中…",
-            .recentBibliographyEntry: "文献リストの項目をコピー · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "最近の引用",
             .recentlyAdded: "最近追加した参考文献",
             .recordShortcut: "ショートカットを入力…",
@@ -4883,7 +4878,6 @@ enum PickerWords {
             .readerQuoteTip: "拷贝所选内容及其引用",
             .readerRecentlyCited: "最近引用于",
             .readingScreenText: "正在读取…",
-            .recentBibliographyEntry: "拷贝参考文献条目 · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
             .recordShortcut: "输入快捷键…",

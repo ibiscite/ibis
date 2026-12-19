@@ -3619,7 +3619,9 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("show_item_type"), JsonRequired] bool ShowItemType,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
-    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize,
+    [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
+    [property: JsonPropertyName("tray_paste")] TrayPaste? TrayPaste = null);
 
 [JsonConverter(typeof(PickerOutputDecisionConverter))]
 public enum PickerOutputDecision { Review, Reject }
@@ -3828,12 +3830,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
     public override void Write(Utf8JsonWriter writer, PickerProblemKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record PickerRecentCitation(
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("label"), JsonRequired] string Label,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("bibliography")] string? Bibliography = null);
 
 public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
@@ -4393,6 +4389,11 @@ public sealed partial record ProjectUndoRequest(
 public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
+
+public sealed partial record RecentCopy(
+    [property: JsonPropertyName("bibliography"), JsonRequired] bool Bibliography,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(RecommendedStateConverter))]
 public enum RecommendedState { On, Customised, Off }
@@ -5374,6 +5375,8 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
+    [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
+    [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
     [property: JsonPropertyName("version_label"), JsonRequired] string VersionLabel,
     [property: JsonPropertyName("zotero_better_bibtex"), JsonRequired] bool ZoteroBetterBibtex,
@@ -5390,7 +5393,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
-    [property: JsonPropertyName("recent_picker_citations")] PickerRecentCitation[]? RecentPickerCitations = null,
+    [property: JsonPropertyName("recent_copies")] RecentCopy[]? RecentCopies = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
     [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
@@ -5962,6 +5965,52 @@ internal sealed class TextSizeConverter : JsonConverter<TextSize>
     public override void Write(Utf8JsonWriter writer, TextSize value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record TrayLibrary(
+    [property: JsonPropertyName("actions"), JsonRequired] TrayLibraryAction[] Actions,
+    [property: JsonPropertyName("summary"), JsonRequired] string Summary,
+    [property: JsonPropertyName("file")] string? File = null);
+
+public sealed partial record TrayLibraryAction(
+    [property: JsonPropertyName("command"), JsonRequired] TrayLibraryCommand Command,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+[JsonConverter(typeof(TrayLibraryCommandConverter))]
+public enum TrayLibraryCommand { Open, Reload, Choose, Locate, AllowFileAccess }
+
+internal sealed class TrayLibraryCommandConverter : JsonConverter<TrayLibraryCommand>
+{
+    internal static TrayLibraryCommand? Parse(string? wire) => wire switch
+    {
+        "open" => TrayLibraryCommand.Open,
+        "reload" => TrayLibraryCommand.Reload,
+        "choose" => TrayLibraryCommand.Choose,
+        "locate" => TrayLibraryCommand.Locate,
+        "allow-file-access" => TrayLibraryCommand.AllowFileAccess,
+        _ => null,
+    };
+
+    internal static string Wire(TrayLibraryCommand value) => value switch
+    {
+        TrayLibraryCommand.Open => "open",
+        TrayLibraryCommand.Reload => "reload",
+        TrayLibraryCommand.Choose => "choose",
+        TrayLibraryCommand.Locate => "locate",
+        TrayLibraryCommand.AllowFileAccess => "allow-file-access",
+        _ => throw new JsonException($"Unknown TrayLibraryCommand {value}"),
+    };
+
+    public override TrayLibraryCommand Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown TrayLibraryCommand");
+
+    public override void Write(Utf8JsonWriter writer, TrayLibraryCommand value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record TrayPaste(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("allow")] string? Allow = null);
 
 [JsonConverter(typeof(UpdateChannelConverter))]
 public enum UpdateChannel { Stable, Nightly }
