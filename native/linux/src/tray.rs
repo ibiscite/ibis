@@ -1,5 +1,6 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
-use ibis_core::contract::picker::ProjectAppendUndo;
+use ibis_core::contract::picker::{ProjectAppendUndo, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste};
+use ibis_core::contract::settings::SettingsResult;
 use ibis_core::contract::system_actions::AiAdditionState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -23,10 +24,7 @@ const MENU: &str = "/MenuBar";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
-    ChooseLibrary,
-    /// Find a library file that moved, starting where it was.
-    LocateLibrary,
-    OpenLibrary,
+    Library(TrayLibraryCommand, Option<String>),
     /// The Ibis window, for jobs that take minutes.
     IbisWindow,
     /// Read words from the screen and search for them.
@@ -40,7 +38,7 @@ pub enum Action {
     PausePaste(bool),
     UndoProjectAppend(ProjectAppendUndo),
     /// Copy one of the recent citations again.
-    CopyRecent(usize),
+    CopyRecent(RecentCopy),
     ReviewAiAdditions,
     /// The Ibis window's Paste to Add.
     AddReference,
@@ -55,31 +53,18 @@ struct State {
     /// The live opening shortcut, as the desktop names it.
     shortcut: Option<String>,
     /// The library the picker opened, or none yet.
-    library: Option<Library>,
+    library: Option<TrayLibrary>,
     /// Whether AI access is paused, once Settings have been read.
     paused: Option<bool>,
     /// Saved preference and the desktop grant, once Settings have arrived.
-    paste: Option<(bool, bool)>,
+    paste: Option<TrayPaste>,
+    granted: bool,
     append: Option<ProjectAppendUndo>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
-    recent: Vec<(String, String)>,
+    recent: Vec<RecentCopy>,
     ai_additions: Option<String>,
     /// The engine's words for the newer version that waits, if one does.
     update: Option<String>,
-}
-
-/// The library line and its way out, as the Mac's status menu shows them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Library {
-    Ready {
-        name: String,
-        opens: bool,
-    },
-    /// What went wrong, and the name to find when the file moved.
-    Problem {
-        text: String,
-        missing: Option<String>,
-    },
 }
 
 enum Entry {
@@ -158,37 +143,31 @@ impl State {
             StatusCommand::AddReference => vec![Entry::Run(Action::AddReference, word("picker-add-reference"))],
             StatusCommand::RecentCitations if !self.recent.is_empty() => {
                 let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
-                for (index, (label, _)) in self.recent.iter().enumerate() {
-                    let shown: String = label.chars().take(RECENT_WIDTH).collect();
-                    let shown = if label.chars().count() > RECENT_WIDTH {
-                        format!("{shown}…")
-                    } else {
-                        shown
-                    };
-                    entries.push(Entry::Run(Action::CopyRecent(index), shown));
-                }
+                entries.extend(
+                    self.recent
+                        .iter()
+                        .map(|copy| Entry::Run(Action::CopyRecent(copy.clone()), copy.label.clone())),
+                );
                 entries
             }
             StatusCommand::Library => {
-                let mut entries = vec![Entry::Note(word("app-tray-library"))];
-                match &self.library {
-                    None => entries.push(Entry::Note(word("app-tray-no-library"))),
-                    Some(Library::Ready { name, opens }) => {
-                        entries.push(Entry::Note(name.clone()));
-                        if *opens {
-                            entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
-                        }
+                let empty;
+                let library = match &self.library {
+                    Some(library) => library,
+                    None => {
+                        empty = declaration::tray_library(crate::catalogue::language(), None, None, None, None);
+                        &empty
                     }
-                    Some(Library::Problem { text, missing }) => {
-                        entries.push(Entry::Note(text.clone()));
-                        if let Some(name) = missing {
-                            let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
-                                .unwrap_or_else(|| word("picker-native-find-library"));
-                            entries.push(Entry::Run(Action::LocateLibrary, find));
-                        }
-                    }
-                }
-                entries.push(Entry::Run(Action::ChooseLibrary, word("app-tray-choose")));
+                };
+                let mut entries = vec![
+                    Entry::Note(word("app-tray-library")),
+                    Entry::Note(library.summary.clone()),
+                ];
+                entries.extend(
+                    library.actions.iter().map(|item| {
+                        Entry::Run(Action::Library(item.command, library.file.clone()), item.label.clone())
+                    }),
+                );
                 entries
             }
             StatusCommand::ReviewAiAdditions => self
@@ -202,19 +181,14 @@ impl State {
                 .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.title.clone()))
                 .collect(),
             StatusCommand::PasteAccess => {
-                let Some((enabled, granted)) = self.paste else {
-                    return Vec::new();
-                };
+                let Some(paste) = &self.paste else { return Vec::new() };
                 let mut entries = Vec::new();
-                if enabled && !granted {
-                    entries.push(Entry::Run(Action::AllowPaste, word("picker-native-allow-paste")));
+                if !self.granted
+                    && let Some(label) = &paste.allow
+                {
+                    entries.push(Entry::Run(Action::AllowPaste, label.clone()));
                 }
-                let label = word(if enabled {
-                    "settings-pause-paste"
-                } else {
-                    "settings-resume-paste"
-                });
-                entries.push(Entry::Run(Action::PausePaste(enabled), label));
+                entries.push(Entry::Run(Action::PausePaste(paste.enabled), paste.label.clone()));
                 entries
             }
             StatusCommand::AiAccess => self
@@ -250,9 +224,20 @@ pub fn set_shortcut(shortcut: Option<&str>) {
     change(|state| state.shortcut = shortcut.map(str::to_owned));
 }
 
-/// Show the library the picker opened.
-pub fn set_library(library: Option<Library>) {
-    change(|state| state.library = library);
+pub fn opened(library: TrayLibrary, paste: Option<TrayPaste>) {
+    change(|state| {
+        state.library = Some(library);
+        state.paste = paste;
+    });
+}
+
+pub fn settings(saved: &SettingsResult) {
+    change(|state| {
+        state.library.get_or_insert_with(|| saved.tray_library.clone());
+        state.paused = Some(saved.pause_ai);
+        state.recent.clone_from(&saved.recent_copies);
+        state.paste = Some(saved.tray_paste.clone());
+    });
 }
 
 /// Offer the newer version that waits, or nothing.
@@ -260,8 +245,8 @@ pub fn set_update(label: Option<String>) {
     change(|state| state.update = label);
 }
 
-pub fn set_paste(enabled: bool, granted: bool) {
-    change(|state| state.paste = Some((enabled, granted)));
+pub fn set_granted(granted: bool) {
+    change(|state| state.granted = granted);
 }
 
 pub fn set_append(append: ProjectAppendUndo) {
@@ -277,11 +262,6 @@ pub fn clear_append(append: &ProjectAppendUndo) {
     });
 }
 
-/// Offer Pause or Resume as AI access now stands.
-pub fn set_paused(paused: bool) {
-    change(|state| state.paused = Some(paused));
-}
-
 /// Show the additions that need review or confirmation.
 pub fn set_ai_additions(additions: &AiAdditionState) {
     let label = if additions.count > 0 {
@@ -293,25 +273,6 @@ pub fn set_ai_additions(additions: &AiAdditionState) {
     };
     change(|state| state.ai_additions = label);
 }
-
-/// The engine's recent citations, as Settings last read them.
-pub fn set_recent(recent: &[ibis_core::contract::picker::PickerRecentCitation]) {
-    change(|state| {
-        state.recent = recent
-            .iter()
-            .map(|citation| (citation.label.clone(), citation.text.clone()))
-            .collect()
-    });
-}
-
-/// The recent citation at that place, to copy again.
-pub fn recent(index: usize) -> Option<String> {
-    let (_, state) = SHOWN.get()?;
-    let state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    state.recent.get(index).map(|(_, text)| text.clone())
-}
-
-const RECENT_WIDTH: usize = 60;
 
 fn change(edit: impl FnOnce(&mut State)) {
     let Some((connection, state)) = SHOWN.get() else {
@@ -614,6 +575,21 @@ pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver
 #[cfg(test)]
 mod tests {
     use super::*;
+    use TrayLibraryCommand::{Choose, Locate};
+    use ibis_core::contract::Language::English;
+
+    fn recent(bibliography: bool) -> RecentCopy {
+        RecentCopy {
+            id: ibis_core::contract::Fingerprint::of_bytes(b"Vale"),
+            label: if bibliography {
+                "Bibliography entry"
+            } else {
+                "Invented citation"
+            }
+            .into(),
+            bibliography,
+        }
+    }
 
     #[test]
     fn tray_offers_only_the_current_grant_and_append() {
@@ -632,9 +608,11 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(actions(&state).is_empty());
-        state.paste = Some((false, false));
+        state.paste = Some(declaration::tray_paste(English, false));
         assert_eq!(actions(&state), [Action::PausePaste(false)]);
-        state.paste = Some((true, true));
+        state.paste = Some(declaration::tray_paste(English, true));
+        assert_eq!(actions(&state), [Action::AllowPaste, Action::PausePaste(true)]);
+        state.granted = true;
         let append = ProjectAppendUndo {
             project: "Atlas".into(),
             title: "Undo Atlas".into(),
@@ -696,9 +674,9 @@ mod tests {
             for populated in [false, true] {
                 let mut state = State::default();
                 if populated {
-                    state.recent.push(("Invented citation".into(), "(Vale, 2026)".into()));
+                    state.recent = vec![recent(false), recent(true)];
                     state.paused = Some(false);
-                    state.paste = Some((true, false));
+                    state.paste = Some(declaration::tray_paste(language, true));
                     state.ai_additions = Some("Invented addition".into());
                 }
                 let (actions, _) = mpsc::unbounded_channel();
@@ -722,9 +700,13 @@ mod tests {
                     Some(Action::AddReference),
                 ]];
                 if populated {
-                    expected.push(vec![None, Some(Action::CopyRecent(0))]);
+                    expected.push(vec![
+                        None,
+                        Some(Action::CopyRecent(recent(false))),
+                        Some(Action::CopyRecent(recent(true))),
+                    ]);
                 }
-                expected.push(vec![None, None, Some(Action::ChooseLibrary)]);
+                expected.push(vec![None, None, Some(Action::Library(Choose, None))]);
                 if populated {
                     expected.push(vec![Some(Action::ReviewAiAdditions)]);
                     expected.push(vec![
@@ -830,7 +812,7 @@ mod tests {
                 (3, Some(Action::IbisWindow)),
                 (4, Some(Action::AddReference)),
                 (7, None),
-                (8, Some(Action::ChooseLibrary)),
+                (8, Some(Action::Library(Choose, None))),
                 (10, Some(Action::Settings)),
                 (12, None),
                 (14, Some(Action::Quit)),
@@ -866,12 +848,11 @@ mod tests {
                     String::try_from(value).unwrap()
                 }
             };
-            assert_eq!(label(7).await, crate::word("app-tray-no-library"));
+            assert_eq!(label(7).await, crate::word("library-none-chosen"));
             set_shortcut(Some("Shift+Ctrl+Y"));
-            set_library(Some(Library::Ready {
-                name: "Invented Library".into(),
-                opens: true,
-            }));
+            let ready = declaration::tray_library(English, Some("Invented Library"), Some("/invented.bib"), None, None);
+            let open = ready.actions[0].label.clone();
+            opened(ready, None);
             let (offset, _): (u32, Layout) = menu_proxy
                 .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
                 .await
@@ -879,12 +860,18 @@ mod tests {
             let offset = offset as i32;
             assert!(label(offset + 1).await.contains("Shift+Ctrl+Y"));
             assert_eq!(label(offset + 7).await, "Invented Library");
-            assert_eq!(label(offset + 8).await, crate::word("picker-native-open-library"));
+            assert_eq!(label(offset + 8).await, open);
             // A moved library offers to find it, as the Mac's status menu does.
-            set_library(Some(Library::Problem {
-                text: "invented.bib was moved".into(),
-                missing: Some("invented.bib".into()),
-            }));
+            opened(
+                declaration::tray_library(
+                    English,
+                    Some("invented.bib"),
+                    Some("/invented.bib"),
+                    Some("invented.bib was moved"),
+                    Some(ibis_core::contract::picker::PickerFix::LocateLibrary),
+                ),
+                None,
+            );
             let (offset, _): (u32, Layout) = menu_proxy
                 .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
                 .await
@@ -896,7 +883,10 @@ mod tests {
                 .call::<_, _, ()>("Event", &(offset + 8, "clicked", Value::new(0i32), 0u32))
                 .await
                 .unwrap();
-            assert_eq!(actions.try_recv().ok(), Some(Action::LocateLibrary));
+            assert_eq!(
+                actions.try_recv().ok(),
+                Some(Action::Library(Locate, Some("/invented.bib".into())))
+            );
         });
     }
 }
