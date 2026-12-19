@@ -887,6 +887,9 @@ impl Home {
         match result {
             HomeResult::Document { document } => self.set_document(document),
             HomeResult::Report { report } => {
+                if let Some(append) = report.project_append.as_deref() {
+                    crate::tray::set_append(append.clone());
+                }
                 let stale = match &work {
                     HomeWork::Share { destination: None, pdfs, source, .. } => {
                         *pdfs != self.include_pdfs.get()

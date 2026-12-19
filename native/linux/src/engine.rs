@@ -36,6 +36,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::mpsc as events;
 
+/// Independent system actions must not block the picker's input and delivery queue.
+pub async fn system_call<T: Send + 'static>(
+    run: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    match gtk::gio::spawn_blocking(move || {
+        let (_relay, mut stream) = Process::start()?;
+        run(&mut stream)
+    })
+    .await
+    {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => Err(error.to_string()),
+        _ => Err(crate::word("picker-native-request-failed")),
+    }
+}
+
 pub struct Process(Arc<Mutex<Child>>);
 
 impl Process {
@@ -455,6 +471,17 @@ impl Stream {
         self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
             language: catalogue::language(),
             library_file,
+        })
+    }
+
+    pub fn undo_project(
+        &mut self,
+        append: &ibis_core::contract::picker::ProjectAppendUndo,
+    ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
+        self.call::<shell_methods::ProjectUndo>(&ibis_core::contract::picker::ProjectUndoRequest {
+            project: append.project.clone(),
+            token: append.token.clone(),
+            language: catalogue::language(),
         })
     }
 

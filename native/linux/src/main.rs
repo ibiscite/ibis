@@ -231,6 +231,9 @@ impl PickerApplication {
                 let panel = Cell::new(panel);
                 app.connect_shutdown(move |_| drop(panel.take()));
                 owner.tray_available.set(true);
+                if let Some(window) = owner.window.borrow().as_ref() {
+                    window.picker.enqueue(Input::ReadSettings);
+                }
                 if owner.hold.borrow().is_none() {
                     owner.hold.replace(Some(app.hold()));
                 }
@@ -272,6 +275,35 @@ impl PickerApplication {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
                     tray::Action::Quit => app.activate_action("quit", None),
+                    tray::Action::AllowPaste => {
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.request_paste(None);
+                        }
+                    }
+                    tray::Action::PausePaste(paused) => {
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window
+                                .picker
+                                .set_preference(Preference::Paste, PreferenceValue::Switch(!paused));
+                        }
+                    }
+                    tray::Action::UndoProjectAppend(append) => {
+                        glib::spawn_future_local(async move {
+                            let request = append.clone();
+                            let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
+                                Ok(result) => {
+                                    if result.undone {
+                                        tray::clear_append(&append);
+                                    }
+                                    result.message
+                                }
+                                Err(message) => message,
+                            };
+                            let notice = gio::Notification::new(&word("picker-native-app"));
+                            notice.set_body(Some(&message));
+                            app.send_notification(Some("project-undo"), &notice);
+                        });
+                    }
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
                             window.picker.enqueue(Input::PauseAi(paused));
@@ -2527,13 +2559,11 @@ impl Picker {
             self.offer_sources(sheet);
         }
         self.update_paste_access();
-        if state.preferences.paste
-            && self.delivery.wanted.replace(false)
-            && let Some(window) = gio::Application::default()
+        if state.preferences.paste && self.delivery.wanted.replace(false) {
+            let window = gio::Application::default()
                 .and_downcast::<gtk::Application>()
-                .and_then(|app| app.active_window())
-        {
-            self.allow_paste(&window);
+                .and_then(|app| app.active_window());
+            self.request_paste(window.as_ref());
         } else if state.preferences.paste && self.delivery.saved_grant() {
             // After a restart or a login, a grant saved earlier comes back
             // without a dialog, so the first summon pastes.
@@ -2576,6 +2606,7 @@ impl Picker {
     fn update_paste_access(&self) {
         let enabled = self.delivery.enabled.get();
         let ready = self.delivery.ready();
+        tray::set_paste(enabled, ready);
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
         }
@@ -3508,6 +3539,9 @@ impl Picker {
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
+                        if let Some(append) = grant.project_append {
+                            tray::set_append(append);
+                        }
                         // The tray's recent citations and Cited follow the delivery.
                         picker.enqueue(Input::ReadSettings);
                         picker.enqueue(Input::ReadAiAdditions);
@@ -3644,16 +3678,21 @@ impl Picker {
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
                         let reopened = same_presentation && hid && (accepted || sent) && picker.reopen_pinned();
-                        if same_presentation && let Some(receipt) = receipt {
-                            if hid
-                                && (!reopened || !matches!(receipt.effect, DeliveryEffect::Copied { .. }))
-                                && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
-                                && let Some(app) = gio::Application::default()
-                            {
-                                let notice = gio::Notification::new(&word("picker-native-app"));
-                                notice.set_body(Some(&receipt.text));
-                                app.send_notification(Some("delivery"), &notice);
-                            }
+                        if same_presentation
+                            && hid
+                            && let Some(receipt) = receipt
+                            && (grant.project_notice.is_some()
+                                || ((!reopened || !matches!(receipt.effect, DeliveryEffect::Copied { .. }))
+                                    && !matches!(receipt.effect, DeliveryEffect::PasteSent {})))
+                            && let Some(app) = gio::Application::default()
+                        {
+                            let notice = gio::Notification::new(&word("picker-native-app"));
+                            let text = joined(
+                                [&receipt.text, grant.project_notice.as_deref().unwrap_or_default()],
+                                " ",
+                            );
+                            notice.set_body(Some(&text));
+                            app.send_notification(Some("delivery"), &notice);
                         }
                         picker.stream.set(Some(stream));
                         picker.next();
