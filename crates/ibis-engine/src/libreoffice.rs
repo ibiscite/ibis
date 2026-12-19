@@ -14,8 +14,65 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum State {
+    #[serde(rename = "no-libreoffice")]
+    NoLibreOffice,
+    Needed,
+    Outdated,
+    Ready,
+}
+
+/// What `status` reports.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Status {
+    /// `no-libreoffice`, `needed`, `outdated` or `ready`, as Settings names its states.
+    pub state: State,
+    /// The add-on's version in LibreOffice, when it is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installed: Option<String>,
+    /// The version this Ibis carries.
+    pub version: String,
+}
+
+pub fn status() -> Status {
+    let installed = installed();
+    let version = version();
+    let state = match (program(), &installed) {
+        (None, None) => State::NoLibreOffice,
+        (_, None) => State::Needed,
+        (_, Some(installed)) if installed != &version => State::Outdated,
+        _ => State::Ready,
+    };
+    Status {
+        state,
+        installed,
+        version,
+    }
+}
+
+/// Hand the extension to LibreOffice. Only its own prompt installs it.
+pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
+    use ibis_core::contract::ErrorCode;
+    let program = program().ok_or((ErrorCode::NotFound, "LibreOffice is not installed here."))?;
+    let folder = crate::identity::config_dir()
+        .ok_or((ErrorCode::Internal, "Ibis has no settings folder."))?
+        .join(crate::settings::PROFILE);
+    std::fs::create_dir_all(&folder)
+        .map_err(|_| (ErrorCode::Internal, "Ibis could not save the LibreOffice add-on."))?;
+    // LibreOffice names its script URLs after the file, so it keeps this name.
+    let file = folder.join(FILE);
+    std::fs::write(&file, extension())
+        .map_err(|_| (ErrorCode::Internal, "Ibis could not save the LibreOffice add-on."))?;
+    if !run(&program, &[&file.to_string_lossy()]) {
+        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+    }
+    Ok(())
+}
+
 /// The add-on's file name, which its script URLs name too.
-pub const FILE: &str = "ibis.oxt";
+const FILE: &str = "ibis.oxt";
 /// The add-on's identifier in LibreOffice's extension list.
 const IDENTIFIER: &str = "org.ibiscite.ibis";
 /// How long a citation the picker sent waits for Writer to take it.
@@ -95,7 +152,7 @@ pub fn writer_errors() -> std::collections::BTreeMap<String, String> {
 
 /// The add-on this Ibis carries, as a LibreOffice extension file, in the
 /// person's Ibis language: its menu and messages come from the catalogue.
-pub fn extension() -> Vec<u8> {
+fn extension() -> Vec<u8> {
     let language = crate::catalogue::language();
     let title = if language.review() == ibis_core::contract::Review::Machine {
         crate::catalogue::say(language, "language-preview-name", &[("name", "Ibis")])
@@ -141,14 +198,14 @@ pub fn extension() -> Vec<u8> {
 
 /// Ibis's release number plus the add-on revision. The revision lets Settings
 /// offer an update to the secure add-on even within the same Ibis release.
-pub fn version() -> String {
+fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
     format!("{release}.1")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
-pub fn program() -> Option<PathBuf> {
+fn program() -> Option<PathBuf> {
     if let Some(named) = std::env::var_os("IBIS_LIBREOFFICE_PROGRAM").filter(|name| !name.is_empty()) {
         return Some(PathBuf::from(named)).filter(|path| path.is_file());
     }
@@ -204,7 +261,7 @@ fn profile() -> Option<PathBuf> {
 
 /// The version of the add-on the person installed, read from LibreOffice's
 /// unpacked copy without changing anything there.
-pub fn installed() -> Option<String> {
+fn installed() -> Option<String> {
     let packages = profile()?.join("uno_packages/cache/uno_packages");
     std::fs::read_dir(packages)
         .ok()?
@@ -370,7 +427,7 @@ fn send(program: &Path, path: &Path, citation: &PickerWordCitation, claim: Durat
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
 /// running LibreOffice, or starts it.
-pub fn run(program: &Path, arguments: &[&str]) -> bool {
+fn run(program: &Path, arguments: &[&str]) -> bool {
     let mut command = std::process::Command::new(program);
     command
         .args(arguments)

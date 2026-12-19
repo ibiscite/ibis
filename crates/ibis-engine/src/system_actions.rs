@@ -689,6 +689,61 @@ pub(crate) fn change_spotlight(
     Ok(result)
 }
 
+/// What setup has done on this computer.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WordStatus {
+    /// Desktop Word is on this computer.
+    pub word: bool,
+    /// The certificate and key exist and load.
+    pub certificate: bool,
+    /// This account trusts the certificate.
+    pub trusted: bool,
+    /// Word lists the add-in.
+    pub add_in: bool,
+    /// Something answers on the pane's port.
+    pub serving: bool,
+    /// What answers on the port is not Ibis.
+    pub port_busy: bool,
+    /// The certificate has ended or soon will: setup makes a new one.
+    pub renew: bool,
+    /// Word lists an older add-in than this Ibis serves.
+    pub outdated: bool,
+    /// Word lists the add-in, but this command cannot read Word's copy (on
+    /// a Mac, privacy protection can allow a look but not a read), so it
+    /// cannot tell whether it is current.
+    pub unreadable: bool,
+}
+
+impl WordStatus {
+    pub fn ready(self) -> bool {
+        self.certificate && self.trusted && self.add_in && !self.renew && !self.outdated
+    }
+
+    pub fn state(self) -> WordState {
+        match self {
+            _ if self.ready() && self.port_busy => WordState::PortBusy,
+            _ if self.ready() && !self.serving => WordState::Stopped,
+            _ if self.ready() => WordState::Ready,
+            Self { word: false, .. } => WordState::NoWord,
+            Self { renew: true, .. } => WordState::Expired,
+            Self { outdated: true, .. } => WordState::Outdated,
+            _ => WordState::Needed,
+        }
+    }
+}
+
+#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordState {
+    PortBusy,
+    Stopped,
+    Ready,
+    NoWord,
+    Expired,
+    Outdated,
+    Needed,
+}
+
 /// Uninstall and repair, for Settings on every system: the plan, then the same
 /// plan carried out. The work is the `ibis` command's own, run from the
 /// executable serving this engine, so the terminal and Settings never differ.
