@@ -42,12 +42,11 @@ public sealed partial class IbisWindow
         dialog.IsPrimaryButtonEnabled = false;
         input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
         dialog.Opened += (_, _) => input.Focus(FocusState.Programmatic);
-        var selected = (await client.ReadSettingsAsync(closing.Token)).Libraries.FirstOrDefault()?.File;
+        await ReadOverviewAsync(client);
         while (!closing.IsCancellationRequested)
         {
-            bool bib = string.Equals(Path.GetExtension(selected), ".bib", StringComparison.OrdinalIgnoreCase);
-            input.Header = bib ? Path.GetFileName(selected) : null;
-            dialog.SecondaryButtonText = bib ? "" : words.StartReferences;
+            input.Header = Path.GetFileName(BibFile);
+            dialog.SecondaryButtonText = BibFile is null ? words.StartReferences : "";
             var choice = await dialog.ShowAsync();
             if (closing.IsCancellationRequested)
                 return;
@@ -65,7 +64,7 @@ public sealed partial class IbisWindow
                 if (await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
                     return;
                 await client.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
-                selected = library.Path;
+                await ReadOverviewAsync(client);
             }
             catch (COMException)
             {

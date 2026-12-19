@@ -19,9 +19,8 @@ public sealed partial class IbisWindow : Window
     private HomeModel? model;
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
-    private bool showSinceOpening;
+    private bool pendingCited;
     private HomeDocument? document;
-    private string? citedBibFile;
     // The change Review Changes shows, made with its confirm; then the one Undo restores.
     private BibRequest? reviewing;
     private (string Path, string Token, string? Recheck, bool Manuscript)? receipt;
@@ -52,36 +51,25 @@ public sealed partial class IbisWindow : Window
         await LoadAsync();
     }
 
-    /// <summary>Read the window's model, then show what the picker asked for once nothing else runs.</summary>
-    private async Task LoadAsync()
-    {
-        await LoadModelAsync();
-        // Selecting Cited reads it; inside the load that read would find the window busy and skip.
-        if (showSinceOpening && model is not null)
-            Navigation.SelectedItem = CitedItem;
-    }
-
-    private Task LoadModelAsync() => RunAsync(async client =>
+    private Task LoadAsync() => RunAsync(async client =>
     {
         var loaded = await client.ReadHomeAsync(closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
         var words = loaded.Words;
-        DocumentsHeader.Content = words.Documents;
-        DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
-        DocumentItem.Visibility = Visibility.Visible;
-        Navigation.SelectedItem = DocumentItem;
+        DocumentsHeader.Content = DocumentsTitle.Text = words.Documents;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
-        EmptyHeading.Text = HomeCheckDocument.Label = words.CheckDocument;
+        HomeCheckDocument.Label = words.CheckDocument;
         DropHint.Text = words.DropDocument;
         OpenDocumentButton.Label = words.OpenDocument;
         CancelButton.Content = words.Cancel;
-        LibraryHeader.Content = words.Library;
+        LibraryItem.Content = LibraryTitle.Text = words.Library;
+        LibraryRefresh.Content = words.Refresh;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
         CitedSinceOpening.Content = words.HistorySinceOpening;
-        CitedHistory.SelectedItem = showSinceOpening ? CitedSinceOpening : CitedAll;
+        CitedHistory.SelectedItem = pendingCited ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
         CheckLibrary.Content = words.CheckLibrary;
         TidyFile.Content = words.TidyFile;
@@ -90,14 +78,23 @@ public sealed partial class IbisWindow : Window
         UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
+        if (!pendingCited)
+        {
+            Navigation.SelectedItem = LibraryItem;
+            await ReadLibraryAsync(client);
+        }
     });
 
     /// <summary>The picker's Cited Since Opening: Cited, narrowed to this run of Ibis.</summary>
     internal void ShowCitedSinceOpening()
     {
-        showSinceOpening = true;
-        if (model is null)
+        // A selection starts a read, which would be skipped while the overview or another job runs.
+        if (model is null || busy)
+        {
+            pendingCited = true;
             return;
+        }
+        pendingCited = false;
         // Changing either selection reads Cited again; asked again while it shows, read it here.
         bool shown = ReferenceEquals(Navigation.SelectedItem, CitedItem) && ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening);
         CitedHistory.SelectedItem = CitedSinceOpening;
@@ -119,8 +116,13 @@ public sealed partial class IbisWindow : Window
     private async void NavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         RefreshControls();
-        if (model is not null && ReferenceEquals(args.SelectedItem, CitedItem))
+        if (model is null || busy)
+            return;
+        LibraryScroll.ChangeView(null, 0, null, true);
+        if (ReferenceEquals(args.SelectedItem, CitedItem))
             await ReadCitedAsync();
+        else if (ReferenceEquals(args.SelectedItem, LibraryItem))
+            await RunAsync(ReadLibraryAsync);
     }
 
     private async void CitedHistoryChanged(object sender, SelectionChangedEventArgs args)
@@ -154,93 +156,8 @@ public sealed partial class IbisWindow : Window
                 CitedBibliography.Visibility = Visibility.Visible;
             }
         }
-        await ReadCitedLibraryAsync(client);
+        await ReadOverviewAsync(client);
     });
-
-    private async Task ReadCitedLibraryAsync(PickerEngine client)
-    {
-        var settings = await client.ReadSettingsAsync(closing.Token);
-        closing.Token.ThrowIfCancellationRequested();
-        string? file = settings.Libraries.FirstOrDefault()?.File;
-        string? bib = string.Equals(Path.GetExtension(file), ".bib", StringComparison.OrdinalIgnoreCase) ? file : null;
-        if (bib != citedBibFile)
-            ClearLibraryReport();
-        citedBibFile = bib;
-        CitedLibraryName.Text = Path.GetFileName(bib) ?? "";
-        CitedLibrary.Visibility = bib is null ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private async void CheckLibraryClicked(object sender, RoutedEventArgs args)
-    {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } libraryFile)
-                return;
-            ClearLibraryReport();
-            if (await JobAsync(client, new HomeWorkCheckLibrary(), libraryFile) is not HomeResultReport result)
-                return;
-
-            var report = result.Report;
-            LibraryReportMessage.Text = report.Message;
-            LibraryReportNote.Text = report.Note ?? "";
-            LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-            foreach (var finding in report.Findings)
-            {
-                var label = ReviewText(finding.Text);
-                LibraryFindings.Children.Add(finding.Kind == HomeFindingKind.FreeCopy &&
-                    Uri.TryCreate(finding.Link, UriKind.Absolute, out var link) &&
-                    (link.Scheme is "http" or "https") && !string.IsNullOrEmpty(link.Host)
-                    ? new HyperlinkButton { Content = label, NavigateUri = link }
-                    : label);
-            }
-            LibraryReport.Visibility = Visibility.Visible;
-            FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
-                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
-                await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Set: fixes));
-        });
-    }
-
-    /// <summary>Tidies the .bib file: journal names and protected capitals, shown first.</summary>
-    private async void TidyFileClicked(object sender, RoutedEventArgs args)
-    {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } path || model is null)
-                return;
-            ClearLibraryReport();
-            LibraryReportMessage.Text = model.Words.TidyFile;
-            LibraryReportNote.Visibility = Visibility.Collapsed;
-            LibraryReport.Visibility = Visibility.Visible;
-            await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Capitals: true, Journals: true));
-        });
-    }
-
-    /// <summary>Renames the .bib file's attached files after their references, shown first.</summary>
-    private async void RenameFilesClicked(object sender, RoutedEventArgs args) =>
-        await PreviewLibraryAsync(words => words.RenameFiles, path => apply => new BibRequestFix(path, Apply: apply, Files: true));
-
-    /// <summary>Saves free PDFs beside the .bib file and attaches them, shown first.</summary>
-    private async void FreePdfsClicked(object sender, RoutedEventArgs args) =>
-        await PreviewLibraryAsync(words => words.FreePdfs, path => apply => new BibRequestFix(path, Apply: apply, Pdfs: true));
-
-    /// <summary>Shows what a change to the cited .bib file would do, under its button's name.</summary>
-    private async Task PreviewLibraryAsync(Func<HomeWords, string> title, Func<string, Func<string?, BibRequest>> request)
-    {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } path || model is null)
-                return;
-            ClearLibraryReport();
-            LibraryReportMessage.Text = title(model.Words);
-            LibraryReportNote.Visibility = Visibility.Collapsed;
-            LibraryReport.Visibility = Visibility.Visible;
-            await PreviewAsync(client, request(path));
-        });
-    }
 
     /// <summary>Asks the engine what a change would do and shows it in Review Changes, unwritten.</summary>
     private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request, string? recheck = null)
@@ -254,7 +171,7 @@ public sealed partial class IbisWindow : Window
         var confirmed = preview.Changes.Diff.Length > 0 ? request(preview.Changes.Confirm) : null;
         if (recheck is not null && model is { Words: var words })
         {
-            // A finding belongs to the document page. Keep its review here, separate from Cited's report.
+            // A finding belongs to the document page. Keep its review here, separate from the library report.
             var rows = new StackPanel { Spacing = DesignTokens.GapTight };
             rows.Children.Add(ReviewText(preview.Changes.File));
             DrawChanges(rows, preview.Changes);
@@ -305,6 +222,8 @@ public sealed partial class IbisWindow : Window
         ShowReceipt($"{model.Words.Applied} {applied.Changes.Summary}");
         if (recheck is not null)
             await RecheckAsync(client, recheck);
+        else
+            await ReadOverviewAsync(client);
     }
 
     private void ShowReceipt(string message)
@@ -336,6 +255,8 @@ public sealed partial class IbisWindow : Window
             ClearLibraryReport();
             if (undo.Recheck is { } path)
                 await RecheckAsync(client, path);
+            else if (!undo.Manuscript)
+                await ReadOverviewAsync(client);
         });
     }
 
@@ -498,6 +419,8 @@ public sealed partial class IbisWindow : Window
         document = opened;
         HomeDocumentName.Text = opened.Name;
         DocumentItem.Content = opened.Name;
+        DocumentItem.Visibility = Visibility.Visible;
+        LibraryFilePicker.RememberDocument(opened.Path);
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Findings.ItemsSource = null;
         Navigation.SelectedItem = DocumentItem;
@@ -557,7 +480,9 @@ public sealed partial class IbisWindow : Window
             if (!closing.IsCancellationRequested)
             {
                 RefreshControls();
-                if (model is not null && pendingCommand is { } command)
+                if (model is not null && pendingCited)
+                    ShowCitedSinceOpening();
+                else if (model is not null && pendingCommand is { } command)
                 {
                     pendingCommand = null;
                     RunWhenReady(command);
@@ -649,16 +574,20 @@ public sealed partial class IbisWindow : Window
     private void RefreshControls()
     {
         bool cited = ReferenceEquals(Navigation.SelectedItem, CitedItem);
-        DocumentItem.IsEnabled = model is not null && (!busy || !cited);
+        bool library = ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        bool reading = ReferenceEquals(Navigation.SelectedItem, DocumentItem) && document is not null;
+        DocumentItem.IsEnabled = document is not null && (!busy || reading);
+        LibraryItem.IsEnabled = model is not null && (!busy || library);
         CitedItem.IsEnabled = model is not null && (!busy || cited);
-        ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = model is not null && !busy;
-        EmptyDocument.Visibility = !cited && model is not null && document is null ? Visibility.Visible : Visibility.Collapsed;
-        DocumentHeader.Visibility = !cited && document is not null ? Visibility.Visible : Visibility.Collapsed;
-        Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
+        ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = RecentDocuments.IsEnabled = model is not null && !busy;
+        LibraryHeader.Visibility = LibraryDocuments.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LibraryScroll.Visibility = library || cited ? Visibility.Visible : Visibility.Collapsed;
+        DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+        Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        CheckLibrary.IsEnabled = TidyFile.IsEnabled = RenameFiles.IsEnabled = FreePdfs.IsEnabled = UndoChange.IsEnabled = !busy;
+        LibraryRefresh.IsEnabled = CheckLibrary.IsEnabled = TidyFile.IsEnabled = RenameFiles.IsEnabled = FreePdfs.IsEnabled = UndoChange.IsEnabled = !busy;
         ApplyChanges.IsEnabled = !busy && reviewing is not null;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;

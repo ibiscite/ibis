@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace IbisPicker;
 
-internal static class LibraryFilePicker
+internal static partial class LibraryFilePicker
 {
     private const int Cancelled = unchecked((int)0x800704C7);
     private const uint OverwritePrompt = 0x2, ForceFileSystem = 0x40, NoTestFileCreate = 0x10000,
