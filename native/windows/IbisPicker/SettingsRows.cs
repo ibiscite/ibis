@@ -56,6 +56,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private string? openingProblem;
     private bool recordingOpening;
     private bool openingPending;
+    // Registering the global shortcut is independent of opening a library.
+    private bool shortcutEditable;
+    private bool CanChangeOpening => !closed && shortcutEditable && !openingPending;
     private bool holdingOpening;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
@@ -631,7 +634,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         reset.Visibility = Visibility.Collapsed;
         record.Click += (_, _) =>
         {
-            if (!openingPending)
+            if (CanChangeOpening)
                 RecordOpening(!recordingOpening);
         };
         record.LostFocus += (_, _) =>
@@ -683,7 +686,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void ChangeOpening(string? binding)
     {
-        if (closed || !editable || openingPending)
+        if (!CanChangeOpening)
             return;
         openingPending = true;
         openingProblem = null;
@@ -711,9 +714,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             record.Content = shown;
             AutomationProperties.SetItemStatus(record, shown);
-            record.IsEnabled = editable && !openingPending;
+            record.IsEnabled = CanChangeOpening;
             reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
-            reset.IsEnabled = editable && !openingPending;
+            reset.IsEnabled = CanChangeOpening;
             card.Description = openingProblem ?? helpLine;
             warning.IsOpen = LiveShortcut is null && openingProblem is null;
         }
@@ -1027,7 +1030,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
     }
 
-    internal void Show(SettingsResult? state, bool canEdit, bool isConnected, bool discovered = false)
+    internal void Show(SettingsResult? state, bool canEdit, bool isConnected, bool canSave, bool discovered)
     {
         if (closed)
             return;
@@ -1037,6 +1040,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             sample = false;
         saved = state;
         editable = canEdit && state is not null;
+        shortcutEditable = canSave && state is not null;
+        if (!shortcutEditable && recordingOpening)
+            RecordOpening(false);
         connected = isConnected;
         if (!connected)
         {
