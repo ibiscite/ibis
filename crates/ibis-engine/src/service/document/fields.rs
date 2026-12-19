@@ -1041,7 +1041,7 @@ impl Prefs {
         };
         let xml = format!(
             concat!(
-                r#"<data data-version="3" zotero-version="7.0"><session id="{session}"/>"#,
+                r#"<data data-version="3" zotero-version="10.0"><session id="{session}"/>"#,
                 r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
                 r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
                 r#"<pref name="includeURL" value="false"/>"#,

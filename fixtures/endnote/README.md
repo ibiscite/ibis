@@ -2,6 +2,7 @@
 
 Invented records for the EndNote source adapter (`crates/ibis-sources/src/endnote`).
 
+- `library.xml` contains a book with a styled title for the file chooser and search.
 - `invented.xml`: four records the first slice maps (a journal article with
   Unicode and organisation authors, a second article with the same title, a
   book and a book section) and one it skips (a conference paper). The first

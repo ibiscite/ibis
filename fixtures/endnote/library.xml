@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xml>
+  <records>
+    <record>
+      <ref-type name="Book">6</ref-type>
+      <contributors><authors><author>Loam, Teo</author></authors></contributors>
+      <titles><title>Lanterns of the <style face="italic">invented</style> coast</title></titles>
+      <publisher>Imaginary Press</publisher>
+      <dates><year>2026</year></dates>
+    </record>
+  </records>
+</xml>

@@ -40,8 +40,8 @@ JSON tokens are skipped iteratively, so a deeply nested private `custom` field
 cannot overflow a stack or hide adjacent records. The supported field vocabulary
 follows the CSL 1.0.2 input schema.
 
-`file` fields support literal paths and escaped JabRef-style
-`description:path:media-type` entries separated by semicolons. Locations stay
+`file` fields support literal paths, Mendeley `path:type` pairs and escaped
+JabRef `description:path:media-type` entries separated by semicolons. Locations stay
 private in the source owner; snapshots and diagnostics never contain them.
 Availability checks inspect filesystem metadata without reading attachment
 contents. Explicit network locations are left unknown without filesystem

@@ -250,6 +250,7 @@ pub(crate) fn load_with_budget(
 
     let mut macros = Vec::new();
     let mut comments = Vec::new();
+    let mut groups = groups::Groups::default();
     let mut entries: Vec<RawEntry<'_>> = Vec::new();
     let mut raw_texts: Vec<&str> = Vec::new();
     let candidates = Candidates::collect(blocks, |block| {
@@ -323,7 +324,7 @@ pub(crate) fn load_with_budget(
                 .because(problem.cause, problem.field)
                 .for_entry(Some(&entry.key))
         };
-        if let Ok(Ok((_, _, problems))) = &outcome {
+        if let Ok(Ok(LoadedEntry { problems, .. })) = &outcome {
             budget.charge(
                 problems
                     .iter()
@@ -340,7 +341,15 @@ pub(crate) fn load_with_budget(
             break;
         }
         match outcome {
-            Ok(Ok((record, file, problems))) => {
+            Ok(Ok(LoadedEntry {
+                record,
+                file,
+                memberships,
+                problems,
+            })) => {
+                if let Some(names) = memberships {
+                    groups.add_entry(&record.id, &names);
+                }
                 result
                     .warnings
                     .extend(problems.iter().map(|p| warn(WarningCode::Field, p)));
@@ -367,10 +376,21 @@ pub(crate) fn load_with_budget(
         let keys = records
             .filter_map(|record| record.id.key.strip_prefix("record:"))
             .collect();
-        result.collections = groups::read(source, &comments, &keys);
+        groups.read_comments(source, &comments, &keys);
     }
+    if groups.limited {
+        result.warnings.push(SourceWarning::at(WarningCode::WorkLimit, None));
+    }
+    result.collections = groups.collections(source);
     result.warnings.extend(duplicates);
     result
+}
+
+struct LoadedEntry {
+    record: Record,
+    file: Option<String>,
+    memberships: Option<String>,
+    problems: Vec<Problem>,
 }
 
 /// Resolve, parse and convert one entry.
@@ -380,7 +400,7 @@ fn load_entry(
     i: usize,
     entry: &RawEntry<'_>,
     raw: &str,
-) -> Result<(Record, Option<String>, Vec<Problem>), Problem> {
+) -> Result<LoadedEntry, Problem> {
     let resolved = resolver.resolve(i);
     if !resolver.budget.charge(
         raw.len()
@@ -407,7 +427,13 @@ fn load_entry(
             .warnings
             .push(ibis_core::contract::CitationWarningCode::SourceField);
     }
-    Ok((record, file, problems))
+    let memberships = resolved.fields.get("groups").map(|value| convert::literal_value(value));
+    Ok(LoadedEntry {
+        record,
+        file,
+        memberships,
+        problems,
+    })
 }
 
 /// BibDesk's `bdsk-file-1`, `bdsk-file-2` and on, as one `file` value.
