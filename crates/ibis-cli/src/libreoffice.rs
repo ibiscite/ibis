@@ -44,21 +44,22 @@ struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
     installed: Option<String>,
     /// The version this Ibis carries.
-    version: &'static str,
+    version: String,
 }
 
 fn status() -> Status {
     let installed = libreoffice::installed();
+    let version = libreoffice::version();
     let state = match (libreoffice::program(), &installed) {
         (None, None) => "no-libreoffice",
         (_, None) => "needed",
-        (_, Some(version)) if version != libreoffice::version() => "outdated",
+        (_, Some(installed)) if installed != &version => "outdated",
         _ => "ready",
     };
     Status {
         state,
         installed,
-        version: libreoffice::version(),
+        version,
     }
 }
 
@@ -268,6 +269,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 /// What the add-on shows when an edit stops, in Writer's terms.
 fn sentence(problem: &Problem) -> String {
     match problem {
+        // `no-citation` tells a late insert to exit quietly after picker fallback.
         Problem::Refused(reason)
             if matches!(
                 reason.as_str(),

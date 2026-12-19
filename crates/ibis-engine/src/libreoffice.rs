@@ -10,9 +10,9 @@
 use ibis_core::contract::picker::{DestinationSend, PickerWordCitation};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The add-on's file name, which its script URLs name too.
 pub const FILE: &str = "ibis.oxt";
@@ -20,6 +20,10 @@ pub const FILE: &str = "ibis.oxt";
 const IDENTIFIER: &str = "org.ibiscite.ibis";
 /// How long a citation the picker sent waits for Writer to take it.
 const FRESH: Duration = Duration::from_secs(60);
+/// How long the picker waits for Writer to claim a citation before pasting it
+/// as text instead. A running LibreOffice claims one in about half a second,
+/// and the paste must still fit in the picker's paste deadline.
+const CLAIM: Duration = Duration::from_millis(900);
 
 const FILES: [(&str, &str); 6] = [
     (
@@ -73,6 +77,7 @@ const WORDS: &[&str] = &[
     "unfinished",
     "open-first",
     "automation",
+    "on-clipboard",
 ];
 
 /// The desktop runner uses the same keys as the live add-on, in CLI English.
@@ -102,10 +107,15 @@ pub fn extension() -> Vec<u8> {
     let xml = |text: String| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let words: serde_json::Map<String, serde_json::Value> =
         WORDS.iter().map(|key| ((*key).to_owned(), say(key).into())).collect();
-    // A JSON object of strings is also a Python dict.
+    let version = version();
+    // JSON strings and this object of strings are also Python literals.
+    let ibis = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .map_or_else(|| "None".to_owned(), |path| serde_json::Value::String(path).to_string());
     let module = format!(
-        "# Written by Ibis from its catalogue when it built this add-on.\nWORDS = {}\n",
-        serde_json::Value::Object(words)
+        "# Written by Ibis when it built this add-on.\nWORDS = {}\nIBIS = {ibis}\n",
+        serde_json::Value::Object(words),
     );
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -113,14 +123,14 @@ pub fn extension() -> Vec<u8> {
         .iter()
         .map(|(name, text)| {
             let text = text
-                .replace("@VERSION@", version())
+                .replace("@VERSION@", &version)
                 .replace("@TITLE@", &xml(title.clone()))
                 .replace("@ADD_CITATION@", &xml(say("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
                 .replace("@REFRESH@", &xml(say("refresh")));
             (*name, text)
         })
-        .chain([("python/pythonpath/ibis_words.py", module)]);
+        .chain([("python/pythonpath/ibis_build.py", module)]);
     for (name, text) in files {
         // Writing to memory cannot fail.
         let _ = zip.start_file(name, options);
@@ -129,11 +139,12 @@ pub fn extension() -> Vec<u8> {
     zip.finish().map(std::io::Cursor::into_inner).unwrap_or_default()
 }
 
-/// The add-on's version: this Ibis's, without build details, which
-/// LibreOffice's version numbers cannot hold.
-pub fn version() -> &'static str {
+/// Ibis's release number plus the add-on revision. The revision lets Settings
+/// offer an update to the secure add-on even within the same Ibis release.
+pub fn version() -> String {
     let version = ibis_core::VERSION;
-    version.find(['-', '+']).map_or(version, |end| &version[..end])
+    let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
+    format!("{release}.1")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -213,28 +224,24 @@ fn described_version(description: &str) -> Option<String> {
     Some(rest[value..value + end].to_owned())
 }
 
-/// Where the picker leaves a citation for Writer, as the add-on names it: in
-/// the person's own runtime folder on Linux, else their temporary folder.
-pub fn request_path() -> PathBuf {
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "user".to_owned());
-    let folder = cfg!(target_os = "linux")
-        .then(|| std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()))
-        .flatten()
-        .map_or_else(std::env::temp_dir, PathBuf::from);
-    folder.join(format!("ibis-libreoffice-{user}.json"))
+/// Where the picker leaves a citation for Writer: a folder of its own in
+/// Ibis's settings folder, closed to everyone else and checked. Only Ibis
+/// reads it; the add-on never does.
+fn request_path() -> Option<PathBuf> {
+    let folder = ibis_os::paths::config_dir()?
+        .join(crate::settings::PROFILE)
+        .join("libreoffice");
+    ibis_os::paths::private_folder(&folder).ok()?;
+    Some(folder.join("request.json"))
 }
 
-/// What waits for Writer: the `ibis` to run, and the citation the picker chose.
+/// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
-pub struct Request {
-    pub ibis: PathBuf,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub citation: Option<PickerWordCitation>,
+#[serde(deny_unknown_fields)]
+struct Request {
+    citation: PickerWordCitation,
     /// Seconds since 1970 when the picker sent it.
-    #[serde(default)]
-    pub sent: u64,
+    sent: u64,
 }
 
 fn now() -> u64 {
@@ -243,50 +250,82 @@ fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// This Ibis's command: the add-on runs it to ask what to write.
-fn command() -> Option<PathBuf> {
-    let current = std::env::current_exe().ok()?;
-    let name = if cfg!(windows) { "ibis.exe" } else { "ibis" };
-    // The Linux app links the engine itself; its command sits beside it.
-    Some(if current.file_name().is_some_and(|file| file == name) {
-        current
-    } else {
-        current.with_file_name(name)
-    })
-}
-
-/// Serializes sending and taking across picker processes and the add-on's CLI.
-fn reserve(path: &Path) -> io::Result<std::fs::File> {
-    let lock = open_private(&path.with_extension("lock"))?;
-    lock_within(&lock, Duration::from_millis(150))?;
-    Ok(lock)
-}
-
-/// Leaves the entire request available to the add-on at once.
+/// Leaves `request` for Writer whole, readable by this person only.
 fn leave(path: &Path, request: &Request) -> io::Result<()> {
-    AtomicFile::new(path, &serde_json::to_vec(request).map_err(io::Error::other)?)?.replace()
+    let text = serde_json::to_vec(request).map_err(io::Error::other)?;
+    if text.len() as u64 > ibis_os::paths::MAX_SETTINGS_BYTES {
+        return Err(ibis_os::paths::settings_too_large());
+    }
+    AtomicFile::new(path, &text)?.create()
 }
 
 fn read(path: &Path) -> io::Result<Request> {
-    serde_json::from_slice(&std::fs::read(path)?).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    let limit = ibis_os::paths::MAX_SETTINGS_BYTES;
+    let mut bytes = Vec::new();
+    ibis_os::paths::open_private_file(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(ibis_os::paths::settings_too_large());
+    }
+    serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 fn fresh(request: &Request) -> bool {
     now().saturating_sub(request.sent) <= FRESH.as_secs()
 }
 
-/// Takes the citation the picker left, once, if it is still fresh. The
-/// request stays without it, so the add-on's menu still finds `ibis`.
+/// Serialize senders through withdrawal. Writer claims by rename without
+/// waiting for this lock, so it can take the request while the picker waits.
+fn reserve(path: &Path) -> io::Result<std::fs::File> {
+    let lock = open_private(&path.with_extension("lock"))?;
+    lock_within(&lock, Duration::from_millis(150))?;
+    match read(path) {
+        Ok(pending) if fresh(&pending) => return Err(io::ErrorKind::AlreadyExists.into()),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(lock),
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidData
+                && path.metadata()?.modified()?.elapsed().is_ok_and(|age| age > FRESH) => {}
+        Err(error) => return Err(error),
+    }
+    // Only a stale request left by an interrupted sender can be replaced.
+    withdraw(path)?;
+    Ok(lock)
+}
+
+/// Takes the citation the picker left, once, if it is still fresh.
 pub fn take() -> Option<PickerWordCitation> {
-    take_from(&request_path())
+    take_from(&request_path()?)
 }
 
 fn take_from(path: &Path) -> Option<PickerWordCitation> {
-    let _reservation = reserve(path).ok()?;
-    let mut request = read(path).ok()?;
-    let citation = request.citation.take()?;
-    leave(path, &request).ok()?;
-    fresh(&request).then_some(citation)
+    // Claiming is a rename, so the picker's withdrawal and this never both win.
+    // A unique holding file keeps this claim from overwriting another one if
+    // a new citation arrives before this edit finishes reading.
+    std::fs::symlink_metadata(path).ok()?;
+    let taken = tempfile::Builder::new()
+        .prefix("request.")
+        .suffix(".taken")
+        .tempfile_in(path.parent()?)
+        .ok()?
+        .into_temp_path();
+    std::fs::rename(path, &taken).ok()?;
+    let request = read(&taken).ok()?;
+    fresh(&request).then_some(request.citation)
+}
+
+/// Takes back a citation Writer has not claimed. False once Writer has it.
+fn withdraw(path: &Path) -> io::Result<bool> {
+    let withdrawn = path.with_extension("withdrawn");
+    match std::fs::rename(path, &withdrawn) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&withdrawn);
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// The script URL that runs `function` from the add-on in a running LibreOffice.
@@ -294,43 +333,38 @@ pub fn script(function: &str) -> String {
     format!("vnd.sun.star.script:{FILE}|python|ibis.py${function}?language=Python&location=user:uno_packages")
 }
 
-/// Launching Writer's macro hands off the request without proving insertion.
+/// A claim means Writer took the request, but insertion can still fail.
+/// Only an unsent or successfully withdrawn request allows a normal paste.
 pub fn cite(citation: &PickerWordCitation) -> Option<DestinationSend> {
-    let (Some(program), Some(_), Some(ibis)) = (program(), installed(), command()) else {
+    let program = program()?;
+    // Older add-ons still use the shared request path.
+    if installed()? != version() {
         return None;
-    };
-    send(&program, &request_path(), ibis, citation)
+    }
+    send(&program, &request_path()?, citation, CLAIM)
 }
 
-fn send(program: &Path, path: &Path, ibis: PathBuf, citation: &PickerWordCitation) -> Option<DestinationSend> {
+fn send(program: &Path, path: &Path, citation: &PickerWordCitation, claim: Duration) -> Option<DestinationSend> {
     let _reservation = reserve(path).ok()?;
-    match read(path) {
-        Ok(pending) if pending.citation.is_some() && fresh(&pending) => return None,
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error)
-            if error.kind() == io::ErrorKind::InvalidData
-                && path
-                    .metadata()
-                    .and_then(|metadata| metadata.modified())
-                    .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > FRESH)) => {}
-        Err(_) => return None,
-    }
-    let mut request = Request {
-        ibis,
-        citation: Some(citation.clone()),
+    let request = Request {
+        citation: citation.clone(),
         sent: now(),
     };
     leave(path, &request).ok()?;
     if run(program, &[script("insert").as_str()]) {
-        Some(DestinationSend::Unconfirmed)
-    } else {
-        request.citation = None;
-        // A failed launch must not leave work for a later macro invocation.
-        match leave(path, &request) {
-            Ok(()) => None,
-            Err(_) => Some(DestinationSend::Unconfirmed),
+        let until = Instant::now() + claim;
+        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+            match std::fs::symlink_metadata(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(DestinationSend::Unconfirmed),
+                Err(_) => break,
+                Ok(_) => std::thread::sleep(remaining.min(Duration::from_millis(15))),
+            }
         }
+    }
+    match withdraw(path) {
+        Ok(true) => None,
+        // A failed withdrawal leaves Writer free to claim it. Never paste twice.
+        Ok(false) | Err(_) => Some(DestinationSend::Unconfirmed),
     }
 }
 
@@ -363,7 +397,7 @@ mod tests {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut description = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("description.xml").unwrap(), &mut description).unwrap();
-        assert_eq!(described_version(&description).as_deref(), Some(version()));
+        assert_eq!(described_version(&description).as_deref(), Some(version().as_str()));
         assert!(!version().contains(['-', '+']));
         for (name, _) in FILES {
             assert!(archive.by_name(name).is_ok(), "{name}");
@@ -385,11 +419,15 @@ mod tests {
         let menu = read(&mut archive, "Addons.xcu");
         assert!(!menu.contains('@'), "{menu}");
         assert!(menu.contains(&crate::catalogue::say(None, "libreoffice-addon-add-citation", &[])));
-        let words = read(&mut archive, "python/pythonpath/ibis_words.py");
+        let words = read(&mut archive, "python/pythonpath/ibis_build.py");
         for &key in WORDS {
             let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
             assert!(!said.starts_with("libreoffice-addon-") && words.contains(key), "{key}");
         }
+        let built: String =
+            serde_json::from_str(words.lines().find_map(|line| line.strip_prefix("IBIS = ")).unwrap()).unwrap();
+        assert!(Path::new(&built).is_absolute());
+        assert_eq!(PathBuf::from(built), std::env::current_exe().unwrap());
     }
 
     #[test]
@@ -406,57 +444,107 @@ mod tests {
             let menu = read("Addons.xcu");
             let title = crate::catalogue::say(language, "language-preview-name", &[("name", "Ibis")]);
             assert_eq!(menu.contains(&title), language.review() == Review::Machine);
-            let words = read("python/pythonpath/ibis_words.py");
+            let words = read("python/pythonpath/ibis_build.py");
             let problem = crate::catalogue::say(language, "libreoffice-addon-paragraph", &[]);
             assert!(words.contains(&problem));
         }
     }
 
+    /// A stand-in `soffice` that records what it was handed and, like the
+    /// add-on, claims the request when `claims`.
+    #[cfg(unix)]
+    fn soffice(folder: &Path, request: &Path, claims: bool) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let handed = folder.join("handed");
+        let program = folder.join("soffice");
+        let claim = if claims {
+            format!(
+                "mv '{}' '{}'\n",
+                request.display(),
+                request.with_extension("taken").display()
+            )
+        } else {
+            String::new()
+        };
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n{claim}", handed.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (program, handed)
+    }
+
     #[cfg(unix)]
     #[test]
-    fn a_citation_waits_for_writer_once_and_libreoffice_is_asked_to_take_it() {
+    fn writer_claims_a_citation_once_and_an_unclaimed_one_is_taken_back_for_a_paste() {
         use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
-        let handed = folder.path().join("handed");
-        let program = folder.path().join("soffice");
-        std::fs::write(&program, format!("#!/bin/sh\necho \"$@\" > '{}'\n", handed.display())).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = folder.path().join("request.json");
         let citation = PickerWordCitation {
             style: "apa".into(),
             references: Vec::new(),
         };
+        // Writer claims it: sent, and the stand-in was asked to run `insert`.
+        let (program, handed) = soffice(folder.path(), &path, true);
         assert_eq!(
-            send(&program, &path, "/invented/ibis".into(), &citation),
+            send(&program, &path, &citation, Duration::from_secs(5)),
             Some(DestinationSend::Unconfirmed)
         );
-        assert_eq!(send(&program, &path, "/invented/second-ibis".into(), &citation), None);
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        for _ in 0..100 {
-            if handed.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
         assert_eq!(std::fs::read_to_string(&handed).unwrap().trim(), script("insert"));
-        assert_eq!(take_from(&path), Some(citation));
-        // Taken once; the add-on's menu still finds `ibis` there.
+        let taken = path.with_extension("taken");
+        assert_eq!(std::fs::metadata(&taken).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::rename(&taken, &path).unwrap();
+        // A second send must leave the pending citation for the first macro.
+        assert_eq!(send(&program, &path, &citation, CLAIM), None);
+        assert_eq!(take_from(&path), Some(citation.clone()));
+        assert_eq!(take_from(&path), None, "taken once");
+        // Writer never claims it: taken back, so the picker pastes text and Writer later finds nothing.
+        let (program, _) = soffice(folder.path(), &path, false);
+        assert_eq!(send(&program, &path, &citation, Duration::from_millis(200)), None);
+        assert!(!path.exists());
         assert_eq!(take_from(&path), None);
-        let left: Request = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(left.ibis, PathBuf::from("/invented/ibis"));
         // A citation left too long ago is not inserted.
         leave(
             &path,
             &Request {
-                ibis: "/invented/ibis".into(),
-                citation: Some(PickerWordCitation {
-                    style: "apa".into(),
-                    references: Vec::new(),
-                }),
+                citation: citation.clone(),
                 sent: now() - 600,
             },
         )
         .unwrap();
+        assert_eq!(take_from(&path), None);
+        // Nor one anybody else could have written.
+        leave(&path, &Request { citation, sent: now() }).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(take_from(&path), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_request_link_is_refused_without_consuming_its_target() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("request.json");
+        let target = folder.path().join("planted.json");
+        let citation = PickerWordCitation {
+            style: "apa".into(),
+            references: Vec::new(),
+        };
+        leave(&target, &Request { citation, sent: now() }).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert_eq!(take_from(&path), None);
+        assert!(target.is_file());
+    }
+
+    #[test]
+    fn a_failed_writer_launch_releases_the_request_for_paste() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("request.json");
+        let citation = PickerWordCitation {
+            style: "apa".into(),
+            references: Vec::new(),
+        };
+        assert_eq!(send(&folder.path().join("missing"), &path, &citation, CLAIM), None);
         assert_eq!(take_from(&path), None);
     }
 

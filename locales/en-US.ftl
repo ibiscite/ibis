@@ -3962,6 +3962,7 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+libreoffice-addon-on-clipboard = The citation is on the clipboard, so you can paste it instead.
 
 settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
 settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.
