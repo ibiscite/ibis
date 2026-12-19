@@ -99,6 +99,9 @@ final class LoginItemTests: XCTestCase {
         item.setEnabled(true)
         XCTAssertEqual(item.status, .off)
         XCTAssertTrue(item.refused)
+        let outcomes = SettingsRecommendedState(customisedText: "Customised", loginOff: .off,
+                                                loginOn: .customised, loginUnconfirmed: .customised)
+        XCTAssertEqual(item.recommendedState(outcomes), .customised)
     }
 
     @MainActor
@@ -123,6 +126,8 @@ final class LoginItemTests: XCTestCase {
 
     @MainActor
     func testResetRestoresOpenAtLoginDefault() {
+        let outcomes = SettingsRecommendedState(customisedText: "Customised", loginOff: .customised,
+                                                loginOn: .on, loginUnconfirmed: .customised)
         var actual = SMAppService.Status.notRegistered
         let item = LoginItem(readStatus: { actual }, register: { actual = .enabled }, unregister: {
             XCTFail("Reset should enable Open at Login.")
@@ -130,12 +135,15 @@ final class LoginItemTests: XCTestCase {
 
         item.refresh()
         XCTAssertTrue(item.canResetToDefault)
+        XCTAssertEqual(item.recommendedState(outcomes), .customised)
         item.resetToDefault()
         XCTAssertEqual(item.status, .on)
+        XCTAssertEqual(item.recommendedState(outcomes), .on)
         XCTAssertFalse(item.canResetToDefault)
 
         actual = .requiresApproval
         item.refresh()
         XCTAssertFalse(item.canResetToDefault)
+        XCTAssertEqual(item.recommendedState(outcomes), .customised)
     }
 }

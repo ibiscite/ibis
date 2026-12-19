@@ -15,7 +15,7 @@ public sealed partial class PickerWindow
     private ulong settingsEdition;
     private SettingsResult? savedSettings;
     private SettingsResult? libraryDiscovery;
-    private ulong toldNewerSettings;
+    private string? toldNewerSettings;
     private string? settingsReadProblem;
     private bool summonPending;
     private bool preferencesChanged;
@@ -61,7 +61,10 @@ public sealed partial class PickerWindow
 
                 ConfirmSettings(state);
                 if (state.Libraries.Length == 0)
+                {
                     ShowWelcome(forceForeground);
+                    await WindowsLoginItem.ApplyDefaultOnceAsync();
+                }
                 else
                     ShowSavedLibrary(forceForeground);
             }
@@ -475,9 +478,9 @@ public sealed partial class PickerWindow
     // once per saved copy, and the Backup folder page shows the before/after list.
     private void TellNewerSettings(SettingsResult state)
     {
-        if (state.BackupFolder?.Offer is not { } offer || offer.SavedAt == toldNewerSettings)
+        if (state.BackupFolder?.Offer is not { } offer || offer.CopyFingerprint == toldNewerSettings)
             return;
-        toldNewerSettings = offer.SavedAt;
+        toldNewerSettings = offer.CopyFingerprint;
         notificationArea?.Notify(offer.Text);
     }
 

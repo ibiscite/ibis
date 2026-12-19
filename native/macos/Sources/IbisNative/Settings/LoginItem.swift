@@ -92,6 +92,15 @@ final class LoginItem: ObservableObject {
 
     func resetToDefault() { setEnabled(true) }
 
+    func recommendedState(_ outcomes: SettingsRecommendedState?) -> RecommendedState? {
+        guard !refused else { return outcomes?.loginUnconfirmed }
+        switch status {
+        case .on: return outcomes?.loginOn
+        case .off: return outcomes?.loginOff
+        case .needsApproval, .unavailable: return outcomes?.loginUnconfirmed
+        }
+    }
+
     func applyDefaultOnce(defaults: PreferenceStore = UserDefaults.standard) {
         guard defaults.integer(forKey: Self.defaultAppliedKey) == 0 else { return }
         defaults.set(1, forKey: Self.defaultAppliedKey)

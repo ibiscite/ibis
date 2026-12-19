@@ -351,7 +351,7 @@ impl Settings {
                                 }
                             ) =>
                         {
-                            login::row(row, &declaration.words, &window)
+                            login::row(row, &declaration.words, &window, Rc::new(|_| {}))
                         }
                         _ if let Binding::Native { key } = &row.binding
                             && let Some(shown) = match key {
@@ -730,13 +730,7 @@ impl Settings {
     /// The engine refused a change: the rows waiting for it say so and can be changed again.
     pub fn rejected_preference(&self) {
         for preference in &self.preferences {
-            if !preference.pending.replace(false) {
-                continue;
-            }
-            if let Some(saved) = preference.confirmed.take() {
-                preference.confirm(&saved);
-            }
-            preference.row.set_subtitle(&word("settings-choice-failed"));
+            preference.reject();
         }
         self.keys.rejected();
         if let Some(editor) = &self.editor
@@ -1000,6 +994,7 @@ pub struct LibraryChoices {
 /// What the library choices show about the saved library and the Zotero app.
 #[derive(Clone, Default)]
 struct ChoiceState {
+    sample_selected: bool,
     zotero_found: bool,
     zotero_saved: bool,
     zotero_web_saved: bool,
@@ -1008,7 +1003,7 @@ struct ChoiceState {
 
 impl LibraryChoices {
     fn show(&self, state: &ChoiceState) {
-        let sampling = self.sampling.get();
+        let sampling = self.sampling.get() || state.sample_selected;
         self.zotero.0.set_visible(state.zotero_saved || state.zotero_found);
         self.zotero.0.set_subtitle(&self.zotero_lines.0);
         self.opening.set_visible(false);
@@ -1428,6 +1423,7 @@ impl LibraryRow {
         self.choose.set_sensitive(true);
         self.show_found(state);
         let shown = ChoiceState {
+            sample_selected: state.sample_selected,
             // A later state that does not know yet keeps what was found before.
             zotero_found: state
                 .zotero_presence
@@ -1901,6 +1897,15 @@ impl PreferenceRow {
     fn begin_change(&self) {
         self.pending.set(true);
         self.set_enabled(false);
+    }
+
+    fn reject(&self) {
+        if self.pending.replace(false) {
+            if let Some(saved) = self.confirmed.take() {
+                self.confirm(&saved);
+            }
+            self.row.set_subtitle(&word("settings-choice-failed"));
+        }
     }
 
     /// Show the saved value; a choice this Ibis does not offer shows none.
@@ -2524,6 +2529,13 @@ mod tests {
             *requests.borrow(),
             [(Preference::RowAuthors, PreferenceValue::Switch(false))]
         );
+        assert!(!preference.row.is_sensitive());
+        preference.reject();
+        assert!(switch.is_active() && preference.row.is_sensitive());
+        assert_eq!(requests.borrow().len(), 1);
+        // An unrelated failure must leave a row disabled by its parent alone.
+        preference.set_enabled(false);
+        preference.reject();
         assert!(!preference.row.is_sensitive());
     }
 }

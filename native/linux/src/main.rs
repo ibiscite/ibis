@@ -921,6 +921,7 @@ impl PickerApplication {
                                     owner.live_shortcut.borrow().as_deref(),
                                     owner.shortcut_status.borrow().as_deref(),
                                 );
+                                welcome.apply_login_default_once();
                                 owner.start_shortcut(&app, welcome.window());
                             } else {
                                 window.present(token.as_deref());
@@ -1201,8 +1202,8 @@ struct Picker {
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     announced_notices: RefCell<BTreeSet<u64>>,
-    /// When the other computer saved the backup-folder settings this Ibis last said are waiting.
-    told_newer_settings: Cell<Option<u64>>,
+    /// The backup copy this Ibis last said was waiting.
+    told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
     file: RefCell<Option<String>>,
     editor: Cell<Option<u64>>,
     editor_delivering: Cell<bool>,
@@ -2478,7 +2479,12 @@ impl Picker {
         let Some(offer) = state.backup_folder.as_ref().and_then(|folder| folder.offer.as_ref()) else {
             return;
         };
-        if self.told_newer_settings.replace(Some(offer.saved_at)) == Some(offer.saved_at) {
+        if self
+            .told_newer_settings
+            .replace(Some(offer.copy_fingerprint.clone()))
+            .as_ref()
+            == Some(&offer.copy_fingerprint)
+        {
             return;
         }
         if let Some(app) = gio::Application::default() {
@@ -3873,6 +3879,9 @@ impl Picker {
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {
+                            view.rejected_preference();
+                        }
+                        if let Some(view) = picker.welcome.get() {
                             view.rejected_preference();
                         }
                     } else if choosing_library {
