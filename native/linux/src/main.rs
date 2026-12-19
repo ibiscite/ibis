@@ -649,8 +649,7 @@ impl PickerApplication {
                 };
                 let current = owner.window.borrow().clone();
                 if let Some(window) = &current
-                    && let Some(editor) = window.picker.editor.borrow().clone()
-                    && Some(&editor) != waiting.as_ref()
+                    && window.picker.editor.borrow().as_ref().is_some_and(|id| waiting.as_ref() != Some(id))
                     && !window.picker.editor_delivering.get()
                 {
                     window.picker.editor.replace(None);
@@ -3604,7 +3603,7 @@ impl Picker {
                     if to_editor {
                         picker.editor_delivering.set(false);
                         if same_presentation {
-                            picker.editor.set(None);
+                            picker.editor.take();
                         }
                         match ack {
                             Ok((stream, Ok(_))) if accepted => {
