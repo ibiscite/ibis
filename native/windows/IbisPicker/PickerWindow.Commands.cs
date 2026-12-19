@@ -188,7 +188,7 @@ public sealed partial class PickerWindow
                 ChangeTextSize(id);
                 break;
             case PickerActionId.OpenSource:
-                OpenSource();
+                OpenSource(openedLibrary?.File);
                 break;
             case PickerActionId.RowMenu:
                 // Wait for F10 or the palette to finish before opening the flyout.
@@ -625,11 +625,9 @@ public sealed partial class PickerWindow
         .FirstOrDefault(control => control.Visibility == Visibility.Visible && control.IsEnabled);
 
     /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
-    private async void OpenSource()
+    private async void OpenSource(string? file)
     {
-        // From the notification area the picker may not have opened the library yet: Settings knows its file.
-        string? file = openedLibrary is { } opened ? opened.File : savedSettings?.Libraries.FirstOrDefault()?.File;
-        if (file is not null && openedLibrary?.Kind != LibraryKind.Zotero)
+        if (file is not null)
         {
             HidePopup(returnFocus: false);
             try

@@ -140,7 +140,7 @@ function nativeLayout(tokens, design) {
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
-  "chooseLibraryFile", "openLibrary", "findLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
+  "chooseLibraryFile", "openLibrary", "recentPickerCitations", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "timedOut", "wordFieldUnconfirmed", "wordInsertFailed", "wordInserted", "disconnected", "invalidFrame", "noEngine",
   "editorDeliveryUnconfirmed", "deliveryAppConfirmedGeneric", "deliveryAppUnconfirmedGeneric",
   "deliveryCtrlHeld", "deliveryVHeld", "deliveryCtrlAndVHeld", "deliveryPartialInput",
