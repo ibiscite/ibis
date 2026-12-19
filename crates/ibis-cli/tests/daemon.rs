@@ -2201,7 +2201,7 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let open = json!({"app":"com.example.writer","language":"en-US"});
     let opened = shell_turn(engine, "library/open", open);
-    transcripts.push(("picker-open", opened));
+    transcripts.push(("library-open", opened));
     let suggestions = shell_turn(engine, "picker/act", json!({"intent":"type","query":"a:"}));
     let hint = reply(&suggestions);
     assert!(
@@ -2475,7 +2475,6 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
-<<<<<<< HEAD
     for (name, method) in [
         ("settings-watch", "settings/watch"),
         ("library-watch", "library/watch"),
@@ -2486,7 +2485,8 @@ fn shell_replies_are_captured_for_the_shells() {
         assert!(result["generation"].as_u64().is_some_and(|generation| generation > 0));
         assert!(result["snapshot"].is_object());
         transcripts.push((name, frames));
-=======
+    }
+
     let missing = home.0.path().join("invented-missing.pdf");
     let open = shell_turn(engine, "preview/open", json!({"target":{"kind":"file","path":missing}}));
     let job = reply(&open)["result"]["pending"].as_u64().unwrap();
@@ -2530,7 +2530,6 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-place", "preview/place", json!({"doc":doc,"page":1})),
     ] {
         transcripts.push((name, shell_turn(engine, method, params)));
->>>>>>> hub/wip/previews-window
     }
 
     let complete = json!({"action":"complete"});
@@ -2611,7 +2610,7 @@ fn shell_replies_are_captured_for_the_shells() {
     tips.close();
 
     transcripts.push(("picker-editor-wait", editor_transcript()));
-    transcripts.push(("picker-open.project-append", project_transcript()));
+    transcripts.push(("library-open.project-append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
     shell_replies::check_and_write(&transcripts);
 }
@@ -4387,7 +4386,13 @@ fn word_pane_drafts_stay_in_their_own_sessions() {
     pane_open["presentation"] = json!({"word_pane":true});
     let mut cite = PrivateEngine::start(&home);
     let initial = cite.call("library/open", pane_open.clone());
-    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    assert!(
+        initial["state"]["citation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["added"] == false)
+    );
     cite.call("picker/act", json!({"intent":"type","query":"lantern 27"}));
     cite.call("picker/act", json!({"intent":"add"}));
     let warm = cite.call("library/open", pane_open.clone());
@@ -4396,7 +4401,13 @@ fn word_pane_drafts_stay_in_their_own_sessions() {
     let mut swap = PrivateEngine::start(&home);
     pane_open["resume"] = json!(false);
     let initial = swap.call("library/open", pane_open);
-    assert!(initial["state"]["citation"].as_array().unwrap().iter().all(|entry| entry["added"] == false));
+    assert!(
+        initial["state"]["citation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["added"] == false)
+    );
     swap.call("picker/act", json!({"intent":"type","query":"lantern 31"}));
     swap.call("picker/act", json!({"intent":"add"}));
     swap.call("picker/act", json!({"intent":"start-over"}));

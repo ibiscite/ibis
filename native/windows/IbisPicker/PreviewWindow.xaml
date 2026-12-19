@@ -33,8 +33,8 @@
         <StackPanel Grid.Row="2" x:Name="FindBar" Orientation="Horizontal" Visibility="Collapsed"
                     Padding="16,4,16,8" Spacing="8">
             <TextBox x:Name="FindField" Width="240" TextChanged="FindChanged" />
-            <Button x:Name="PreviousMatch" Click="PreviousMatchClicked"><SymbolIcon Symbol="Up" /></Button>
-            <Button x:Name="NextMatch" Click="NextMatchClicked"><SymbolIcon Symbol="Down" /></Button>
+            <Button x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
+            <Button x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
             <TextBlock x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
             <Button x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
         </StackPanel>

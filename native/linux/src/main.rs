@@ -198,7 +198,11 @@ fn main() -> ExitCode {
         move |app, command| {
             let arguments = command.arguments();
             let args = arguments.get(1..).unwrap_or_default();
-            let args = if args.first().is_some_and(|argument| argument == "--") { &args[1..] } else { args };
+            let args = if args.first().is_some_and(|argument| argument == "--") {
+                &args[1..]
+            } else {
+                args
+            };
             if args.first().is_some_and(|argument| argument == "--preview") {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
@@ -2997,43 +3001,9 @@ impl Picker {
         self.preview.set_text("");
         self.details_button.set_visible(false);
         self.copy.set_sensitive(false);
-<<<<<<< HEAD
         self.enqueue(Input::Edit(PickerIntent::Type {
             query: self.search.text().to_string(),
         }));
-=======
-        self.pending.borrow_mut().retain(|input| {
-            matches!(
-                input,
-                Input::Open(_)
-                    | Input::Reload
-                    | Input::LibraryChanged(_)
-                    | Input::ReadSettings
-                    | Input::ReadAiAdditions
-                    | Input::UseFormat(_)
-                    | Input::ChangeFormat(_)
-                    | Input::ChooseLibrary(_)
-                    | Input::CreateLibrary(_)
-                    | Input::ChooseZotero
-                    | Input::RestoreNightly
-                    | Input::Discover
-                    | Input::Edit(_)
-                    | Input::SetPreference(..)
-                    | Input::ChooseWritingPlaces(_)
-                    | Input::UseRecommended(_)
-                    | Input::SetUnpaywallEmail(_)
-                    | Input::SetKey(..)
-                    | Input::OpenSettingsFile
-                    | Input::ResetSettings
-                    | Input::ClearHistory
-                    | Input::UndoReset(_)
-                    | Input::PauseAi(_)
-                    | Input::NoticeShown(..)
-                    | Input::PreviewTurn(..)
-            )
-        });
-        self.enqueue(Input::Search(self.search.text().to_string()));
->>>>>>> hub/wip/previews-window
     }
 
     fn toggle_commands(self: &Rc<Self>, mouse: bool) {
@@ -5634,7 +5604,10 @@ impl Picker {
             if entry.row.id != row.id {
                 return None;
             }
-            entry.details.locator.as_ref()
+            entry
+                .details
+                .locator
+                .as_ref()
                 .filter(|locator| locator.term == ibis_core::contract::LocatorTerm::Page)
                 .map(|locator| locator.value.clone())
         });

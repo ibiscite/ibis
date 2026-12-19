@@ -78,8 +78,8 @@ public sealed partial class PreviewWindow : Window
         Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
         Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
-        Button("preview-previous-page", Symbol.Up, () => StepPage(-1), secondary: true);
-        Button("preview-next-page", Symbol.Down, () => StepPage(1), secondary: true);
+        Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
+        Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
         Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
         Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
         Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);

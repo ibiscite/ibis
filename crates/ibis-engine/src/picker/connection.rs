@@ -895,7 +895,7 @@ impl<'a> Connection<'a> {
                 .then(|| self.owner().view());
                 let library = saved.as_ref().and_then(|saved| {
                     let settings = saved.cites().ok()?;
-                    (self.source.is_none() && settings.portable.search_library())
+                    (self.source().is_none() && settings.portable.search_library())
                         .then(|| settings.portable.library.clone())
                         .flatten()
                 });
@@ -1973,11 +1973,7 @@ impl<'a> Connection<'a> {
         };
         let dismissing = matches!(intent, PickerIntent::Dismiss);
         if dismissing {
-<<<<<<< HEAD
-=======
             self.preview_picker_open = false;
-            self.shown_output = None;
->>>>>>> hub/wip/previews-window
             self.leave_editor();
         }
         // What these intents teach or forget of answered notices is saved, so

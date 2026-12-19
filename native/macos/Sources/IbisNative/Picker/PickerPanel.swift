@@ -455,8 +455,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func dismissUnlessCompanion() {
-<<<<<<< HEAD
-        guard shown, !store.isDelivering, !peek.isKeyWindow, quickLookPanel?.isVisible != true,
+        guard shown, !store.isDelivering, !peek.isKeyWindow,
+              !(NSApp.keyWindow is PreviewNativeWindow), quickLookPanel?.isVisible != true,
               attachedSheet == nil, store.editing == nil, store.explainingFormat == nil,
               !store.formatMenuOpen, !store.citationDetailsOpen else { return }
         if store.screen == nil, store.isOpening {
@@ -473,12 +473,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
             if stay { return }
         }
-=======
-        guard shown, !store.keepOpen, !peek.isKeyWindow, !(NSApp.keyWindow is PreviewNativeWindow),
-              quickLookPanel?.isVisible != true,
-              !choosingLibrary, attachedSheet == nil, !store.isCapturingScreen, store.editing == nil,
-              store.explainingFormat == nil, !store.formatMenuOpen, !store.citationDetailsOpen else { return }
->>>>>>> hub/wip/previews-window
         dismiss()
     }
 
