@@ -276,13 +276,9 @@ enum PickerWord {
     case useReferences
     case useZotero
     case verifyAdd
-    case verifyAdded
     case verifyCitations
     case verifyCopied
-    case verifyCopyCorrected
-    case verifyCopyOriginal
     case verifyFix
-    case verifyFixed
     case versionCopied
     case versionCopyFailed
     case whatsNew
@@ -1296,13 +1292,9 @@ enum PickerWords {
             .useReferences: "استخدم المراجع",
             .useZotero: "استخدم Zotero",
             .verifyAdd: "أضف",
-            .verifyAdded: "أُضيف",
             .verifyCitations: "تحقّق من الاستشهادات",
             .verifyCopied: "نُسخ",
-            .verifyCopyCorrected: "انسخ النص المصحّح (\u{2068}{IBIS_VALUE}\u{2069})",
-            .verifyCopyOriginal: "انسخ النص الأصلي",
             .verifyFix: "أصلح",
-            .verifyFixed: "أُصلح",
             .versionCopied: "نُسخ الإصدار.",
             .versionCopyFailed: "تعذّر نسخ الإصدار. حاول مجددًا.",
             .whatsNew: "ما الجديد",
@@ -2248,13 +2240,9 @@ enum PickerWords {
             .useReferences: "Use References",
             .useZotero: "Use Zotero",
             .verifyAdd: "Add",
-            .verifyAdded: "Added",
             .verifyCitations: "Check Citations",
             .verifyCopied: "Copied",
-            .verifyCopyCorrected: "Copy Corrected Text (\u{2068}{IBIS_VALUE}\u{2069})",
-            .verifyCopyOriginal: "Copy Original Text",
             .verifyFix: "Fix",
-            .verifyFixed: "Fixed",
             .versionCopied: "Version copied.",
             .versionCopyFailed: "The version couldn’t be copied. Try again.",
             .whatsNew: "What’s New",
@@ -3200,13 +3188,9 @@ enum PickerWords {
             .useReferences: "Usar referencias",
             .useZotero: "Usar Zotero",
             .verifyAdd: "Añadir",
-            .verifyAdded: "Añadido",
             .verifyCitations: "Comprobar citas",
             .verifyCopied: "Copiado",
-            .verifyCopyCorrected: "Copiar texto corregido (\u{2068}{IBIS_VALUE}\u{2069})",
-            .verifyCopyOriginal: "Copiar texto original",
             .verifyFix: "Corregir",
-            .verifyFixed: "Corregido",
             .versionCopied: "Versión copiada.",
             .versionCopyFailed: "No se pudo copiar la versión. Inténtalo de nuevo.",
             .whatsNew: "Novedades",
@@ -4152,13 +4136,9 @@ enum PickerWords {
             .useReferences: "参考文献を使用",
             .useZotero: "Zoteroを使用",
             .verifyAdd: "追加",
-            .verifyAdded: "追加済み",
             .verifyCitations: "引用を確認",
             .verifyCopied: "コピー済み",
-            .verifyCopyCorrected: "修正したテキストをコピー（\u{2068}{IBIS_VALUE}\u{2069}件）",
-            .verifyCopyOriginal: "元のテキストをコピー",
             .verifyFix: "修正",
-            .verifyFixed: "修正済み",
             .versionCopied: "バージョンをコピーしました。",
             .versionCopyFailed: "バージョンをコピーできませんでした。もう一度お試しください。",
             .whatsNew: "新機能",
@@ -5104,13 +5084,9 @@ enum PickerWords {
             .useReferences: "使用这些文献",
             .useZotero: "使用 Zotero",
             .verifyAdd: "添加",
-            .verifyAdded: "已添加",
             .verifyCitations: "检查引用",
             .verifyCopied: "已拷贝",
-            .verifyCopyCorrected: "拷贝更正后的文本（\u{2068}{IBIS_VALUE}\u{2069}）",
-            .verifyCopyOriginal: "拷贝原文",
             .verifyFix: "修复",
-            .verifyFixed: "已修复",
             .versionCopied: "已拷贝版本。",
             .versionCopyFailed: "无法拷贝版本。请重试。",
             .whatsNew: "新功能",

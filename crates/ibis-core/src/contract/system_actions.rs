@@ -41,6 +41,12 @@ pub enum SystemAction {
     VerifyCitations {
         text: String,
     },
+    /// Apply a finding to the original clipboard snapshot without another lookup.
+    FixCitation {
+        text: String,
+        review: Box<CitationReview>,
+        index: usize,
+    },
     Recent {
         id: Fingerprint,
         bibliography: bool,
@@ -68,9 +74,10 @@ pub enum SystemAction {
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SystemReferenceChange {
     AddVerifiedCitation {
-        identifier: String,
         file: Option<String>,
-        library: LibraryId,
+        language: Language,
+        review: Box<CitationReview>,
+        index: usize,
     },
     ReviewAiAddition {
         decision: AiAdditionDecision,
@@ -81,6 +88,7 @@ pub enum SystemReferenceChange {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SystemReferenceChanged {
     pub completed: bool,
+    pub review: Option<CitationReview>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -168,25 +176,35 @@ pub struct AiAdditionReceipt {
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CitationCopy {
+    pub text: String,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CitationReview {
+    pub copy: CitationCopy,
     pub rows: Vec<CitationReviewRow>,
     pub message: Option<String>,
     pub report: String,
     pub library: Option<LibraryId>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CitationReviewRow {
     pub citation: String,
     pub label: String,
     pub detail: String,
     pub status: CitationReviewStatus,
+    /// Keep the original spans across fixes. Numbered references may share edits.
     pub fix: Vec<CitationCorrection>,
+    pub fixed: bool,
     pub identifier: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CitationReviewStatus {
     InLibrary,

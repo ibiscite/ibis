@@ -836,6 +836,12 @@ enum CheckStatus: String, Codable, Hashable, Sendable {
     case notChecked = "not-checked"
 }
 
+struct CitationCopy: Codable, Hashable, Sendable {
+    let count: UInt64
+    let label: String
+    let text: String
+}
+
 struct CitationCorrection: Codable, Hashable, Sendable {
     let end: UInt64
     let start: UInt64
@@ -881,6 +887,7 @@ enum CitationForm: String, Codable, Hashable, Sendable {
 }
 
 struct CitationReview: Codable, Hashable, Sendable {
+    let copy: CitationCopy
     let library: LibraryId?
     let message: String?
     let report: String
@@ -891,6 +898,7 @@ struct CitationReviewRow: Codable, Hashable, Sendable {
     let citation: String
     let detail: String
     let fix: [CitationCorrection]
+    let fixed: Bool
     let identifier: String?
     let label: String
     let status: CitationReviewStatus
@@ -5548,6 +5556,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case lookup(identifier: String)
     case doiQuery(selection: String)
     case verifyCitations(text: String)
+    case fixCitation(index: UInt64, review: CitationReview, text: String)
     case recent(bibliography: Bool, id: Fingerprint)
     case aiStatus
     case aiAdditions(offset: UInt64?)
@@ -5568,6 +5577,8 @@ enum SystemAction: Codable, Hashable, Sendable {
         case identifier = "identifier"
         case selection = "selection"
         case text = "text"
+        case index = "index"
+        case review = "review"
         case id = "id"
         case offset = "offset"
         case client = "client"
@@ -5584,6 +5595,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "lookup": self = .lookup(identifier: try container.decode(String.self, forKey: .identifier))
         case "doi-query": self = .doiQuery(selection: try container.decode(String.self, forKey: .selection))
         case "verify-citations": self = .verifyCitations(text: try container.decode(String.self, forKey: .text))
+        case "fix-citation": self = .fixCitation(index: try container.decode(UInt64.self, forKey: .index), review: try container.decode(CitationReview.self, forKey: .review), text: try container.decode(String.self, forKey: .text))
         case "recent": self = .recent(bibliography: try container.decode(Bool.self, forKey: .bibliography), id: try container.decode(Fingerprint.self, forKey: .id))
         case "ai-status": self = .aiStatus
         case "ai-additions": self = .aiAdditions(offset: try container.decodeIfPresent(UInt64.self, forKey: .offset))
@@ -5622,6 +5634,11 @@ enum SystemAction: Codable, Hashable, Sendable {
             try container.encode(selection, forKey: .selection)
         case let .verifyCitations(text):
             try container.encode("verify-citations", forKey: .action)
+            try container.encode(text, forKey: .text)
+        case let .fixCitation(index, review, text):
+            try container.encode("fix-citation", forKey: .action)
+            try container.encode(index, forKey: .index)
+            try container.encode(review, forKey: .review)
             try container.encode(text, forKey: .text)
         case let .recent(bibliography, id):
             try container.encode("recent", forKey: .action)
@@ -5750,26 +5767,28 @@ struct SystemReference: Codable, Hashable, Sendable {
 }
 
 enum SystemReferenceChange: Encodable, Hashable, Sendable {
-    case addVerifiedCitation(file: String?, identifier: String, library: LibraryId)
+    case addVerifiedCitation(file: String?, index: UInt64, language: Language, review: CitationReview)
     case reviewAiAddition(decision: AiAdditionDecision)
     case authorizeZoteroAdds
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
         case file = "file"
-        case identifier = "identifier"
-        case library = "library"
+        case index = "index"
+        case language = "language"
+        case review = "review"
         case decision = "decision"
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .addVerifiedCitation(file, identifier, library):
+        case let .addVerifiedCitation(file, index, language, review):
             try container.encode("add-verified-citation", forKey: .action)
             try container.encodeIfPresent(file, forKey: .file)
-            try container.encode(identifier, forKey: .identifier)
-            try container.encode(library, forKey: .library)
+            try container.encode(index, forKey: .index)
+            try container.encode(language, forKey: .language)
+            try container.encode(review, forKey: .review)
         case let .reviewAiAddition(decision):
             try container.encode("review-ai-addition", forKey: .action)
             try container.encode(decision, forKey: .decision)
@@ -5781,6 +5800,7 @@ enum SystemReferenceChange: Encodable, Hashable, Sendable {
 
 struct SystemReferenceChanged: Codable, Hashable, Sendable {
     let completed: Bool
+    let review: CitationReview?
 }
 
 enum TextSize: String, Codable, Hashable, Sendable {

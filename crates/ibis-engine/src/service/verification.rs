@@ -1092,31 +1092,11 @@ pub(crate) fn answer(
 }
 
 impl Verification {
-    /// Apply the selected fixes to the original clipboard snapshot. Several
-    /// citations can point to the same edit in a numbered reference list.
-    pub fn corrected_text<'a>(
-        text: &str,
-        edits: impl IntoIterator<Item = &'a CitationCorrection>,
-    ) -> Option<(String, usize)> {
-        let mut edits: Vec<_> = edits.into_iter().collect();
-        edits.sort_by_key(|edit| std::cmp::Reverse((edit.start, edit.end)));
-        edits.dedup_by(|a, b| a.start == b.start && a.end == b.end && a.text == b.text);
-        let mut corrected = text.to_owned();
-        let mut limit = text.len();
-        for edit in &edits {
-            if edit.end > limit || text.get(edit.start..edit.end).is_none() {
-                return None;
-            }
-            corrected.replace_range(edit.start..edit.end, &edit.text);
-            limit = edit.start;
-        }
-        Some((corrected, edits.len()))
-    }
-
     pub(crate) fn picker_review(
         self,
         language: Language,
         library: Option<ibis_core::contract::LibraryId>,
+        text: String,
     ) -> CitationReview {
         use CitationReviewStatus::*;
         let report = self.report(language);
@@ -1145,11 +1125,13 @@ impl Verification {
                     detail: problem_labels(language, &row.problems).join(" · "),
                     status,
                     fix: row.fix,
+                    fixed: false,
                     identifier: row.online_identifier,
                 }
             })
             .collect();
         CitationReview {
+            copy: crate::system_actions::citation_copy(language, text, 0),
             rows,
             message: message.map(|id| crate::catalogue::say(language, id, &[])),
             report,
@@ -1313,16 +1295,20 @@ mod tests {
             .unwrap();
         let review = verified
             .value
-            .picker_review(Language::default(), engine.default_add_library());
+            .picker_review(Language::default(), engine.default_add_library(), text.into());
         assert!(matches!(
             review.rows[0].status,
             CitationReviewStatus::NotFound | CitationReviewStatus::Mismatch
         ));
-        let edits = review.rows.iter().flat_map(|row| &row.fix);
-        let (corrected, count) = Verification::corrected_text(text, edits.clone().chain(edits)).unwrap();
-        assert_eq!(count, 3);
+        let mut review = review;
+        for index in 0..review.rows.len() {
+            if !review.rows[index].fix.is_empty() && !review.rows[index].fixed {
+                review = crate::system_actions::fix_citation(Language::default(), text, review, index).unwrap();
+            }
+        }
+        assert_eq!(review.copy.count, 3);
         assert_eq!(
-            corrected,
+            review.copy.text,
             "A café [1] and [@missing].\n\n[1] Vale, N. (2024). Invented lanterns. doi:10.5555/invented.1\n"
         );
     }

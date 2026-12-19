@@ -1344,6 +1344,63 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
 }
 
 #[test]
+fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
+    use crate::system_actions::{Spotlight, change_reference, perform};
+    use ibis_core::contract::Language;
+    use ibis_core::contract::system_actions::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "% Invented bibliography\n").unwrap();
+    let file = Some(path.to_string_lossy().into_owned());
+    let language = Language::English;
+    let text = "Fen, R. (2020). Invented beacon study. doi:10.5555/beacon\n10.5555/beacon";
+    let call = |action| {
+        let request = SystemActionRequest {
+            language,
+            file: file.clone(),
+            action,
+        };
+        let SystemActionResult::CitationReview { review } =
+            perform(request, &settings, || Ok(engine.clone()), &mut Spotlight::default()).unwrap()
+        else {
+            panic!("expected citation review")
+        };
+        review
+    };
+    let review = call(SystemAction::VerifyCitations { text: text.into() });
+    assert_eq!(review.rows.len(), 2);
+    assert!(review.rows.iter().all(|row| row.identifier.is_some()));
+    let review = call(SystemAction::FixCitation {
+        index: 0,
+        review: Box::new(review),
+        text: text.into(),
+    });
+    let add = |review| {
+        let request = SystemReferenceChange::AddVerifiedCitation {
+            index: 1,
+            language,
+            file: file.clone(),
+            review: Box::new(review),
+        };
+        change_reference(request, &settings, || Ok(engine.clone()))
+    };
+    let updated = add(review).unwrap().review.unwrap();
+    assert_eq!(updated.copy.text, text.replace("2020", "2025"));
+    assert_eq!(updated.rows[0].label, "Fixed");
+    assert_eq!(updated.rows[1].label, "Added");
+    assert!(updated.rows.iter().all(|row| row.identifier.is_none()));
+    assert!(add(updated).is_err());
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap().matches("10.5555/beacon").count(),
+        1
+    );
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();

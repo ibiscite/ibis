@@ -45,6 +45,11 @@ pub(crate) fn perform(
     engine: impl FnOnce() -> Result<Engine, EngineError>,
     spotlight: &mut Spotlight,
 ) -> Result<SystemActionResult, EngineError> {
+    if let SystemAction::FixCitation { text, review, index } = request.action {
+        return Ok(SystemActionResult::CitationReview {
+            review: fix_citation(request.language, &text, *review, index)?,
+        });
+    }
     let loaded = settings::load(settings);
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     let cancel = Cancellation::default();
@@ -105,31 +110,29 @@ pub(crate) fn perform(
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
             if text.trim().is_empty() {
-                let text = crate::catalogue::text_in(request.language, "verify-empty-clipboard", None, &[])
-                    .unwrap_or_default();
+                let message = crate::catalogue::say(request.language, "verify-empty-clipboard", &[]);
                 return Ok(SystemActionResult::CitationReview {
                     review: CitationReview {
                         rows: Vec::new(),
-                        message: Some(text.clone()),
-                        report: text,
+                        copy: citation_copy(request.language, text, 0),
+                        message: Some(message.clone()),
+                        report: message,
                         library: None,
                     },
                 });
             }
             let engine = engine.with_online_settings(settings.to_path_buf());
-            let result = engine.verify(
-                &crate::VerifyRequest {
-                    text,
-                    online: engine.online_actions_enabled(),
-                    // A person asked to check this text, so titles are searched too.
-                    search: engine.online_actions_enabled(),
-                },
-                &cancel,
-            )?;
+            let input = crate::VerifyRequest {
+                text,
+                online: engine.online_actions_enabled(),
+                // A person asked to check this text, so titles are searched too.
+                search: engine.online_actions_enabled(),
+            };
+            let result = engine.verify(&input, &cancel)?;
             return Ok(SystemActionResult::CitationReview {
                 review: result
                     .value
-                    .picker_review(request.language, engine.default_add_library()),
+                    .picker_review(request.language, engine.default_add_library(), input.text),
             });
         }
         SystemAction::Search { query } => {
@@ -241,7 +244,8 @@ pub(crate) fn perform(
             }
             return Ok(SystemActionResult::Text { text: id });
         }
-        SystemAction::Recent { .. }
+        SystemAction::FixCitation { .. }
+        | SystemAction::Recent { .. }
         | SystemAction::McpSetup { .. }
         | SystemAction::McpClients {}
         | SystemAction::AiStatus {}
@@ -254,6 +258,83 @@ pub(crate) fn perform(
     Ok(SystemActionResult::Citation { citation })
 }
 
+pub(crate) fn citation_copy(language: Language, text: String, count: usize) -> CitationCopy {
+    let label = if count == 0 {
+        crate::catalogue::say(language, "verify-copy-original", &[])
+    } else {
+        crate::catalogue::say(language, "verify-copy-corrected", &[("count", &count.to_string())])
+    };
+    CitationCopy { text, label, count }
+}
+
+/// All spans address the original clipboard text. Only publish a new review
+/// after the entire selection has passed the bounds and overlap checks.
+pub(crate) fn fix_citation(
+    language: Language,
+    text: &str,
+    mut review: CitationReview,
+    index: usize,
+) -> Result<CitationReview, EngineError> {
+    if text.len() > crate::MAX_VERIFY_BYTES {
+        return Err(ErrorCode::ResourceLimit.into());
+    }
+    let row = review
+        .rows
+        .get_mut(index)
+        .filter(|row| !row.fix.is_empty())
+        .ok_or(ErrorCode::BadInput)?;
+    row.fixed = true;
+    fn span(edit: &CitationCorrection) -> (usize, usize, &str) {
+        (edit.start, edit.end, &edit.text)
+    }
+    let edits: BTreeSet<_> = review
+        .rows
+        .iter()
+        .filter(|row| row.fixed)
+        .flat_map(|row| row.fix.iter().map(span))
+        .collect();
+    let mut corrected = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for &(start, end, replacement) in &edits {
+        if start >= end || text.get(start..end).is_none() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        corrected.push_str(text.get(cursor..start).ok_or(ErrorCode::BadInput)?);
+        corrected.push_str(replacement);
+        cursor = end;
+    }
+    corrected.push_str(&text[cursor..]);
+    review.copy = citation_copy(language, corrected, edits.len());
+    // A numbered reference can be cited more than once. One fix can
+    // resolve every occurrence, or just the shared part of another row.
+    let fixed: Vec<_> = review
+        .rows
+        .iter()
+        .map(|row| !row.fix.is_empty() && row.fix.iter().all(|edit| edits.contains(&span(edit))))
+        .collect();
+    for (row, fixed) in review.rows.iter_mut().zip(fixed) {
+        if fixed {
+            row.fixed = true;
+            row.label = crate::catalogue::say(language, "verify-fixed", &[]);
+            row.detail.clear();
+        }
+    }
+    Ok(review)
+}
+
+fn mark_added(review: &mut CitationReview, identifier: &str, language: Language) {
+    for row in &mut review.rows {
+        if row.identifier.as_deref() == Some(identifier) {
+            row.identifier = None;
+            row.status = CitationReviewStatus::InLibrary;
+            if !row.fixed {
+                row.label = crate::catalogue::say(language, "verify-added", &[]);
+                row.detail.clear();
+            }
+        }
+    }
+}
+
 pub(crate) fn change_reference(
     request: SystemReferenceChange,
     path: &Path,
@@ -262,22 +343,37 @@ pub(crate) fn change_reference(
     let cancel = Cancellation::default();
     match request {
         SystemReferenceChange::AddVerifiedCitation {
-            identifier,
             file,
-            library,
+            index,
+            language,
+            mut review,
         } => {
+            let library = review.library.as_ref().ok_or(ErrorCode::BadInput)?;
+            let identifier = review
+                .rows
+                .get(index)
+                .and_then(|row| row.identifier.clone())
+                .ok_or(ErrorCode::BadInput)?;
             let loaded = settings::load(path);
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let engine = engine()?;
             open(&engine, saved, file, &cancel)?;
-            engine.add_verified_citation(path, &library, &identifier, &cancel)?;
+            engine.add_verified_citation(path, library, &identifier, &cancel)?;
+            mark_added(&mut review, &identifier, language);
+            return Ok(SystemReferenceChanged {
+                completed: true,
+                review: Some(*review),
+            });
         }
         SystemReferenceChange::ReviewAiAddition { decision } => {
             engine()?.review_ai_addition(path, decision, &cancel)?;
         }
         SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero(path)?,
     }
-    Ok(SystemReferenceChanged { completed: true })
+    Ok(SystemReferenceChanged {
+        completed: true,
+        review: None,
+    })
 }
 
 pub(crate) fn open(
@@ -789,6 +885,121 @@ mod tests {
 
     fn test_engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
+    }
+
+    #[test]
+    fn citation_review_fixes_use_the_original_snapshot_and_count_distinct_spans() {
+        let fixture = Library::new(REFERENCES);
+        let text =
+            "Café ☀\nVale, A. (2020). Invented Lanterns. doi:10.98765/invented\nFen, M. (2021). Invented Bridges.";
+        let Ok(SystemActionResult::CitationReview { mut review }) =
+            fixture.call(SystemAction::VerifyCitations { text: text.into() })
+        else {
+            panic!("expected a review")
+        };
+        assert_eq!(review.copy.text, text);
+        assert_eq!(review.copy.count, 0);
+        assert_eq!(review.copy.label, "Copy Original Text");
+        assert_eq!(review.rows.len(), 2);
+        // A second occurrence shares the same bibliography entry.
+        review.rows.push(review.rows[0].clone());
+        let fix = |review, index| {
+            let action = SystemAction::FixCitation {
+                text: text.into(),
+                review: Box::new(review),
+                index,
+            };
+            let Ok(SystemActionResult::CitationReview { review }) = fixture.call(action) else {
+                panic!("expected a corrected review")
+            };
+            review
+        };
+        let review = fix(review, 2);
+        assert!(review.rows[0].fixed && review.rows[2].fixed && !review.rows[1].fixed);
+        assert_eq!(review.rows[0].label, "Fixed");
+        assert_eq!(review.copy.text, text.replace("2020", "2026"));
+        assert_eq!(review.copy.label, "Copy Corrected Text (1)");
+        let review = fix(review, 1);
+        assert_eq!(review.copy.count, 2);
+        assert_eq!(review.copy.text, text.replace("2020", "2026").replace("2021", "2025"));
+        assert_eq!(review.copy.label, "Copy Corrected Text (2)");
+    }
+
+    #[test]
+    fn citation_review_marks_repeated_identifiers_only_after_add_succeeds() {
+        let fixture = Library::new(REFERENCES);
+        let id = "10.5555/beacon";
+        let Ok(SystemActionResult::CitationReview { mut review }) = fixture.call(SystemAction::VerifyCitations {
+            text: format!("{id}\n{id}"),
+        }) else {
+            panic!("expected a review")
+        };
+        assert!(review.library.is_some());
+        assert_eq!(review.rows.len(), 2);
+        // The lookup was offered while online, then Online actions were turned off.
+        for row in &mut review.rows {
+            row.identifier = Some(id.into());
+            row.status = CitationReviewStatus::FoundOnline;
+        }
+        let request = SystemReferenceChange::AddVerifiedCitation {
+            index: 0,
+            language: Language::English,
+            review: Box::new(review.clone()),
+            file: None,
+        };
+        assert!(change_reference(request, fixture.settings.path(), test_engine).is_err());
+        assert_eq!(fs::read_to_string(&fixture.library).unwrap(), REFERENCES);
+        mark_added(&mut review, id, Language::English);
+        assert!(review.rows.iter().all(|row| row.identifier.is_none()
+            && row.label == "Added"
+            && matches!(row.status, CitationReviewStatus::InLibrary)));
+    }
+
+    #[test]
+    fn citation_review_rejects_conflicting_or_invalid_utf8_spans() {
+        let language = Language::English;
+        let text = "é123";
+        let edit = |start, end| CitationCorrection {
+            start,
+            end,
+            text: "lantern".into(),
+        };
+        let row = CitationReviewRow {
+            citation: text.into(),
+            label: "Found online".into(),
+            detail: String::new(),
+            status: CitationReviewStatus::FoundOnline,
+            fix: vec![edit(2, 4)],
+            fixed: false,
+            identifier: Some("10.98765/invented".into()),
+        };
+        let review = CitationReview {
+            copy: citation_copy(language, text.into(), 0),
+            rows: vec![row],
+            message: None,
+            report: String::new(),
+            library: None,
+        };
+        assert!(fix_citation(language, text, review.clone(), 1).is_err());
+        for bad in [
+            edit(0, 1),
+            edit(3, 5),
+            edit(4, 3),
+            edit(4, 6),
+            CitationCorrection {
+                text: "conflict".into(),
+                ..edit(2, 4)
+            },
+        ] {
+            let mut attempt = review.clone();
+            attempt.rows[0].fix.push(bad);
+            assert!(fix_citation(language, text, attempt, 0).is_err());
+        }
+        let mut review = review;
+        review.rows[0].fix.extend([edit(2, 4), edit(0, 2)]);
+        let review = fix_citation(language, text, review, 0).unwrap();
+        assert_eq!(review.copy.text, "lanternlantern3");
+        assert_eq!(review.copy.count, 2);
     }
 
     #[test]

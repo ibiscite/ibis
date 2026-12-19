@@ -640,6 +640,11 @@ internal sealed class CheckStatusConverter : JsonConverter<CheckStatus>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record CitationCopy(
+    [property: JsonPropertyName("count"), JsonRequired] ulong Count,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
 public sealed partial record CitationCorrection(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start,
@@ -754,6 +759,7 @@ internal sealed class CitationFormConverter : JsonConverter<CitationForm>
 }
 
 public sealed partial record CitationReview(
+    [property: JsonPropertyName("copy"), JsonRequired] CitationCopy Copy,
     [property: JsonPropertyName("report"), JsonRequired] string Report,
     [property: JsonPropertyName("rows"), JsonRequired] CitationReviewRow[] Rows,
     [property: JsonPropertyName("library")] string? Library = null,
@@ -763,6 +769,7 @@ public sealed partial record CitationReviewRow(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation,
     [property: JsonPropertyName("detail"), JsonRequired] string Detail,
     [property: JsonPropertyName("fix"), JsonRequired] CitationCorrection[] Fix,
+    [property: JsonPropertyName("fixed"), JsonRequired] bool Fixed,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("status"), JsonRequired] CitationReviewStatus Status,
     [property: JsonPropertyName("identifier")] string? Identifier = null);
@@ -5709,6 +5716,7 @@ public sealed partial record SpotlightReference(
 [JsonDerivedType(typeof(SystemActionLookup), "lookup")]
 [JsonDerivedType(typeof(SystemActionDoiQuery), "doi-query")]
 [JsonDerivedType(typeof(SystemActionVerifyCitations), "verify-citations")]
+[JsonDerivedType(typeof(SystemActionFixCitation), "fix-citation")]
 [JsonDerivedType(typeof(SystemActionRecent), "recent")]
 [JsonDerivedType(typeof(SystemActionAiStatus), "ai-status")]
 [JsonDerivedType(typeof(SystemActionAiAdditions), "ai-additions")]
@@ -5734,6 +5742,10 @@ public sealed partial record SystemActionLookup(
 public sealed partial record SystemActionDoiQuery(
     [property: JsonPropertyName("selection"), JsonRequired] string Selection) : SystemAction;
 public sealed partial record SystemActionVerifyCitations(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
+public sealed partial record SystemActionFixCitation(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("review"), JsonRequired] CitationReview Review,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionRecent(
     [property: JsonPropertyName("bibliography"), JsonRequired] bool Bibliography,
@@ -5806,15 +5818,17 @@ public sealed partial record SystemReference(
 [JsonDerivedType(typeof(SystemReferenceChangeAuthorizeZoteroAdds), "authorize-zotero-adds")]
 public abstract partial record SystemReferenceChange;
 public sealed partial record SystemReferenceChangeAddVerifiedCitation(
-    [property: JsonPropertyName("identifier"), JsonRequired] string Identifier,
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("review"), JsonRequired] CitationReview Review,
     [property: JsonPropertyName("file")] string? File = null) : SystemReferenceChange;
 public sealed partial record SystemReferenceChangeReviewAiAddition(
     [property: JsonPropertyName("decision"), JsonRequired] AiAdditionDecision Decision) : SystemReferenceChange;
 public sealed partial record SystemReferenceChangeAuthorizeZoteroAdds : SystemReferenceChange;
 
 public sealed partial record SystemReferenceChanged(
-    [property: JsonPropertyName("completed"), JsonRequired] bool Completed);
+    [property: JsonPropertyName("completed"), JsonRequired] bool Completed,
+    [property: JsonPropertyName("review")] CitationReview? Review = null);
 
 [JsonConverter(typeof(TextSizeConverter))]
 public enum TextSize { Smaller, Default, Larger }
