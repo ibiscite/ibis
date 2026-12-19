@@ -2866,21 +2866,54 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
             .collect::<Vec<_>>(),
         ["lookup-online"]
     );
+    let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
+    assert!(cleared["recent_copies"].is_null());
+    let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
+    assert!(refused[1]["engine"]["error"].is_object());
+    engine.close();
+}
+
+#[test]
+fn tray_copies_follow_the_delivered_citation_across_reordering_and_expire_on_clear() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let deliver = |engine: &mut PrivateEngine, query: &str, delivery: &str| {
+        engine.call("library/open", json!({"file":library,"language":"en-US"}));
+        engine.call("picker/act", json!({"intent":"use-format","id":"pandoc"}));
+        let typed = engine.call("picker/act", json!({"intent":"type","query":query}));
+        let preview = &typed["screen"]["preview"];
+        let grant = engine.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
+                "intent":{"action":"copy"},"delivery":delivery
+            }),
+        );
+        write_frame(&mut engine.input, &json!("written")).unwrap();
+        grant
+    };
+    let lantern = deliver(&mut engine, "lantern", &"a".repeat(32));
     let settings = engine.call("settings/read", json!({"operation":"read"}));
     let copies = settings["recent_copies"].as_array().unwrap();
     assert_eq!(copies.len(), 2);
-    let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
-    assert!(cleared["recent_copies"].is_null());
+    deliver(&mut engine, "bridge", &"b".repeat(32));
+    let newer = engine.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(&newer["recent_copies"].as_array().unwrap()[2..], copies);
+    let request = |copy: &Value| {
+        json!({"file":library,"language":"en-US",
+        "action":{"action":"recent", "id":copy["id"], "bibliography":copy["bibliography"]}})
+    };
+    let citation = engine.call("system/action", request(&copies[0]));
+    assert_eq!(citation["citation"]["text"], lantern["text"]);
+    let entry = engine.call("system/action", request(&copies[1]));
+    assert!(entry["citation"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    engine.call("settings/change", json!({"operation":"clear-history"}));
     for copy in copies {
-        let stale = json!({"action":"recent", "id":copy["id"], "bibliography":copy["bibliography"]});
-        let reply = engine.reply(
-            "system/action",
-            json!({"file":library,"language":"en-US","action":stale}),
-        );
+        let reply = engine.reply("system/action", request(copy));
         assert!(reply["error"].is_object(), "{reply}");
     }
-    let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
-    assert!(refused[1]["engine"]["error"].is_object());
     engine.close();
 }
 
