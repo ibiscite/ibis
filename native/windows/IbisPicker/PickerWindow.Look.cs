@@ -79,7 +79,8 @@ public sealed partial class PickerWindow
     /// <summary>Rows, notices and the preview strip change the content's height: follow it.</summary>
     private void FollowContent()
     {
-        if (!AppWindow.IsVisible)
+        // A final LayoutUpdated can arrive after WinUI has released the window.
+        if (closing.IsCancellationRequested || AppWindow is not { IsVisible: true })
             return;
         double height = FrameSize().Height;
         if (Math.Abs(height - fittedHeight) < 1)
