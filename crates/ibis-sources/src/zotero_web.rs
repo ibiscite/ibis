@@ -49,6 +49,11 @@ pub fn library_id(library: WebLibrary) -> LibraryId {
 /// `known` is the library version the caller holds, sent so zotero.org can
 /// answer "not modified".
 pub trait WebTransport {
+    /// A server delay observed on a different library or account request.
+    fn wait_seconds(&self) -> Option<u64> {
+        None
+    }
+
     fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError>;
 }
 
@@ -144,6 +149,7 @@ impl Default for Limits {
 struct Budget<'a> {
     limits: Limits,
     started: Instant,
+    backoff: Option<u64>,
     cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -156,6 +162,9 @@ impl Budget<'_> {
     fn get(&mut self, transport: &mut dyn WebTransport, path: &str, known: Option<u64>) -> Result<Answer, WebError> {
         if (self.cancelled)() {
             return Err(WebError::Cancelled);
+        }
+        if let Some(seconds) = self.backoff.or_else(|| transport.wait_seconds()) {
+            return Err(WebError::Busy { seconds });
         }
         if self.started.elapsed() >= self.limits.elapsed {
             return Err(WebError::Unfinished);
@@ -175,23 +184,30 @@ impl Budget<'_> {
             .bytes
             .checked_sub(response.body.len())
             .ok_or(WebError::Limit)?;
-        let wait = || {
-            response
-                .header("Retry-After")
-                .or_else(|| response.header("Backoff"))
-                .and_then(|seconds| seconds.parse::<u64>().ok())
-                .unwrap_or(60)
-                .clamp(1, 3600)
-        };
+        self.backoff = backoff(&response);
         match response.status {
             200 => Ok(Answer::Read(response)),
-            304 => Ok(Answer::NotModified),
+            304 if known.is_some() => Ok(Answer::NotModified),
+            304 => Err(WebError::Incomplete),
             401 | 403 => Err(WebError::KeyRefused),
             404 => Err(WebError::LibraryNotFound),
-            429 | 503 => Err(WebError::Busy { seconds: wait() }),
+            429 | 503 => Err(WebError::Busy {
+                seconds: self.backoff.unwrap_or(60),
+            }),
             status => Err(WebError::Status(status)),
         }
     }
+}
+
+/// How many seconds zotero.org asks us to wait before any further request.
+/// A successful response may still carry Backoff, including a conditional 304.
+pub fn backoff(response: &Response) -> Option<u64> {
+    let wait = response.header("Backoff").and_then(number);
+    let wait = match response.status {
+        429 | 503 => Some(wait.max(response.header("Retry-After").and_then(number)).unwrap_or(60)),
+        _ => wait,
+    };
+    wait.map(|seconds| seconds.clamp(1, 3600))
 }
 
 fn number(text: &str) -> Option<u64> {
@@ -216,6 +232,7 @@ pub fn key_access(transport: &mut dyn WebTransport, cancelled: &dyn Fn() -> bool
     let mut budget = Budget {
         limits: Limits::default(),
         started: Instant::now(),
+        backoff: None,
         cancelled,
     };
     let Answer::Read(response) = budget.get(transport, "keys/current", None)? else {
@@ -256,6 +273,7 @@ pub fn groups(
     let mut budget = Budget {
         limits: Limits::default(),
         started: Instant::now(),
+        backoff: None,
         cancelled,
     };
     let mut found = Vec::new();
@@ -299,16 +317,17 @@ pub struct WebCopy {
     /// The library's version when it was read; 0 before the first read.
     version: u64,
     /// Every top-level item's version, kept or not.
-    versions: BTreeMap<String, u64>,
-    /// Each kept item's row as zotero.org sent it.
-    items: BTreeMap<String, Value>,
+    versions: Arc<BTreeMap<String, u64>>,
+    /// Published and staging copies share immutable rows. A conditional
+    /// check can update its timestamp without cloning every item payload.
+    items: Arc<BTreeMap<String, Arc<Value>>>,
     collections: BTreeMap<String, (String, Option<String>)>,
     /// When the last sync ended, in milliseconds since 1970; 0 before.
     synced_at_ms: u64,
     /// Rows a sync fetched before it stopped, by key with their version, so
     /// the next sync carries on instead of fetching them again. Never shown:
     /// only a complete read becomes the copy.
-    pending: BTreeMap<String, (u64, Value)>,
+    pending: BTreeMap<String, (u64, Arc<Value>)>,
 }
 
 impl fmt::Debug for WebCopy {
@@ -327,8 +346,8 @@ impl WebCopy {
             format: COPY_VERSION,
             library,
             version: 0,
-            versions: BTreeMap::new(),
-            items: BTreeMap::new(),
+            versions: Arc::default(),
+            items: Arc::default(),
             collections: BTreeMap::new(),
             synced_at_ms: 0,
             pending: BTreeMap::new(),
@@ -391,6 +410,7 @@ impl WebCopy {
         let mut budget = Budget {
             limits,
             started: Instant::now(),
+            backoff: None,
             cancelled,
         };
         for _ in 0..3 {
@@ -415,13 +435,12 @@ impl WebCopy {
                 self.pending.clear();
                 return Ok(Synced {
                     changed: false,
-                    backoff: None,
+                    backoff: budget.backoff,
                 });
             }
             Answer::Read(response) => response,
         };
         let version = version(&response)?;
-        let backoff = response.header("Backoff").and_then(number);
         let listed = json(&response)?;
         let listed = listed.as_object().ok_or(WebError::Incomplete)?;
         if listed.len() > budget.limits.items {
@@ -452,16 +471,23 @@ impl WebCopy {
         if version != self.version {
             self.collections = self.read_collections(transport, budget, version)?;
         }
-        let changed = self.version != version || self.versions != versions;
-        self.items.retain(|key, _| versions.get(key) == self.versions.get(key));
-        for (key, (_, row)) in std::mem::take(&mut self.pending) {
-            if !row.is_null() {
-                self.items.insert(key, row);
+        let items_changed = *self.versions != versions;
+        let changed = self.version != version || items_changed;
+        if items_changed {
+            let items = Arc::make_mut(&mut self.items);
+            items.retain(|key, _| versions.get(key) == self.versions.get(key));
+            for (key, (_, row)) in std::mem::take(&mut self.pending) {
+                if !row.is_null() {
+                    items.insert(key, row);
+                }
             }
+            self.versions = Arc::new(versions);
         }
         self.version = version;
-        self.versions = versions;
-        Ok(Synced { changed, backoff })
+        Ok(Synced {
+            changed,
+            backoff: budget.backoff,
+        })
     }
 
     /// Fetch `wanted` in batches into `pending`, each row with its version;
@@ -476,7 +502,6 @@ impl WebCopy {
         wanted: &[String],
     ) -> Result<(), WebError> {
         for keys in wanted.chunks(BATCH) {
-            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             let path = format!(
                 "{prefix}/items?itemKey={}&format=json&include=data&limit={BATCH}",
                 keys.join(",")
@@ -489,6 +514,8 @@ impl WebCopy {
             }
             let rows = json(&response)?;
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
+            // Validate the whole response before saving progress. An identical
+            // repeat counts once, but a conflicting row invalidates the batch.
             let mut batch = BTreeMap::new();
             for row in rows {
                 let live::ItemRow {
@@ -498,7 +525,7 @@ impl WebCopy {
                     version: row_version,
                 } = live::item_row(row.clone()).map_err(WebError::from)?;
                 let key = key.ok_or(WebError::Incomplete)?;
-                if !keys.contains(&key.as_str()) {
+                if !keys.contains(&key) {
                     return Err(WebError::Incomplete);
                 }
                 if let Some((_, _, previous)) = batch.get(&key) {
@@ -514,10 +541,12 @@ impl WebCopy {
                 batch.insert(key, (item_version, item.is_some() || warning.is_some(), row));
             }
             let complete = batch.len() == keys.len();
-            self.pending
-                .extend(batch.into_iter().map(|(key, (item_version, keep, row))| {
-                    (key, (item_version, if keep { row.clone() } else { Value::Null }))
-                }));
+            // A short answer can still save work. The next listing checks
+            // these versions again before we ask for the missing keys.
+            for (key, (item_version, keep, row)) in batch {
+                let kept = if keep { row.clone() } else { Value::Null };
+                self.pending.insert(key, (item_version, Arc::new(kept)));
+            }
             if !complete {
                 return Err(WebError::Changing);
             }
@@ -592,7 +621,7 @@ impl WebCopy {
         let mut warnings = Vec::new();
         let mut items = Vec::with_capacity(self.items.len());
         for row in self.items.values() {
-            match live::item_row(row.clone()) {
+            match live::item_row(row.as_ref().clone()) {
                 Ok(live::ItemRow { item: Some(item), .. }) => items.push(crate::zotero::ZoteroItem::from(&item)),
                 Ok(live::ItemRow {
                     item: None, warning, ..
@@ -672,6 +701,12 @@ mod tests {
             self
         }
 
+        fn header(mut self, name: &str, value: &str) -> Self {
+            let (_, _, response) = self.answers.back_mut().unwrap();
+            response.headers.push((name.to_owned(), value.to_owned()));
+            self
+        }
+
         fn total(mut self, total: u64) -> Self {
             let (_, _, response) = self.answers.back_mut().unwrap();
             let (_, value) = response
@@ -727,6 +762,42 @@ mod tests {
     const COLLECTIONS_NEXT: &str = "users/475/collections?format=json&include=data&limit=100&start=1";
 
     #[test]
+    fn backoff_pauses_before_the_next_request_and_survives_a_finished_sync() {
+        let mut copy = WebCopy::new(LIBRARY);
+        let mut fake = Fake::default().expect(LIST, None, 304, None, Value::Null);
+        assert_eq!(copy.sync(&mut fake, 1, &|| false), Err(WebError::Incomplete));
+
+        let listing = serde_json::json!({"AAAA0001": 3});
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), listing.clone())
+            .expect(
+                "users/475/items?itemKey=AAAA0001&format=json&include=data&limit=50",
+                None,
+                200,
+                Some(3),
+                serde_json::json!([row("AAAA0001", 3, "Lanterns")]),
+            )
+            .header("Backoff", "12");
+        assert_eq!(copy.sync(&mut fake, 2, &|| false), Err(WebError::Busy { seconds: 12 }));
+        assert!(copy.carrying_on());
+        assert!(!copy.complete());
+
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), listing)
+            .expect(COLLECTIONS, None, 200, Some(3), serde_json::json!([]))
+            .header("Backoff", "9")
+            .expect(LIST, Some(3), 304, None, Value::Null)
+            .header("Backoff", "7")
+            .expect(LIST, Some(3), 503, None, Value::Null)
+            .header("Retry-After", "22");
+        assert_eq!(copy.sync(&mut fake, 3, &|| false).unwrap().backoff, Some(9));
+        assert_eq!(copy.sync(&mut fake, 4, &|| false).unwrap().backoff, Some(7));
+        assert_eq!(copy.sync(&mut fake, 5, &|| false), Err(WebError::Busy { seconds: 22 }));
+        assert_eq!(copy.synced_at_ms(), Some(4));
+        assert!(fake.answers.is_empty());
+    }
+
+    #[test]
     fn an_item_batch_requires_the_requested_keys_with_consistent_rows() {
         let listing = serde_json::json!({"AAAA0001": 3, "AAAA0002": 3});
         let first = row("AAAA0001", 3, "Invented lanterns");
@@ -763,12 +834,70 @@ mod tests {
     }
 
     #[test]
+    fn missing_items_keep_the_last_complete_copy_until_a_retry_finishes() {
+        let one = "users/475/items?itemKey=AAAA0001&format=json&include=data&limit=50";
+        let both = "users/475/items?itemKey=AAAA0001,AAAA0002&format=json&include=data&limit=50";
+        let mut copy = WebCopy::new(LIBRARY);
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(1), serde_json::json!({"AAAA0001": 1}))
+            .expect(
+                one,
+                None,
+                200,
+                Some(1),
+                serde_json::json!([row("AAAA0001", 1, "Old tides")]),
+            )
+            .expect(COLLECTIONS, None, 200, Some(1), serde_json::json!([]));
+        copy.sync(&mut fake, 1, &|| false).unwrap();
+
+        let listing = serde_json::json!({"AAAA0001": 2, "AAAA0002": 2});
+        let mut fake = Fake::default()
+            .expect(LIST, Some(1), 200, Some(2), listing.clone())
+            .expect(
+                both,
+                None,
+                200,
+                Some(2),
+                serde_json::json!([row("AAAA0002", 2, "Harbors")]),
+            );
+        for _ in 0..2 {
+            fake = fake.expect(LIST, Some(1), 200, Some(2), listing.clone()).expect(
+                one,
+                None,
+                200,
+                Some(2),
+                serde_json::json!([]),
+            );
+        }
+        assert_eq!(copy.sync(&mut fake, 2, &|| false), Err(WebError::Changing));
+        assert!(fake.answers.is_empty());
+        let mut copy = WebCopy::from_bytes(&copy.to_bytes(), LIBRARY).unwrap();
+        assert_eq!(titles(&copy), ["Old tides"]);
+        assert_eq!(copy.synced_at_ms(), Some(1));
+
+        let mut fake = Fake::default()
+            .expect(LIST, Some(1), 200, Some(2), listing)
+            .expect(
+                one,
+                None,
+                200,
+                Some(2),
+                serde_json::json!([row("AAAA0001", 2, "New tides")]),
+            )
+            .expect(COLLECTIONS, None, 200, Some(2), serde_json::json!([]));
+        copy.sync(&mut fake, 3, &|| false).unwrap();
+        assert_eq!(titles(&copy), ["Harbors", "New tides"]);
+        assert!(!copy.carrying_on());
+    }
+
+    #[test]
     fn collection_pages_require_a_stable_total_and_each_key_once() {
         let first = serde_json::json!({"data": {"key": "COLL0001", "name": "Tides"}});
         let second = serde_json::json!({"data": {"key": "COLL0002", "name": "Harbors"}});
         let mut copy = WebCopy::new(LIBRARY);
         for (total, rows) in [
             (1, serde_json::json!([])),
+            (3, serde_json::json!([second])),
             (2, serde_json::json!([])),
             (2, serde_json::json!([first])),
             (2, serde_json::json!([first, second])),

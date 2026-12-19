@@ -596,7 +596,7 @@ impl<'a> Connection<'a> {
                     .check(&engine, &worker_cancel, whole, within_budget)
                     .map(|read| Found::Zotero(read, started)),
                 settings::LibrarySetting::ZoteroWeb(libraries) => {
-                    engine.open_zotero_web(Some(libraries.libraries()), false, &worker_cancel)?;
+                    engine.check_zotero_web(libraries.libraries(), &worker_cancel)?;
                     Ok(Found::Healthy)
                 }
                 settings::LibrarySetting::Bibtex(path) => {
@@ -625,6 +625,7 @@ impl<'a> Connection<'a> {
     /// Accept staged results only at a search or opening boundary. The
     /// prepared reads also check the exact publication they started from.
     fn take_found(&mut self, whole: bool) -> bool {
+        let web_changed = self.engine.accept_web().unwrap_or(false);
         let found = {
             let mut slot = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if !whole && matches!(&*slot, Some(Found::Zotero(check, _)) if check.full && check.healthy) {
@@ -665,12 +666,12 @@ impl<'a> Connection<'a> {
                     true
                 }
             },
-            Some(Found::Healthy) => self.retained_failure.take().is_some(),
+            Some(Found::Healthy) => self.retained_failure.take().is_some() || web_changed,
             Some(Found::Failed(failure)) => {
                 self.retained_failure = Some(failure);
                 true
             }
-            None => false,
+            None => web_changed,
         }
     }
 
