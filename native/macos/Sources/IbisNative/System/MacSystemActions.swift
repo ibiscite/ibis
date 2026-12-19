@@ -46,7 +46,7 @@ final class MacSystemActions {
         return review
     }
 
-    func changeReference(_ request: SystemReferenceChange) async throws {
+    func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
         try await engine.changeReference(request)
     }
 

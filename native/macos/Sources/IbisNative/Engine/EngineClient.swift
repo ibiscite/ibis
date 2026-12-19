@@ -99,10 +99,11 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func changeReference(_ request: SystemReferenceChange) async throws {
+    @discardableResult
+    func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            _ = try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
+            return try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
         }
     }
 

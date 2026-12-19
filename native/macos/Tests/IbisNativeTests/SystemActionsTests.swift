@@ -90,7 +90,7 @@ final class SystemActionsTests: XCTestCase {
     }
 
     @MainActor
-    func testCitationVerificationUsesEngineSpansForCorrectedClipboardText() async throws {
+    func testCitationVerificationUsesEngineReviewForCorrectedClipboardText() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let actions = MacSystemActions(engine: fixture.client(), libraryFile: { fixture.library }, open: { _ in false })
@@ -99,10 +99,17 @@ final class SystemActionsTests: XCTestCase {
         await model.load()
         let review = try XCTUnwrap(model.review)
         XCTAssertEqual(review.rows.map(\.status), [.inLibrary, .mismatch])
-        XCTAssertEqual(model.copyTitle, PickerWords.text(.verifyCopyOriginal))
-        model.fix(1)
-        XCTAssertEqual(model.copyTitle, PickerWords.text(.verifyCopyCorrected, "1"))
-        XCTAssertEqual(CitationVerification.corrected(text, using: Set(review.rows.flatMap(\.fix))),
+        XCTAssertEqual(review.copy.text, text)
+        XCTAssertEqual(review.copy.count, 0)
+        XCTAssertFalse(review.rows[1].fix.isEmpty)
+
+        await model.fix(1)
+        XCTAssertNil(model.problem)
+        let updated = try XCTUnwrap(model.review)
+        XCTAssertEqual(updated.rows.map(\.fixed), [false, true])
+        XCTAssertEqual(updated.copy.count, 1)
+        XCTAssertNotEqual(updated.copy.label, review.copy.label)
+        XCTAssertEqual(updated.copy.text,
                        "A café uses [@vale2024lanterns].\nVale, M. (2024). Invented lanterns of North Quay.")
     }
 

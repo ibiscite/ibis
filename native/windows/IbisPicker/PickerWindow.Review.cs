@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices;
-using System.Text;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Data.Pdf;
 using Windows.Storage;
@@ -146,93 +145,105 @@ public sealed partial class PickerWindow
             Title = SettingsDeclaration.Text("verifyCitations"),
             Content = new ScrollViewer { MaxHeight = 360, Content = rows },
         };
-        var corrections = new HashSet<CitationCorrection>();
-        var additions = new List<(string Id, Button Button, TextBlock Status)>();
+        var views = new List<(TextBlock Status, Button? Fix, Button? Add)>();
+        bool copied = false;
+
+        void Refresh(bool busy)
+        {
+            dialog.IsPrimaryButtonEnabled = !busy;
+            if (review.Rows.Length > 0)
+                dialog.PrimaryButtonText = copied ? SettingsDeclaration.Text("verifyCopied") : review.Copy.Label;
+            for (int i = 0; i < views.Count; i++)
+            {
+                var row = review.Rows[i];
+                var (status, fix, add) = views[i];
+                status.Text = string.Join(" · ", new[] { row.Label, row.Detail }.Where(s => s.Length > 0));
+                if (fix is not null)
+                {
+                    fix.Visibility = row.Fixed ? Visibility.Collapsed : Visibility.Visible;
+                    fix.IsEnabled = !busy;
+                }
+                if (add is not null)
+                {
+                    add.Visibility = row.Identifier is null ? Visibility.Collapsed : Visibility.Visible;
+                    add.IsEnabled = !busy && review.Library is not null;
+                }
+            }
+        }
+
+        void Run(Func<PickerEngine, Task> action)
+        {
+            if (engine is null)
+            {
+                problem.Text = SettingsDeclaration.Text("disconnected");
+                return;
+            }
+            Refresh(true);
+            problem.Text = "";
+            Enqueue(async client =>
+            {
+                try { await action(client); }
+                catch (PickerRequestException refusal) { problem.Text = refusal.Error.Text; }
+                finally { Refresh(false); }
+            });
+        }
+
         foreach (var row in review.Rows)
         {
-            var status = new TextBlock { Text = string.Join(" · ", new[] { row.Label, row.Detail }.Where(s => s.Length > 0)),
-                TextWrapping = TextWrapping.Wrap };
+            int index = views.Count;
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
             rows.Children.Add(new StackPanel { Spacing = DesignTokens.GapTight, Children = {
                 new TextBlock { Text = row.Citation, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
                 status, controls } });
+            Button? fix = null, add = null;
             if (row.Fix.Length > 0)
             {
-                var fix = new Button { Content = SettingsDeclaration.Text("verifyFix") };
+                fix = new Button { Content = SettingsDeclaration.Text("verifyFix") };
                 controls.Children.Add(fix);
-                fix.Click += (_, _) =>
+                fix.Click += (_, _) => Run(async client =>
                 {
-                    corrections.UnionWith(row.Fix);
-                    status.Text = SettingsDeclaration.Text("verifyFixed");
-                    fix.Visibility = Visibility.Collapsed;
-                    dialog.PrimaryButtonText = SettingsDeclaration.Text("verifyCopyCorrected");
-                };
-            }
-            if (row.Identifier is { } id && review.Library is { } library)
-            {
-                var add = new Button { Content = SettingsDeclaration.Text("verifyAdd") };
-                controls.Children.Add(add);
-                additions.Add((id, add, status));
-                add.Click += (_, _) =>
-                {
-                    foreach (var entry in additions)
-                        entry.Button.IsEnabled = false;
-                    Enqueue(async client =>
+                    var action = new SystemActionFixCitation((ulong)index, review, text);
+                    if (await client.SystemActionAsync(action, closing.Token) is SystemActionResultCitationReview result)
                     {
-                        try
-                        {
-                            await client.ChangeReferenceAsync(new SystemReferenceChangeAddVerifiedCitation(id, library, file), closing.Token);
-                            foreach (var entry in additions.Where(entry => entry.Id == id))
-                            {
-                                entry.Button.Visibility = Visibility.Collapsed;
-                                entry.Status.Text = SettingsDeclaration.Text("verifyAdded");
-                            }
-                            problem.Text = "";
-                        }
-                        catch (PickerRequestException refusal) { problem.Text = refusal.Error.Text; }
-                        finally
-                        {
-                            foreach (var entry in additions)
-                                entry.Button.IsEnabled = true;
-                        }
-                    });
-                };
+                        review = result.Review;
+                        copied = false;
+                    }
+                    else
+                        problem.Text = SettingsDeclaration.Text("requestFailed");
+                });
             }
+            if (row.Identifier is not null)
+            {
+                add = new Button { Content = SettingsDeclaration.Text("verifyAdd") };
+                controls.Children.Add(add);
+                add.Click += (_, _) => Run(async client =>
+                {
+                    var change = new SystemReferenceChangeAddVerifiedCitation((ulong)index, SettingsDeclaration.Language, review, file);
+                    var result = await client.ChangeReferenceAsync(change, closing.Token);
+                    if (result.Review is { } updated)
+                        review = updated;
+                    else
+                        problem.Text = SettingsDeclaration.Text("requestFailed");
+                });
+            }
+            views.Add((status, fix, add));
         }
         if (review.Message is { } message)
             rows.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
         rows.Children.Add(problem);
         if (review.Rows.Length > 0)
         {
-            dialog.PrimaryButtonText = SettingsDeclaration.Text("verifyCopyCorrected");
             dialog.DefaultButton = ContentDialogButton.Primary;
             dialog.PrimaryButtonClick += (_, args) =>
             {
                 args.Cancel = true;
-                bool copied = CorrectedText(text, corrections) is { } corrected && AboutDialog.CopyText(corrected);
+                copied = AboutDialog.CopyText(review.Copy.Text);
                 problem.Text = copied ? "" : SettingsDeclaration.Text("requestFailed");
-                if (copied)
-                    dialog.PrimaryButtonText = SettingsDeclaration.Text("verifyCopied");
+                Refresh(false);
             };
         }
+        Refresh(false);
         await ShowReviewAsync(dialog);
-    }
-
-    // Engine spans count UTF-8 bytes. Work backwards so earlier offsets stay valid.
-    private static string? CorrectedText(string text, HashSet<CitationCorrection> corrections)
-    {
-        var utf8 = new UTF8Encoding(false, true);
-        var bytes = utf8.GetBytes(text).ToList();
-        ulong limit = (ulong)bytes.Count;
-        foreach (var edit in corrections.OrderByDescending(edit => edit.Start))
-        {
-            if (edit.Start > edit.End || edit.End > limit)
-                return null;
-            bytes.RemoveRange((int)edit.Start, (int)(edit.End - edit.Start));
-            bytes.InsertRange((int)edit.Start, utf8.GetBytes(edit.Text));
-            limit = edit.Start;
-        }
-        try { return utf8.GetString(bytes.ToArray()); }
-        catch (DecoderFallbackException) { return null; }
     }
 }

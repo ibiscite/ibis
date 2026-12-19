@@ -9,9 +9,8 @@ final class CitationVerification: ObservableObject {
     private let actions: MacSystemActions
     @Published private(set) var review: CitationReview?
     @Published private(set) var problem: String?
-    @Published private(set) var fixed: Set<Int> = []
-    @Published private(set) var added: Set<String> = []
-    @Published private(set) var adding = false
+    @Published private(set) var copied = false
+    @Published private(set) var busy = false
 
     init(text: String, file: String?, actions: MacSystemActions) {
         self.text = text
@@ -29,51 +28,37 @@ final class CitationVerification: ObservableObject {
         }
     }
 
-    func fix(_ index: Int) { fixed.insert(index) }
-
-    private var corrections: Set<CitationCorrection> {
-        guard let review else { return [] }
-        return Set(fixed.flatMap { review.rows[$0].fix })
+    func fix(_ index: Int) async {
+        guard let review, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await actions.call(.fixCitation(index: UInt64(index), review: review, text: text))
+            guard case let .citationReview(updated) = result else { throw LinkError.invalidFrame }
+            self.review = updated
+            copied = false
+            problem = nil
+        } catch { problem = pickerError(error) }
     }
 
-    var copyTitle: String {
-        let count = corrections.count
-        return count == 0 ? PickerWords.text(.verifyCopyOriginal)
-            : PickerWords.text(.verifyCopyCorrected, count.formatted(.number.locale(PickerWords.locale)))
+    func add(_ index: Int) async {
+        guard let review, review.library != nil, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await actions.changeReference(.addVerifiedCitation(
+                file: file, index: UInt64(index), language: PickerWords.language, review: review
+            ))
+            guard let updated = result.review else { throw LinkError.invalidFrame }
+            self.review = updated
+            problem = nil
+        } catch { problem = pickerError(error) }
     }
 
-    func add(_ identifier: String) {
-        guard let library = review?.library, !adding else { return }
-        adding = true
-        problem = nil
-        Task {
-            defer { adding = false }
-            do {
-                try await actions.changeReference(.addVerifiedCitation(file: file, identifier: identifier, library: library))
-                added.insert(identifier)
-            } catch { problem = pickerError(error) }
-        }
-    }
-
-    func copy() -> Bool {
-        guard review != nil else { return false }
-        let copied = Self.corrected(text, using: corrections).map { corrected in
-            withUtf8(corrected) { ibis_native_copy_text($0) }
-        } ?? false
+    func copy() {
+        guard let review, !busy else { return }
+        copied = withUtf8(review.copy.text) { ibis_native_copy_text($0) }
         problem = copied ? nil : PickerWords.text(.requestFailed)
-        return copied
-    }
-
-    /// The engine uses UTF-8 spans. Apply them from the end so earlier spans stay valid.
-    static func corrected(_ text: String, using corrections: Set<CitationCorrection>) -> String? {
-        var bytes = Array(text.utf8)
-        var limit = bytes.count
-        for edit in corrections.sorted(by: { $0.start > $1.start }) {
-            guard edit.start <= edit.end, edit.end <= limit else { return nil }
-            bytes.replaceSubrange(Int(edit.start)..<Int(edit.end), with: edit.text.utf8)
-            limit = Int(edit.start)
-        }
-        return String(bytes: bytes, encoding: .utf8)
     }
 }
 
@@ -82,7 +67,6 @@ struct CitationVerificationView: View {
     let maxHeight: CGFloat
     let close: () -> Void
     @Environment(\.pickerLayout) private var scale
-    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
@@ -112,12 +96,11 @@ struct CitationVerificationView: View {
                 if !review.rows.isEmpty {
                     HStack {
                         Spacer()
-                        Button(copied ? PickerWords.text(.verifyCopied) : model.copyTitle) {
-                            copied = model.copy()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                        .anchor(.systemButton, if: ReviewState.requested != nil)
+                        Button(model.copied ? PickerWords.text(.verifyCopied) : review.copy.label) { model.copy() }
+                            .disabled(model.busy)
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                            .anchor(.systemButton, if: ReviewState.requested != nil)
                     }
                 }
             } else if let problem = model.problem {
@@ -132,9 +115,6 @@ struct CitationVerificationView: View {
     }
 
     private func citation(_ row: CitationReviewRow, index: Int) -> some View {
-        let fixed = model.fixed.contains(index)
-        let added = row.identifier.map { model.added.contains($0) } == true
-        let label = fixed ? PickerWords.text(.verifyFixed) : added ? PickerWords.text(.verifyAdded) : row.label
         let statusSymbol: String = switch row.status {
         case .inLibrary: "checkmark.circle"
         case .mismatch: "exclamationmark.circle"
@@ -142,23 +122,24 @@ struct CitationVerificationView: View {
         case .notFound: "questionmark.circle"
         }
         return HStack(spacing: scale.spacing) {
-            Image(systemName: fixed || added ? "checkmark.circle" : statusSymbol)
+            Image(systemName: row.fixed ? "checkmark.circle" : statusSymbol)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(row.citation).macTextStyle(.body).lineLimit(2)
-                Text([label, fixed ? "" : row.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([row.label, row.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                     .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .help(row.detail)
             }
             Spacer(minLength: 0)
-            if !fixed && !row.fix.isEmpty {
-                Button(PickerWords.text(.verifyFix)) { model.fix(index); copied = false }
+            if !row.fixed && !row.fix.isEmpty {
+                Button(PickerWords.text(.verifyFix)) { Task { await model.fix(index) } }
+                    .disabled(model.busy)
                     .anchor(.recoveryAction("\(index)-fix"), if: ReviewState.requested != nil)
             }
-            if !added, let identifier = row.identifier {
-                Button(PickerWords.text(.verifyAdd)) { model.add(identifier) }
-                    .disabled(model.adding || model.review?.library == nil)
+            if row.identifier != nil {
+                Button(PickerWords.text(.verifyAdd)) { Task { await model.add(index) } }
+                    .disabled(model.busy || model.review?.library == nil)
                     .anchor(.recoveryAction("\(index)-add"), if: ReviewState.requested != nil)
             }
         }
