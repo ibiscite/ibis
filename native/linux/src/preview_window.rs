@@ -68,6 +68,29 @@ struct SelectionPage {
     rects: Vec<PreviewRect>,
 }
 
+fn page_marks(
+    page: u32,
+    hits: &[Hit],
+    current: Option<usize>,
+    selection: Option<&Selection>,
+) -> (Vec<PreviewRect>, Vec<PreviewRect>) {
+    let mut matches = Vec::new();
+    let mut active = Vec::new();
+    for (index, hit) in hits.iter().enumerate().filter(|(_, hit)| hit.place.page == page) {
+        if current == Some(index) {
+            active.extend_from_slice(&hit.rects);
+        } else {
+            matches.extend_from_slice(&hit.rects);
+        }
+    }
+    if let Some(selection) = selection {
+        for mark in selection.rects_by_page.iter().filter(|mark| mark.page == page) {
+            active.extend_from_slice(&mark.rects);
+        }
+    }
+    (matches, active)
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 enum Effect {
@@ -189,8 +212,7 @@ struct Reader {
     place: Cell<PreviewPlace>,
     page_revision: Cell<u64>,
     zoom: Cell<f64>,
-    page: RefCell<Option<Rc<Page>>>,
-    selection: Cell<Option<u64>>,
+    selection: RefCell<Option<Selection>>,
     selection_generation: Cell<u64>,
     selection_anchor: Cell<Option<(u32, i32, i32)>>,
     cited_page: Cell<Option<u32>>,
@@ -428,7 +450,6 @@ pub fn choose_file(app: &adw::Application) {
                 None,
                 None,
                 None,
-                None,
                 || {},
             );
         }
@@ -458,7 +479,6 @@ pub fn open(
     library_file: Option<String>,
     printed: Option<String>,
     query: Option<String>,
-    fallback: Option<String>,
     picker_updated: impl Fn() + 'static,
 ) {
     if let Some(opened) = find_reader(|reader| {
@@ -616,8 +636,7 @@ pub fn open(
         place: Cell::new(PreviewPlace { page: 1, y: 0 }),
         page_revision: Cell::new(0),
         zoom: Cell::new(1.0),
-        page: RefCell::default(),
-        selection: Cell::new(None),
+        selection: RefCell::default(),
         selection_generation: Cell::new(0),
         selection_anchor: Cell::new(None),
         cited_page: Cell::new(None),
@@ -651,6 +670,10 @@ pub fn open(
     reader.connect(reader.cite.clone(), |reader| reader.act("cite", None));
     reader.connect(share, |reader| reader.act("share", None));
     reader.connect(find_button, |reader| reader.show_find());
+    let fallback = target
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .map(|path| gio::File::for_path(path).uri().to_string());
     reader.connect(handoff, move |reader| {
         if reader.doc.get().is_some() {
             reader.act("open", None);
@@ -669,7 +692,9 @@ pub fn open(
         ("preview-share", "share"),
     ] {
         let button = gtk::Button::with_label(&word(key));
-        reader.connect(button.clone(), move |reader| reader.act(action, reader.selection.get()));
+        reader.connect(button.clone(), move |reader| {
+            reader.act(action, reader.selection.borrow().as_ref().map(|selected| selected.id))
+        });
         reader.change_selection.append(&button);
     }
 
@@ -999,10 +1024,8 @@ impl Reader {
                     (Key::Down, Mod::ALT_MASK) => reader.step_page(1),
                     (Key::Escape, m) if m.is_empty() && reader.find_bar.is_visible() => {
                         reader.find_bar.set_visible(false);
-                        reader.find_revision.set(reader.find_revision.get() + 1);
-                        if let Some(page) = reader.page.borrow().as_ref() {
-                            page.show_marks(Vec::new());
-                        }
+                        reader.find.set_text("");
+                        reader.find_matches(String::new());
                         reader.scroll.grab_focus();
                     }
                     (Key::Escape, m) if m.is_empty() => {
@@ -1163,12 +1186,9 @@ impl Reader {
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
             self.page_revision.set(self.page_revision.get() + 1);
-            self.change_selection.set_visible(false);
-            self.selection.set(None);
             self.status.set_visible(false);
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
-        self.page.replace(page.as_ref().map(|slot| slot.page.clone()));
         if let Some(slot) = page {
             let pending = self.scale_y.replace(slot.points_to_pixels) == 0.0;
             self.indicator.set_label(&slot.indicator);
@@ -1176,14 +1196,6 @@ impl Reader {
             if pending || previous.page != place.page || self.jump.get().is_some() {
                 self.indicator
                     .announce(&slot.indicator, gtk::AccessibleAnnouncementPriority::Low);
-            }
-            if let Some(hit) = self
-                .current_hit
-                .get()
-                .and_then(|index| self.hits.borrow().get(index).cloned())
-                && hit.place.page == place.page
-            {
-                slot.page.show_marks(hit.rects);
             }
             self.load_text(place.page, &slot);
         } else {
@@ -1221,8 +1233,6 @@ impl Reader {
         let mut flow = self.flow.borrow_mut();
         let epoch = old.epoch + 1;
         self.page_revision.set(self.page_revision.get() + 1);
-        self.selection.set(None);
-        self.change_selection.set_visible(false);
         let default_height = f64::from(width) * 1.3 + PAGE_GAP;
         *flow = Flow {
             epoch,
@@ -1383,6 +1393,7 @@ impl Reader {
             flow.loaded.insert(number, slot);
         }
         self.layout_strip();
+        self.draw_marks();
         let place = self.place.get();
         if place.page == number {
             self.activate_place(place);
@@ -1573,6 +1584,16 @@ impl Reader {
         }
     }
 
+    // Each visible page can carry both Find results and a selection.
+    fn draw_marks(&self) {
+        let hits = self.hits.borrow();
+        let selection = self.selection.borrow();
+        for (&page, slot) in &self.flow.borrow().loaded {
+            let (matches, active) = page_marks(page, &hits, self.current_hit.get(), selection.as_ref());
+            slot.page.show_marks(matches, active);
+        }
+    }
+
     fn show_find(&self) {
         self.find_bar.set_visible(true);
         self.find.grab_focus();
@@ -1584,6 +1605,7 @@ impl Reader {
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
         self.current_hit.set(None);
+        self.draw_marks();
         self.find_count.set_text("");
         while let Some(child) = self.matches.first_child() {
             self.matches.remove(&child);
@@ -1622,6 +1644,8 @@ impl Reader {
                 }
                 if reader.current_hit.get().is_none() && !reader.hits.borrow().is_empty() {
                     reader.jump_match(0);
+                } else {
+                    reader.draw_marks();
                 }
                 reader.match_count();
                 if found.done || found.searched_pages <= from {
@@ -1637,6 +1661,7 @@ impl Reader {
             return;
         };
         self.current_hit.set(Some(index));
+        self.draw_marks();
         self.match_count();
         self.navigate(place, true);
     }
@@ -1681,6 +1706,9 @@ impl Reader {
         };
         let generation = self.selection_generation.get() + 1;
         self.selection_generation.set(generation);
+        self.selection.take();
+        self.change_selection.set_visible(false);
+        self.draw_marks();
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || {
@@ -1702,18 +1730,9 @@ impl Reader {
             if current()
                 && let Ok(selected) = result
             {
-                reader.selection.set(Some(selected.id));
+                reader.selection.replace(Some(selected));
                 reader.change_selection.set_visible(true);
-                if let Some(drawing) = reader.page.borrow().as_ref() {
-                    drawing.show_marks(
-                        selected
-                            .rects_by_page
-                            .into_iter()
-                            .filter(|mark| mark.page == page)
-                            .flat_map(|mark| mark.rects)
-                            .collect(),
-                    );
-                }
+                reader.draw_marks();
             }
         });
     }
@@ -1988,4 +2007,37 @@ fn button(icon: &str, label: &str) -> gtk::Button {
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_marks_follow_the_query_without_erasing_a_selection_on_another_page() {
+        let rect = |top| PreviewRect {
+            left: 1,
+            top,
+            right: 8,
+            bottom: top + 1,
+        };
+        let hit = |page, y| Hit {
+            place: PreviewPlace { page, y },
+            rects: vec![rect(y)],
+            snippet: String::new(),
+        };
+        let hits = [hit(1, 4), hit(2, 7), hit(2, 12)];
+        let selection = Selection {
+            id: 1,
+            rects_by_page: vec![SelectionPage {
+                page: 1,
+                rects: vec![rect(2)],
+            }],
+        };
+        let marks = |page, hits: &[Hit]| page_marks(page, hits, Some(1), Some(&selection));
+        assert_eq!(marks(2, &hits), (vec![rect(12)], vec![rect(7)]));
+        assert_eq!(marks(1, &hits), (vec![rect(4)], vec![rect(2)]));
+        assert_eq!(marks(1, &[]), (vec![], vec![rect(2)]));
+        assert_eq!(marks(2, &[]), (vec![], vec![]));
+    }
 }

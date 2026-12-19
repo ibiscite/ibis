@@ -129,6 +129,30 @@ fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
 }
 
 #[test]
+fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing() {
+    let mut fixture = Fixture::new();
+    fixture.library = fixture.path("invented.csljson").into();
+    fs::write(
+        &fixture.library,
+        r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
+    )
+    .unwrap();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let item = loaded.snapshot.objects()[0].object.id().clone();
+    let destination = fixture.path("references.bib");
+    let job = fixture.run(HomeWork::ExportReferences {
+        items: vec![item],
+        format: HomeExportFormat::Bibtex,
+        destination: destination.clone(),
+    });
+    assert_eq!(
+        job.status,
+        Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
+    );
+    assert!(!std::path::Path::new(&destination).exists());
+}
+
+#[test]
 fn check_exports_and_packs_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");

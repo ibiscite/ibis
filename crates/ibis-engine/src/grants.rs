@@ -103,7 +103,7 @@ impl Grants {
         let mut apps: Vec<_> = file
             .apps
             .into_iter()
-            .filter(|entry| entry.app.system == system)
+            .filter(|entry| entry.app.system == system && (entry.paste.is_some() || supports_app_choice(&entry.app)))
             .map(|entry| {
                 let known = lookup(&entry.app);
                 let can_paste = can_approve(&entry.app, entry.identity.as_deref());
@@ -139,18 +139,19 @@ impl Grants {
         display_name(&app, remembered)
     }
 
-    /// A successful native copy makes this app available in Settings. Learning
-    /// an app never authorizes it or displaces a saved rule.
+    /// Remember the desktop name for Cited and, where supported, offer a
+    /// delivery choice in Settings. Learning an app never authorizes it.
     pub(crate) fn remember(&self, app: &AppId, identity: Option<&str>, name: Option<&str>) {
         let app = normalized(app);
-        if !valid_app(&app) || !supports_app_choice(&app) {
-            return;
-        }
         let unlisted = lookup(&app).is_none();
-        let identity = identity.filter(|digest| unlisted && valid_identity(digest));
         let name = name
             .map(str::trim)
             .filter(|name| unlisted && valid_name(name) && !name.eq_ignore_ascii_case(&app.id));
+        let choice = supports_app_choice(&app);
+        if !valid_app(&app) || !(choice || app.system == System::Linux && name.is_some()) {
+            return;
+        }
+        let identity = identity.filter(|digest| choice && unlisted && valid_identity(digest));
         let needs_identity = |entry: &Remembered| {
             identity.is_some() && entry.paste != Some(AppPaste::Paste) && entry.identity.as_deref() != identity
         };

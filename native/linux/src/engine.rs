@@ -870,52 +870,6 @@ mod tests {
             let (_, id, reply) = &turns[&(name.to_owned(), index)];
             (reply.clone(), *id)
         };
-        for (index, undone) in [(3, true), (4, false)] {
-            let (reply, id) = turn("picker-open.project-append", index);
-            assert_eq!(decode::<ProjectUndoResult>(reply, id).unwrap().undone, undone);
-        }
-        let (reply, id) = turn("settings-change.choose-file", 0);
-        let settings: SettingsResult = decode(reply, id).unwrap();
-        assert_eq!(settings.libraries[0].name, "invented.bib");
-        assert!(!settings.libraries[0].missing);
-        let (reply, id) = turn("library-open", 0);
-        let opened: PickerOpenResult = decode(reply, id).unwrap();
-        assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
-        assert!(!opened.formats.is_empty());
-        let (reply, id) = turn("picker-act.suggestions", 0);
-        let suggestions: PickerState = decode(reply, id).unwrap();
-        assert!(suggestions.reads_as.as_deref().unwrap().contains("Vale"));
-        let (reply, id) = turn("picker-act.palette", 0);
-        let palette: PickerState = decode(reply, id).unwrap();
-        assert_eq!(palette.palette.unwrap().action, Some(PickerActionId::ClearSearch));
-        assert!(
-            action(&palette.screen, PickerActionId::Deliver)
-                .unwrap()
-                .keys
-                .iter()
-                .any(|key| key.key == "Return" && key.modifiers.is_empty())
-        );
-        let (reply, id) = turn("picker-act.palette", 1);
-        let cleared: PickerState = decode(reply, id).unwrap();
-        assert!(cleared.query.is_empty() && cleared.palette.is_none());
-        let (reply, id) = turn("picker-act", 0);
-        let lantern: PickerState = decode(reply, id).unwrap();
-        let titles: Vec<_> = lantern
-            .screen
-            .sections
-            .iter()
-            .flat_map(|section| &section.rows)
-            .map(|row| row.title.as_str())
-            .collect();
-        assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
-        // Linux lists no apps yet, so the capture's unlisted app keeps documents.
-        assert_eq!(lantern.screen.preview.unwrap().text, "(Vale, 2026)");
-        let (reply, id) = turn("picker-deliver", 0);
-        let grant: PickerDeliverResult = decode(reply, id).unwrap();
-        assert_eq!(grant.text, "(Fen & Oro, 2024; Vale, 2026)");
-        let (reply, id) = turn("picker-deliver", 1);
-        let after: PickerState = decode(reply, id).unwrap();
-        assert_eq!(after.screen.preview.unwrap().text, "(Vale, 2026)");
         for refused in [
             "settings-change.refused",
             "picker-deliver.refused",

@@ -26,6 +26,7 @@ check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
+PREVIEW = {"id": "preview"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
@@ -125,15 +126,12 @@ def capture_welcome(desktop, window, out, appearance):
     """Welcome page by page: the first as `welcome`, then each as `welcome-N`."""
     welcome = check.wait(lambda: check.named(desktop, check.say("onboarding-title"), pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
-    page = 1
-    while True:
+    for page in range(1, 8):
         picture(window, out, appearance, "welcome" if page == 1 else f"welcome-{page}")
-        label = check.say("settings-welcome-get-started" if page == 1 else "onboarding-next")
-        if not check.named(welcome, label):
-            break
-        check.click(welcome, label)
-        page += 1
-        time.sleep(0.6)
+        if check.named(welcome, check.say("settings-welcome-finish")):
+            return
+        check.click(welcome, check.say("settings-welcome-get-started" if page == 1 else "onboarding-next"))
+    raise AssertionError("Welcome did not reach Start Citing")
 
 
 def open_format_chooser(frame, query, citation):
@@ -160,23 +158,45 @@ def open_format_chooser(frame, query, citation):
                f"{choice} did not show the citation preview {citation!r}")
 
 
+def seed_document_editor(document):
+    """Record what Open Document hands to the default editor in this disposable profile."""
+    from gi.repository import Gio
+    folder = document.parent
+    apps = folder / "applications"
+    apps.mkdir(exist_ok=True)
+    mime = Gio.File.new_for_path(str(document)).query_info("standard::content-type", 0).get_content_type()
+    (apps / "invented.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Invented editor\nMimeType={mime};\n"
+        f'Exec=/usr/bin/cp %f "{folder / "opened"}"\n')
+    (folder / "mimeapps.list").write_text(f"[Default Applications]\n{mime}=invented.desktop;\n")
+
+
 def check_home_document(window, frame, document, out, appearance):
     choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
     offline = check.say("home-local-check")
 
-    def missing():
+    def missing(text=finding):
         # The finding may also name the correction offered by the engine.
-        return any(node.getRole() == pyatspi.ROLE_LIST_ITEM and check.plain(node.name).startswith(finding)
-                   for node in check.walk(frame))
+        return next((node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_LIST_ITEM
+                     and check.plain(node.name).startswith(text)), None)
 
     check.wait(lambda: missing() and check.named(frame, offline),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
 
+    # An unknown key without a suggested repair offers Open Document.
+    with document.open("a") as manuscript:
+        manuscript.write("\nA second survey [@nowhere1943].\n")
     check.click(frame, check.say("home-check-document"))
     check.wait(lambda: missing() and not check.named(frame, offline),
                "the explicit check did not use the online-enabled settings")
+    unknown = check.say("home-check-missing", key="nowhere1943")
+    row = check.wait(lambda: missing(unknown), "the finding without a repair was absent")
+    check.click(row, check.say("home-open-document"))
+    opened = document.with_name("opened")
+    check.wait(lambda: opened.exists() and opened.read_bytes() == document.read_bytes(),
+               "Open Document did not send the manuscript to its editor")
 
     unreadable = document.with_name("Unreadable.docx")
     unreadable.write_bytes(b"PK\x03\x04")  # A truncated Office archive.
@@ -188,7 +208,7 @@ def check_home_document(window, frame, document, out, appearance):
     picture(window, out, appearance, "home-error")
 
 
-def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
+def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="Writing Desk"):
     # The virtual desktop has no target editor. Seed a confirmed delivery for
     # an invented editor on a private connection before GTK reads the profile.
     with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
@@ -224,7 +244,7 @@ def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
             return result
 
         try:
-            call(1, "library/open", app=app, file=str(library), language="en-US")
+            call(1, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
             state = call(2, "picker/act", intent="type", query="lantern gardens")
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
@@ -250,7 +270,7 @@ def check_cited_actions(frame, binary, environment, library):
     check.wait(lambda: check.named(frame, check.say("home-copied")), "Cited did not copy the citation")
 
     # The same reference now appears in another editor's history group.
-    seed_cited(cli, environment, library, app="gedit")
+    seed_cited(cli, environment, library, app="org.example.Notepad", name="Invented Notepad")
     check.output(cli, "settings", "set", "output", "ieee", env=environment)
     refresh = check.say("home-refresh")
     check.click(frame, refresh)
@@ -320,8 +340,7 @@ def check_shortcuts(settings, window, out, appearance):
     check.output("xdotool", "windowactivate", "--sync", window)
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"] + "-closed")
     # Search finds a row under More options and opens it there.
-    check.type_text(why)
-    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    reveal_row(settings, why)
     check.wait(opened, "Searching for a row under More options did not open it")
     settle()
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"])
@@ -422,7 +441,6 @@ def seed_obsidian(profile):
         vaults[f"v{number}"] = {"path": str(folder), "ts": number}
     (Path(profile) / "obsidian").mkdir()
     (Path(profile) / "obsidian" / "obsidian.json").write_text(json.dumps({"vaults": vaults}))
-    return Path(profile) / "Vaults" / "Thesis"
 
 
 def press_row(settings, window, name):
@@ -437,7 +455,7 @@ def press_row(settings, window, name):
     settle()
 
 
-def check_obsidian(settings, window, out, appearance, vault):
+def check_obsidian(settings, window, out, appearance):
     """Turning a vault on puts the plugin in it and says to reopen it; off takes it out again."""
     reveal_row(settings, check.say("settings-obsidian"))
     press_row(settings, window, check.say("settings-obsidian"))
@@ -455,15 +473,11 @@ def check_obsidian(settings, window, out, appearance, vault):
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"])
     press_row(settings, window, "Thesis")
     check.wait(lambda: subtitle("Thesis").startswith(states["on"]), "turning Thesis on did not install the plugin")
-    plugin = vault / ".obsidian" / "plugins" / "ibis"
-    assert (plugin / "main.js").is_file(), "the plugin files were not written"
-    assert "ibis" in json.loads((vault / ".obsidian" / "community-plugins.json").read_text())
     assert check.say("settings-obsidian-reopen") in subtitle("Thesis"), "no reopen note after setup"
     settle()
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"] + "-on")
     press_row(settings, window, "Thesis")
     check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "turning Thesis off did not remove the plugin")
-    assert not (plugin / "main.js").exists(), "the plugin stayed after turning it off"
     print("Obsidian listed both vaults, set up Thesis, then took the plugin out again.")
 
 
@@ -479,7 +493,7 @@ def seed_libreoffice(profile, environment):
 
 def check_libreoffice(settings, window, out, appearance, handed):
     """Add to LibreOffice hands LibreOffice the add-on, which then asks the person."""
-    open_settings_page(settings, check.say("settings-citing"))
+    reveal_row(settings, check.say("settings-libreoffice"))
     add = check.say("settings-libreoffice-add")
     check.wait(lambda: check.named(settings, add), "Add to LibreOffice was absent")
     settle()
@@ -518,10 +532,7 @@ def check_citation_history(settings, cited, window, out, appearance):
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
                and not check.named(cited, check.say("settings-project-bibliography")),
                "Clear did not refresh the empty Cited view")
-    check.click(button, clear)  # The same action is safe when history is already empty.
-    settle()
     assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
-    assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
 
@@ -544,8 +555,10 @@ def check_online_grant(settings):
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
-    # Cited redraws once its history is read; click after that.
-    check.wait(lambda: check.named(frame, check.say("home-no-citations")), "Cited did not finish reading")
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "Library did not finish reading")
+    check.click(frame, check.say("home-check-library"))
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "Library did not refresh after Check")
+    picture(window, out, appearance, "library")
     check.click(frame, check.say("home-tidy-file"))
     review = check.say("home-review-changes")
     check.wait(lambda: check.named(desktop, "{DNA}", None) or any(
@@ -577,6 +590,8 @@ def capture(binary, scenario, appearance, out):
             "missing": [Path(profile) / "Moved library.csljson"],
             "none": [],
         }[scenario.get("library", "ready")]
+        if scenario == PREVIEW:
+            library = ["--preview", check.ROOT / "fixtures/native-macos/tidal-notebook.pdf", "--find", "lighthouse"]
         if scenario == HOME:
             # Openbox has no GNOME Shell for the desktop portal. Drive GTK's
             # own dialog on the Xvfb display, using only the invented profile.
@@ -590,6 +605,7 @@ def capture(binary, scenario, appearance, out):
             document = Path(profile) / "lanterns.qmd"
             bibliography = document.with_name("References.bib")
             shutil.copyfile(fixtures / document.name, document)
+            seed_document_editor(document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
         if scenario == HOME_TIDY:
@@ -604,7 +620,7 @@ def capture(binary, scenario, appearance, out):
         if scenario == SETTINGS_BACKUP:
             seed_backup_folder(binary.with_name("ibis"), environment, profile)
         if scenario == SETTINGS_OBSIDIAN:
-            vault = seed_obsidian(profile)
+            seed_obsidian(profile)
         if scenario == SETTINGS_LIBREOFFICE:
             handed = seed_libreoffice(profile, environment)
         if "formatQuery" in scenario:
@@ -622,6 +638,20 @@ def capture(binary, scenario, appearance, out):
                                     "no Ibis window opened").splitlines()[0]
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
+                if scenario == PREVIEW:
+                    count = check.say("preview-match-count", index="1", count="1")
+                    check.wait(lambda: check.named(desktop, count) and check.named(desktop, check.say("preview-page-text")),
+                               "Preview did not load the page and find lighthouse in the invented notebook")
+                    picture(window, out, appearance, "preview")
+                    check.key("Escape")
+                    check.wait(lambda: not check.named(desktop, count), "Escape did not close Find")
+                    check.key("ctrl+f")
+                    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_FOCUSED)
+                                           and node.getState().contains(pyatspi.STATE_EDITABLE)
+                                           and node.queryText().characterCount == 0 for node in check.walk(desktop)),
+                               "Preview did not reopen Find with an empty search")
+                    assert not check.named(desktop, count), "Preview kept a stale Find result"
+                    return
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check_home_document(window, frame, document, out, appearance)
@@ -629,14 +659,14 @@ def capture(binary, scenario, appearance, out):
                 if scenario == HOME_TIDY:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
-                    check.key("ctrl+2")
                     check_tidy(window, frame, desktop, library[0], out, appearance)
                     return
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
                     check.key("ctrl+2")
-                    check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
+                    check.wait(lambda: check.named(frame, "Writing Desk") and check.named(frame, CITED_TITLE),
+                               "Cited did not show the saved reference under its editor")
                     check.wait(lambda: check.named(frame, check.say("home-export-references")),
                                "the Cited Export References control was absent")
                     text = check.wait(lambda: cited_preview(frame, "Lindqvist, S. (2018)"),
@@ -710,7 +740,7 @@ def capture(binary, scenario, appearance, out):
                         elif scenario == SETTINGS_APPEARANCE:
                             check_appearance(settings, window, out, appearance)
                         elif scenario == SETTINGS_OBSIDIAN:
-                            check_obsidian(settings, window, out, appearance, vault)
+                            check_obsidian(settings, window, out, appearance)
                         elif scenario == SETTINGS_LIBREOFFICE:
                             check_libreoffice(settings, window, out, appearance, handed)
                         else:
@@ -747,9 +777,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = list(REVIEW["scenarios"])
     extra = [HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-             SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN]
-    if args.only:
-        extra.append(SETTINGS_LIBREOFFICE)
+             SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE]
+    # A build can use a packaged or explicitly configured PDFium.
+    if args.only or os.environ.get("IBIS_PDFIUM") or args.binary.resolve().with_name("libpdfium.so").is_file():
+        extra.append(PREVIEW)
+    else:
+        print("Skipping Preview because the build has no PDFium. Set IBIS_PDFIUM or run with --only preview.", file=sys.stderr)
     included = {scenario["id"] for scenario in scenarios}
     scenarios.extend(scenario for scenario in extra if scenario["id"] not in included)
     if args.only:

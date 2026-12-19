@@ -213,8 +213,8 @@ fn main() -> ExitCode {
                 };
                 let mut page = None;
                 let mut find = None;
-                let mut switches = args[2..].chunks_exact(2);
-                for pair in &mut switches {
+                let (switches, remainder) = args[2..].as_chunks::<2>();
+                for pair in switches {
                     let (Some(flag), Some(value)) = (pair[0].to_str(), pair[1].to_str()) else {
                         return glib::ExitCode::FAILURE;
                     };
@@ -224,7 +224,7 @@ fn main() -> ExitCode {
                         _ => return glib::ExitCode::FAILURE,
                     }
                 }
-                if !switches.remainder().is_empty() {
+                if !remainder.is_empty() {
                     return glib::ExitCode::FAILURE;
                 }
                 let path = std::path::Path::new(target);
@@ -561,7 +561,7 @@ impl PickerApplication {
                     && window.picker.search.is_mapped()
                     && let Some(item) = window.picker.highlighted.borrow().clone()
                 {
-                    window.picker.open_preview(&item, None, None);
+                    window.picker.open_preview(&item, None);
                 }
             }
         ));
@@ -880,10 +880,6 @@ impl PickerApplication {
         printed: Option<String>,
         find: Option<String>,
     ) {
-        let fallback = target
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .map(|path| gio::File::for_path(path).uri().to_string());
         let picker = self
             .window
             .borrow()
@@ -894,7 +890,7 @@ impl PickerApplication {
             .as_ref()
             .map_or_else(preview_client::Client::standalone, Picker::preview_client);
         let picker = picker.as_ref().map(Rc::downgrade);
-        preview_window::open(app, client, target, library, printed, find, fallback, move || {
+        preview_window::open(app, client, target, library, printed, find, move || {
             if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
                 picker.enqueue(Input::Edit(PickerIntent::Preview));
             }
@@ -4931,7 +4927,7 @@ impl Picker {
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed } => {
-                self.open_preview(&item, printed, None);
+                self.open_preview(&item, printed);
                 true
             }
         };
@@ -5678,7 +5674,7 @@ impl Picker {
         })
     }
 
-    fn open_preview(self: &Rc<Self>, item: &ItemRef, page: Option<String>, uri: Option<String>) {
+    fn open_preview(self: &Rc<Self>, item: &ItemRef, page: Option<String>) {
         let Some(app) = self
             .search
             .root()
@@ -5696,7 +5692,6 @@ impl Picker {
             self.library_file.borrow().clone(),
             page,
             None,
-            uri,
             move || {
                 if let Some(picker) = picker.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
@@ -5808,7 +5803,7 @@ impl Picker {
         let picker = Rc::downgrade(self);
         open.connect_clicked(move |_| {
             if let Some(picker) = picker.upgrade() {
-                picker.open_preview(&item, open_printed.clone(), None);
+                picker.open_preview(&item, open_printed.clone());
             }
         });
         card.append(&open);
@@ -5837,7 +5832,7 @@ impl Picker {
             printed,
             move || {
                 if let Some(picker) = expand.upgrade() {
-                    picker.open_preview(&id, open_printed.clone(), None);
+                    picker.open_preview(&id, open_printed.clone());
                 }
             },
             move || {
