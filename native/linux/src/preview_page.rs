@@ -104,7 +104,7 @@ pub struct Page {
     scale: u32,
     width: i32,
     height: i32,
-    marks: Rc<RefCell<Vec<PreviewRect>>>,
+    marks: Rc<RefCell<[Vec<PreviewRect>; 2]>>,
     overlay: gtk::DrawingArea,
     text: gtk::TextView,
     info: PageInfo,
@@ -169,28 +169,30 @@ impl Page {
             .editable(false)
             .cursor_visible(true)
             .build();
-        let marks = Rc::new(RefCell::new(Vec::<PreviewRect>::new()));
+        let marks = Rc::new(RefCell::new([Vec::<PreviewRect>::new(), Vec::new()]));
         let draws = Rc::clone(&marks);
         let (width_pt, height_pt) = (f64::from(info.width), f64::from(info.height));
         overlay.set_draw_func(move |area, context, width, height| {
             let x = f64::from(width) / width_pt;
             let y = f64::from(height) / height_pt;
             let color = area.color();
-            context.set_source_rgba(
-                f64::from(color.red()),
-                f64::from(color.green()),
-                f64::from(color.blue()),
-                0.27,
-            );
-            for rect in draws.borrow().iter() {
-                context.rectangle(
-                    f64::from(rect.left) * x,
-                    f64::from(rect.top) * y,
-                    f64::from(rect.right - rect.left) * x,
-                    f64::from(rect.bottom - rect.top) * y,
+            for (layer, opacity) in draws.borrow().iter().zip([0.22, 0.42]) {
+                context.set_source_rgba(
+                    f64::from(color.red()),
+                    f64::from(color.green()),
+                    f64::from(color.blue()),
+                    opacity,
                 );
+                for rect in layer {
+                    context.rectangle(
+                        f64::from(rect.left) * x,
+                        f64::from(rect.top) * y,
+                        f64::from(rect.right - rect.left) * x,
+                        f64::from(rect.bottom - rect.top) * y,
+                    );
+                }
+                let _ = context.fill();
             }
-            let _ = context.fill();
         });
 
         Some(Self {
@@ -299,8 +301,8 @@ impl Page {
         });
     }
 
-    pub fn show_marks(&self, marks: Vec<PreviewRect>) {
-        self.marks.replace(marks);
+    pub fn show_marks(&self, matches: Vec<PreviewRect>, active: Vec<PreviewRect>) {
+        self.marks.replace([matches, active]);
         self.overlay.queue_draw();
     }
 
