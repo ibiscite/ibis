@@ -190,44 +190,29 @@ for verification and signing.
 
 ## Build a local Nightly disk image
 
-Run `scripts/native-macos.sh package TARGET NOTICES` on macOS. Use
-`aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel.
-Install the Rust target with `rustup target add TARGET` and give the script
-the generated notices directory described in [Releasing](../../GUIDE.md#release).
-The release-mode app and its bundled `ibis` are built from this checkout.
-The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.
+Run [`scripts/dev.sh package`](../../GUIDE.md#release) on macOS. It builds
+for Apple silicon by default. For Intel, install the Rust target and set
+`IBIS_MACOS_TARGET=x86_64-apple-darwin`. The script downloads and verifies
+the pinned Sparkle distribution. Set `IBIS_SPARKLE_ARCHIVE` to use a local
+copy. Disposable builds carry no update feed or public update key.
 
 ### Verify disposable Sparkle packages
 
-Use the official [Sparkle 2.10.1 distribution](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1)
-and the generated notices. The opt-in build pins the distribution digest
-and places the result in a separate `bundle-sparkle` directory.
+To compare the app in the disk image with the update archive and verify
+both signatures, run this block from the checkout root with generated notices.
 
 ```sh
 (
   set -e
-  target=aarch64-apple-darwin
   notices=/path/to/generated/notices
-  checkout=$PWD
-  bash scripts/native-macos.sh package "$target" "$notices" /path/to/Sparkle-2.10.1.tar.xz
-  version=${IBIS_RELEASE_VERSION:?Set IBIS_RELEASE_VERSION to the version of the package}
-  commit=$(git rev-parse HEAD | cut -c1-7)
-  staging=$(mktemp -d)
-  cd "$staging"
-  ln -s "$checkout/target" target
-  TARGET="$target" NOTICES="$notices" \
-    bash "$checkout/scripts/collect-packages.sh" "target/$target/release/bundle-sparkle"
-  python3 "$checkout/scripts/verify-packages.py" dist "$target" "$notices" \
-    --version "$version" --build "$version+$commit" \
+  export IBIS_RELEASE_VERSION="0.3.14-nightly.$(date -u +%Y%m%d%H%M%S)"
+  out="dist-local/$IBIS_RELEASE_VERSION"
+  scripts/dev.sh package "$notices" "$out"
+  python3 scripts/verify-packages.py "$out" "${IBIS_MACOS_TARGET:-aarch64-apple-darwin}" "$notices" \
+    --version "$IBIS_RELEASE_VERSION" --build "$IBIS_RELEASE_VERSION+$(git rev-parse HEAD | cut -c1-7)" \
     --product Ibis --identifier com.ibiscite.ibis.native --native-updater
-  printf 'Verified packages are in %s/dist\n' "$staging"
 )
 ```
 
-Run the block from the checkout root. Use `x86_64-apple-darwin` to verify the
-Intel package structure. Each run creates its own `dist/` and `cli/` in a
-temporary directory. When comparing builds, pass the preceding bundle's
+To check that the build number increased, pass the preceding bundle's
 `CFBundleVersion` as `--previous-build`.
-The verifier requires an increasing numeric build, a strict signature on each
-app, and identical bundle contents in the disk image and update archive.
-These disposable packages carry no update feed or public update key.
