@@ -129,7 +129,7 @@ final class PickerStore: ObservableObject {
     }
 
     func toggleKeepOpen() {
-        for case let (.setKeepOpen(on), _) in outbox.reversed() {
+        for case let (.setKeepOpen(on), _, _) in outbox.reversed() {
             keepOpen = !on
             return
         }
