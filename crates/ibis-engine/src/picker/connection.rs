@@ -774,7 +774,10 @@ impl<'a> Connection<'a> {
                         self.record_delivery(delivered);
                     }
                 }
-                let observed = self.last_delivery.as_ref().is_some_and(|(id, _)| *id == request.delivery);
+                let observed = self
+                    .last_delivery
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == request.delivery);
                 let delivered_text = if observed {
                     self.last_delivery.take().map(|(_, text)| text)
                 } else {

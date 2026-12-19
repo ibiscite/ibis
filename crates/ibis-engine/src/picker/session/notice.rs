@@ -85,10 +85,10 @@ impl Notices {
 
     pub fn set_receipt(&mut self, receipt: &DeliveryReceipt, now: Instant) {
         self.receipt = receipt.show.then(|| {
-            let text = receipt.copied_text.as_ref().map_or_else(
-                || receipt.text.clone(),
-                |copied| format!("{}\n{copied}", receipt.text),
-            );
+            let text = receipt
+                .copied_text
+                .as_ref()
+                .map_or_else(|| receipt.text.clone(), |copied| format!("{}\n{copied}", receipt.text));
             self.timed(copy_notice(text, receipt.fix), now, RECEIPT_LIFETIME)
         });
     }

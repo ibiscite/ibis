@@ -3724,6 +3724,52 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
 }
 
 #[test]
+fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
+    let home = Home::new();
+    let file = home.library();
+    let mut picker = PrivateEngine::start(&home);
+    for (show, preview) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (key, value) in [("show_copy_receipt", show), ("show_copied_text", preview)] {
+            picker.call("settings/change", json!({"operation":"set","key":key,"value":value}));
+        }
+        picker.call("library/open", json!({"file":file,"language":"en-US"}));
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let citation = &state["screen"]["preview"];
+        let id = format!("{:032x}", picker.next);
+        let grant = picker.call(
+            "picker/deliver",
+            json!({
+                "ticket":citation["ticket"],"content_hash":citation["content_hash"],
+                "intent":{"action":"copy"},"delivery":id
+            }),
+        );
+        assert_eq!(grant["text"], citation["text"]);
+        write_frame(&mut picker.input, &json!("written")).unwrap();
+        let receipt = |delivery: &str| {
+            json!({
+                "delivery":delivery,"effect":{"outcome":"copied","reason":null},
+                "attempted_paste":false,"language":"en-US"
+            })
+        };
+        let other = picker.call("picker/delivery-receipt", receipt(&"f".repeat(32)));
+        assert!(other["copied_text"].is_null());
+        let result = picker.call("picker/delivery-receipt", receipt(&id));
+        assert_eq!(result["show"], show);
+        assert_eq!(
+            result["copied_text"],
+            if show && preview {
+                grant["text"].clone()
+            } else {
+                Value::Null
+            }
+        );
+        let repeated = picker.call("picker/delivery-receipt", receipt(&id));
+        assert!(repeated["copied_text"].is_null());
+    }
+    picker.close();
+}
+
+#[test]
 fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     for saved_library in [false, true] {
         let home = Home::new();
