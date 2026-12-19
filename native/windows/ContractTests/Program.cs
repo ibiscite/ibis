@@ -16,8 +16,8 @@ try
     var token = deadline.Token;
     await CheckLibraryOverview(engine, home.FullName, file, token);
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
-    if (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading)
-        await (engine.LibraryChange ?? throw new Exception("Missing library notification.")).WaitAsync(TimeSpan.FromSeconds(30));
+    if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
+        await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
     await engine.ActAsync(new PickerIntentType("lantern"), token);
     var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
