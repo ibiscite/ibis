@@ -1916,7 +1916,7 @@ mod tests {
         assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
         assert!(!owner.read().settings.portable.keys.contains_key(&Peek));
 
-        if Platform::HERE == Platform::MacOS {
+        if matches!(Platform::HERE, Platform::MacOS) {
             let saved = change(SettingsChangeRequest::SetShortcut {
                 binding: Some("Control+Command+R".into()),
             });
@@ -2996,7 +2996,15 @@ mod tests {
         // The command line names the folder by its settings-file key.
         let path = cloud.to_string_lossy().into_owned();
         set_key(&first, "backup_folder", serde_json::Value::String(path.clone())).unwrap();
-        assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::json!(path));
+        // A temporary folder can be inside the user's home, notably on Windows.
+        assert_eq!(
+            get_key(&first, "backup_folder").unwrap(),
+            serde_json::json!(super::super::folder::written(&cloud))
+        );
+        assert_eq!(
+            super::super::folder::folder(&first.read().settings).as_ref(),
+            Some(&cloud)
+        );
         set_key(&first, "backup_folder", serde_json::Value::Null).unwrap();
         assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::Value::Null);
     }
