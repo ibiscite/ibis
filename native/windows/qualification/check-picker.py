@@ -85,21 +85,25 @@ def main():
 
 
 def save_fixture(cli, fixture, environment):
-    # Send the same settings request as Choose Library in WinUI.
+    change_settings(cli, environment, operation="choose-file", file=str(fixture))
+
+
+def change_settings(cli, environment, **params):
+    # Use WinUI's private settings request so no CLI daemon outlives the profile.
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
-                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+                          "params": params}).encode("utf-8")
     saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
                            input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
                            capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     header, _, body = saved.stdout.partition(b"\r\n\r\n")
     if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
-        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+        raise AssertionError(f"The engine did not return a settings reply (exit {saved.returncode})")
     try:
         reply = json.loads(body)
     except ValueError:
-        raise AssertionError("The engine returned an invalid library selection reply") from None
+        raise AssertionError("The engine returned an invalid settings reply") from None
     if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
-        raise AssertionError("The engine did not save the invented library")
+        raise AssertionError(f"The engine refused the fixture's {params['operation']} request")
 
 
 def run_picker(executable, environment, *, bibliography=False):

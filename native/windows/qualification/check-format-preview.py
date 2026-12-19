@@ -314,9 +314,7 @@ def main():
                 fixture = Path(profile) / "format-preview.csljson"
                 fixture.write_text(json.dumps(records), encoding="utf-8")
                 check.save_fixture(cli, fixture, environment)
-                subprocess.run([str(cli), "projects", "create", "Field Guide", "--format", "pandoc"],
-                               cwd=cli.parent, env=environment, check=True, capture_output=True, timeout=20,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                check.change_settings(cli, environment, operation="save-project", name="Field Guide", format="pandoc")
                 show_window(driver, document, DOCUMENT_TITLE)
                 exercise(app, environment, module, driver, args.shots.resolve() / theme if args.shots else None)
 
