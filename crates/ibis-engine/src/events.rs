@@ -4,6 +4,7 @@ use crate::delivered::MAX_KEPT;
 use ibis_core::contract::{
     EngineError, ErrorCode,
     events::{Change, ChangeSnapshot, Event},
+    home::HomeJobState,
     picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult},
 };
 use ibis_os::sync::MutexExt;
@@ -30,6 +31,7 @@ struct Listener {
     wake: Box<dyn Fn() + Send + Sync>,
     pending: VecDeque<Change>,
     opening: Option<Change>,
+    job: Option<Change>,
     receipts: VecDeque<Change>,
     resync: bool,
 }
@@ -43,8 +45,10 @@ impl Listener {
         // Move a superseding view to the back, never reorder it ahead of
         // an intervening acknowledgement.
         if !matches!(change.event, Event::Delivery { .. }) {
-            self.pending
-                .retain(|old| std::mem::discriminant(&old.event) != std::mem::discriminant(&change.event));
+            self.pending.retain(|old| {
+                matches!(&old.event, Event::Job { job } if !job.running)
+                    || std::mem::discriminant(&old.event) != std::mem::discriminant(&change.event)
+            });
         }
         if self.pending.len() == QUEUE {
             self.pending.clear();
@@ -63,6 +67,7 @@ impl State {
         self.sequence += 1;
         let revision = match &event {
             Event::Opened { opening } => opening.revision,
+            Event::Job { job } => job.id,
             _ => self.sequence,
         };
         Change {
@@ -126,6 +131,7 @@ impl Feed {
                 wake: Box::new(wake),
                 pending: VecDeque::new(),
                 opening: None,
+                job: None,
                 receipts,
                 resync: false,
             },
@@ -153,6 +159,7 @@ impl Subscription {
             listener.pending.clear();
             listener.resync = false;
             changes.extend(listener.opening.clone());
+            changes.extend(listener.job.clone());
             changes.extend(listener.receipts.iter().cloned());
         }
         changes.sort_unstable_by_key(|c| c.sequence);
@@ -171,6 +178,22 @@ impl Subscription {
             .get_mut(&self.id)
             .map(|listener| std::mem::take(&mut listener.pending))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn job(&self, job: Arc<HomeJobState>) {
+        let mut state = self.state.recover_lock();
+        let change = state.change(Some(self.id.clone()), Event::Job { job });
+        if let Some(listener) = state.listeners.get_mut(&self.id) {
+            listener.job = Some(change.clone());
+            listener.push(change);
+        }
+    }
+
+    pub(crate) fn clear_job(&self) {
+        if let Some(listener) = self.state.recover_lock().listeners.get_mut(&self.id) {
+            listener.job = None;
+            listener.pending.retain(|c| !matches!(c.event, Event::Job { .. }));
+        }
     }
 
     pub(crate) fn clear_opening(&self) {
@@ -327,6 +350,51 @@ mod tests {
         let fresh = other.subscribe(latest.session, || {}).unwrap().snapshot();
         assert_ne!(fresh.epoch, initial.epoch);
         assert_eq!(fresh.changes.len(), 1);
+    }
+
+    #[test]
+    fn home_progress_coalesces_and_only_its_window_can_recover_the_result() {
+        let feed = Feed::default();
+        feed.publish(settings(false));
+        let home = feed.subscribe(None, || {}).unwrap();
+        let other = feed.subscribe(None, || {}).unwrap();
+        let session = home.snapshot().session;
+        let publish = |id, running| {
+            home.job(Arc::new(HomeJobState {
+                id,
+                status: String::new(),
+                running,
+                cancellable: running,
+                opened_document: None,
+                result: None,
+            }));
+        };
+        for _ in 0..=QUEUE {
+            publish(1, true);
+        }
+        publish(1, false);
+        publish(2, true);
+        let pending = home.drain();
+        assert_eq!(pending.iter().map(|c| c.revision).collect::<Vec<_>>(), [1, 2]);
+        for id in 0..=QUEUE {
+            home.delivery(delivery(id), DeliveryAck::Written, None);
+        }
+        publish(2, false);
+        assert!(matches!(home.drain()[0].event, Event::Resync {}));
+        let latest = home.snapshot().changes.pop().unwrap();
+        assert_eq!(latest.session, session);
+        assert!(matches!(latest.event, Event::Job { job } if job.id == 2 && !job.running));
+        assert!(other.drain().is_empty());
+        assert_eq!(other.snapshot().changes.len(), 1);
+        drop(home);
+        let resumed = feed.subscribe(session, || {}).unwrap();
+        assert!(
+            !resumed
+                .snapshot()
+                .changes
+                .iter()
+                .any(|c| matches!(c.event, Event::Job { .. }))
+        );
     }
 
     #[test]
