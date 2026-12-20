@@ -3,6 +3,17 @@ using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
 CheckTaggedReplies();
+foreach (bool accept in new[] { false, true })
+{
+    string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+    var request = new PreviewLaunch("invented-?.pdf", "3");
+    var listener = PreviewLaunch.Listen(pipe, item => accept && item == request, stop.Token);
+    if (await Task.Run(() => request.Forward(pipe)) != accept)
+        throw new Exception("Preview forwarding must report the receiving dispatcher's decision.");
+    stop.Cancel();
+    await listener;
+}
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");

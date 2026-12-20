@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../IbisPicker/EngineContract.g.cs" />
     <Compile Include="../IbisPicker/PickerEngine.cs" />
+    <Compile Include="../IbisPicker/PreviewLaunch.cs" />
   </ItemGroup>
 </Project>
