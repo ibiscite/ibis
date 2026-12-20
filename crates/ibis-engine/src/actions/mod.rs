@@ -15,11 +15,22 @@ pub enum Route {
     Shell(ShellMethod),
 }
 
+/// Which grant an agent adapter must check. Only the adapter's restricted
+/// input is exposed, never the underlying method as a general RPC endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentAccess {
+    Search,
+    Attachments,
+    Online,
+    IndexStatus,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ActionSpec {
     pub id: ActionId,
     pub route: Route,
     pub picker: Option<PickerActionId>,
+    pub agent: Option<AgentAccess>,
     pub confirmation: Confirmation,
 }
 

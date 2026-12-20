@@ -1,6 +1,6 @@
 //! The method registry shared by typed engine calls and headless front ends.
 use crate::IndexProgress;
-use crate::actions::{ActionSpec, Route};
+use crate::actions::{ActionSpec, AgentAccess, Route};
 use crate::health::Checked;
 use crate::online::{self, *};
 use crate::outputs::OutputsResult;
@@ -224,7 +224,7 @@ macro_rules! rows {
         public {$(
             $(#[doc = $doc:literal])+
             $variant:ident $name:literal: $params:ty => $result:ty {
-                $(action: $action:ident $(($key:ident))? $confirmation:ident,)?
+                $(action: $action:ident $(($key:ident))? $confirmation:ident, $(agent: $agent:ident,)?)?
                 deadline: $public_deadline:ident,
                 answer: $handler:path,
                 reply: $reply:expr,
@@ -259,12 +259,14 @@ macro_rules! rows {
                         id: self,
                         route: Route::Public(Method::$variant),
                         picker: rows!(@key $($key)?),
+                        agent: rows!(@agent $($agent)?),
                         confirmation: Confirmation::$confirmation,
                     },)?)*
                     $($(Self::$shell_action => ActionSpec {
                         id: self,
                         route: Route::Shell(ShellMethod::$shell),
                         picker: rows!(@key $($shell_key)?),
+                        agent: None,
                         confirmation: Confirmation::$shell_confirmation,
                     },)?)*
                 }
@@ -417,6 +419,8 @@ macro_rules! rows {
             )*
         }
     };
+    (@agent) => { None };
+    (@agent $access:ident) => { Some(AgentAccess::$access) };
     (@key) => { None };
     (@key $key:ident) => { Some(PickerActionId::$key) };
 }
@@ -426,6 +430,7 @@ rows! {
         /// The libraries Ibis has open and their health; also opens one, reads them again or asks Zotero about its own.
         Libraries "libraries": LibrariesRequest => Checked<LibrariesResult> {
             action: Libraries Direct,
+            agent: Search,
             deadline: Startup,
             answer: answers::libraries,
             reply: Reply::Libraries,
@@ -438,6 +443,7 @@ rows! {
         /// References that match some words, best first, across the open libraries.
         Search "search": SearchRequest => SearchResult {
             action: Search Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::search,
             reply: |result| Reply::Search(Box::new(result)),
@@ -449,6 +455,7 @@ rows! {
         /// One reference, by id or citation key, with what its library holds for it.
         Show "show": ShowRequest => Checked<SnapshotObject> {
             action: Show Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::show,
             reply: |result| Reply::Show(Box::new(result)),
@@ -471,6 +478,7 @@ rows! {
         /// A citation or bibliography of references from the open libraries, in a style or a key format.
         Cite "cite": CitationRequest => Checked<CitationResult> {
             action: Cite Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::cite,
             reply: |result| Reply::Citation(Box::new(result)),
@@ -482,6 +490,7 @@ rows! {
         /// Look up or import one reference from an identifier, software package, web URL, legal citation, text, or a local PDF.
         Lookup "lookup": LookupRequest => LookupResult {
             action: Lookup(LookupOnline) Direct,
+            agent: Online,
             deadline: Read,
             answer: online::lookup,
             reply: Reply::Lookup,
@@ -515,6 +524,7 @@ rows! {
         /// Check a DOI, library or manuscript for updates listed by Crossref.
         RetractionCheck "retraction-check": CheckOnlineRequest => RetractionResult {
             action: RetractionCheck(RetractionCheck) Direct,
+            agent: Online,
             deadline: Read,
             answer: online::retraction,
             reply: Reply::Retractions,
@@ -526,6 +536,7 @@ rows! {
         /// Check links for availability and follow public web redirects.
         DeadLinkCheck "dead-link-check": CheckOnlineRequest => LinkResult {
             action: DeadLinkCheck(DeadLinkCheck) Direct,
+            agent: Online,
             deadline: Read,
             answer: online::dead_link,
             reply: Reply::Links,
@@ -537,6 +548,7 @@ rows! {
         /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
         ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
             action: ArchiveLink(ArchiveLink) Direct,
+            agent: Online,
             deadline: Change,
             answer: online::archive,
             reply: Reply::Archive,
@@ -548,6 +560,7 @@ rows! {
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess(FindFreeCopy) Direct,
+            agent: Online,
             deadline: Read,
             answer: online::open_access,
             reply: Reply::OpenAccess,
@@ -559,6 +572,7 @@ rows! {
         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
         CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
             action: CheckIdentifiers Direct,
+            agent: Online,
             deadline: Read,
             answer: online::identifiers,
             reply: Reply::Changes,
@@ -570,6 +584,7 @@ rows! {
         /// Suggest fuller author names from ORCID for a library or .bib file, without writing them.
         SuggestNames "suggest-names": CheckOnlineRequest => Suggestions {
             action: SuggestNames Direct,
+            agent: Online,
             deadline: Read,
             answer: online::names,
             reply: Reply::Changes,
@@ -581,6 +596,7 @@ rows! {
         /// A citation or export of CSL-JSON records sent with the request, without a library.
         Records "records": RecordsRequest => Checked<CitationResult> {
             action: Records Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::records,
             reply: |result| Reply::Citation(Box::new(result)),
@@ -603,6 +619,7 @@ rows! {
         /// Check a `.bib` file, or fix, replace, merge, add to or extract it with every change shown first and one exact undo.
         Bib "bib": BibRequest => crate::write::bibtools::BibResult {
             action: Bib Review,
+            agent: Search,
             deadline: Change,
             answer: answers::bib,
             reply: |result| Reply::Bib(Box::new(result)),
@@ -636,6 +653,7 @@ rows! {
         /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
         Check "check": CheckRequest => Checked<CheckResult> {
             action: Check Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::check,
             reply: Reply::Check,
@@ -647,6 +665,7 @@ rows! {
         /// Verify citations or a reference list, against the library and, when asked, online services.
         Verify "verify": VerifyRequest => Checked<Verification> {
             action: Verify(VerifyCitations) Direct,
+            agent: Search,
             deadline: Read,
             answer: verification::answer,
             reply: Reply::Verify,
@@ -702,6 +721,7 @@ rows! {
         /// A reference's attachments: what each is and whether its text can be read.
         Outline "attachments": OutlineRequest => Checked<OutlineResult> {
             action: Outline Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::outline,
             reply: Reply::Outline,
@@ -713,6 +733,7 @@ rows! {
         /// The text of an attachment `attachments` listed, a few pages at a time.
         Read "read": ReadRequest => Checked<ReadResult> {
             action: Read Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::read,
             reply: Reply::Read,
@@ -724,6 +745,7 @@ rows! {
         /// Short passages of an attachment that hold some words, with their pages.
         FindIn "find": FindInRequest => Checked<FindInResult> {
             action: FindIn Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::find_in,
             reply: Reply::FindIn,
@@ -735,6 +757,7 @@ rows! {
         /// Queue the local PDFs of a reference for background text indexing.
         IndexPdfs "index": OutlineRequest => IndexReceipt {
             action: IndexPdfs Direct,
+            agent: Attachments,
             deadline: Change,
             answer: index_answer,
             reply: Reply::PdfIndex,
@@ -746,6 +769,7 @@ rows! {
         /// Get progress of the PDF text index on this computer.
         IndexStatus "index-status": OutputsRequest => IndexProgress {
             action: IndexStatus Direct,
+            agent: IndexStatus,
             deadline: Read,
             answer: index_status_answer,
             reply: Reply::IndexStatus,
@@ -757,6 +781,7 @@ rows! {
         /// Words from a PDF, their page, and text ready to paste with a citation when the printed page is known.
         Quote "quote": QuoteRequest => Checked<QuoteResult> {
             action: Quote Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::quote,
             reply: Reply::Quote,
@@ -768,6 +793,7 @@ rows! {
         /// The person's highlights, underlines and notes on a Zotero reference's attachments, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
             action: Highlights Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::highlights,
             reply: Reply::Highlights,
@@ -779,6 +805,7 @@ rows! {
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
             action: PageImage Direct,
+            agent: Attachments,
             deadline: Read,
             answer: answers::page_image,
             reply: Reply::PageImage,
@@ -834,6 +861,7 @@ rows! {
         /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
         Styles "styles": StylesRequest => StylesResult {
             action: Styles Direct,
+            agent: Search,
             deadline: Read,
             answer: answers::styles,
             reply: Reply::Styles,

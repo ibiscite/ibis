@@ -1,7 +1,7 @@
 #![cfg(test)]
 use ibis_core::contract::actions::{Confirmation, Surface};
 use ibis_core::contract::{ErrorCode, ErrorReason, Snapshot};
-use ibis_engine::actions::{ActionId, Route};
+use ibis_engine::actions::{ActionId, AgentAccess, Route};
 use ibis_engine::{Cancellation, Engine, Turn};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -38,6 +38,16 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
             Route::Public(method) => {
                 assert_eq!(name, method.as_str());
                 assert_eq!(method.action(), Some(id));
+                if let Some(access) = spec.agent {
+                    assert_eq!(
+                        access == AgentAccess::Attachments,
+                        method.reads_attachment_text(),
+                        "{method:?}"
+                    );
+                    if access == AgentAccess::Online {
+                        assert_eq!(method.network(), ibis_engine::Network::OptIn);
+                    }
+                }
                 assert_eq!(spec.eligible(Surface::Shell), Err(ErrorCode::Usage));
                 // All public requests are records or tagged objects. Bad input
                 // must stop before entering a handler, even for writes.
@@ -55,6 +65,7 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
                 }
             }
             Route::Shell(method) => {
+                assert_eq!(spec.agent, None);
                 assert_eq!(name, method.as_str());
                 assert_eq!(method.action(), Some(id));
                 assert_eq!(spec.eligible(Surface::Shell), Ok(()));
