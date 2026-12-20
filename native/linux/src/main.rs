@@ -1305,7 +1305,7 @@ enum Input {
         shown: Option<(DeliveryAction, Option<CopyReason>)>,
         started: Option<Instant>,
     },
-    Deliver(ReturnTarget),
+    Deliver(ReturnTarget, String),
     DeliverBibliography {
         ticket: String,
         shown: Option<(DeliveryAction, Option<CopyReason>)>,
@@ -3174,7 +3174,7 @@ impl Picker {
         self.pending.borrow_mut().retain(|input| {
             !matches!(
                 input,
-                Input::Submit { .. } | Input::Deliver(_) | Input::DeliverBibliography { .. }
+                Input::Submit { .. } | Input::Deliver(..) | Input::DeliverBibliography { .. }
             )
         });
     }
@@ -3567,8 +3567,8 @@ impl Picker {
                         run_action: ordinary_return,
                     })
                 }
-                Input::Deliver(target) => {
-                    let Some(ticket) = self.ticket.take() else {
+                Input::Deliver(target, expected) => {
+                    let Some(ticket) = self.ticket.take().filter(|ticket| ticket.ticket == expected) else {
                         continue;
                     };
                     let intent = if target.copy_only {
@@ -3708,8 +3708,12 @@ impl Picker {
             && target.press == opened.state.held_return
             && opened.state.deliver
             && picker.format.reference_query() == opened.state.query
+            && let Some(preview) = &opened.state.screen.preview
         {
-            picker.pending.borrow_mut().push_front(Input::Deliver(target));
+            picker
+                .pending
+                .borrow_mut()
+                .push_front(Input::Deliver(target, preview.ticket.clone()));
         }
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
@@ -4093,8 +4097,13 @@ impl Picker {
                             if state.held_return.is_some() {
                                 target.press = state.held_return;
                                 picker.returning.set(Some(target));
-                            } else if state.deliver {
-                                picker.pending.borrow_mut().push_front(Input::Deliver(target));
+                            } else if state.deliver
+                                && let Some(preview) = &state.screen.preview
+                            {
+                                picker
+                                    .pending
+                                    .borrow_mut()
+                                    .push_front(Input::Deliver(target, preview.ticket.clone()));
                             }
                         } else {
                             state.effect = None;
