@@ -2305,6 +2305,12 @@ mod tests {
                 child = widget.next_sibling();
             }
         }
+        // The declaration builds the rows. Their bindings arrive with settings/read.
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies/settings-read.json");
+        let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let state = serde_json::from_value(capture["transcript"][1]["engine"]["result"].clone()).unwrap();
+        settings.keys.saved(&state);
         let mut found = Vec::new();
         labels(settings.window.upcast_ref(), &mut found);
         let redo = found.iter().find(|label| label.text() == "Shift+Ctrl+Z").unwrap();
@@ -2340,6 +2346,12 @@ mod tests {
                     Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
                     Control::Text { .. } if row.id == RowId::UnpaywallEmail => {
                         settings.unpaywall_email.as_ref().unwrap().row.title()
+                    }
+                    Control::Toggle { .. } | Control::Choice { .. }
+                        if matches!(row.id, RowId::AutomaticUpdates | RowId::UpdateChannel) =>
+                    {
+                        assert!(found.iter().any(|label| label.text() == declaration.words[row.label]));
+                        continue;
                     }
                     Control::Toggle { .. } | Control::Choice { .. } => {
                         let Binding::Preference { key } = row.binding else {
