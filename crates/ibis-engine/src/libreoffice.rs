@@ -104,9 +104,21 @@ pub fn take_out() -> Result<(), (ErrorCode, &'static str)> {
         "Quit LibreOffice and try again, or remove Ibis in LibreOffice under Tools > Extensions.",
     );
     let mut command = extension_manager().ok_or(error)?;
-    run_extension_manager(command.args(["remove", IDENTIFIER]))
-        .then_some(())
-        .ok_or(error)
+    if !run_extension_manager(command.args(["remove", IDENTIFIER])) {
+        return Err(error);
+    }
+    // LibreOffice retires unpacked files on its next invocation. Let it
+    // collect them now so a second maintenance plan sees the removal.
+    if installed().is_some() {
+        let mut refresh = extension_manager().ok_or(error)?;
+        if !run_extension_manager(refresh.arg("list")) || installed().is_some() {
+            return Err(error);
+        }
+    }
+    if let Some(config) = crate::identity::config_dir() {
+        let _ = std::fs::remove_file(config.join(crate::settings::PROFILE).join(FILE));
+    }
+    Ok(())
 }
 
 fn extension_manager() -> Option<std::process::Command> {
