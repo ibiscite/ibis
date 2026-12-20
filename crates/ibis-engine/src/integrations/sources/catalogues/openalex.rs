@@ -103,6 +103,63 @@ pub(super) fn by_id(http: &Http, digits: &str) -> Result<(Value, Option<String>)
     project(&metadata(http, &endpoint, JSON)?)
 }
 
+impl Http {
+    /// One named work, at most one page of incoming citations. Never walk
+    /// returned links or use an unvalidated identifier as a filter.
+    pub(crate) fn related_works(
+        &self,
+        doi: &str,
+        direction: crate::service::verification::RelatedDirection,
+    ) -> Result<(Vec<String>, bool), EngineError> {
+        use crate::service::verification::RelatedDirection;
+        const LIMIT: usize = 25;
+        let mut endpoint = self.endpoint("https://api.openalex.org/works/https://doi.org/")?;
+        doi_path(&mut endpoint, doi)?;
+        let fields = match direction {
+            RelatedDirection::References => "id,doi,referenced_works",
+            RelatedDirection::CitedBy => "id,doi",
+        };
+        endpoint.query_pairs_mut().append_pair("select", fields);
+        let seed = metadata(self, &endpoint, JSON)?;
+        if seed["doi"].as_str().and_then(public_doi).as_deref() != Some(doi) {
+            return Err(service());
+        }
+        let seed_id = seed["id"].as_str().and_then(id).ok_or_else(service)?;
+        let page;
+        let (items, more) = match direction {
+            RelatedDirection::References => (seed["referenced_works"].as_array(), false),
+            RelatedDirection::CitedBy => {
+                let mut endpoint = self.endpoint("https://api.openalex.org/works")?;
+                endpoint
+                    .query_pairs_mut()
+                    .append_pair("filter", &format!("referenced_works:W{seed_id}"))
+                    .append_pair("select", "id")
+                    .append_pair("per_page", &LIMIT.to_string());
+                page = metadata(self, &endpoint, JSON)?;
+                (
+                    page["results"].as_array(),
+                    page["meta"]["count"].as_u64().is_some_and(|count| count > LIMIT as u64),
+                )
+            }
+        };
+        let mut works = Vec::new();
+        for item in items.ok_or_else(service)? {
+            if let Some(digits) = item.get("id").unwrap_or(item).as_str().and_then(id)
+                && digits != seed_id
+            {
+                let link = format!("https://openalex.org/W{digits}");
+                if !works.contains(&link) {
+                    if works.len() == LIMIT {
+                        return Ok((works, true));
+                    }
+                    works.push(link);
+                }
+            }
+        }
+        Ok((works, more))
+    }
+}
+
 fn project(work: &Value) -> Result<(Value, Option<String>), EngineError> {
     let location = &work["primary_location"];
     let kind = match work["type"].as_str() {

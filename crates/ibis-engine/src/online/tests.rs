@@ -228,6 +228,16 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"results":[{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
         ),
+        "/works/https://doi.org/10.5555/lanterns" => (
+            "200 OK",
+            "",
+            r#"{"id":"https://openalex.org/W1","doi":"https://doi.org/10.5555/lanterns","referenced_works":["https://openalex.org/W2","https://openalex.org/W2","invalid"]}"#,
+        ),
+        "/works" if target.contains("filter=referenced_works%3AW1") => (
+            "200 OK",
+            "",
+            r#"{"meta":{"count":1},"results":[{"id":"https://openalex.org/W3"}]}"#,
+        ),
         "/works" if target.contains("search=Invented+mirrors") => (
             "200 OK",
             "",
@@ -1452,6 +1462,40 @@ fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
 }
 
 #[test]
+fn verification_related_works_are_explicit_bounded_and_attributed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let doi = "10.5555/lanterns";
+    for denied in [
+        json!({"text":doi, "related":"references"}),
+        json!({"text":"10.5555/lanterns\n10.5555/other","online":true,"related":"cited-by"}),
+    ] {
+        assert!(
+            engine
+                .dispatch(Method::Verify, &denied, &Cancellation::default())
+                .is_err()
+        );
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+    let ordinary = dispatch(&engine, Method::Verify, json!({"text":doi, "online":true}));
+    assert!(ordinary.get("related").is_none());
+    assert_eq!(server.requests.lock().unwrap().len(), 2);
+    for (direction, work) in [("references", "W2"), ("cited-by", "W3")] {
+        let result = dispatch(
+            &engine,
+            Method::Verify,
+            json!({"text":doi,"online":true,"related":direction}),
+        );
+        assert_eq!(
+            result["related"],
+            json!({"source":"openalex","doi":doi,"direction":direction,
+            "works":[format!("https://openalex.org/{work}")],"truncated":false})
+        );
+    }
+}
+
+#[test]
 fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
     use crate::service::verification::{VerificationSource, VerificationStatus};
     let server = Server::new();
@@ -1467,6 +1511,7 @@ fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
                 text: text.into(),
                 online: true,
                 search: true,
+                related: None,
             },
             &Cancellation::default(),
         )
@@ -1505,6 +1550,7 @@ fn verification_respects_provider_backoff_across_requests_and_still_uses_other_s
         text: "Fen, R. (2025). Invented pause.".into(),
         online: true,
         search: true,
+        related: None,
     };
     assert!(server.requests.lock().unwrap().is_empty());
     engine.verify(&request, &cancel).unwrap();
@@ -1533,6 +1579,7 @@ fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
         text,
         online: true,
         search: false,
+        related: None,
     };
     let rows = engine
         .verify(&request, &Cancellation::default())
@@ -1559,6 +1606,7 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
             text: text.into(),
             online: true,
             search,
+            related: None,
         };
         engine.verify(&request, &cancel).unwrap().value.citations
     };

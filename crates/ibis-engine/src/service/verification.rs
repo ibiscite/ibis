@@ -38,11 +38,32 @@ pub struct VerifyRequest {
     /// references that have no identifier or whose DOI no registry knows.
     #[serde(default)]
     pub search: bool,
+    /// With `online` and one explicit DOI, ask OpenAlex for up to 25 works it
+    /// references or that cite it. Requires a separate choice for each lookup.
+    pub related: Option<RelatedDirection>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RelatedDirection {
+    References,
+    CitedBy,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct RelatedWorks {
+    pub source: VerificationSource,
+    pub doi: String,
+    pub direction: RelatedDirection,
+    pub works: Vec<String>,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Verification {
     pub citations: Vec<VerifiedCitation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related: Option<RelatedWorks>,
     /// False when any citation could not be read or the citation limit was reached.
     pub complete: bool,
 }
@@ -347,9 +368,26 @@ impl Engine {
         if request.text.len() > MAX_VERIFY_BYTES || request.text.trim().is_empty() {
             return Err(ErrorCode::BadInput.into());
         }
-        if request.online {
-            self.check_online_actions(cancel)?;
-        }
+        let http = request
+            .online
+            .then(|| self.online_http(cancel))
+            .transpose()?
+            .map(|http| http.until(std::time::Instant::now() + std::time::Duration::from_secs(55)));
+        let related = if let Some(direction) = request.related {
+            let doi = public_doi(&request.text).ok_or(ErrorCode::BadInput)?;
+            let http = http.as_ref().ok_or(ErrorCode::BadInput)?;
+            let (works, truncated) = http.related_works(&doi, direction)?;
+            cancel.check()?;
+            Some(RelatedWorks {
+                source: VerificationSource::Openalex,
+                doi,
+                direction,
+                works,
+                truncated,
+            })
+        } else {
+            None
+        };
         let (snapshot, libraries) = self.health()?;
         let mut evidence = Vec::new();
         let mut complete = true;
@@ -408,12 +446,6 @@ impl Engine {
                 }
             }
         }
-        let http = if request.online {
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(55);
-            Some(self.online_http(cancel)?.until(end))
-        } else {
-            None
-        };
         let searcher = http.as_ref().filter(|_| request.search);
         let mut searches = 0;
         let mut citations = Vec::new();
@@ -592,7 +624,11 @@ impl Engine {
         self.updates(http.as_ref(), &mut citations, cancel)?;
         cancel.check()?;
         Ok(health::Checked {
-            value: Verification { citations, complete },
+            value: Verification {
+                citations,
+                complete,
+                related,
+            },
             source_health: health::SourceHealth::of(libraries.iter()),
         })
     }
@@ -1279,6 +1315,17 @@ impl Verification {
                 citation.line, citation.citation
             ));
         }
+        if let Some(related) = &self.related {
+            let label = word(match related.direction {
+                RelatedDirection::References => "verify-references",
+                RelatedDirection::CitedBy => "verify-cited-by",
+            });
+            lines.push(format!("{} · {label}", related.doi));
+            lines.extend(related.works.iter().cloned());
+            if related.truncated {
+                lines.push("…".into());
+            }
+        }
         if lines.is_empty() {
             lines.push(word("verify-empty"));
         }
@@ -1364,6 +1411,7 @@ mod tests {
                     text: text.into(),
                     online: false,
                     search: false,
+                    related: None,
                 },
                 &cancel,
             )
@@ -1394,8 +1442,7 @@ mod tests {
         let result = engine.verify(&VerifyRequest {
             text: "A lantern [@vale2024, p. 18].\nA second mention (Vale 2024, 16).\nA citation [1, p. 16] and [9].\n\n[1] Vale, N. (2023). Invented lanterns. doi:10.5555/invented.other\nVale, N. (2024). Other lanterns. doi:10.5555/invented.1\n10.5555/invented.1\n@missing\nSee [2].\n[2] N. Vale, “Invented lanterns,” 2024, doi:10.5555/invented.1".into(),
             online: false,
-            search: false,
-        }, &cancel).unwrap();
+            search: false, related: None }, &cancel).unwrap();
         let rows = result.value.citations;
         let on = |line| rows.iter().filter(|row| row.line == line).collect::<Vec<_>>();
         use VerificationProblem::*;
@@ -1431,6 +1478,7 @@ mod tests {
                     text: text.into(),
                     online: false,
                     search: false,
+                    related: None,
                 },
                 &cancel,
             )

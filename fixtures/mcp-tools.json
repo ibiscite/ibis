@@ -2410,6 +2410,15 @@
     },
     "description": "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
     "inputSchema": {
+      "$defs": {
+        "RelatedDirection": {
+          "enum": [
+            "references",
+            "cited-by"
+          ],
+          "type": "string"
+        }
+      },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
@@ -2417,6 +2426,17 @@
           "default": false,
           "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
           "type": "boolean"
+        },
+        "related": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelatedDirection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `online` and one explicit DOI, ask OpenAlex for up to 25 works it\nreferences or that cite it. Requires a separate choice for each lookup."
         },
         "search": {
           "default": false,
@@ -3217,6 +3237,43 @@
             }
           ]
         },
+        "RelatedDirection": {
+          "enum": [
+            "references",
+            "cited-by"
+          ],
+          "type": "string"
+        },
+        "RelatedWorks": {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/RelatedDirection"
+            },
+            "doi": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/VerificationSource"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "works": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "doi",
+            "direction",
+            "works",
+            "truncated"
+          ],
+          "type": "object"
+        },
         "RetractionStatus": {
           "enum": [
             "updates-listed",
@@ -3535,6 +3592,16 @@
             },
             "complete": {
               "type": "boolean"
+            },
+            "related": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RelatedWorks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "source_health": {
               "$ref": "#/$defs/SourceHealth"
