@@ -11,6 +11,9 @@ pub struct Subscribe {
     /// Opaque capability from a previous native snapshot. Only completed
     /// delivery statuses survive disconnect, never drafts or live handles.
     pub resume: Option<String>,
+    /// Only the desktop application owns the local editor and unattended work.
+    #[serde(default)]
+    pub desktop: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -46,6 +49,18 @@ pub enum Event {
     },
     Opened {
         opening: Arc<PickerOpenResult>,
+    },
+    Editor {
+        request: Option<String>,
+    },
+    AiAdditions {
+        state: Arc<super::system_actions::AiAdditionState>,
+    },
+    Update {
+        result: Arc<super::settings::UpdatesResult>,
+    },
+    Suggestion {
+        opening: u64,
     },
     Delivery {
         delivery: DeliveryId,

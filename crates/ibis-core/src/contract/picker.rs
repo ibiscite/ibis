@@ -60,25 +60,11 @@ pub struct PickerHistoryDocument {
     pub identity: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerEditorWaitRequest {
-    pub after: u64,
-}
-
 /// Zero requests a complete initial snapshot. Otherwise wait for a change.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WatchRequest {
     pub after: u64,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerEditorWaitResult {
-    /// An unchanged generation is a timeout. Keep any editor already open.
-    pub generation: u64,
-    /// A request still available for the picker to claim.
-    pub request: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

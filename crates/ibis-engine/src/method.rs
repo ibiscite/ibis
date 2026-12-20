@@ -912,8 +912,6 @@ rows! {
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
         Open "library/open": PickerOpenRequest => PickerOpenResult { action: Open Direct, turn: Read, deadline: Startup }
-        /// Wait on a separate connection for an editor to open or leave the picker.
-        EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read, deadline: Watch }
         /// Wait for the setup library list to change.
         LibraryWatch "library/watch": WatchRequest => LibraryWatchResult { turn: Read, deadline: Watch }
         /// Open the practice, apart from any library.
@@ -990,8 +988,6 @@ rows! {
         SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { action: SettingsAiChange Direct, turn: Change, deadline: Change }
         /// References, formatted citations and metadata for desktop system actions.
         SystemAction "system/action": SystemActionRequest => SystemActionResult { action: SystemAction Direct, turn: Read, deadline: Read }
-        /// Wait for the first page of AI additions to change.
-        AiAdditionsWatch "system/ai-additions-watch": WatchRequest => AiAdditionsWatchResult { turn: Read, deadline: Watch }
         /// Apply a reference action the person chose in the desktop shell.
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { action: SystemReferenceChange Direct, turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.

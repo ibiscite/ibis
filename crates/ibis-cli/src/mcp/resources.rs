@@ -4,8 +4,8 @@
 //!
 //! The skill is the plugin's own `SKILL.md`, so an agent reads the same
 //! instructions whether it came through the plugin or only through this server.
+use ibis_core::contract::Fingerprint;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 /// The extensions the served resources belong to, as server capabilities.
 pub(super) fn extensions() -> Value {
@@ -58,14 +58,10 @@ fn entry() -> Value {
         "frontmatter": frontmatter(SKILL),
         "resources": [{
             "uri": URI,
-            "digest": format!("sha256:{}", hex(&Sha256::digest(SKILL.as_bytes()))),
+            "digest": format!("sha256:{}", Fingerprint::of_bytes(SKILL.as_bytes()).as_str()),
             "size": SKILL.len(),
         }],
     })
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The YAML frontmatter as JSON. `SKILL.md` keeps to plain YAML: `key: value`

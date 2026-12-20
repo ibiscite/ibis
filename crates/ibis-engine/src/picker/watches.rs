@@ -13,7 +13,6 @@ use std::time::Duration;
 pub(crate) struct Changes {
     pub settings: Arc<Generation>,
     pub libraries: Arc<Generation>,
-    pub ai: Arc<Generation>,
 }
 
 pub(crate) struct Generation {
@@ -63,7 +62,7 @@ pub(super) struct Files {
 }
 
 impl Files {
-    pub fn new(changes: Arc<Generation>, proposals: bool) -> notify::Result<Self> {
+    pub fn new(changed: impl Fn() + Send + 'static, proposals: bool) -> notify::Result<Self> {
         let targets = Arc::new(Mutex::new(BTreeSet::<PathBuf>::new()));
         let watched = targets.clone();
         let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
@@ -88,7 +87,7 @@ impl Files {
                     })
                 })
             {
-                changes.advance();
+                changed();
             }
         })?;
         Ok(Self {
@@ -149,7 +148,6 @@ mod tests {
         for (method, generation) in [
             (ShellMethod::SettingsWatch, changes.settings),
             (ShellMethod::LibraryWatch, changes.libraries),
-            (ShellMethod::AiAdditionsWatch, changes.ai),
         ] {
             assert_eq!(method.turn(), Turn::Read);
             assert_eq!(method.deadline(), Deadline::Watch);
@@ -184,7 +182,8 @@ mod tests {
             (proposals.clone(), proposals.join("0123456789abcdef.json"), true),
         ] {
             let changes = Arc::new(Generation::default());
-            let mut files = Files::new(changes.clone(), is_journal).unwrap();
+            let notify = changes.clone();
+            let mut files = Files::new(move || notify.advance(), is_journal).unwrap();
             files.bind([target], is_journal);
             let after = changes.wait(0, Duration::ZERO, None);
             std::fs::write(file, "invented contents").unwrap();

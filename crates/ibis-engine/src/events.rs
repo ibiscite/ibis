@@ -29,7 +29,7 @@ struct State {
 struct Listener {
     wake: Box<dyn Fn() + Send + Sync>,
     pending: VecDeque<Change>,
-    opening: Option<Change>,
+    views: Vec<Change>,
     receipts: VecDeque<Change>,
     resync: bool,
 }
@@ -125,7 +125,7 @@ impl Feed {
             Listener {
                 wake: Box::new(wake),
                 pending: VecDeque::new(),
-                opening: None,
+                views: Vec::new(),
                 receipts,
                 resync: false,
             },
@@ -152,7 +152,7 @@ impl Subscription {
         if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener.pending.clear();
             listener.resync = false;
-            changes.extend(listener.opening.clone());
+            changes.extend(listener.views.iter().cloned());
             changes.extend(listener.receipts.iter().cloned());
         }
         changes.sort_unstable_by_key(|c| c.sequence);
@@ -175,21 +175,26 @@ impl Subscription {
 
     pub(crate) fn clear_opening(&self) {
         if let Some(listener) = self.state.recover_lock().listeners.get_mut(&self.id) {
-            listener.opening = None;
-            listener.pending.retain(|c| !matches!(c.event, Event::Opened { .. }));
+            let keep = |c: &Change| !matches!(c.event, Event::Opened { .. } | Event::Suggestion { .. });
+            listener.views.retain(keep);
+            listener.pending.retain(keep);
         }
     }
 
     pub(crate) fn opened(&self, opening: PickerOpenResult) {
+        self.view(Event::Opened {
+            opening: Arc::new(opening),
+        });
+    }
+
+    pub(crate) fn view(&self, event: Event) {
         let mut state = self.state.recover_lock();
-        let change = state.change(
-            Some(self.id.clone()),
-            Event::Opened {
-                opening: Arc::new(opening),
-            },
-        );
+        let change = state.change(Some(self.id.clone()), event);
         if let Some(listener) = state.listeners.get_mut(&self.id) {
-            listener.opening = Some(change.clone());
+            listener
+                .views
+                .retain(|c| std::mem::discriminant(&c.event) != std::mem::discriminant(&change.event));
+            listener.views.push(change.clone());
             listener.push(change);
         }
     }
@@ -277,6 +282,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn desktop_changes_stay_with_their_subscriber_and_reconcile_after_idle() {
+        let feed = Feed::default();
+        feed.publish(settings(true));
+        let (send, receive) = std::sync::mpsc::channel();
+        let desktop = feed.subscribe(None, move || send.send(()).unwrap()).unwrap();
+        let pane = feed.subscribe(None, || {}).unwrap();
+        desktop.view(Event::Editor {
+            request: Some("invented".into()),
+        });
+        desktop.view(Event::Editor { request: None });
+        assert_eq!(receive.try_iter().count(), 1);
+        assert!(matches!(desktop.drain()[0].event, Event::Editor { request: None }));
+        assert_eq!(desktop.snapshot().changes.len(), 2);
+        assert!(pane.drain().is_empty());
+        assert_eq!(pane.snapshot().changes.len(), 1);
+        assert!(receive.try_recv().is_err());
     }
 
     #[test]

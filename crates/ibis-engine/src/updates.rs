@@ -12,9 +12,12 @@
 //! removed on the next start. On Linux the `.deb` goes to the system's
 //! installer, which asks for the password and replaces the package.
 
+use crate::events::Subscription;
+use ibis_os::sync::MutexExt;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
 use ibis_core::contract::settings::{UpdateChannel, UpdatesRequest, UpdatesResult, UpdatesState};
@@ -227,7 +230,7 @@ pub fn save(mut body: impl Read, release: &Release, package: Package, folder: &P
             file.write_all(&buffer[..read])?;
         }
         file.sync_all()?;
-        if length != release.size || hex(&hash.finalize()) != release.sha256 {
+        if length != release.size || ibis_core::contract::hex(&hash.finalize()) != release.sha256 {
             return Err(Problem::Mismatch);
         }
         Ok(())
@@ -255,15 +258,11 @@ pub fn verify(path: &Path, release: &Release) -> Result<(), Problem> {
         }
         hash.update(&buffer[..read]);
     }
-    if hex(&hash.finalize()) == release.sha256 {
+    if ibis_core::contract::hex(&hash.finalize()) == release.sha256 {
         Ok(())
     } else {
         Err(Problem::Mismatch)
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Remove downloads of every build but `keep`.
@@ -442,9 +441,9 @@ pub fn remember(folder: &Path, memory: &Memory) -> io::Result<()> {
 pub fn state(memory: &Memory, installed: Option<u64>, downloaded: bool) -> (UpdatesState, Option<String>) {
     let offered = memory.release.as_ref().filter(|release| newer(release, installed));
     match (offered, memory.failed == Some(true), memory.checked_at) {
+        (_, true, _) => (UpdatesState::Failed, None),
         (Some(release), _, _) if downloaded => (UpdatesState::Ready, Some(release.version.clone())),
         (Some(release), _, _) => (UpdatesState::Available, Some(release.version.clone())),
-        (None, true, _) => (UpdatesState::Failed, None),
         (None, false, Some(_)) => (UpdatesState::Checked, None),
         (None, false, None) => (UpdatesState::Never, None),
     }
@@ -513,6 +512,84 @@ fn now() -> u64 {
         .map_or(0, |time| time.as_secs())
 }
 
+/// One worker per settings owner, independent of the number of windows.
+/// Weak handles never keep an app, editor endpoint or settings owner alive.
+#[derive(Default)]
+pub(crate) struct Scheduler {
+    listeners: Mutex<Vec<Weak<Subscription>>>,
+    running: std::sync::OnceLock<mpsc::Sender<()>>,
+}
+
+fn manager() -> Option<&'static str> {
+    // The MSIX packs the same executables at its root. The manifest
+    // travels with them even for a CLI launched outside the app.
+    if cfg!(windows)
+        && std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.join("AppxManifest.xml")))
+            .is_none_or(|path| path.try_exists().unwrap_or(true))
+    {
+        return Some("MSIX");
+    }
+    ibis_core::PACKAGER
+}
+
+impl Scheduler {
+    pub(crate) fn listen(&self, owner: &Arc<crate::settings::Owner>, changes: &Arc<Subscription>) {
+        if Package::here().is_none()
+            || manager().is_some()
+            || ibis_core::BUILD_STAMP.is_none()
+            || crate::settings::test_profile()
+        {
+            return;
+        }
+        let mut listeners = self.listeners.recover_lock();
+        listeners.retain(|s| s.strong_count() > 0);
+        listeners.push(Arc::downgrade(changes));
+        self.running.get_or_init(|| {
+            let (stop, stopped) = mpsc::channel();
+            let owner = Arc::downgrade(owner);
+            std::thread::spawn(crate::catalogue::carried(move || {
+                let mut delay = Duration::from_secs(120);
+                while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(delay) {
+                    let Some(owner) = owner.upgrade() else { break };
+                    delay = Duration::from_secs(FRESH_SECONDS);
+                    if !owner
+                        .updates
+                        .listeners
+                        .recover_lock()
+                        .iter()
+                        .any(|s| s.strong_count() > 0)
+                    {
+                        continue;
+                    }
+                    let result = match answer(UpdatesRequest::Check { now: false }, &owner) {
+                        Ok(result) => result,
+                        Err(_) => {
+                            // Reread policy on this worker after a transient failure.
+                            delay = Duration::from_secs(120);
+                            result(
+                                &Memory::default(),
+                                None,
+                                true,
+                                false,
+                                false,
+                                built_channel(),
+                                Some(Problem::Unreachable),
+                            )
+                        }
+                    };
+                    let result = Arc::new(result);
+                    for changes in owner.updates.listeners.recover_lock().iter().filter_map(Weak::upgrade) {
+                        changes.view(ibis_core::contract::events::Event::Update { result: result.clone() });
+                    }
+                }
+            }));
+            stop
+        });
+    }
+}
+
 /// Answer the app's updater request. Settings stores whether checks are on
 /// and the channel; the cache folder remembers what the last check found.
 pub fn answer(
@@ -547,7 +624,7 @@ pub fn answer(
     // A test profile checks only when a test asks.
     let checks = device.update_checks.unwrap_or(!crate::settings::test_profile());
     let channel = device.update_channel.unwrap_or_else(built_channel);
-    if let Some(manager) = ibis_core::PACKAGER {
+    if let Some(manager) = manager() {
         return Ok(managed(manager, checks, channel));
     }
     // Review captures exercise the real check offline, including on an unstamped
@@ -588,7 +665,9 @@ pub fn answer(
         }
         memory.checked_at = Some(now());
         memory.channel = Some(channel);
-        let _ = remember(&folder, &memory);
+        if let Err(error) = remember(&folder, &memory) {
+            problem = Some(Problem::Io(error));
+        }
     }
     let offered = memory.release.clone().filter(|release| newer(release, Some(installed)));
     tidy_downloads(&folder, offered.as_ref().map(|release| release.build));
@@ -604,6 +683,9 @@ pub fn answer(
     });
     if !matches!(request, UpdatesRequest::Install {}) {
         return Ok(result(&memory, Some(installed), true, false, checks, channel, problem).with_file(ready));
+    }
+    if problem.is_some() {
+        return Ok(result(&memory, Some(installed), true, false, checks, channel, problem));
     }
     let release = offered.ok_or(ErrorCode::NotFound)?;
     let outcome = download(&release, package, &folder).and_then(|file| match package {
@@ -634,7 +716,11 @@ fn result(
     channel: UpdateChannel,
     problem: Option<Problem>,
 ) -> UpdatesResult {
-    let (state, version) = state(memory, installed, restart);
+    let (state, version) = if problem.is_some() {
+        (UpdatesState::Failed, None)
+    } else {
+        state(memory, installed, restart)
+    };
     // The shell puts the time of the last check where Checked says.
     let value = version.clone().unwrap_or_else(|| TIME.to_owned());
     let id = match state {
@@ -717,7 +803,7 @@ mod tests {
             version: "0.4.1".into(),
             build: 20_270_101_120_000,
             url: format!("{RELEASES}v0.4.1/{}", package.asset()),
-            sha256: hex(&Sha256::digest(body)),
+            sha256: ibis_core::contract::hex(&Sha256::digest(body)),
             size: body.len() as u64,
             notes: format!("{NOTES}v0.4.1"),
         }
@@ -891,6 +977,19 @@ mod tests {
             state(&memory(Some(found.clone()), None), Some(1), true).0,
             UpdatesState::Ready
         );
+        // A failed install must never hand the cached package back for launch.
+        let failed = result(
+            &memory(Some(found.clone()), None),
+            Some(1),
+            true,
+            false,
+            true,
+            UpdateChannel::Stable,
+            Some(Problem::Mismatch),
+        )
+        .with_file(Some("invented.deb".into()));
+        assert_eq!(failed.state, UpdatesState::Failed);
+        assert!(failed.file.is_none() && failed.menu_label.is_none());
         // Once installed, the same release is no longer offered.
         assert_eq!(
             state(&memory(Some(found.clone()), None), Some(found.build), false).0,

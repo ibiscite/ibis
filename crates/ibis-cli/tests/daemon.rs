@@ -1871,7 +1871,18 @@ fn http_reply(mut socket: std::net::TcpStream) -> String {
     reply
 }
 
-/// Capture the new wait method while driving the actual HTTP listener and held
+fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
+    loop {
+        let frame = read_response_frame(&mut listener.output).unwrap().unwrap();
+        assert_eq!(frame["method"], "ibis/changed");
+        assert!(frame.get("id").is_none());
+        if frame["params"]["event"]["kind"] == kind {
+            return frame["params"]["event"].clone();
+        }
+    }
+}
+
+/// Capture desktop changes while driving the actual HTTP listener and held
 /// picker turn. The editor cannot see a response before the shell's copy.
 fn editor_transcript() -> Vec<Value> {
     let home = Home::new();
@@ -1884,8 +1895,14 @@ fn editor_transcript() -> Vec<Value> {
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
     let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let idle = wait.call("picker/editor-wait", json!({"after":0}));
-    assert!(idle["request"].is_null());
+    let waiting = shell_turn(&mut wait, "changes/subscribe", json!({"desktop": true}));
+    let initial = waiting[1]["engine"]["result"]["changes"].as_array().unwrap();
+    assert!(
+        initial
+            .iter()
+            .any(|c| c["event"]["kind"] == "editor" && c["event"]["request"].is_null())
+    );
+    assert!(initial.iter().any(|c| c["event"]["kind"] == "ai-additions"));
     let state = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(state["editor_endpoint"]["on"], true);
     assert_eq!(
@@ -1908,8 +1925,7 @@ fn editor_transcript() -> Vec<Value> {
     picker.call("picker/act", json!({"intent":"add"}));
     let mut editor = editor_http(port, "format=citet&clipboard=1", "");
     editor.shutdown(std::net::Shutdown::Write).unwrap();
-    let waiting = shell_turn(&mut wait, "picker/editor-wait", json!({"after":idle["generation"]}));
-    let request = &waiting[1]["engine"]["result"];
+    let request = desktop_event(&mut wait, "editor");
     assert!(request["request"].is_string(), "{request}");
     assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
     let open = json!({"language":"en-US","editor":request["request"]});
@@ -1925,11 +1941,10 @@ fn editor_transcript() -> Vec<Value> {
     assert_eq!(scope["kind"], "keys");
     assert_eq!(scope["usual_suggested"], false);
     assert_eq!(opened["paste_enabled"], false);
-    let wrong_connection = wait.reply("library/open", open);
+    let mut other = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let wrong_connection = other.reply("library/open", open);
     assert_eq!(wrong_connection["error"]["data"]["code"], "not-found");
-    let claimed = wait.call("picker/editor-wait", json!({"after":0}));
-    assert_eq!(claimed["generation"], request["generation"]);
-    assert!(claimed["request"].is_null());
+    other.close();
     let refused = picker.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
     assert!(refused["error"].is_object());
 
@@ -1958,12 +1973,11 @@ fn editor_transcript() -> Vec<Value> {
     assert_eq!(picker.finish_editor_delivery()["result"], true);
     assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
 
-    let ended = wait.call("picker/editor-wait", json!({"after":request["generation"]}));
+    let ended = desktop_event(&mut wait, "editor");
     assert!(ended["request"].is_null());
-    let mut generation = ended["generation"].clone();
     for action in ["copy", "return"] {
         let socket = editor_http(port, "format=citet", "");
-        let pending = wait.call("picker/editor-wait", json!({"after":generation}));
+        let pending = desktop_event(&mut wait, "editor");
         picker.call("library/open", json!({"language":"en-US", "editor":pending["request"]}));
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let preview = &state["screen"]["preview"];
@@ -1984,30 +1998,30 @@ fn editor_transcript() -> Vec<Value> {
                 .unwrap();
             drop(socket);
             // Wait for the editor's disconnect watcher before acknowledging the grant.
-            let disconnected = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
-            assert_ne!(disconnected["generation"], pending["generation"]);
+            let disconnected = desktop_event(&mut wait, "editor");
+            assert!(disconnected["request"].is_null());
             assert_eq!(picker.finish_editor_delivery()["error"]["data"]["code"], "cancelled");
         }
         let state = picker.call("picker/format", json!({}));
         assert_ne!(state["format_scope"]["from"], "editor");
         assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
-        let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
-        assert!(ended["request"].is_null());
-        generation = ended["generation"].clone();
+        if action == "copy" {
+            assert!(desktop_event(&mut wait, "editor")["request"].is_null());
+        }
     }
     picker.call("picker/act", json!({"intent":"dismiss"}));
     let resumed = picker.call("library/open", json!({"language":"en-US","resume":true}));
     assert_eq!(resumed["state"]["citation"][0]["row"]["title"], "Invented Lantern");
 
     let cancelled = editor_http(port, "format=pandoc", "");
-    let pending = wait.call("picker/editor-wait", json!({"after":generation}));
+    let pending = desktop_event(&mut wait, "editor");
     picker.call("library/open", json!({"language":"en-US", "editor":pending["request"]}));
     picker.call("picker/act", json!({"intent":"dismiss"}));
     assert!(http_reply(cancelled).ends_with("\r\n\r\n"));
 
-    let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
     let mut revoked = editor_http(port, "format=pandoc", "");
-    let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
+    let pending = desktop_event(&mut wait, "editor");
     assert!(pending["request"].is_string());
     let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
     assert_eq!(saved["editor_endpoint"]["on"], false);
@@ -2050,7 +2064,8 @@ fn editor_endpoint_forgets_an_address_when_the_port_is_taken() {
     let path = editor_settings(&home, occupied.local_addr().unwrap().port());
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    picker.call("picker/editor-wait", json!({"after":0}));
+    let mut listener = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    listener.call("changes/subscribe", json!({"desktop":true}));
     let state = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(state["editor_endpoint"]["on"], false);
     assert!(state["editor_endpoint"]["address"].is_null());
@@ -2603,11 +2618,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
-    for (name, method) in [
-        ("settings-watch", "settings/watch"),
-        ("library-watch", "library/watch"),
-        ("system-ai-additions-watch", "system/ai-additions-watch"),
-    ] {
+    for (name, method) in [("settings-watch", "settings/watch"), ("library-watch", "library/watch")] {
         let frames = shell_turn(engine, method, json!({"after":0}));
         let result = &reply(&frames)["result"];
         assert!(result["generation"].as_u64().is_some_and(|generation| generation > 0));
@@ -2737,7 +2748,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
     tips.close();
 
-    transcripts.push(("picker-editor-wait", editor_transcript()));
+    transcripts.push(("changes-subscribe.desktop", editor_transcript()));
     transcripts.push(("library-open.project-append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
     let mut subscriber = PrivateEngine::start(&home);
@@ -5128,13 +5139,23 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         "settings/change",
         json!({"operation":"set-ai-adding","app":"cursor","enabled":true}),
     );
+    let mut desktop = PrivateEngine::start(&home);
+    desktop.call("changes/subscribe", json!({"desktop":true}));
     let outcome = propose();
     let id = outcome["result"]["structuredContent"]["addition"]
         .as_str()
         .unwrap_or_else(|| panic!("{outcome}"));
     assert_eq!(std::fs::read_to_string(&destination).unwrap(), "");
     let read = json!({"language":"en-US","action":{"action":"ai-additions"}});
-    let pending = shell.call("system/action", read.clone());
+    // The proposal is made by another process. No timer or refresh request
+    // should be needed even when it creates the journal directory.
+    let pending = loop {
+        let event = desktop_event(&mut desktop, "ai-additions");
+        if !event["state"]["confirmation"].is_null() {
+            break event;
+        }
+    };
+    desktop.close();
     assert_eq!(pending["state"]["confirmation"]["id"], id);
     assert!(
         pending["state"]["confirmation"]["explanation"]

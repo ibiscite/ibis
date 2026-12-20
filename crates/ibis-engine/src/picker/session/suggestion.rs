@@ -9,6 +9,8 @@ use ibis_sources::zotero_local::{Highlight, LocalZotero};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+pub(in crate::picker) type Completion = (std::sync::Weak<crate::events::Subscription>, u64);
+
 pub(super) struct SuggestionRead {
     received: mpsc::Receiver<Option<SuggestionCard>>,
     cancel: Cancellation,
@@ -22,6 +24,7 @@ impl SuggestionRead {
         details: RowDetails,
         selection: bool,
         titles: Vec<String>,
+        change: Option<Completion>,
     ) -> Option<Self> {
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
@@ -59,7 +62,13 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                let _ = send.send(found);
+                if send.send(found).is_ok()
+                    && !worker.is_cancelled()
+                    && let Some((changes, opening)) = change
+                    && let Some(changes) = changes.upgrade()
+                {
+                    changes.view(ibis_core::contract::events::Event::Suggestion { opening });
+                }
             }))
             .ok()?;
         Some(Self { received, cancel })
