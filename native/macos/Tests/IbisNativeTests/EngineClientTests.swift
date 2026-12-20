@@ -74,11 +74,11 @@ final class EngineClientTests: XCTestCase {
             *'"preview/open"'*next.pdf*)
               [ -e cancelled ] || exit 3
               result='{"kind":"started","job":8}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":0,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":0,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","error":"preview-error-slow","title":"Invented Preview","retry":true}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":7,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":8,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","error":"preview-error-slow","title":"Invented Preview","retry":true}}}}' ;;
             *'"preview/open"'*malformed.pdf*)
               result='{"kind":"started","job":9}'
-              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":0,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":9,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
             *) exit 1 ;;
           esac
           send '{"jsonrpc":"2.0","id":'"$id"',"result":'"$result"'}'

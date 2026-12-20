@@ -266,7 +266,7 @@ final class EngineClient: @unchecked Sendable {
               change.sequence > subscription.sequence else { return }
         self.subscription?.sequence = change.sequence
         switch change.event {
-        case .preview(let job, let reply) where change.session == subscription.session:
+        case .preview(let job, let reply) where change.session == subscription.session && change.revision == job:
             previews[job]?.complete(reply)
         case .peek(let includePdf, let item, let peek) where change.session == subscription.session:
             let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: change.revision)
