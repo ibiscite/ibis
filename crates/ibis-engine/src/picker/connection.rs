@@ -826,6 +826,14 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::WriteLookup => answer::<shell_methods::WriteLookup>(params, |request| {
+                delivery::resolve_write(
+                    &self.settings,
+                    request,
+                    self.language,
+                    &self.owner().view().settings.portable,
+                )
+            }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
                 let Some((id, expected, _)) = &self.last_delivery else {
                     return Err(ErrorCode::BadInput.into());
@@ -833,14 +841,15 @@ impl<'a> Connection<'a> {
                 if *id != request.delivery || !expected.accepts(request.effect) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                let ack = if let Some((until, _)) = &self.pending {
-                    if Instant::now() >= *until {
-                        return Err(ErrorCode::TimedOut.into());
-                    }
-                    crate::delivered::Deliveries::beside(&self.settings)
+                if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
+                    return Err(ErrorCode::TimedOut.into());
+                }
+                // A decline or direct send already settled at the grant.
+                if !matches!(expected, delivery::Expected::Failed | delivery::Expected::Sent(..)) {
+                    let outcome = crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some((_, delivered)) = self.pending.take() {
+                    let ack = if let Some((_, delivered)) = self.pending.take() {
                         match request.effect {
                             DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
                             DeliveryEffect::Unknown { .. } => {
@@ -853,15 +862,13 @@ impl<'a> Connection<'a> {
                                 self.keep();
                             }
                         }
+                        DeliveryAck::Held
+                    } else {
+                        DeliveryAck::Written
+                    };
+                    if let Some(changes) = &self.changes {
+                        changes.delivery(Some(ack), outcome);
                     }
-                    DeliveryAck::Held
-                } else if matches!(expected, delivery::Expected::Failed) {
-                    DeliveryAck::Declined
-                } else {
-                    DeliveryAck::Written
-                };
-                if let Some(changes) = &self.changes {
-                    changes.delivery(request.delivery.clone(), ack, Some(request.effect));
                 }
                 let delivered_text = self.last_delivery.take().map(|(_, _, text)| text);
                 let receipt = delivery::receipt(
@@ -875,7 +882,11 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
                 let engine = self.home.addition_engine(&request).unwrap_or(&self.engine);
-                engine.bib(&request, &Cancellation::default())
+                let result = engine.bib(&request, &Cancellation::default())?;
+                if let Some(outcome) = result.outcome(&request) {
+                    self.record_write(outcome)?;
+                }
+                Ok(result)
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -883,6 +894,15 @@ impl<'a> Connection<'a> {
                     crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
                 });
                 let undone = result.is_ok();
+                let mutation = match &result {
+                    Ok(()) => crate::ProjectMutation::Undone,
+                    Err(error) => crate::ProjectMutation::Refused {
+                        problem: error.problem().clone(),
+                    },
+                };
+                if let Some(outcome) = mutation.outcome(request.token.as_str()) {
+                    self.record_write(outcome)?;
+                }
                 let message = match result {
                     Ok(()) => crate::catalogue::say(
                         request.language,
@@ -1182,7 +1202,21 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
-                crate::system_actions::change_reference(request, &self.settings, self.services.engine)
+                use ibis_core::contract::system_actions::{AiAdditionDecision as Decision, SystemReferenceChange};
+                let proposal = match &request {
+                    SystemReferenceChange::ReviewAiAddition {
+                        decision: Decision::Add { id } | Decision::Remove { id },
+                    } => Some(id.clone()),
+                    _ => None,
+                };
+                let result = crate::system_actions::change_reference(request, &self.settings, self.services.engine);
+                if let Some(id) = proposal
+                    && let Ok(proposal) = crate::write::Proposals::beside(&self.settings).get(&id)
+                    && let Some(outcome) = proposal.outcome()
+                {
+                    self.record_write(outcome)?;
+                }
+                result
             }),
             ShellMethod::SpotlightChange => answer::<shell_methods::SpotlightChange>(params, |request| {
                 crate::system_actions::change_spotlight(request, &self.owner(), self.services.engine)
@@ -1281,6 +1315,18 @@ impl<'a> Connection<'a> {
             crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
+    }
+
+    fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
+        let changes = self.changes.as_deref();
+        if crate::delivered::Deliveries::beside(&self.settings)
+            .record(outcome.clone(), changes.map(|changes| changes.session()), true)
+            .map_err(|_| ErrorCode::SourceUnavailable)?
+            && let Some(changes) = changes
+        {
+            changes.delivery(None, outcome);
+        }
+        Ok(())
     }
 
     fn owner(&self) -> Arc<Owner> {
@@ -2520,6 +2566,7 @@ impl<'a> Connection<'a> {
             &self.settings,
             request,
             delivery::Context {
+                session: self.changes.as_ref().map(|changes| changes.session()),
                 until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
@@ -2594,6 +2641,16 @@ impl<'a> Connection<'a> {
                 Ok(accepted)
             },
         );
+        if let Some(changes) = &self.changes
+            && let Ok((Ok(ack), _)) = &delivered
+            && let Ok(Some(outcome)) =
+                crate::delivered::Deliveries::beside(&self.settings).lookup(&ibis_core::contract::write::WriteLookup {
+                    operation: delivery.clone().into(),
+                    session: Some(changes.session().into()),
+                })
+        {
+            changes.delivery(Some(*ack), outcome);
+        }
         let for_editor = editor.is_some();
         if editor_finished {
             self.end_editor_delivery();
@@ -2616,9 +2673,6 @@ impl<'a> Connection<'a> {
                 }
                 let ack = copied?;
                 self.last_delivery = delivered_text;
-                if let Some(changes) = &self.changes {
-                    changes.delivery(delivery.clone(), ack, None);
-                }
                 if ack != DeliveryAck::Declined {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self

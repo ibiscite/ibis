@@ -428,6 +428,14 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
+/// Reconcile one operation after a lost reply, without repeating it.
+enum WriteLookupMethod: ReconnectableRPC {
+    static let name = "write/lookup"
+    static let deadlineMs = 10000
+    typealias Parameters = WriteLookup
+    typealias Reply = WriteResolution
+}
+
 /// The receipt for the native effect, in the picker's words.
 enum PickerDeliveryReceiptMethod: PickerRPC {
     static let name = "picker/delivery-receipt"
@@ -719,6 +727,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
     PickerDeliverMethod.self,
+    WriteLookupMethod.self,
     PickerDeliveryReceiptMethod.self,
     BibRunMethod.self,
     PickerProjectUndoMethod.self,
@@ -1632,7 +1641,7 @@ enum Event: Codable, Hashable, Sendable {
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
     case suggestion(opening: UInt64)
-    case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
+    case delivery(ack: DeliveryAck?, outcome: WriteOutcome)
     case resync
 
     private enum CodingKeys: String, CodingKey {
@@ -1647,8 +1656,7 @@ enum Event: Codable, Hashable, Sendable {
         case state = "state"
         case result = "result"
         case ack = "ack"
-        case delivery = "delivery"
-        case effect = "effect"
+        case outcome = "outcome"
     }
 
     init(from decoder: Decoder) throws {
@@ -1661,7 +1669,7 @@ enum Event: Codable, Hashable, Sendable {
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
         case "suggestion": self = .suggestion(opening: try container.decode(UInt64.self, forKey: .opening))
-        case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
+        case "delivery": self = .delivery(ack: try container.decodeIfPresent(DeliveryAck.self, forKey: .ack), outcome: try container.decode(WriteOutcome.self, forKey: .outcome))
         case "resync": self = .resync
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
         }
@@ -1694,11 +1702,10 @@ enum Event: Codable, Hashable, Sendable {
         case let .suggestion(opening):
             try container.encode("suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
-        case let .delivery(ack, delivery, effect):
+        case let .delivery(ack, outcome):
             try container.encode("delivery", forKey: .kind)
-            try container.encode(ack, forKey: .ack)
-            try container.encode(delivery, forKey: .delivery)
-            try container.encodeIfPresent(effect, forKey: .effect)
+            try container.encodeIfPresent(ack, forKey: .ack)
+            try container.encode(outcome, forKey: .outcome)
         case .resync:
             try container.encode("resync", forKey: .kind)
         }
@@ -6904,6 +6911,19 @@ enum WordServerChange: String, Codable, Hashable, Sendable {
     case stop = "stop"
 }
 
+struct WriteLookup: Codable, Hashable, Sendable {
+    let operation: String
+    let session: String?
+}
+
+struct WriteOutcome: Codable, Hashable, Sendable {
+    let effect: DeliveryEffect?
+    let operation: String
+    let status: WriteStatus
+    let target: WriteTarget
+    let undo: String?
+}
+
 enum WriteProblem: String, Codable, Hashable, Sendable {
     case unknownProposal = "unknown-proposal"
     case proposalUnreadable = "proposal-unreadable"
@@ -6939,6 +6959,26 @@ enum WriteProblem: String, Codable, Hashable, Sendable {
     case stringConflict = "string-conflict"
     case keptByBetterBibtex = "kept-by-better-bibtex"
     case notDownloaded = "not-downloaded"
+}
+
+struct WriteResolution: Codable, Hashable, Sendable {
+    let outcome: WriteOutcome
+    let receipt: DeliveryReceipt?
+}
+
+enum WriteStatus: String, Codable, Hashable, Sendable {
+    case committed = "committed"
+    case undone = "undone"
+    case refused = "refused"
+    case unknown = "unknown"
+}
+
+enum WriteTarget: String, Codable, Hashable, Sendable {
+    case bibtex = "bibtex"
+    case zotero = "zotero"
+    case project = "project"
+    case document = "document"
+    case clipboard = "clipboard"
 }
 
 enum WritingPlace: String, Codable, Hashable, Sendable {

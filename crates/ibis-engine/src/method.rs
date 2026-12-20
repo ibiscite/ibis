@@ -970,6 +970,8 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms Direct, turn: Read, deadline: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver(Deliver) Held, turn: Held, deadline: Delivery }
+        /// Reconcile one operation after a lost reply, without repeating it.
+        WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
         /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
