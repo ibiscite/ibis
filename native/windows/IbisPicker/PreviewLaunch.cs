@@ -26,11 +26,12 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
         return new PreviewLaunch(target, page, find);
     }
 
-    internal bool Forward(string pipeName)
+    // A null preview is an ordinary summon. Acknowledge only after UI dispatch accepts it.
+    internal static bool Forward(string pipeName, PreviewLaunch? preview)
     {
         try
         {
-            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(this);
+            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(preview);
             if (payload.Length > MaxRequest)
                 return false;
             using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -48,7 +49,7 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
         }
     }
 
-    internal static async Task Listen(string pipeName, Func<PreviewLaunch, bool> received, CancellationToken lifetime)
+    internal static async Task Listen(string pipeName, Func<PreviewLaunch?, bool> received, CancellationToken lifetime)
     {
         try
         {
@@ -68,7 +69,8 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
                         continue;
                     var payload = new byte[size];
                     await pipe.ReadExactlyAsync(payload, deadline.Token);
-                    if (JsonSerializer.Deserialize<PreviewLaunch>(payload) is { Target.Length: > 0 } request)
+                    var request = JsonSerializer.Deserialize<PreviewLaunch>(payload);
+                    if (request is null or { Target.Length: > 0 })
                         await pipe.WriteAsync(new byte[] { received(request) ? (byte)1 : (byte)0 }, deadline.Token);
                 }
                 catch (Exception error) when (error is IOException or JsonException or OperationCanceledException) { }

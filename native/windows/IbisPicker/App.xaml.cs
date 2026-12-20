@@ -7,15 +7,13 @@ namespace IbisPicker;
 public partial class App : Application
 {
     private readonly bool startup;
-    private readonly EventWaitHandle summon;
-    private readonly string? previewPipe;
+    private readonly string? activationPipe;
     private readonly PreviewLaunch? preview;
 
-    private App(bool startup, EventWaitHandle summon, string? previewPipe = null, PreviewLaunch? preview = null)
+    private App(bool startup, string? activationPipe = null, PreviewLaunch? preview = null)
     {
         this.startup = startup;
-        this.summon = summon;
-        this.previewPipe = previewPipe;
+        this.activationPipe = activationPipe;
         this.preview = preview;
         InitializeComponent();
     }
@@ -67,9 +65,8 @@ public partial class App : Application
 #if DEBUG
         if (args is ["--check-picker-commands"])
         {
-            using var signal = new EventWaitHandle(false, EventResetMode.AutoReset);
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ => new App(false, signal) { checkPickerCommands = true });
+            Start(_ => new App(false) { checkPickerCommands = true });
             return;
         }
         if (args is ["--check-tray-menu"])
@@ -104,9 +101,7 @@ public partial class App : Application
         var preview = PreviewLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
-        string previewPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Preview";
-        // Create the event first so a second launch can signal during window construction.
-        using var summon = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Summon");
+        string activationPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Activation";
         using var instance = new Mutex(false, name);
         try
         {
@@ -116,9 +111,7 @@ public partial class App : Application
                 {
                     // This launch came from the person, so it may hand the foreground on.
                     AllowSetForegroundWindow(AnyProcess);
-                    if (preview is null)
-                        summon.Set();
-                    else if (!preview.Forward(previewPipe))
+                    if (!PreviewLaunch.Forward(activationPipe, preview))
                         Environment.ExitCode = 1;
                 }
                 return;
@@ -136,7 +129,7 @@ public partial class App : Application
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(startup, summon, previewPipe, preview);
+                new App(startup, activationPipe, preview);
             });
         }
         finally
@@ -181,14 +174,15 @@ public partial class App : Application
         var window = new PickerWindow();
         _ = GoogleDocs.ServeAsync();
         var dispatcher = window.DispatcherQueue;
-        var listener = ThreadPool.RegisterWaitForSingleObject(summon,
-            (_, _) => dispatcher.TryEnqueue(() => window.Summon()), null, Timeout.Infinite, executeOnlyOnce: false);
-        window.Closed += (_, _) => listener.Unregister(null);
-        if (previewPipe is not null)
+        if (activationPipe is not null)
         {
             var listening = new CancellationTokenSource();
-            _ = PreviewLaunch.Listen(previewPipe,
-                request => dispatcher.TryEnqueue(() => window.OpenPreviewArgument(request)), listening.Token);
+            _ = PreviewLaunch.Listen(activationPipe,
+                request => dispatcher.TryEnqueue(() =>
+                {
+                    if (request is null) window.Summon();
+                    else window.OpenPreviewArgument(request);
+                }), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
         if (preview is not null)

@@ -12,7 +12,7 @@ public sealed partial class PickerWindow
     private WelcomeWindow? welcomeWindow;
     private SettingsWindow? settingsWindow;
     private CancellationTokenSource? libraryWatch;
-    private ulong settingsEdition;
+    private string? changeSession;
     private SettingsResult? savedSettings;
     private SettingsResult? libraryDiscovery;
     private string? toldNewerSettings;
@@ -179,7 +179,7 @@ public sealed partial class PickerWindow
     private void StartSettingsWatch()
     {
         Clipboard.ContentChanged += ClipboardChanged;
-        _ = WatchSetup(libraries: false, closing.Token);
+        _ = FollowSettings();
         if (notificationArea is { } tray)
             _ = WatchTrayAi(tray);
     }
@@ -204,65 +204,83 @@ public sealed partial class PickerWindow
         }
     }
 
-    private async Task WatchLibrarySetup(CancellationTokenSource watch)
+    private async Task FollowSettings()
     {
-        using (watch)
-            await WatchSetup(libraries: true, watch.Token);
+        while (!closing.IsCancellationRequested)
+        {
+            if (EnsureEngine() && engine is { } client)
+            {
+                await client.Disconnected;
+                if (client == engine) ShowFailure();
+            }
+            if (!await RetryWatch(closing.Token)) break;
+        }
     }
 
-    private async Task WatchSetup(bool libraries, CancellationToken cancellation)
+    private void Subscribe(PickerEngine client)
     {
-        while (!cancellation.IsCancellationRequested)
+        int queued = 0;
+        client.SettingsChanged += () =>
+        {
+            if (Interlocked.Exchange(ref queued, 1) != 0) return;
+            dispatcher.TryEnqueue(() =>
+            {
+                if (client != engine) return;
+                Enqueue(async current =>
+                {
+                    Interlocked.Exchange(ref queued, 0);
+                    // The change carries preferences. Ask for the native view
+                    // (including tray actions) in order with local writes.
+                    await ReadSetupSettings(current);
+                    SettingsUpdated();
+                });
+            });
+        };
+        client.Resync += () => dispatcher.TryEnqueue(() =>
+        {
+            if (client == engine) Enqueue(Snapshot);
+        });
+        Enqueue(Snapshot);
+
+        async Task Snapshot(PickerEngine current)
         {
             try
             {
-                using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                    interfaceLanguage: SettingsDeclaration.Language);
-                ulong generation = 0;
-                while (!cancellation.IsCancellationRequested)
-                {
-                    ulong edition = settingsEdition;
-                    SettingsResult? snapshot;
-                    if (libraries)
-                    {
-                        var update = await watcher.WatchLibrariesAsync(generation, cancellation);
-                        generation = update.Generation;
-                        snapshot = update.Snapshot;
-                    }
-                    else
-                    {
-                        var update = await watcher.WatchSettingsAsync(generation, cancellation);
-                        generation = update.Generation;
-                        snapshot = update.Snapshot;
-                    }
-
-                    if (cancellation.IsCancellationRequested || snapshot is null)
-                        continue;
-                    if (libraries)
-                    {
-                        ApplyLibraryDiscovery(snapshot);
-                        continue;
-                    }
-                    // A local read or write may have completed while this independent stream was waiting.
-                    if (edition != settingsEdition)
-                    {
-                        generation = 0;
-                        continue;
-                    }
-                    if (!EnsureEngine())
-                        throw new IOException(SettingsDeclaration.Text("noEngine"));
-                    ConfirmSettings(snapshot, watched: true);
-                    SettingsUpdated();
-                }
+                changeSession = (await current.SubscribeAsync(changeSession, closing.Token)).Session;
             }
-            catch (Exception error) when (IsEngineError(error))
+            catch (PickerRequestException)
             {
-                if (cancellation.IsCancellationRequested)
-                    return;
-                if (!libraries && error is PickerRequestException refusal)
-                    ShowSettingsReadProblem(refusal.Error.Text);
-                if (!await RetryWatch(cancellation))
-                    return;
+                current.Dispose();
+                throw;
+            }
+        }
+    }
+
+    // Discovery also observes paths outside the selected library. Keep that
+    // watch only while its Settings or Welcome page is actually visible.
+    private async Task WatchLibrarySetup(CancellationTokenSource watch)
+    {
+        using (watch)
+        {
+            while (!watch.IsCancellationRequested)
+            {
+                try
+                {
+                    using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                        interfaceLanguage: SettingsDeclaration.Language);
+                    ulong generation = 0;
+                    while (!watch.IsCancellationRequested)
+                    {
+                        var update = await watcher.WatchLibrariesAsync(generation, watch.Token);
+                        generation = update.Generation;
+                        if (!watch.IsCancellationRequested && update.Snapshot is { } snapshot)
+                            ApplyLibraryDiscovery(snapshot);
+                    }
+                }
+                catch (Exception error) when (IsEngineError(error))
+                {
+                    if (!await RetryWatch(watch.Token)) return;
+                }
             }
         }
     }
@@ -447,12 +465,10 @@ public sealed partial class PickerWindow
             };
     }
 
-    private void ConfirmSettings(SettingsResult state, bool watched = false)
+    private void ConfirmSettings(SettingsResult state)
     {
         if (closing.IsCancellationRequested)
             return;
-        if (!watched)
-            settingsEdition++;
         bool firstSnapshot = savedSettings is null;
         if (notificationArea is { } tray)
         {
