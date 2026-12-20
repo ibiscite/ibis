@@ -2,7 +2,7 @@
 use crate::layout_tokens::{self as layout, design};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerRowKind};
-use std::{fs, path::PathBuf};
+use std::{cell::Cell, fs, path::PathBuf};
 
 const THEME: &str = "/org/ibiscite/Ibis/icons";
 pub const SYMBOLIC_NAME: &str = concat!(env!("IBIS_GTK_APPLICATION_ID"), "-symbolic");
@@ -56,24 +56,18 @@ const SCALED: &[(&str, &str, u32)] = &[
         "min-height",
         layout::PICKER_PALETTE_ROW,
     ),
-    (".ibis-row-title", "font-size", design::ROW_TITLE_TEXT as u32),
+    (".ibis-keycap", "font-size", design::BYLINE_TEXT as u32),
     (".ibis-row-byline", "font-size", design::BYLINE_TEXT as u32),
 ];
 
 /// Scale the picker roles with the text size set on the window.
 fn scaled_css() -> String {
     let mut css = String::new();
-    for (window, scale) in [
-        ("window", 1.0),
-        ("window.ibis-text-smaller", 0.85),
-        ("window.ibis-text-larger", 1.5),
-    ] {
-        for (selector, property, pixels) in SCALED {
-            css.push_str(&format!(
-                "{window} {selector} {{ {property}: {:.2}px; }}\n",
-                f64::from(*pixels) * scale
-            ));
-        }
+    // Native body text, including the desktop font setting, is the unit.
+    // The window's font-size already accounts for the app preference.
+    for (selector, property, pixels) in SCALED {
+        let em = f64::from(*pixels) / f64::from(design::ROW_TITLE_TEXT);
+        css.push_str(&format!("{selector} {{ {property}: {em:.3}em; }}\n"));
     }
     css
 }
@@ -82,7 +76,7 @@ fn scaled_css() -> String {
 fn follow_style(display: &gdk::Display) {
     // The flat bird takes Scarlet 400 on dark.
     let dark = gtk::CssProvider::new();
-    dark.load_from_string(".ibis-mark, .ibis-search > image.left, .ibis-quote { color: #F2552F; }");
+    dark.load_from_string(".ibis-mark, .ibis-quote { color: #F2552F; }");
     // Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
     // High contrast keeps libadwaita's own, stronger value. libadwaita 1.6 dims through a variable.
     let dim = gtk::CssProvider::new();
@@ -95,7 +89,11 @@ fn follow_style(display: &gdk::Display) {
         #[strong]
         display,
         move |manager: &adw::StyleManager| {
-            for (provider, on) in [(&dark, manager.is_dark()), (&dim, !manager.is_high_contrast())] {
+            apply_accent();
+            for (provider, on) in [
+                (&dark, manager.is_dark() && !manager.is_high_contrast()),
+                (&dim, !manager.is_high_contrast()),
+            ] {
                 gtk::style_context_remove_provider_for_display(&display, provider);
                 if on {
                     gtk::style_context_add_provider_for_display(
@@ -114,6 +112,7 @@ fn follow_style(display: &gdk::Display) {
 }
 
 thread_local! {
+    static BRAND: Cell<bool> = const { Cell::new(false) };
     static IBIS_ACCENT: gtk::CssProvider = {
         let provider = gtk::CssProvider::new();
         // libadwaita's own rule for the accent's text shade in light and dark. Themes such as
@@ -128,10 +127,15 @@ thread_local! {
 
 /// Settings > Accent: the system's accent, or Ibis's scarlet, for selection, Copy and switches.
 pub fn use_accent(ibis: bool) {
+    BRAND.set(ibis);
+    apply_accent();
+}
+
+fn apply_accent() {
     let Some(display) = gdk::Display::default() else { return };
     IBIS_ACCENT.with(|provider| {
         gtk::style_context_remove_provider_for_display(&display, provider);
-        if ibis {
+        if BRAND.get() && !adw::StyleManager::default().is_high_contrast() {
             gtk::style_context_add_provider_for_display(&display, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
     });

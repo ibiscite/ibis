@@ -23,6 +23,7 @@ macro_rules! layout {
 layout! {
     PICKER_MAC_WIDTH = 640 => Mac,
     PICKER_DESKTOP_WIDTH = 680 => WindowsAndLinux,
+    PICKER_MIN_WIDTH = 320 => Linux,
     PICKER_EMPTY_HEIGHT = 232 => WindowsAndLinux,
     PICKER_RESULTS_HEIGHT = 432 => All,
     PICKER_COMPACT_MAC_WIDTH = 560 => Mac,
