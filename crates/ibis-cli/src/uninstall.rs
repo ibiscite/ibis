@@ -7,11 +7,11 @@
 use crate::{Failure, word};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::ExitCode;
-use ibis_engine::obsidian;
 use ibis_engine::{
     DispatchResult,
     agent_apps::{self, AgentAppState, Home, Outcome},
 };
+use ibis_engine::{libreoffice, obsidian};
 use serde::Serialize;
 use serde_json::json;
 use std::{
@@ -36,9 +36,7 @@ pub(super) fn commands() -> [Command; 2] {
         .help("Go ahead only if the plan is still the one --dry-run showed with this fingerprint");
     [
         Command::new("uninstall")
-            .about(
-                "Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app",
-            )
+            .about("Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches")
             .after_help(
                 "Libraries, documents and Ibis's settings are kept. Then remove the app the system's way: \
                  Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.",
@@ -58,6 +56,8 @@ pub(super) fn commands() -> [Command; 2] {
 #[serde(rename_all = "kebab-case")]
 enum Kind {
     Word,
+    #[serde(rename = "libreoffice")]
+    LibreOffice,
     Obsidian,
     AiApp,
     Cache,
@@ -109,6 +109,13 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
             steps.push(Step::new(Kind::Word, "Word".into(), "set up the Ibis pane again"));
         }
     }
+    if !repair && libreoffice::installed().is_some() {
+        steps.push(Step::new(
+            Kind::LibreOffice,
+            "LibreOffice Writer".into(),
+            "take out the Ibis add-on",
+        ));
+    }
     for (vault, current) in obsidian::set_up_vaults() {
         if !repair || !current {
             let action = if repair {
@@ -155,6 +162,7 @@ fn apply(step: &mut Step, home: Option<&Home>, repair: bool) {
     let done = match step.kind {
         Kind::Word if repair => word::set_up_again(),
         Kind::Word => word::take_out(),
+        Kind::LibreOffice => libreoffice::take_out().map_err(|(code, message)| Failure::new(code, message)),
         Kind::Obsidian => match &step.vault {
             Some(vault) if repair => obsidian::bring_up_to_date(vault).map_err(Failure::from),
             Some(vault) => obsidian::take_out(vault).map_err(Failure::from),

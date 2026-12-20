@@ -3649,6 +3649,7 @@ maintenance-ok = Aceptar
 maintenance-failed = Algunos pasos no se completaron
 maintenance-step-word-remove = Quitar de Word el complemento de Ibis y su certificado
 maintenance-step-word-repair = Volver a configurar el panel de Ibis en Word
+maintenance-step-libreoffice-remove = Quitar la extensión de Ibis de LibreOffice Writer
 maintenance-step-obsidian-remove = Quitar el complemento de Ibis de la bóveda { $target }
 maintenance-step-obsidian-repair = Actualizar el complemento de Ibis en la bóveda { $target }
 maintenance-step-ai-remove = Quitar Ibis de { $target }

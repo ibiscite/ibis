@@ -1029,6 +1029,7 @@ fn maintenance_dialog(
     for step in &mut steps {
         let kind = match step.kind {
             MaintenanceKind::Word => "word",
+            MaintenanceKind::LibreOffice => "libreoffice",
             MaintenanceKind::Obsidian => "obsidian",
             MaintenanceKind::AiApp => "ai",
             MaintenanceKind::Cache => "cache",

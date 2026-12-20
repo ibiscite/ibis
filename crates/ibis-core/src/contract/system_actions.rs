@@ -291,6 +291,8 @@ pub struct MaintenanceRequest {
 #[serde(rename_all = "kebab-case")]
 pub enum MaintenanceKind {
     Word,
+    #[serde(rename = "libreoffice")]
+    LibreOffice,
     Obsidian,
     AiApp,
     Cache,

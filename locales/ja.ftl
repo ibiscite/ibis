@@ -3546,6 +3546,7 @@ maintenance-ok = OK
 maintenance-failed = 一部の手順が完了しませんでした
 maintenance-step-word-remove = WordからIbisアドインとその証明書を削除
 maintenance-step-word-repair = WordのIbisウィンドウを再設定
+maintenance-step-libreoffice-remove = LibreOffice WriterからIbis拡張機能を削除
 maintenance-step-obsidian-remove = 保管庫 { $target } からIbisプラグインを削除
 maintenance-step-obsidian-repair = 保管庫 { $target } のIbisプラグインを更新
 maintenance-step-ai-remove = { $target } からIbisを削除

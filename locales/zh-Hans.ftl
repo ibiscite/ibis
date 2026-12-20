@@ -3344,6 +3344,7 @@ maintenance-ok = 好
 maintenance-failed = 部分步骤未完成
 maintenance-step-word-remove = 从 Word 中移除 Ibis 加载项及其证书
 maintenance-step-word-repair = 重新设置 Word 中的 Ibis 窗格
+maintenance-step-libreoffice-remove = 从 LibreOffice Writer 中移除 Ibis 扩展
 maintenance-step-obsidian-remove = 从 { $target } 仓库中移除 Ibis 插件
 maintenance-step-obsidian-repair = 更新 { $target } 仓库中的 Ibis 插件
 maintenance-step-ai-remove = 从 { $target } 中移除 Ibis

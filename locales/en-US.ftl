@@ -842,6 +842,7 @@ maintenance-ok = OK
 maintenance-failed = Some steps didn’t finish
 maintenance-step-word-remove = Take the Ibis add-in and its certificate out of Word
 maintenance-step-word-repair = Set up the Ibis pane in Word again
+maintenance-step-libreoffice-remove = Remove the Ibis add-on from LibreOffice Writer
 maintenance-step-obsidian-remove = Take the Ibis plugin out of the { $target } vault
 maintenance-step-obsidian-repair = Update the Ibis plugin in the { $target } vault
 maintenance-step-ai-remove = Take Ibis out of { $target }

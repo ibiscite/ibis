@@ -2,12 +2,15 @@
 //!
 //! The add-on (`plugins/libreoffice/extension`) is a few Python macros that
 //! read and change the open document; `ibis libreoffice edit` decides what to
-//! write. Ibis never changes LibreOffice's settings: the person installs the
-//! add-on through LibreOffice's own prompt, and the picker reaches the open
+//! write. Settings hands the add-on to LibreOffice's own prompt. Confirmed
+//! installation and removal use LibreOffice's extension manager. The picker reaches the open
 //! window by handing LibreOffice's own command line a script URL, which a
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
-use ibis_core::contract::picker::{DestinationSend, PickerWordCitation};
+use ibis_core::contract::{
+    ErrorCode,
+    picker::{DestinationSend, PickerWordCitation},
+};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -54,8 +57,15 @@ pub fn status() -> Status {
 
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
 pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
-    use ibis_core::contract::ErrorCode;
     let program = program().ok_or((ErrorCode::NotFound, "LibreOffice is not installed here."))?;
+    let file = save_extension()?;
+    if !run(&program, &[&file.to_string_lossy()]) {
+        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+    }
+    Ok(())
+}
+
+fn save_extension() -> Result<PathBuf, (ErrorCode, &'static str)> {
     let folder = crate::identity::config_dir()
         .ok_or((ErrorCode::Internal, "Ibis has no settings folder."))?
         .join(crate::settings::PROFILE);
@@ -63,12 +73,96 @@ pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
         .map_err(|_| (ErrorCode::Internal, "Ibis could not save the LibreOffice add-on."))?;
     // LibreOffice names its script URLs after the file, so it keeps this name.
     let file = folder.join(FILE);
-    std::fs::write(&file, extension())
+    AtomicFile::new(&file, &extension())
+        .and_then(AtomicFile::replace)
         .map_err(|_| (ErrorCode::Internal, "Ibis could not save the LibreOffice add-on."))?;
-    if !run(&program, &[&file.to_string_lossy()]) {
-        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+    Ok(file)
+}
+
+/// Register the bundled add-on for the current user when LibreOffice supplies
+/// its extension manager. Call only after the person approves installation.
+pub fn register_if_available() -> Result<(), (ErrorCode, &'static str)> {
+    let Some(mut command) = extension_manager() else {
+        return Ok(());
+    };
+    let file = save_extension()?;
+    run_extension_manager(command.args(["add", "--force"]).arg(file))
+        .then_some(())
+        .ok_or((
+            ErrorCode::SourceUnavailable,
+            "Quit LibreOffice and try again, or add Ibis from Ibis Settings.",
+        ))
+}
+
+/// Take out only the Ibis extension installed for the current user.
+pub fn take_out() -> Result<(), (ErrorCode, &'static str)> {
+    if installed().is_none() {
+        return Ok(());
     }
-    Ok(())
+    let error = (
+        ErrorCode::SourceUnavailable,
+        "Quit LibreOffice and try again, or remove Ibis in LibreOffice under Tools > Extensions.",
+    );
+    let mut command = extension_manager().ok_or(error)?;
+    run_extension_manager(command.args(["remove", IDENTIFIER]))
+        .then_some(())
+        .ok_or(error)
+}
+
+fn extension_manager() -> Option<std::process::Command> {
+    let program = program()?;
+    let names: &[&str] = if cfg!(windows) {
+        &["unopkg.com", "unopkg.exe"]
+    } else {
+        &["unopkg"]
+    };
+    let resolved = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
+    let path = [&program, &resolved]
+        .into_iter()
+        .flat_map(|program| names.iter().map(|name| program.with_file_name(name)))
+        .find(|path| path.is_file())?;
+    let mut command = std::process::Command::new(path);
+    // A fixture can supply a different profile. Pass that root to the tool as
+    // well, so it never changes the default profile while testing.
+    if std::env::var_os("IBIS_LIBREOFFICE_PROFILE").is_some_and(|path| !path.is_empty()) {
+        let user = profile()?;
+        if user.file_name()? != "user" {
+            return None;
+        }
+        let root = url::Url::from_directory_path(user.parent()?).ok()?;
+        command.arg(format!("-env:UserInstallation={root}"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    Some(command)
+}
+
+fn run_extension_manager(command: &mut std::process::Command) -> bool {
+    use std::process::Stdio;
+    let Ok(mut child) = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
 }
 
 /// The add-on's file name, which its script URLs name too.
@@ -261,7 +355,7 @@ fn profile() -> Option<PathBuf> {
 
 /// The version of the add-on the person installed, read from LibreOffice's
 /// unpacked copy without changing anything there.
-fn installed() -> Option<String> {
+pub fn installed() -> Option<String> {
     let packages = profile()?.join("uno_packages/cache/uno_packages");
     std::fs::read_dir(packages)
         .ok()?

@@ -3702,6 +3702,7 @@ maintenance-ok = موافق
 maintenance-failed = لم تكتمل بعض الخطوات
 maintenance-step-word-remove = أزل وظيفة Ibis الإضافية وشهادتها من Word
 maintenance-step-word-repair = أعد إعداد جزء Ibis في Word
+maintenance-step-libreoffice-remove = أزل إضافة Ibis من LibreOffice Writer
 maintenance-step-obsidian-remove = أزل إضافة Ibis من الخزنة { $target }
 maintenance-step-obsidian-repair = حدّث إضافة Ibis في الخزنة { $target }
 maintenance-step-ai-remove = أزل Ibis من { $target }
