@@ -58,7 +58,6 @@ fn project(bytes: &[u8], id: &str) -> Result<Value, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::identifier::{arxiv_doi, parse_lookup};
 
     #[test]
     fn only_a_complete_matching_entry_becomes_a_citation() {

@@ -15,7 +15,7 @@ pub(super) fn record(http: &Http, isbn: &str) -> Result<Value, EngineError> {
 }
 
 fn project(reply: &Value, isbn: &str) -> Result<Value, EngineError> {
-    let book = reply.get(&format!("ISBN:{isbn}")).ok_or_else(not_found)?;
+    let book = reply.get(format!("ISBN:{isbn}")).ok_or_else(not_found)?;
     let mut record = json!({"type":"book", "title":book["title"], "ISBN":isbn});
     record["author"] = json!(
         array(&book["authors"])
