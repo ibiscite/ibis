@@ -34,7 +34,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openCited: (() -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([HomeReference]) -> Void)?
-    var openPreview: ((ItemRef, String?) -> Void)?
+    var openPreview: ((PreviewOpenRequest) -> Void)?
     var checkDocument: ((URL) -> Void)?
     var checkClipboardCitations: (() -> Void)?
     private(set) var pickingReferences = false
@@ -102,18 +102,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.returnToSearch = { [weak self] in self?.focusSearch() }
         peek.readerLostFocus = { [weak self] in self?.dismissIfUnfocused() }
         peek.previewChanged = { [weak self] in self?.placePeek() }
-        peek.expandPreview = { [weak self] in
-            guard let self, let item = store.peekRow?.id else { return }
-            openPreview?(item, nil)
-        }
+        peek.expandPreview = { [weak self] request in self?.openPreview?(request) }
         peek.runReaderShortcut = { [weak self] event in
             guard let self else { return false }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
             case .peek: focusSearch(); store.togglePeek(); return true
             case .quickLookPdf:
-                if let reader = peek.reader { reader.quickLook() }
-                else if let item = store.peekRow?.id { openPreview?(item, nil) }
+                peek.openReader()
                 return true
             case let action? where [.actions, .keyboardHelp, .format, .citationDetails, .rowMenu].contains(action):
                 focusSearch()

@@ -8,6 +8,7 @@ final class PreviewReader: ObservableObject {
 
     @Published private(set) var document: PreviewDocumentInfo?
     @Published private(set) var error: String?
+    private(set) var openFailure: PreviewFailure?
     @Published private(set) var words: [String: String] = [:]
     @Published private(set) var outline: [PreviewOutline.Entry] = []
     @Published private(set) var outlineInferred = false
@@ -65,7 +66,7 @@ final class PreviewReader: ObservableObject {
     }
 
     var title: String {
-        let name = document?.title ?? titleHint
+        let name = document?.title ?? openFailure?.title ?? titleHint
         return name.isEmpty ? word("window") : name
     }
 
@@ -77,17 +78,16 @@ final class PreviewReader: ObservableObject {
         }
     }
 
-    var isReady: Bool { document?.doc != nil && document?.doc != 0 }
+    var isReady: Bool { document != nil }
     var canCite: Bool { document?.reference != nil }
-    var canRetry: Bool { error == "preview-error-slow" || error == "preview-error-unavailable" }
+    var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [CGRect]] {
         Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
     }
     var selectionMarks: [Int: [CGRect]] {
         var result = Dictionary(grouping: selection?.rectsByPage ?? [], by: { Int($0.page) })
             .mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
-        if let currentMatch, matches.indices.contains(currentMatch) {
-            let hit = matches[currentMatch]
+        if let hit = currentMatch.flatMap({ matches.indices.contains($0) ? matches[$0] : nil }) ?? document?.anchor.hit {
             result[Int(hit.place.page), default: []].append(contentsOf: hit.rects.map(\.canvas))
         }
         return result
@@ -96,6 +96,7 @@ final class PreviewReader: ObservableObject {
     func open(compact: Bool = false) {
         guard openTask == nil, !isReady else { return }
         compactOpening = compact
+        openFailure = nil
         error = nil
         status = nil
         openTask = Task { [weak self, client, request] in
@@ -105,14 +106,12 @@ final class PreviewReader: ObservableObject {
             do {
                 let document = try await opening
                 guard let self, !Task.isCancelled else {
-                    if document.doc != 0 { await client.close(document.doc) }
+                    await client.close(document.doc)
                     return
                 }
                 self.openTask = nil
                 self.document = document
-                self.error = document.error
-                self.current = compact && (request.printed == nil || document.requestedMissing != nil)
-                    ? PreviewPlace(page: 1) : document.openAt
+                self.current = document.openAt
                 if let first = document.first { self.pageInfo[first.page] = first }
                 if !compact { self.move(to: document.openAt, rememberFrom: false) }
                 if let missing = document.requestedMissing {
@@ -128,12 +127,17 @@ final class PreviewReader: ObservableObject {
                     self.queuedLocation = nil
                     self.applyOpen(printed: location.printed, find: location.find)
                 }
-                if document.doc != 0 { self.didOpen?(document) }
+                self.didOpen?(document)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
-                self.error = "preview-error-unavailable"
-                self.status = pickerError(error)
+                if let failure = error as? PreviewFailure {
+                    self.openFailure = failure
+                    self.error = failure.error
+                } else {
+                    self.status = pickerError(error)
+                    self.error = "preview-error-unavailable"
+                }
             }
         }
         Task { [weak self, client] in self?.keys = (try? await client.shortcuts()) ?? [] }
@@ -141,12 +145,13 @@ final class PreviewReader: ObservableObject {
 
     func close() {
         openTask?.cancel()
+        openTask = nil
         searchTask?.cancel()
         outlineTask?.cancel()
         placeTask?.cancel()
         selectTask?.cancel()
         actTask?.cancel()
-        if let document, document.doc != 0 {
+        if let document {
             let place = current
             let remember = !compactOpening
             Task { [client] in
@@ -175,7 +180,7 @@ final class PreviewReader: ObservableObject {
     }
 
     private func loadOutline() {
-        guard let document, document.doc != 0 else { return }
+        guard let document else { return }
         outlineTask = Task { [weak self, client] in
             guard let outline = try? await client.outline(document.doc), !Task.isCancelled,
                   let self, self.document?.doc == document.doc else { return }
@@ -185,7 +190,7 @@ final class PreviewReader: ObservableObject {
         }
     }
 
-    func page(_ number: Int, in doc: UInt64) async throws -> PreviewCanvasPage {
+    func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewCanvasPage {
         let value = try await client.page(number, in: doc)
         try Task.checkCancellation()
         if document?.doc == doc, pageInfo[number]?.indicator != value.indicator {
@@ -194,7 +199,7 @@ final class PreviewReader: ObservableObject {
         return value.canvas
     }
 
-    func thumbnail(_ number: Int, in doc: UInt64, backingScale: CGFloat, edge: CGFloat = 78,
+    func thumbnail(_ number: Int, in doc: PreviewDocumentHandle, backingScale: CGFloat, edge: CGFloat = 78,
                    prefetch: Bool = true) async throws -> CGImage {
         let page: PreviewCanvasPage
         if let known = pageInfo[number] {
@@ -212,7 +217,7 @@ final class PreviewReader: ObservableObject {
 
     func remember(_ point: PreviewCanvasPoint) {
         let place = PreviewPlace(point)
-        guard let document, document.doc != 0, current != place else { return }
+        guard let document, current != place else { return }
         current = place
         placeTask?.cancel()
         placeTask = Task { [weak self, client] in
@@ -252,7 +257,7 @@ final class PreviewReader: ObservableObject {
         matches = []
         currentMatch = nil
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let document, document.doc != 0, !value.isEmpty else { searching = false; return }
+        guard let document, !value.isEmpty else { searching = false; return }
         searching = true
         searchTask = Task { [weak self, client] in
             do {
@@ -315,7 +320,7 @@ final class PreviewReader: ObservableObject {
     func setSelection(_ drag: PreviewCanvasDrag?) {
         selectTask?.cancel()
         selection = nil
-        guard let drag, let document, document.doc != 0 else { return }
+        guard let drag, let document else { return }
         selectTask = Task { [weak self, client] in
             let reply = try? await client.select(drag, in: document.doc)
             guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
@@ -324,7 +329,7 @@ final class PreviewReader: ObservableObject {
     }
 
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil) {
-        guard let document, document.doc != 0, actTask == nil else { return }
+        guard let document, actTask == nil else { return }
         let selected = withSelection ? selection?.id : nil
         let page = current.page
         actTask = Task { [weak self, client] in
@@ -333,10 +338,10 @@ final class PreviewReader: ObservableObject {
                                                   selection: selected, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
-                if effect.kind == .ask {
+                if case .ask(let page) = effect {
                     self.retryAction = (action, withSelection, fromPage)
                     self.printed = ""
-                    self.askedPage = effect.page
+                    self.askedPage = Int(page)
                 } else {
                     await self.perform(effect)
                     if action == .cite, fromPage == nil { self.citeAnchor = page }
@@ -351,7 +356,7 @@ final class PreviewReader: ObservableObject {
 
     func confirmPage() {
         let value = printed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let page = askedPage, let document, document.doc != 0 else { return }
+        guard !value.isEmpty, let page = askedPage, let document else { return }
         askedPage = nil
         Task { [weak self, client] in
             do {
@@ -368,12 +373,6 @@ final class PreviewReader: ObservableObject {
 
     func cancelPage() { askedPage = nil; retryAction = nil }
 
-    func savePlace() async {
-        if let document, document.doc != 0 {
-            try? await client.remember(current, in: document.doc)
-        }
-    }
-
     func opensFullPreview(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
         let character = event.keyCode == 76 ? "\r" : event.charactersIgnoringModifiers
@@ -382,21 +381,20 @@ final class PreviewReader: ObservableObject {
     }
 
     private func perform(_ effect: PreviewEffect) async {
-        switch effect.kind {
-        case .copy:
-            guard let text = effect.text else { return }
+        switch effect {
+        case .copy(let html, let rtf, let text):
             let content = NSPasteboardItem()
             content.setString(text, forType: .string)
-            if let html = effect.html { content.setString(html, forType: .html) }
-            if let rtf = effect.rtf { content.setData(Data(rtf.utf8), forType: .rtf) }
+            if let html { content.setString(html, forType: .html) }
+            if let rtf { content.setData(Data(rtf.utf8), forType: .rtf) }
             NSPasteboard.general.clearContents()
             if NSPasteboard.general.writeObjects([content]) { status = word("copied") }
         case .added:
             if connectedPicker() { citeAdded() }
-        case .uri:
-            if let uri = effect.uri, let url = URL(string: uri) { NSWorkspace.shared.open(url) }
-        case .file:
-            if let path = effect.path, let view = window?.contentView {
+        case .uri(let uri):
+            if let url = URL(string: uri) { NSWorkspace.shared.open(url) }
+        case .file(_, let path):
+            if let view = window?.contentView {
                 let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
                 picker.show(relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
                             of: view, preferredEdge: .minY)
@@ -532,6 +530,9 @@ private struct PreviewRoot: View {
         } detail: {
             VStack(spacing: 0) {
                 if reader.showFind { findBar }
+                if let quote = reader.document?.anchor.quote, !quote.isEmpty {
+                    Text(quote).font(.callout).textSelection(.enabled).padding(8)
+                }
                 detail
                 if reader.isReady { footer }
             }
@@ -567,7 +568,7 @@ private struct PreviewRoot: View {
                         Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
                         Divider()
                         Button(reader.word("open-in")) { reader.act(.open) }
-                        if reader.canCite { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                        if reader.document?.zotero == true { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
                     }
@@ -613,7 +614,7 @@ private struct PreviewRoot: View {
     }
 
     @ViewBuilder private var sidebar: some View {
-        if let document = reader.document, document.doc != 0 {
+        if let document = reader.document {
             VStack(spacing: 0) {
                 Picker("", selection: $reader.sidebar) {
                     ForEach(PreviewReader.Sidebar.allCases, id: \.self) { section in
@@ -659,7 +660,7 @@ private struct PreviewRoot: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let document = reader.document, document.doc != 0 {
+        if let document = reader.document {
             PreviewCanvas(pageCount: document.pages, initialPage: document.first?.canvas, jump: reader.jump,
                 zoom: reader.zoom, highlights: reader.marks, selection: reader.selectionMarks,
                 pageLabels: reader.pageInfo.mapValues(\.indicator),
@@ -670,16 +671,9 @@ private struct PreviewRoot: View {
                 loadText: { try await reader.client.text($0, in: document.doc) },
                 onPlace: reader.remember, onSelection: reader.setSelection, onZoom: { reader.zoom = $0 })
                 .id(document.doc)
-        } else if let error = reader.error {
-            VStack(spacing: 12) {
-                Text(reader.words[error] ?? reader.status ?? "").multilineTextAlignment(.center)
-                if reader.canRetry { Button(reader.word("try-again")) { reader.open() } }
-                if let uri = reader.document?.recoveryUri, let url = URL(string: uri) {
-                    Button(reader.word(url.isFileURL ? "open-in" : "open-zotero")) { NSWorkspace.shared.open(url) }
-                }
-            }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if reader.error != nil {
+            PreviewOpenFailureView(reader: reader, compact: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -729,7 +723,7 @@ private struct PreviewRoot: View {
 
 private struct PreviewThumbnail: View {
     @ObservedObject var reader: PreviewReader
-    let document: UInt64
+    let document: PreviewDocumentHandle
     let number: Int
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
@@ -777,5 +771,26 @@ private struct PreviewThumbnail: View {
 private extension Int {
     func clamped(to range: ClosedRange<Int>) -> Int {
         Swift.min(range.upperBound, Swift.max(range.lowerBound, self))
+    }
+}
+
+
+struct PreviewOpenFailureView: View {
+    @ObservedObject var reader: PreviewReader
+    let compact: Bool
+
+    var body: some View {
+        if let error = reader.error {
+            VStack(spacing: 12) {
+                Text(reader.openFailure == nil ? reader.status ?? reader.word("error-unavailable")
+                                               : reader.word(String(error.dropFirst("preview-".count))))
+                    .multilineTextAlignment(.center)
+                if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
+                if let uri = reader.openFailure?.recoveryUri, let url = URL(string: uri) {
+                    Button(reader.word(url.scheme == "zotero" ? "open-zotero" : "open-in")) { NSWorkspace.shared.open(url) }
+                }
+            }
+            .padding()
+        }
     }
 }

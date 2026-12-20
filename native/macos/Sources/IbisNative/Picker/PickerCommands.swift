@@ -162,19 +162,14 @@ extension PickerStore {
 
     /// The one executor for what an engine reply asks: run a command as its key would,
     /// copy, open a link or file at its page, Quick Look, reveal, or save a copy.
-    func performEffect(_ effect: PickerEffect, item: ItemRef? = nil) {
+    func performEffect(_ effect: PickerEffect) {
         // A command reports its own outcome, as when its key runs it.
         if case .run(let action) = effect {
             run(action)
             return
         }
         if case let .preview(reference, printed) = effect {
-            panel?.openPreview?(reference, printed)
-            return
-        }
-        // Peek reports the outcome once the requested PDF is ready.
-        if legacyPeekPDF, case let .open(page?, uri) = effect, let url = URL(string: uri), url.isFileURL {
-            openPeek(url, page: page, item: item)
+            panel?.openPreview?(PreviewOpenRequest(target: .item(reference), printed: printed))
             return
         }
         let succeeded = switch effect {

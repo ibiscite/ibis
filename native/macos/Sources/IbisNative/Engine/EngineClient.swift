@@ -35,6 +35,27 @@ final class EngineClient: @unchecked Sendable {
     private var linkGeneration: UInt64 = 0
     private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
     private var loading: (revision: UInt64, stream: Changes, continuation: Changes.Continuation)?
+    private struct Pending<Value: Sendable>: Sendable {
+        let stream: AsyncThrowingStream<Value, Error>
+        let continuation: AsyncThrowingStream<Value, Error>.Continuation
+
+        init() {
+            let pending = AsyncThrowingStream<Value, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            stream = pending.stream
+            continuation = pending.continuation
+        }
+
+        func complete(_ value: Value) {
+            continuation.yield(value)
+            continuation.finish()
+        }
+    }
+
+    private var previews: [UInt64: Pending<PreviewWireReply>] = [:]
+    private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
+    private var subscription: (epoch: UInt64, sequence: UInt64, session: String?)?
+    let suggestionChanges = AsyncStream<Change>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
     private var practicing = false
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
@@ -205,6 +226,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private func observe(_ opened: PickerOpenResult) {
+        discardPeeks()
         loading?.continuation.finish(throwing: LinkError.changed)
         loading = nil
         if opened.libraries.first?.condition == .loading {
@@ -213,18 +235,68 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func libraryChanged(_ frame: Result<Data, Error>, generation: UInt64) {
-        struct Change: Decodable { let method: String; let params: PickerOpenResult }
-        guard generation == linkGeneration, let loading else { return }
+    private func receiveChange(_ frame: Result<Data, Error>, generation: UInt64) {
+        guard generation == linkGeneration, socket != nil else { return }
+        struct Header: Decodable { let jsonrpc: String; let method: String }
+        struct Notice<Payload: Decodable>: Decodable { let params: Payload }
         do {
-            let change = try decoder.decode(Change.self, from: frame.get())
-            guard change.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
-            let opened = change.params
-            guard opened.revision == loading.revision else { return }
-            loading.continuation.yield(opened)
-            loading.continuation.finish()
+            let data = try frame.get()
+            let header = try decoder.decode(Header.self, from: data)
+            guard header.jsonrpc == "2.0" else { throw LinkError.invalidFrame }
+            switch header.method {
+            case "ibis/libraryChanged":
+                let opened = try decoder.decode(Notice<PickerOpenResult>.self, from: data).params
+                guard let loading, opened.revision == loading.revision else { return }
+                loading.continuation.yield(opened)
+                loading.continuation.finish()
+            case "ibis/changed":
+                accept(try decoder.decode(Notice<Change>.self, from: data).params)
+            default:
+                throw LinkError.invalidFrame
+            }
         } catch {
-            loading.continuation.finish(throwing: error)
+            resetChanges(error)
+            socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
+        }
+    }
+
+    private func accept(_ change: Change) {
+        guard let subscription, change.epoch == subscription.epoch,
+              change.sequence > subscription.sequence else { return }
+        self.subscription?.sequence = change.sequence
+        switch change.event {
+        case .preview(let job, let reply) where change.session == subscription.session:
+            previews[job]?.complete(reply)
+        case .peek(let includePdf, let item, let peek) where change.session == subscription.session:
+            let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: change.revision)
+            if let waiters = peeks.removeValue(forKey: request) {
+                for waiter in waiters.values { waiter.complete(peek) }
+            }
+        case .suggestion where change.session == subscription.session:
+            suggestionChanges.continuation.yield(change)
+        case .resync:
+            resetChanges(LinkError.changed)
+            socket = nil
+        default:
+            break
+        }
+    }
+
+    private func resetChanges(_ error: Error) {
+        subscription = nil
+        loading?.continuation.finish(throwing: error)
+        loading = nil
+        for pending in previews.values { pending.continuation.finish(throwing: error) }
+        previews.removeAll()
+        discardPeeks(error: error)
+    }
+
+    private func discardPeeks(except revision: UInt64? = nil, error: Error = LinkError.changed) {
+        for request in peeks.keys.filter({ $0.revision != revision }) {
+            if let waiters = peeks.removeValue(forKey: request) {
+                for pending in waiters.values { pending.continuation.finish(throwing: error) }
+            }
         }
     }
 
@@ -342,18 +414,35 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerWhyFormatMethod.self, request)
     }
 
-    func peek(_ request: PickerPeekRequest) async throws -> PickerPeek {
-        try await readShown(PickerPeekMethod.self, request)
+    func renderedPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
+        let token = UUID()
+        let pending = try await onQueue {
+            let reply = try self.exchangeShown(PickerPeekMethod.self, request)
+            let pending = Pending<PickerPeek>()
+            if reply.pending {
+                self.peeks[request, default: [:]][token] = pending
+            } else {
+                pending.complete(reply)
+            }
+            return pending
+        }
+        do {
+            var iterator = pending.stream.makeAsyncIterator()
+            guard let reply = try await iterator.next() else { throw CancellationError() }
+            try Task.checkCancellation()
+            return reply
+        } catch {
+            try? await onQueue(cancellable: false) {
+                self.peeks[request]?.removeValue(forKey: token)
+                if self.peeks[request]?.isEmpty == true { self.peeks.removeValue(forKey: request) }
+            }
+            throw error
+        }
     }
 
     /// Drag startup needs the offered types at once. Call only for a settled picker.
     func drag(_ request: PickerDragRequest) throws -> PickerDragResult {
         try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
-    }
-
-    /// Only the session that showed the PDF knows its key.
-    func pdfPlace(_ request: PickerPdfPlaceRequest) async throws -> PickerPdfPlace {
-        try await readShown(PickerPdfPlaceMethod.self, request)
     }
 
     private func readShown<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
@@ -373,30 +462,69 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// Preview document and job IDs belong to one link. Only opening a new
-    /// document is allowed to establish a connection.
-    func previewTurn<M: PickerRPC>(
-        _: M.Type, _ params: M.Parameters, opening: Bool = false, cleanup: Bool = false
-    ) async throws -> M.Reply {
-        try await onQueue(cancellable: !cleanup) {
-            let socket: any EngineLink
-            if let active = self.socket {
-                socket = active
-            } else if opening {
-                socket = try self.connect(restoring: false)
+    /// Install the waiter on the ordered queue before the reader can deliver its
+    /// event. Wait outside the queue so typing and cancellation can send turns.
+    func previewRequest<M: PickerRPC>(
+        _: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle?
+    ) async throws -> (reply: PreviewWireReply, generation: UInt64) where M.Reply == PreviewWireReply {
+        let (reply, pending, generation) = try await onQueue {
+            let reply = try self.previewExchange(M.self, params, opening: opening, document: document)
+            let pending: Pending<PreviewWireReply>?
+            if case .started(let job) = reply {
+                let waiter = Pending<PreviewWireReply>()
+                self.previews[job] = waiter
+                pending = waiter
             } else {
-                throw LinkError.changed
+                pending = nil
             }
-            do {
-                return try self.exchange(M.self, params, on: socket)
-            } catch let rejection as Rejected {
-                throw rejection
-            } catch {
-                self.socket = nil
-                self.lastConnectionError = Diagnostics.connectionCode(error)
-                throw error
+            return (reply, pending, self.linkGeneration)
+        }
+        guard case .started(let job) = reply, let pending else { return (reply, generation) }
+        do {
+            var iterator = pending.stream.makeAsyncIterator()
+            guard let result = try await iterator.next() else { throw CancellationError() }
+            await forgetPreview(job, generation: generation, cancel: false)
+            return (result, generation)
+        } catch {
+            await forgetPreview(job, generation: generation, cancel: true)
+            throw error
+        }
+    }
+
+    private func forgetPreview(_ job: UInt64, generation: UInt64, cancel: Bool) async {
+        try? await onQueue(cancellable: false) {
+            guard self.linkGeneration == generation,
+                  let pending = self.previews.removeValue(forKey: job) else { return }
+            pending.continuation.finish()
+            if cancel {
+                // The engine also reclaims resources from a completion that
+                // crossed the cancellation on the wire.
+                _ = try self.previewExchange(PreviewCancelMethod.self, PreviewWireJobRequest(job: job), opening: false)
             }
         }
+    }
+
+    /// Closing or releasing a tile must still work from a cancelled task, but
+    /// the handles belong to the link that issued them.
+    func previewCleanup<M: PickerRPC>(_: M.Type, _ params: M.Parameters, document: PreviewDocumentHandle) async {
+        _ = try? await onQueue(cancellable: false) {
+            try self.previewExchange(M.self, params, opening: false, document: document)
+        }
+    }
+
+    private func previewExchange<M: PickerRPC>(
+        _ method: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle? = nil
+    ) throws -> M.Reply {
+        if let document, document.generation != linkGeneration { throw LinkError.changed }
+        let socket: any EngineLink
+        if let active = self.socket {
+            socket = active
+        } else if opening {
+            socket = try self.connect(restoring: false)
+        } else {
+            throw LinkError.changed
+        }
+        return try exchange(method, params, on: socket)
     }
 
     func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
@@ -735,10 +863,9 @@ final class EngineClient: @unchecked Sendable {
         if let socket { return socket }
         linkGeneration &+= 1
         let generation = linkGeneration
-        loading?.continuation.finish(throwing: LinkError.changed)
-        loading = nil
+        resetChanges(LinkError.changed)
         return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"]) { [weak self] frame in
-            self?.queue.async { [weak self] in self?.libraryChanged(frame, generation: generation) }
+            self?.queue.async { [weak self] in self?.receiveChange(frame, generation: generation) }
         }
     }
 
@@ -750,6 +877,8 @@ final class EngineClient: @unchecked Sendable {
         if PickerWords.language != .enUS {
             _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
         }
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(resume: nil), on: connected)
+        subscription = (snapshot.epoch, snapshot.sequence, snapshot.session)
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file,
@@ -793,12 +922,19 @@ final class EngineClient: @unchecked Sendable {
         let request = Request(id: nextID, method: method.name, params: params)
         do {
             try socket.send(encoder.encode(request))
-            return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+            let reply = try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+            if let state = reply as? PickerState { discardPeeks(except: state.revision) }
+            return reply
         } catch let error as Rejected {
-            if error.data.code == .timedOut { self.socket = nil; throw LinkError.timedOut }
+            if error.data.code == .timedOut {
+                self.socket = nil
+                resetChanges(LinkError.timedOut)
+                throw LinkError.timedOut
+            }
             throw error
         } catch {
             self.socket = nil
+            resetChanges(error)
             throw error
         }
     }

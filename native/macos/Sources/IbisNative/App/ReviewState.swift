@@ -1,7 +1,6 @@
 import AppKit
 import Carbon
 import CIbisNative
-import PDFKit
 
 /// Puts the app into one named state for a screenshot, then prints where to
 /// capture it, so `scripts/native-macos.sh shots` can: `ready WINDOW` for one
@@ -827,30 +826,27 @@ enum ReviewState: String, CaseIterable {
             store.run(.peek)
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
             guard let window = NSApp.windows.first(where: { $0 is PeekPanel && $0.isVisible }) as? PeekPanel,
-                  let reader = window.reader else { exit(1) }
-            // The title is on every page, so the search's first match after page 1 may open page 2.
-            await waitFor("keyboard focus on the PDF once the opening search settles") {
-                window.isKeyWindow && reader.pageViewReady && !reader.openingFind && reader.pageIndex <= 1
-            }
-            for (arrow, code) in [("\u{f700}", UInt16(126)), ("\u{f701}", UInt16(125))] {
-                guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                 windowNumber: window.windowNumber, context: nil, characters: arrow,
-                                                 charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: code) else { exit(1) }
-                window.sendEvent(key)
-            }
-            await waitFor("the displayed PDF page, its printed locator and steady search") {
-                guard let page = reader.pageView?.currentPage else { return false }
-                return reader.document.index(for: page) == 1 && store.settled
-                    && store.citation.first?.details.locator?.value == "42"
+                  let reader = window.engineReader else { exit(1) }
+            await waitFor("the displayed PDF page and steady search") {
+                reader.pageInfo[reader.current.page] != nil && store.settled
                     && store.query == query && abs(panel.frame.maxY - top) <= 1
             }
-            guard let selection = reader.document.findString("Each tide rewrote the edge of the harbour.", withOptions: []).first else { exit(1) }
-            reader.pageView?.setCurrentSelection(selection, animate: false)
-            await waitFor("the selected quotation") { reader.canQuote }
             if self == .peekPdfFind {
-                reader.openFind()
-                reader.searchPDF("harbour")
-                await waitFor("PDFKit search matches") { !reader.matches.isEmpty && reader.matchIndex != nil }
+                window.openReader()
+                await waitFor("the Reader handoff") {
+                    NSApp.windows.contains { ($0 as? PreviewNativeWindow)?.reader?.isReady == true }
+                }
+                guard let full = NSApp.windows.compactMap({ ($0 as? PreviewNativeWindow)?.reader }).first(where: \.isReady)
+                else { exit(1) }
+                full.showFind = true
+                full.query = "harbour"
+                full.find("harbour", moveToFirst: true)
+                await waitFor("Reader search matches") { full.currentMatch != nil }
+                let windows = await readyWindows {
+                    NSApp.windows.filter { $0.isVisible && ($0 as? PreviewNativeWindow)?.reader === full }
+                }
+                if let capture = area(of: windows) { report(capture) }
+                return
             }
         case .scopeSuggestions:
             store.type("lib:")
@@ -905,7 +901,7 @@ enum ReviewState: String, CaseIterable {
                 panel.focusSearch()
                 return []
             }
-            if [.peek, .peekPdf, .peekPdfFind].contains(self),
+            if [.peek, .peekPdf].contains(self),
                !windows.contains(where: { $0 is PeekPanel }) { return [] }
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {

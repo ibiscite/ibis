@@ -62,10 +62,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
-        panel.openPreview = { [weak self] item, printed in
+        panel.openPreview = { [weak self] request in
             guard let self else { return }
-            self.showPreview(PreviewOpenRequest(target: .item(item), printed: printed),
-                             title: self.store.rows.first(where: { $0.id == item })?.title ?? "", fromPicker: true)
+            let title: String
+            if case .item(_, .id(let item)) = request.target {
+                title = self.store.rows.first(where: { $0.id == item })?.title ?? ""
+            } else {
+                title = ""
+            }
+            self.showPreview(request, title: title, fromPicker: true)
         }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
@@ -613,13 +618,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         } else if key.libraryFile == nil {
             key.libraryFile = store.file?.path
         }
-        if let identifier = previewKeys.first(where: {
+        if requested.handoff == nil, let identifier = previewKeys.first(where: {
             $0.value.target == key.target && $0.value.libraryFile == key.libraryFile
         })?.key, let existing = previewWindows[identifier] {
             activateTitledWindow()
             existing.showWindow(nil)
             existing.reader.applyOpen(printed: requested.printed, find: find)
-            if let document = existing.reader.document, document.doc != 0 {
+            if let document = existing.reader.document {
                 recordPreview(key, document: document)
             }
             return
@@ -638,7 +643,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         reader.didOpen = { [weak self, weak preview] document in
             guard let self else { return }
-            if !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
+            if request.handoff == nil, !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
                 $0.key != identifier && $0.value.reader.document?.identity == document.identity
             })?.value {
                 existing.showWindow(nil)
@@ -659,6 +664,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         var request = requested
         request.printed = nil
+        request.peek = nil
+        request.handoff = nil
         recentPreviews.removeAll { $0.id == existing?.id }
         recentPreviews.insert((existing?.id ?? UUID(), document.identity, request, document.title), at: 0)
         recentPreviews = Array(recentPreviews.prefix(8))
