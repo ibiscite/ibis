@@ -25,6 +25,7 @@ enum Event {
     Start(Instant),
     Shell(io::Result<Option<Value>>),
     Library(Box<LibraryCompletion>),
+    Changes,
     Engine(io::Result<Option<Value>>),
 }
 
@@ -112,6 +113,21 @@ impl Pipes {
             }
         });
         Self { writes, written }
+    }
+
+    fn incoming(&self, events: &mpsc::Receiver<Event>, lost: bool, limit: Option<Instant>) -> io::Result<Event> {
+        loop {
+            match next(events, limit)? {
+                Event::Engine(_) if lost => {}
+                Event::Engine(Ok(Some(frame)))
+                    if frame.get("id").is_none()
+                        && matches!(frame["method"].as_str(), Some("ibis/libraryChanged" | "ibis/changed")) =>
+                {
+                    self.send(&frame, frame_limit(Instant::now(), limit))?;
+                }
+                event => return Ok(event),
+            }
+        }
     }
 
     fn send(&self, message: &Value, until: Instant) -> io::Result<()> {
@@ -233,12 +249,17 @@ fn serve(
 ) -> io::Result<()> {
     let engine = || host.cli_engine();
     let settings = |path| host.settings_for(path);
+    let wake = sender.clone();
     let services = Services {
         engine: &engine,
         settings: &settings,
         histories: &host.picker_histories,
         problems: &host.problems,
         checks: &host.picker_checks,
+        wake_changes: Arc::new(move || {
+            // A full channel already wakes the loop. Every turn drains changes.
+            let _ = wake.try_send(Event::Changes);
+        }),
         library_changed: Arc::new(move |completion| {
             let _ = sender.send(Event::Library(Box::new(completion)));
         }),
@@ -282,8 +303,19 @@ fn serve(
                 )?;
             }
         }
+        // Never put notifications between a grant and its acknowledgement
+        // or spend a held write's receipt budget on them.
+        if lease.limit().is_none() && start.is_none() {
+            for change in picker.drain_changes() {
+                send(
+                    &crate::server::changed(&change),
+                    lease.deadline(Instant::now(), Deadline::Read),
+                )?;
+            }
+        }
         let event = next(&events, started_by(start, lease.limit()))?;
         let frame = match event {
+            Event::Changes => continue,
             Event::Start(begin) => {
                 start = Some(begin);
                 continue;
@@ -333,7 +365,7 @@ fn serve(
             send(&rpc::success(&id, serde_json::to_value(grant)?), until)?;
             let ack = loop {
                 match next(&events, Some(until))? {
-                    Event::Start(_) => continue,
+                    Event::Changes | Event::Start(_) => continue,
                     Event::Shell(frame) => break decode_ack(frame?)?,
                     // Applying a completion would change the session during the grant.
                     Event::Library(completion) => deferred.push(*completion),
@@ -407,26 +439,12 @@ impl Relay {
         send_value_by(&mut self.engine, message, until)
     }
 
-    fn incoming(&self, limit: Option<Instant>) -> io::Result<Event> {
-        loop {
-            match next(&self.events, limit)? {
-                Event::Engine(_) if self.lost => {}
-                Event::Engine(Ok(Some(frame)))
-                    if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" =>
-                {
-                    self.send(&frame, frame_limit(Instant::now(), limit))?;
-                }
-                event => return Ok(event),
-            }
-        }
-    }
-
     pub(super) fn request(&mut self, limit: Option<Instant>) -> io::Result<Option<(Instant, Value)>> {
         let mut start = None;
         loop {
             let event = match self.queued.pop_front() {
                 Some(event) => event,
-                None => self.incoming(started_by(start, limit))?,
+                None => self.shell.incoming(&self.events, self.lost, started_by(start, limit))?,
             };
             match event {
                 Event::Start(begin) => start = Some(begin),
@@ -439,14 +457,14 @@ impl Relay {
                 Event::Engine(Ok(Some(_))) => return Err(io::ErrorKind::InvalidData.into()),
                 Event::Engine(_) if limit.is_some() => self.lost = true,
                 Event::Engine(frame) => return frame.map(|_| None),
-                Event::Library(_) => unreachable!(),
+                Event::Changes | Event::Library(_) => unreachable!(),
             }
         }
     }
 
     pub(super) fn reply(&mut self, until: Instant) -> io::Result<Value> {
         loop {
-            match self.incoming(Some(until))? {
+            match self.shell.incoming(&self.events, self.lost, Some(until))? {
                 Event::Engine(frame) => return frame?.ok_or(io::ErrorKind::UnexpectedEof.into()),
                 event if self.queued.len() < 2 => self.queued.push_back(event),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
@@ -462,5 +480,38 @@ impl Relay {
 impl Drop for Relay {
     fn drop(&mut self) {
         self.engine.stop_reading();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn relay_preserves_changes_during_a_request_and_while_idle() {
+        let (sender, events) = mpsc::sync_channel(4);
+        let (reader, _input) = io::pipe().unwrap();
+        let (output, writer) = io::pipe().unwrap();
+        let pipes = Pipes::start(BufReader::new(reader), writer, sender.clone());
+        let mut shell = BufReader::new(output);
+        let notice = |n| json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"sequence":n}});
+        let reply = json!({"jsonrpc":"2.0","id":7,"result":true});
+        for frame in [Some(notice(1)), Some(reply.clone()), Some(notice(2)), None] {
+            sender.send(Event::Engine(Ok(frame))).unwrap();
+        }
+        let until = Instant::now() + Deadline::Read.duration();
+        let Event::Engine(Ok(Some(response))) = pipes.incoming(&events, false, Some(until)).unwrap() else {
+            panic!("missing reply");
+        };
+        pipes.send(&response, until).unwrap();
+        assert!(matches!(
+            pipes.incoming(&events, false, None).unwrap(),
+            Event::Engine(Ok(None))
+        ));
+        drop(pipes);
+        for expected in [notice(1), reply, notice(2)] {
+            assert_eq!(protocol::read_response_frame(&mut shell).unwrap(), Some(expected));
+        }
     }
 }

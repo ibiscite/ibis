@@ -1057,13 +1057,21 @@ fn a_served_connection_follows_the_app_library() {
     ));
     let mut input = server.0.stdin.take().unwrap();
     let mut output = BufReader::new(server.0.stdout.take().unwrap());
+    write_frame(
+        &mut input,
+        &json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe"}),
+    )
+    .unwrap();
+    let initial = read_response_frame(&mut output).unwrap().unwrap();
+    assert_eq!(initial["id"], 0);
+    assert_eq!(initial["result"]["changes"][0]["event"]["kind"], "library");
     // A reply, and whether the client first heard that libraries changed.
     let mut ask = |method, params: Value| {
         request(&mut input, method, &params);
         let mut changed = false;
         loop {
             let frame = read_response_frame(&mut output).unwrap().unwrap();
-            if frame["method"] == "ibis/libraryChanged" {
+            if frame["method"] == "ibis/changed" {
                 changed = true;
                 continue;
             }
@@ -2776,6 +2784,12 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-editor-wait", editor_transcript()));
     transcripts.push(("library-open.project-append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
+    let mut subscriber = PrivateEngine::start(&home);
+    transcripts.push((
+        "changes-subscribe",
+        shell_turn(&mut subscriber, "changes/subscribe", json!({})),
+    ));
+    subscriber.close();
     shell_replies::check_and_write(&transcripts);
 }
 
@@ -3314,6 +3328,33 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
 }
 
+#[test]
+fn changes_follow_the_snapshot_on_private_and_relayed_pickers() {
+    for mode in ["__picker_stdio", "__picker_daemon"] {
+        let home = Home::new();
+        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let snapshot = engine.call("changes/subscribe", json!({}));
+        let paste = snapshot["changes"][0]["event"]["preferences"]["paste"]
+            .as_bool()
+            .unwrap();
+        let edit = home
+            .command()
+            .args(["settings", "set", "paste", &(!paste).to_string()])
+            .output()
+            .unwrap();
+        assert!(edit.status.success(), "{edit:?}");
+        let notice = read_response_frame(&mut engine.output).unwrap().unwrap();
+        assert_eq!(notice["method"], "ibis/changed");
+        assert!(notice.get("id").is_none());
+        let change = &notice["params"];
+        assert_eq!(change["epoch"], snapshot["epoch"]);
+        assert!(change["sequence"].as_u64() > snapshot["sequence"].as_u64());
+        assert_eq!(change["event"]["preferences"]["paste"], !paste);
+        engine.close();
+    }
+}
+
 /// Which methods a picker connection answers: every shell method and nothing
 /// else, on its own engine and on the warm one; while practising, only an
 /// opening or the practice.
@@ -3628,6 +3669,7 @@ fn private_word_reenters_and_keeps_its_fence_against_a_second_engine() {
 
 fn reenter_word(home: &Home, mode: &str) {
     let (mut shell, request) = word_turn(home, mode);
+    let snapshot = shell.call("changes/subscribe", json!({}));
     let grant = shell.call("picker/deliver", request.clone());
     write_frame(&mut shell.input, &json!("held")).unwrap();
     let other = shell.reply("picker/delivery-receipt", word_receipt(&"e".repeat(32)));
@@ -3645,10 +3687,32 @@ fn reenter_word(home: &Home, mode: &str) {
     let receipt = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
     assert_eq!(receipt["effect"], word_outcome(home));
     assert_eq!(receipt["effect"]["outcome"], "word-inserted");
-    assert_eq!(
-        shell.reply("picker/deliver", request)["error"]["data"]["code"],
-        "already-delivered"
-    );
+    // Both acknowledgements wait behind the fenced write and its reply.
+    // Saving the delivered citation can also update the settings view.
+    write_frame(
+        &mut shell.input,
+        &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/deliver","params":request}),
+    )
+    .unwrap();
+    let mut effects = vec![];
+    loop {
+        let frame = read_response_frame(&mut shell.output).unwrap().unwrap();
+        if frame.get("id").is_some() {
+            assert_eq!(frame["id"], shell.next);
+            assert_eq!(frame["error"]["data"]["code"], "already-delivered");
+            break;
+        }
+        assert_eq!(frame["method"], "ibis/changed");
+        let change = &frame["params"];
+        if change["event"]["kind"] == "settings" {
+            continue;
+        }
+        assert_eq!(change["session"], snapshot["session"]);
+        assert_eq!(change["event"]["delivery"], WORD_ID);
+        assert_eq!(change["event"]["ack"], "held");
+        effects.push(change["event"]["effect"].clone());
+    }
+    assert_eq!(effects, [Value::Null, receipt["effect"].clone()]);
     assert_no_second_grant(home, mode);
     assert_eq!(document, [json!("(Vale, 2026)")]);
     rival.call("picker/deliver", another);

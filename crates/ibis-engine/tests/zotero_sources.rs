@@ -843,6 +843,7 @@ mod picker {
                 histories: &self.histories,
                 problems: &self.problems,
                 checks: &self.checks,
+                wake_changes: Arc::new(|| {}),
                 library_changed: Arc::new(move |completion| {
                     let _ = notify.send(completion);
                 }),

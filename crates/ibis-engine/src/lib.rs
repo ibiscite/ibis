@@ -50,6 +50,7 @@ pub const SYSTEM: System = if cfg!(target_os = "macos") {
     System::Linux
 };
 pub mod discovery;
+pub mod events;
 mod method;
 pub use method::{Deadline, ShellMethod, ShellRow, Turn, shell_methods};
 pub use method::{Method, Needs, Network, Row, Selection, methods};

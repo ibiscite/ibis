@@ -150,6 +150,14 @@ enum PickerHelloMethod: ReconnectableRPC {
     typealias Reply = PickerHelloResult
 }
 
+/// Take a fresh snapshot and follow changes on this connection.
+enum ChangesSubscribeMethod: ReconnectableRPC {
+    static let name = "changes/subscribe"
+    static let deadlineMs = 10000
+    typealias Parameters = Subscribe
+    typealias Reply = ChangeSnapshot
+}
+
 /// The paste policy for an app, read before the system captures it.
 enum PickerCapturePolicyMethod: ReconnectableRPC {
     static let name = "picker/capture-policy"
@@ -695,6 +703,7 @@ enum HomeCancelMethod: PickerRPC {
 /// Every shell method, so the contract fixture tests decode each captured reply by its own type.
 let pickerMethods: [any PickerRPC.Type] = [
     PickerHelloMethod.self,
+    ChangesSubscribeMethod.self,
     PickerCapturePolicyMethod.self,
     LibraryOpenMethod.self,
     PickerEditorWaitMethod.self,
@@ -1100,6 +1109,14 @@ struct BuildIdentity: Codable, Hashable, Sendable {
     let version: DiagnosticToken
 }
 
+struct Change: Codable, Hashable, Sendable {
+    let epoch: UInt64
+    let event: Event
+    let revision: UInt64
+    let sequence: UInt64
+    let session: String?
+}
+
 enum ChangePresentation: String, Codable, Hashable, Sendable {
     case unchanged = "unchanged"
     case inline = "inline"
@@ -1115,6 +1132,13 @@ struct ChangeSet: Codable, Hashable, Sendable {
     let file: String
     let presentation: ChangePresentation
     let summary: String
+}
+
+struct ChangeSnapshot: Codable, Hashable, Sendable {
+    let changes: [Change]
+    let epoch: UInt64
+    let sequence: UInt64
+    let session: String?
 }
 
 enum CheckName: String, Codable, Hashable, Sendable {
@@ -1621,6 +1645,64 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebKeyStore = "zotero-web-key-store"
     case zoteroWebUnfinished = "zotero-web-unfinished"
     case settingsInvalid = "settings-invalid"
+}
+
+enum Event: Codable, Hashable, Sendable {
+    case library(libraries: UInt64, objects: UInt64)
+    case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
+    case opened(opening: PickerOpenResult)
+    case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
+    case resync
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case libraries = "libraries"
+        case objects = "objects"
+        case pauseAi = "pause_ai"
+        case preferences = "preferences"
+        case readable = "readable"
+        case opening = "opening"
+        case ack = "ack"
+        case delivery = "delivery"
+        case effect = "effect"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
+        case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
+        case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
+        case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
+        case "resync": self = .resync
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .library(libraries, objects):
+            try container.encode("library", forKey: .kind)
+            try container.encode(libraries, forKey: .libraries)
+            try container.encode(objects, forKey: .objects)
+        case let .settings(pauseAi, preferences, readable):
+            try container.encode("settings", forKey: .kind)
+            try container.encode(pauseAi, forKey: .pauseAi)
+            try container.encode(preferences, forKey: .preferences)
+            try container.encode(readable, forKey: .readable)
+        case let .opened(opening):
+            try container.encode("opened", forKey: .kind)
+            try container.encode(opening, forKey: .opening)
+        case let .delivery(ack, delivery, effect):
+            try container.encode("delivery", forKey: .kind)
+            try container.encode(ack, forKey: .ack)
+            try container.encode(delivery, forKey: .delivery)
+            try container.encodeIfPresent(effect, forKey: .effect)
+        case .resync:
+            try container.encode("resync", forKey: .kind)
+        }
+    }
 }
 
 enum FeedbackKind: String, Codable, Hashable, Sendable {
@@ -6469,6 +6551,10 @@ struct SpotlightPage: Codable, Hashable, Sendable {
 struct SpotlightReference: Codable, Hashable, Sendable {
     let id: String
     let title: String
+}
+
+struct Subscribe: Codable, Hashable, Sendable {
+    let resume: String?
 }
 
 enum SystemAction: Codable, Hashable, Sendable {

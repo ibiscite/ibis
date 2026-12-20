@@ -59,6 +59,7 @@ fn declared_actions() {
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
         checks: &Checks::default(),
+        wake_changes: Arc::new(|| {}),
         library_changed: Arc::new(move |result| send.send(result).unwrap()),
     };
     let connection = Connection::new(services, Access::Private { paste: false }, settings).unwrap();

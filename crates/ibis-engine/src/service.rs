@@ -18,13 +18,11 @@ pub use ibis_sources::{SourceCapability, SourceWarning, WarningCause, WarningCod
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    sync::{
-        Arc, Mutex, RwLock, Weak,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, RwLock, Weak, mpsc},
 };
 
 #[path = "health.rs"]
@@ -393,52 +391,6 @@ impl DispatchResult<health::Checked<CitationResult>> {
     }
 }
 
-/// A wake-up to read the current library state.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct LibraryChange;
-pub struct LibrarySubscription {
-    id: u64,
-    owner: Weak<Shared>,
-    receiver: mpsc::Receiver<LibraryChange>,
-}
-/// Dropping the owner's handle disconnects a blocked subscriber, even if a
-/// worker still retains the engine. Pending notifications can drain first.
-pub struct LibrarySubscriptionClose {
-    id: u64,
-    owner: Weak<Shared>,
-}
-impl Drop for LibrarySubscriptionClose {
-    fn drop(&mut self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.subscribers.recover_lock().remove(&self.id);
-        }
-    }
-}
-impl LibrarySubscription {
-    pub fn recv(&self) -> Result<LibraryChange, mpsc::RecvError> {
-        self.receiver.recv()
-    }
-    pub fn close_handle(&self) -> LibrarySubscriptionClose {
-        LibrarySubscriptionClose {
-            id: self.id,
-            owner: self.owner.clone(),
-        }
-    }
-    pub fn recv_timeout(&self, timeout: std::time::Duration) -> Result<LibraryChange, mpsc::RecvTimeoutError> {
-        self.receiver.recv_timeout(timeout)
-    }
-    pub fn try_recv(&self) -> Result<LibraryChange, mpsc::TryRecvError> {
-        self.receiver.try_recv()
-    }
-}
-
-impl Drop for LibrarySubscription {
-    fn drop(&mut self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.subscribers.recover_lock().remove(&self.id);
-        }
-    }
-}
 #[derive(Clone)]
 struct State {
     /// Accepted data/diagnostic identity; read errors alone do not replace it.
@@ -457,20 +409,20 @@ pub(crate) struct Shared {
     state: RwLock<Arc<State>>,
     /// Serializes publications without blocking readers during index building.
     pub(crate) publication: Mutex<()>,
-    subscribers: Mutex<BTreeMap<u64, mpsc::SyncSender<LibraryChange>>>,
-    next_subscription: AtomicU64,
+    events: crate::events::Feed,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
     zotero_children: Mutex<Weak<ibis_sources::zotero_source::ZoteroReading>>,
 }
 impl Shared {
     fn new(state: Arc<State>) -> Self {
+        let events = crate::events::Feed::default();
+        events.publish(state.event());
         Self {
             citations: crate::citations::Registry::default(),
             state: RwLock::new(state),
             publication: Mutex::new(()),
-            subscribers: Mutex::new(BTreeMap::new()),
-            next_subscription: AtomicU64::new(0),
+            events,
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
             zotero_children: Mutex::default(),
@@ -710,19 +662,12 @@ impl Engine {
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }
-    pub fn subscribe(&self) -> Result<LibrarySubscription, EngineError> {
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let mut subscribers = self.shared.subscribers.recover_lock();
-        if subscribers.len() >= 64 {
-            return Err(error(ErrorCode::ResourceLimit));
-        }
-        let id = self.shared.next_subscription.fetch_add(1, Ordering::Relaxed);
-        subscribers.insert(id, sender);
-        Ok(LibrarySubscription {
-            id,
-            owner: Arc::downgrade(&self.shared),
-            receiver,
-        })
+    /// The selection alone is visible to public and reading clients.
+    pub fn subscribe(
+        &self,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<crate::events::Subscription, EngineError> {
+        self.shared.events.subscribe(None, wake)
     }
     /// Publish a library a caller read itself, keeping what the read found:
     /// warnings, damaged and repeated keys, and whether it stopped short, so
@@ -1442,6 +1387,13 @@ fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> hea
     )
 }
 impl State {
+    fn event(&self) -> events::Event {
+        events::Event::Library {
+            libraries: self.libraries.len(),
+            objects: self.index.snapshot().objects().len(),
+        }
+    }
+
     fn with_failure(&self, library: &LibraryId, failure: EngineError) -> Result<Self, EngineError> {
         let mut libraries = self.libraries.clone();
         let info = libraries.get_mut(library).ok_or_else(|| error(ErrorCode::NotFound))?;
@@ -1526,12 +1478,10 @@ impl Shared {
             .map_err(|_| error(ErrorCode::Internal))
     }
     fn notify(&self) -> Result<(), EngineError> {
-        let mut subscribers = self.subscribers.recover_lock();
-        subscribers.retain(|_, sender| match sender.try_send(LibraryChange) {
-            // A pending wake already tells the subscriber to read current state.
-            Ok(()) | Err(mpsc::TrySendError::Full(_)) => true,
-            Err(mpsc::TrySendError::Disconnected(_)) => false,
-        });
+        // Index completion can also notify, outside the publication mutex.
+        // Keep its view current until it has joined the publication order.
+        let state = self.state.read().map_err(|_| error(ErrorCode::Internal))?;
+        self.events.publish(state.event());
         Ok(())
     }
 
