@@ -3,6 +3,7 @@ using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
 CheckTaggedReplies();
+CheckHighContrastEvents();
 await CheckReaderShare();
 if (args is ["--reader-share"])
     return;
@@ -126,6 +127,35 @@ try
 finally
 {
     home.Delete(recursive: true);
+}
+
+static void CheckHighContrastEvents()
+{
+    var subscribed = false;
+    var stop = HighContrastEvents.Subscribe(() => subscribed = true, () => subscribed = false);
+    if (!subscribed || stop is null)
+        throw new Exception("Could not subscribe for high contrast changes.");
+    stop();
+    if (subscribed)
+        throw new Exception("The high contrast subscription was not removed.");
+
+    const int elementNotFound = unchecked((int)0x80070490);
+    var unavailable = HighContrastEvents.Subscribe(
+        () => throw new System.Runtime.InteropServices.COMException("Element not found.", elementNotFound),
+        () => throw new Exception("Cannot unsubscribe when registration failed."));
+    unavailable?.Invoke();
+
+    const int unexpected = unchecked((int)0x80004005);
+    try
+    {
+        HighContrastEvents.Subscribe(
+            () => throw new System.Runtime.InteropServices.COMException("Unexpected failure.", unexpected),
+            () => { });
+        throw new Exception("The high contrast registration swallowed an unexpected error.");
+    }
+    catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unexpected)
+    {
+    }
 }
 
 static async Task CheckReaderShare()

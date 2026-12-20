@@ -26,6 +26,7 @@ public sealed partial class PreviewWindow : Window
     private PreviewConnection? ownConnection;
     private readonly CancellationTokenSource lifetime = new();
     private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
+    private readonly Action? stopWatchingContrast;
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton backButton, forwardButton, indicator, cite, citeThrough, share, original, zotero;
@@ -111,7 +112,9 @@ public sealed partial class PreviewWindow : Window
             _ = ReadShortcuts();
             _ = Load();
         };
-        accessibility.HighContrastChanged += ContrastChanged;
+        stopWatchingContrast = HighContrastEvents.Subscribe(
+            () => accessibility.HighContrastChanged += ContrastChanged,
+            () => accessibility.HighContrastChanged -= ContrastChanged);
         Closed += (_, _) => CloseDocument();
         UpdateActions();
         UpdateContrast();
@@ -543,7 +546,7 @@ public sealed partial class PreviewWindow : Window
         DetachShare();
         CancelDrag();
         ClearSidebarImages();
-        accessibility.HighContrastChanged -= ContrastChanged;
+        stopWatchingContrast?.Invoke();
         if (xamlRoot is not null)
             xamlRoot.Changed -= RasterChanged;
         try
