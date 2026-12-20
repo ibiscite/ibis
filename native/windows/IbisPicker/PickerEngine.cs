@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 
 namespace IbisPicker;
@@ -438,64 +437,8 @@ internal sealed class PickerEngine : IDisposable
     internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
     {
         using var response = JsonDocument.Parse(frame);
-        var result = ReplyResult(response.RootElement, id);
-        string? tag = typeof(TReply) == typeof(DeliveryReceipt) || typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
-            || typeof(TReply) == typeof(SystemActionResult) ? "outcome"
-            : typeof(TReply) == typeof(SettingsDetailResult) ? "kind"
-            : typeof(TReply) == typeof(PickerOpenResult) || typeof(TReply) == typeof(PickerPracticeResult) ? "effect"
-            : typeof(TReply) == typeof(PickerState) && (result.TryGetProperty("effect", out _) ||
-                (result.TryGetProperty("screen", out var screen) && screen.TryGetProperty("shelf", out _))) ? "effect"
-            : null;
-        return (tag is null ? result.Deserialize(method.Reply) : ReadDiscriminated(result, method.Reply, tag))
+        return ReplyResult(response.RootElement, id).Deserialize(method.Reply)
             ?? throw InvalidResponse("empty-result");
-    }
-
-    // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
-    // keys alphabetically, so a palette run can have action before effect.
-    // Detail rows contain controls tagged with kind and nested Settings edits tagged with operation.
-    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, string tag)
-    {
-        var bytes = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(bytes))
-            WriteDiscriminated(writer, result, tag);
-        return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
-    }
-
-    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, string tag)
-    {
-        if (value.ValueKind == JsonValueKind.Array)
-        {
-            writer.WriteStartArray();
-            foreach (var item in value.EnumerateArray())
-                WriteDiscriminated(writer, item, tag);
-            writer.WriteEndArray();
-        }
-        else if (value.ValueKind == JsonValueKind.Object)
-        {
-            writer.WriteStartObject();
-            string first = tag == "kind" && !value.TryGetProperty("kind", out _) ? "operation" : tag;
-            if (value.TryGetProperty(first, out var discriminator))
-            {
-                writer.WritePropertyName(first);
-                WriteDiscriminated(writer, discriminator, tag);
-            }
-            foreach (var property in value.EnumerateObject())
-            {
-                if (property.NameEquals(first))
-                    continue;
-                writer.WritePropertyName(property.Name);
-                // A Home result is tagged with outcome, but each finding carries
-                // its own fix discriminator after fields such as file or before.
-                string nested = tag == "outcome" && property.NameEquals("fix") ? "fix"
-                    : tag == "effect" && property.NameEquals("shelf") ? "kind" : tag;
-                WriteDiscriminated(writer, property.Value, nested);
-            }
-            writer.WriteEndObject();
-        }
-        else
-        {
-            value.WriteTo(writer);
-        }
     }
 
     private static JsonElement ReplyResult(JsonElement response, long id)
@@ -511,7 +454,7 @@ internal sealed class PickerEngine : IDisposable
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
                 throw InvalidResponse("refusal-code");
             var refusal = error.TryGetProperty("data", out var data)
-                ? data.Deserialize(EngineContractJson.Default.ShellError)
+                ? data.Deserialize(EngineReader.For<ShellError>())
                 : null;
             throw new PickerRequestException(number,
                 refusal ?? throw InvalidResponse("missing-refusal"));
@@ -544,7 +487,7 @@ internal sealed class PickerEngine : IDisposable
                 if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var method)
                     && method.GetString() == "ibis/libraryChanged")
                 {
-                    var opened = ReadDiscriminated(root.GetProperty("params"), EngineMethods.LibraryOpen.Reply, "effect")
+                    var opened = root.GetProperty("params").Deserialize(EngineMethods.LibraryOpen.Reply)
                         ?? throw InvalidResponse("library-change");
                     loading?.TrySetResult(opened);
                     continue;

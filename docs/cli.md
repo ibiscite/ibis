@@ -277,6 +277,50 @@ limit; an unknown key or a refusal still withholds the whole citation.
 
 The options each command takes, as `ibis COMMAND --help` lists them.
 
+Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect them. The MCP column shows the restricted tool for each action. `tools/list` gives the tools and inputs permitted in the current session.
+
+| Action | MCP tool |
+| --- | --- |
+| `libraries` | `libraries` |
+| `search` | `search` |
+| `show` | `show` |
+| `zotero-link` | — |
+| `cite` | `cite` |
+| `lookup` | `lookup` |
+| `add` | — |
+| `undo` | — |
+| `retraction-check` | `retraction_check` |
+| `dead-link-check` | `dead_link_check` |
+| `archive-link` | `archive_link` |
+| `open-access` | `open_access` |
+| `check-identifiers` | `check_identifiers` |
+| `suggest-names` | `suggest_names` |
+| `records` | `cite` |
+| `project` | — |
+| `bib` | `bib_check` |
+| `authorities` | — |
+| `trials` | — |
+| `check` | `check` |
+| `verify` | `verify` |
+| `import-preview` | — |
+| `format` | — |
+| `reference-set` | — |
+| `entry` | — |
+| `attachments` | `attachments` |
+| `read` | `read` |
+| `find` | `find` |
+| `index` | `index_pdfs` |
+| `index-status` | `index_status` |
+| `quote` | `quote` |
+| `highlights` | `highlights` |
+| `page-image` | `page_image` |
+| `pack` | — |
+| `export-bib` | — |
+| `fields` | — |
+| `clues` | — |
+| `styles` | `styles` |
+| `outputs` | — |
+
 **Every command** also takes:
 
 | Option | Does |
@@ -298,8 +342,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--explain` | Print how the query was parsed to stderr |
 | `--keys` | Print only citation keys, one per line in rank order |
 | `QUERY` | Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort: |
-| `--tag NAME` | Search references with this Zotero tag |
-| `--collection NAME_OR_KEY` | Search references in this Zotero collection |
+| `--tag NAME` | Match a Zotero tag by name. |
+| `--collection NAME_OR_KEY` | Match a Zotero collection by name, key, or library ID and key separated by a slash. |
 | `--limit N` | Return at most N results, from 1 to 1000 |
 | `--shorthand` | Read a signal before the words ("see") and a page after them ("417"), as the picker does |
 
@@ -350,8 +394,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
-| `--pdf FILE` | Read the reference from this local PDF |
-| `--style STYLE` | CSL style ID, default APA |
+| `--pdf FILE` | Read this local PDF before looking up an identifier. |
+| `--style STYLE` | CSL style ID. Defaults to APA. |
 
 **`ibis add`**: Preview a reference for BibTeX or Zotero, and save it after confirmation
 
@@ -370,7 +414,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `URL` | The link to find or save a snapshot of |
-| `--save` | Ask Wayback to make a public snapshot if none exists |
+| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -471,8 +515,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `MANUSCRIPT` | The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed |
-| `--set SET_FILE` | A reference set (CSL-JSON) the cited records must still match |
-| `--quotes` | Look for each quotation on the cited page of its reference's PDF text |
+| `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
+| `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
@@ -482,8 +526,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
-| `--search` | With --online: also search Crossref, then OpenAlex, by title |
+| `--online` | Resolve cited DOIs that are missing locally, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows. |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
 
@@ -529,7 +573,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `--pages RANGE` | The pages to read, like 3 or 3-5; at most five are read at once |
-| `--offset N` | Start N bytes into the first page, or into the text when pages aren’t known |
+| `--offset N` | Where to start within the first page, or within the text when pages are not known: a byte offset a `next` gave. |
 
 **`ibis find`**: Find short passages of an attachment that hold some words
 
@@ -553,9 +597,9 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `WORDS` | The exact words to quote |
-| `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
-| `--page LABEL` | The printed page to cite when the PDF doesn’t give one |
-| `--style STYLE` | The CSL citation style (default: APA) |
+| `--pdf-page N` | The physical PDF page, from 1, to choose a match when it occurs more than once. |
+| `--page LABEL` | A printed page supplied by the reader when the PDF's label is unknown. |
+| `--style STYLE` | The CSL style for the citation. Omitted uses APA. |
 
 **`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
 
@@ -563,8 +607,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
-| `--style STYLE` | The CSL citation style (default: APA) |
-| `--from N` | Start at the Nth, as the last answer's next gave it |
+| `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
+| `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
@@ -572,7 +616,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `PAGE` | The file's own page number, from 1 |
-| `--width PIXELS` | The image's width, from 200 to 1600 (default: 800) |
+| `--width PIXELS` | The image's width in pixels, brought within 200 to 1600. Omitted, 800. |
 
 **`ibis pack`**: Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files
 
@@ -612,7 +656,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `METHOD` | The method, as ibis schema lists them |
+| `METHOD` | The public action to run, as listed by ibis doctor --json |
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
 

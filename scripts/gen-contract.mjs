@@ -9,6 +9,20 @@ const SCALARS = new Set(["boolean", "string", "integer"]);
 // change or a held delivery never is.
 const TURNS = new Set(["read", "change", "held"]);
 
+/** Join action IDs to their routes before emitting any native code. */
+export function checkActions(ids, publicDeadlines, shell) {
+  const handlers = new Set(Object.keys(publicDeadlines));
+  for (const { action, method } of shell) {
+    if (action == null) continue;
+    if (action !== method) throw new Error(`wrong route for ${action}: ${method}`);
+    if (handlers.has(action)) throw new Error(`duplicate handler for ${action}`);
+    handlers.add(action);
+  }
+  for (const id of ids) {
+    if (!handlers.delete(id)) throw new Error(`missing handler or duplicate action ID: ${id}`);
+  }
+}
+
 /**
  * The methods and named types of a contract, from each method's request and
  * reply schemas and its refusal's. Each method keeps its wire name, turn and
@@ -124,11 +138,14 @@ export function contractShapes(methods) {
     return tags.length === 1 ? tags[0] : undefined;
   }
 
-  const calls = methods.map(({ method, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack }) => {
+  const names = new Set();
+  const calls = methods.map(({ method, action, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack }) => {
+    if (names.has(method)) throw new Error(`duplicate shell method ${method}`);
+    names.add(method);
     if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
     if (!error) throw new Error(`${method} needs a refusal schema`);
     if (!deadline || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) throw new Error(method + " needs a deadline");
-    return { method, turn, deadline, deadlineMs, ack: ack && root(ack), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
+    return { method, action, turn, deadline, deadlineMs, ack: ack && root(ack), docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
   });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));

@@ -17,197 +17,389 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
     internal JsonTypeInfo<TReply> Reply { get; } = reply;
 }
 
+[JsonConverter(typeof(ActionIdConverter))]
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerPdfPlace, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeOverview, HomeStart }
+
+internal sealed class ActionIdConverter : JsonConverter<ActionId>
+{
+    internal static ActionId? Parse(string? wire) => wire switch
+    {
+        "libraries" => ActionId.Libraries,
+        "search" => ActionId.Search,
+        "show" => ActionId.Show,
+        "zotero-link" => ActionId.ZoteroLink,
+        "cite" => ActionId.Cite,
+        "lookup" => ActionId.Lookup,
+        "add" => ActionId.Add,
+        "undo" => ActionId.Undo,
+        "retraction-check" => ActionId.RetractionCheck,
+        "dead-link-check" => ActionId.DeadLinkCheck,
+        "archive-link" => ActionId.ArchiveLink,
+        "open-access" => ActionId.OpenAccess,
+        "check-identifiers" => ActionId.CheckIdentifiers,
+        "suggest-names" => ActionId.SuggestNames,
+        "records" => ActionId.Records,
+        "project" => ActionId.Project,
+        "bib" => ActionId.Bib,
+        "authorities" => ActionId.Authorities,
+        "trials" => ActionId.Trials,
+        "check" => ActionId.Check,
+        "verify" => ActionId.Verify,
+        "import-preview" => ActionId.ImportPreview,
+        "format" => ActionId.Format,
+        "reference-set" => ActionId.ReferenceSet,
+        "entry" => ActionId.Entry,
+        "attachments" => ActionId.Attachments,
+        "read" => ActionId.Read,
+        "find" => ActionId.Find,
+        "index" => ActionId.Index,
+        "index-status" => ActionId.IndexStatus,
+        "quote" => ActionId.Quote,
+        "highlights" => ActionId.Highlights,
+        "page-image" => ActionId.PageImage,
+        "pack" => ActionId.Pack,
+        "export-bib" => ActionId.ExportBib,
+        "fields" => ActionId.Fields,
+        "clues" => ActionId.Clues,
+        "styles" => ActionId.Styles,
+        "outputs" => ActionId.Outputs,
+        "library/open" => ActionId.LibraryOpen,
+        "picker/practice-open" => ActionId.PickerPracticeOpen,
+        "picker/practice" => ActionId.PickerPractice,
+        "picker/format" => ActionId.PickerFormat,
+        "picker/format-menu" => ActionId.PickerFormatMenu,
+        "picker/format-preview" => ActionId.PickerFormatPreview,
+        "picker/why-format" => ActionId.PickerWhyFormat,
+        "picker/peek" => ActionId.PickerPeek,
+        "picker/drag" => ActionId.PickerDrag,
+        "preview/open" => ActionId.PreviewOpen,
+        "preview/page" => ActionId.PreviewPage,
+        "preview/outline" => ActionId.PreviewOutline,
+        "preview/text" => ActionId.PreviewText,
+        "preview/find" => ActionId.PreviewFind,
+        "preview/select" => ActionId.PreviewSelect,
+        "preview/act" => ActionId.PreviewAct,
+        "preview/place" => ActionId.PreviewPlace,
+        "preview/close" => ActionId.PreviewClose,
+        "picker/pdf-place" => ActionId.PickerPdfPlace,
+        "picker/change-format" => ActionId.PickerChangeFormat,
+        "picker/forms" => ActionId.PickerForms,
+        "picker/deliver" => ActionId.PickerDeliver,
+        "bib/run" => ActionId.BibRun,
+        "picker/project-undo" => ActionId.PickerProjectUndo,
+        "settings/read" => ActionId.SettingsRead,
+        "settings/change" => ActionId.SettingsChange,
+        "settings/ai" => ActionId.SettingsAi,
+        "settings/ai-change" => ActionId.SettingsAiChange,
+        "system/action" => ActionId.SystemAction,
+        "system/reference-change" => ActionId.SystemReferenceChange,
+        "system/spotlight-change" => ActionId.SystemSpotlightChange,
+        "system/integration" => ActionId.SystemIntegration,
+        "system/maintenance" => ActionId.SystemMaintenance,
+        "settings/search" => ActionId.SettingsSearch,
+        "settings/detail" => ActionId.SettingsDetail,
+        "settings/file" => ActionId.SettingsFile,
+        "app/updates" => ActionId.AppUpdates,
+        "settings/licences" => ActionId.SettingsLicences,
+        "settings/import" => ActionId.SettingsImport,
+        "settings/export" => ActionId.SettingsExport,
+        "welcome/lookup" => ActionId.WelcomeLookup,
+        "diagnostics/report" => ActionId.DiagnosticsReport,
+        "app/feedback" => ActionId.AppFeedback,
+        "home/model" => ActionId.HomeModel,
+        "home/overview" => ActionId.HomeOverview,
+        "home/start" => ActionId.HomeStart,
+        _ => null,
+    };
+
+    internal static string Wire(ActionId value) => value switch
+    {
+        ActionId.Libraries => "libraries",
+        ActionId.Search => "search",
+        ActionId.Show => "show",
+        ActionId.ZoteroLink => "zotero-link",
+        ActionId.Cite => "cite",
+        ActionId.Lookup => "lookup",
+        ActionId.Add => "add",
+        ActionId.Undo => "undo",
+        ActionId.RetractionCheck => "retraction-check",
+        ActionId.DeadLinkCheck => "dead-link-check",
+        ActionId.ArchiveLink => "archive-link",
+        ActionId.OpenAccess => "open-access",
+        ActionId.CheckIdentifiers => "check-identifiers",
+        ActionId.SuggestNames => "suggest-names",
+        ActionId.Records => "records",
+        ActionId.Project => "project",
+        ActionId.Bib => "bib",
+        ActionId.Authorities => "authorities",
+        ActionId.Trials => "trials",
+        ActionId.Check => "check",
+        ActionId.Verify => "verify",
+        ActionId.ImportPreview => "import-preview",
+        ActionId.Format => "format",
+        ActionId.ReferenceSet => "reference-set",
+        ActionId.Entry => "entry",
+        ActionId.Attachments => "attachments",
+        ActionId.Read => "read",
+        ActionId.Find => "find",
+        ActionId.Index => "index",
+        ActionId.IndexStatus => "index-status",
+        ActionId.Quote => "quote",
+        ActionId.Highlights => "highlights",
+        ActionId.PageImage => "page-image",
+        ActionId.Pack => "pack",
+        ActionId.ExportBib => "export-bib",
+        ActionId.Fields => "fields",
+        ActionId.Clues => "clues",
+        ActionId.Styles => "styles",
+        ActionId.Outputs => "outputs",
+        ActionId.LibraryOpen => "library/open",
+        ActionId.PickerPracticeOpen => "picker/practice-open",
+        ActionId.PickerPractice => "picker/practice",
+        ActionId.PickerFormat => "picker/format",
+        ActionId.PickerFormatMenu => "picker/format-menu",
+        ActionId.PickerFormatPreview => "picker/format-preview",
+        ActionId.PickerWhyFormat => "picker/why-format",
+        ActionId.PickerPeek => "picker/peek",
+        ActionId.PickerDrag => "picker/drag",
+        ActionId.PreviewOpen => "preview/open",
+        ActionId.PreviewPage => "preview/page",
+        ActionId.PreviewOutline => "preview/outline",
+        ActionId.PreviewText => "preview/text",
+        ActionId.PreviewFind => "preview/find",
+        ActionId.PreviewSelect => "preview/select",
+        ActionId.PreviewAct => "preview/act",
+        ActionId.PreviewPlace => "preview/place",
+        ActionId.PreviewClose => "preview/close",
+        ActionId.PickerPdfPlace => "picker/pdf-place",
+        ActionId.PickerChangeFormat => "picker/change-format",
+        ActionId.PickerForms => "picker/forms",
+        ActionId.PickerDeliver => "picker/deliver",
+        ActionId.BibRun => "bib/run",
+        ActionId.PickerProjectUndo => "picker/project-undo",
+        ActionId.SettingsRead => "settings/read",
+        ActionId.SettingsChange => "settings/change",
+        ActionId.SettingsAi => "settings/ai",
+        ActionId.SettingsAiChange => "settings/ai-change",
+        ActionId.SystemAction => "system/action",
+        ActionId.SystemReferenceChange => "system/reference-change",
+        ActionId.SystemSpotlightChange => "system/spotlight-change",
+        ActionId.SystemIntegration => "system/integration",
+        ActionId.SystemMaintenance => "system/maintenance",
+        ActionId.SettingsSearch => "settings/search",
+        ActionId.SettingsDetail => "settings/detail",
+        ActionId.SettingsFile => "settings/file",
+        ActionId.AppUpdates => "app/updates",
+        ActionId.SettingsLicences => "settings/licences",
+        ActionId.SettingsImport => "settings/import",
+        ActionId.SettingsExport => "settings/export",
+        ActionId.WelcomeLookup => "welcome/lookup",
+        ActionId.DiagnosticsReport => "diagnostics/report",
+        ActionId.AppFeedback => "app/feedback",
+        ActionId.HomeModel => "home/model",
+        ActionId.HomeOverview => "home/overview",
+        ActionId.HomeStart => "home/start",
+        _ => throw new JsonException($"Unknown ActionId {value}"),
+    };
+
+    public override ActionId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ActionId");
+
+    public override void Write(Utf8JsonWriter writer, ActionId value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 internal static class EngineMethods
 {
     /// <summary>The shell's interface language, sent first on each new connection.</summary>
     internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
-        new("picker/hello", true, 40000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
+        new("picker/hello", true, 40000, EngineContractJson.Default.PickerHelloRequest, EngineReader.For<PickerHelloResult>());
     /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
-        new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+        new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineReader.For<PasteChoice>());
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> LibraryOpen { get; } =
-        new("library/open", true, 40000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 40000, EngineContractJson.Default.PickerOpenRequest, EngineReader.For<PickerOpenResult>());
     /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
     internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
-        new("picker/editor-wait", true, 30000, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
+        new("picker/editor-wait", true, 30000, EngineContractJson.Default.PickerEditorWaitRequest, EngineReader.For<PickerEditorWaitResult>());
     /// <summary>Wait for the setup library list to change.</summary>
     internal static EngineMethod<WatchRequest, LibraryWatchResult> LibraryWatch { get; } =
-        new("library/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineContractJson.Default.LibraryWatchResult);
+        new("library/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<LibraryWatchResult>());
     /// <summary>Open the practice, apart from any library.</summary>
     internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
-        new("picker/practice-open", true, 10000, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
+        new(ActionIdConverter.Wire(ActionId.PickerPracticeOpen), true, 10000, EngineContractJson.Default.PickerPracticeOpenRequest, EngineReader.For<PickerPracticeResult>());
     /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
-        new("picker/practice", false, 20000, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+        new(ActionIdConverter.Wire(ActionId.PickerPractice), false, 20000, EngineContractJson.Default.PickerPracticeRequest, EngineReader.For<PickerPracticeResult>());
     /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
-        new("picker/act", false, 20000, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+        new("picker/act", false, 20000, EngineContractJson.Default.PickerIntent, EngineReader.For<PickerState>());
     /// <summary>The session again, with the format scope its destination has now.</summary>
     internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
-        new("picker/format", true, 10000, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+        new(ActionIdConverter.Wire(ActionId.PickerFormat), true, 10000, EngineContractJson.Default.PickerFormatRequest, EngineReader.For<PickerState>());
     /// <summary>Filter the picker catalogue for the current destination.</summary>
     internal static EngineMethod<PickerFormatMenuRequest, PickerFormatMenu> PickerFormatMenu { get; } =
-        new("picker/format-menu", true, 10000, EngineContractJson.Default.PickerFormatMenuRequest, EngineContractJson.Default.PickerFormatMenu);
+        new(ActionIdConverter.Wire(ActionId.PickerFormatMenu), true, 10000, EngineContractJson.Default.PickerFormatMenuRequest, EngineReader.For<PickerFormatMenu>());
     /// <summary>Display the current citation in a format being considered.</summary>
     internal static EngineMethod<PickerFormatPreviewRequest, PickerFormatPreviewResult> PickerFormatPreview { get; } =
-        new("picker/format-preview", true, 10000, EngineContractJson.Default.PickerFormatPreviewRequest, EngineContractJson.Default.PickerFormatPreviewResult);
+        new(ActionIdConverter.Wire(ActionId.PickerFormatPreview), true, 10000, EngineContractJson.Default.PickerFormatPreviewRequest, EngineReader.For<PickerFormatPreviewResult>());
     /// <summary>Explain and compare the current format and a useful alternative.</summary>
     internal static EngineMethod<PickerWhyFormatRequest, PickerWhyFormat> PickerWhyFormat { get; } =
-        new("picker/why-format", true, 10000, EngineContractJson.Default.PickerWhyFormatRequest, EngineContractJson.Default.PickerWhyFormat);
+        new(ActionIdConverter.Wire(ActionId.PickerWhyFormat), true, 10000, EngineContractJson.Default.PickerWhyFormatRequest, EngineReader.For<PickerWhyFormat>());
     /// <summary>Render one visible reference independently of the citation to deliver.</summary>
     internal static EngineMethod<PickerPeekRequest, PickerPeek> PickerPeek { get; } =
-        new("picker/peek", true, 10000, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
+        new(ActionIdConverter.Wire(ActionId.PickerPeek), true, 10000, EngineContractJson.Default.PickerPeekRequest, EngineReader.For<PickerPeek>());
     /// <summary>Read the native drag representations for a row or the whole citation on this revision.</summary>
     internal static EngineMethod<PickerDragRequest, PickerDragResult> PickerDrag { get; } =
-        new("picker/drag", true, 10000, EngineContractJson.Default.PickerDragRequest, EngineContractJson.Default.PickerDragResult);
+        new(ActionIdConverter.Wire(ActionId.PickerDrag), true, 10000, EngineContractJson.Default.PickerDragRequest, EngineReader.For<PickerDragResult>());
     /// <summary>Open a PDF preview, optionally at a printed page.</summary>
     internal static EngineMethod<PreviewWireOpenRequest, PreviewWireReply> PreviewOpen { get; } =
-        new("preview/open", false, 10000, EngineContractJson.Default.PreviewWireOpenRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewOpen), false, 10000, EngineContractJson.Default.PreviewWireOpenRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Read one physical page’s dimensions and printed label.</summary>
     internal static EngineMethod<PreviewWirePageRequest, PreviewWireReply> PreviewPage { get; } =
-        new("preview/page", false, 10000, EngineContractJson.Default.PreviewWirePageRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewPage), false, 10000, EngineContractJson.Default.PreviewWirePageRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Read the document contents.</summary>
     internal static EngineMethod<PreviewWireDocRequest, PreviewWireReply> PreviewOutline { get; } =
-        new("preview/outline", false, 10000, EngineContractJson.Default.PreviewWireDocRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewOutline), false, 10000, EngineContractJson.Default.PreviewWireDocRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Request a pixel tile and lease its cache entry.</summary>
     internal static EngineMethod<PreviewWireTileRequest, PreviewWireReply> PreviewTile { get; } =
-        new("preview/tile", false, 10000, EngineContractJson.Default.PreviewWireTileRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/tile", false, 10000, EngineContractJson.Default.PreviewWireTileRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Release a tile after the shell decodes it.</summary>
     internal static EngineMethod<PreviewWireReleaseRequest, PreviewWireReply> PreviewRelease { get; } =
-        new("preview/release", false, 10000, EngineContractJson.Default.PreviewWireReleaseRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/release", false, 10000, EngineContractJson.Default.PreviewWireReleaseRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Read selectable text and its geometry.</summary>
     internal static EngineMethod<PreviewWirePageRequest, PreviewWireReply> PreviewText { get; } =
-        new("preview/text", false, 10000, EngineContractJson.Default.PreviewWirePageRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewText), false, 10000, EngineContractJson.Default.PreviewWirePageRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Find matches in the next batch of pages.</summary>
     internal static EngineMethod<PreviewWireFindRequest, PreviewWireReply> PreviewFind { get; } =
-        new("preview/find", false, 10000, EngineContractJson.Default.PreviewWireFindRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewFind), false, 10000, EngineContractJson.Default.PreviewWireFindRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Select text or a region between two page points.</summary>
     internal static EngineMethod<PreviewWireSelectRequest, PreviewWireReply> PreviewSelect { get; } =
-        new("preview/select", false, 10000, EngineContractJson.Default.PreviewWireSelectRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewSelect), false, 10000, EngineContractJson.Default.PreviewWireSelectRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Cite, copy or open the current page or selection.</summary>
     internal static EngineMethod<PreviewWireActRequest, PreviewWireReply> PreviewAct { get; } =
-        new("preview/act", false, 10000, EngineContractJson.Default.PreviewWireActRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewAct), false, 10000, EngineContractJson.Default.PreviewWireActRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Remember the current place or confirm a printed label.</summary>
     internal static EngineMethod<PreviewWirePlaceRequest, PreviewWireReply> PreviewPlace { get; } =
-        new("preview/place", false, 10000, EngineContractJson.Default.PreviewWirePlaceRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewPlace), false, 10000, EngineContractJson.Default.PreviewWirePlaceRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Close a preview and cancel its work.</summary>
     internal static EngineMethod<PreviewWireDocRequest, PreviewWireReply> PreviewClose { get; } =
-        new("preview/close", false, 10000, EngineContractJson.Default.PreviewWireDocRequest, EngineContractJson.Default.PreviewWireReply);
+        new(ActionIdConverter.Wire(ActionId.PreviewClose), false, 10000, EngineContractJson.Default.PreviewWireDocRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Take the result of a pending preview job.</summary>
     internal static EngineMethod<PreviewWireJobRequest, PreviewWireReply> PreviewPoll { get; } =
-        new("preview/poll", false, 10000, EngineContractJson.Default.PreviewWireJobRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/poll", false, 10000, EngineContractJson.Default.PreviewWireJobRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Cancel a pending preview job.</summary>
     internal static EngineMethod<PreviewWireJobRequest, PreviewWireReply> PreviewCancel { get; } =
-        new("preview/cancel", false, 10000, EngineContractJson.Default.PreviewWireJobRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/cancel", false, 10000, EngineContractJson.Default.PreviewWireJobRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Read the preview shortcuts for this desktop.</summary>
     internal static EngineMethod<PreviewWireCatalogueRequest, PreviewWireReply> PreviewKeys { get; } =
-        new("preview/keys", false, 10000, EngineContractJson.Default.PreviewWireCatalogueRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/keys", false, 10000, EngineContractJson.Default.PreviewWireCatalogueRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Read the preview’s catalogue words.</summary>
     internal static EngineMethod<PreviewWireCatalogueRequest, PreviewWireReply> PreviewWords { get; } =
-        new("preview/words", false, 10000, EngineContractJson.Default.PreviewWireCatalogueRequest, EngineContractJson.Default.PreviewWireReply);
+        new("preview/words", false, 10000, EngineContractJson.Default.PreviewWireCatalogueRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Remember the page read in a previewed PDF and learn its printed page numbers.</summary>
     internal static EngineMethod<PickerPdfPlaceRequest, PickerPdfPlace> PickerPdfPlace { get; } =
-        new("picker/pdf-place", false, 20000, EngineContractJson.Default.PickerPdfPlaceRequest, EngineContractJson.Default.PickerPdfPlace);
+        new(ActionIdConverter.Wire(ActionId.PickerPdfPlace), false, 20000, EngineContractJson.Default.PickerPdfPlaceRequest, EngineReader.For<PickerPdfPlace>());
     /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
-        new("picker/change-format", false, 20000, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+        new(ActionIdConverter.Wire(ActionId.PickerChangeFormat), false, 20000, EngineContractJson.Default.PickerChangeFormatRequest, EngineReader.For<PickerState>());
     /// <summary>The citation forms of one reference in a preview.</summary>
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
-        new("picker/forms", true, 10000, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+        new(ActionIdConverter.Wire(ActionId.PickerForms), true, 10000, EngineContractJson.Default.PickerFormsRequest, EngineReader.For<FormDetails>());
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
-        new("picker/deliver", false, 2000, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+        new(ActionIdConverter.Wire(ActionId.PickerDeliver), false, 2000, EngineContractJson.Default.PickerDeliverRequest, EngineReader.For<PickerDeliverResult>());
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
-        new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
+        new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineReader.For<DeliveryReceipt>());
     /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
     internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
-        new("bib/run", false, 20000, EngineContractJson.Default.BibRequest, EngineContractJson.Default.BibResult);
+        new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.BibRequest, EngineReader.For<BibResult>());
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
     internal static EngineMethod<ProjectUndoRequest, ProjectUndoResult> PickerProjectUndo { get; } =
-        new("picker/project-undo", false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineContractJson.Default.ProjectUndoResult);
+        new(ActionIdConverter.Wire(ActionId.PickerProjectUndo), false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineReader.For<ProjectUndoResult>());
     /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
-        new("settings/read", true, 10000, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsRead), true, 10000, EngineContractJson.Default.SettingsReadRequest, EngineReader.For<SettingsResult>());
     /// <summary>Wait for new settings.</summary>
     internal static EngineMethod<WatchRequest, SettingsWatchResult> SettingsWatch { get; } =
-        new("settings/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineContractJson.Default.SettingsWatchResult);
+        new("settings/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<SettingsWatchResult>());
     /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
-        new("settings/change", false, 20000, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsChange), false, 20000, EngineContractJson.Default.SettingsChangeRequest, EngineReader.For<SettingsResult>());
     /// <summary>Observe local AI app connections and prepare manual setup.</summary>
     internal static EngineMethod<SettingsAiRequest, SettingsAiResult> SettingsAi { get; } =
-        new("settings/ai", true, 10000, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsAi), true, 10000, EngineContractJson.Default.SettingsAiRequest, EngineReader.For<SettingsAiResult>());
     /// <summary>Change one AI app connection against the revision shown.</summary>
     internal static EngineMethod<SettingsAiChangeRequest, SettingsAiResult> SettingsAiChange { get; } =
-        new("settings/ai-change", false, 20000, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsAiChange), false, 20000, EngineContractJson.Default.SettingsAiChangeRequest, EngineReader.For<SettingsAiResult>());
     /// <summary>References, formatted citations and metadata for desktop system actions.</summary>
     internal static EngineMethod<SystemActionRequest, SystemActionResult> SystemAction { get; } =
-        new("system/action", true, 10000, EngineContractJson.Default.SystemActionRequest, EngineContractJson.Default.SystemActionResult);
+        new(ActionIdConverter.Wire(ActionId.SystemAction), true, 10000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
     /// <summary>Wait for the first page of AI additions to change.</summary>
     internal static EngineMethod<WatchRequest, AiAdditionsWatchResult> SystemAiAdditionsWatch { get; } =
-        new("system/ai-additions-watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineContractJson.Default.AiAdditionsWatchResult);
+        new("system/ai-additions-watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<AiAdditionsWatchResult>());
     /// <summary>Apply a reference action the person chose in the desktop shell.</summary>
     internal static EngineMethod<SystemReferenceChange, SystemReferenceChanged> SystemReferenceChange { get; } =
-        new("system/reference-change", false, 20000, EngineContractJson.Default.SystemReferenceChange, EngineContractJson.Default.SystemReferenceChanged);
+        new(ActionIdConverter.Wire(ActionId.SystemReferenceChange), false, 20000, EngineContractJson.Default.SystemReferenceChange, EngineReader.For<SystemReferenceChanged>());
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
-        new("system/spotlight-change", false, 20000, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
+        new(ActionIdConverter.Wire(ActionId.SystemSpotlightChange), false, 20000, EngineContractJson.Default.SpotlightChangeRequest, EngineReader.For<SpotlightChangeResult>());
     /// <summary>Read or change a writing integration and return its localized controls.</summary>
     internal static EngineMethod<IntegrationRequest, IntegrationResult> SystemIntegration { get; } =
-        new("system/integration", false, 1800000, EngineContractJson.Default.IntegrationRequest, EngineContractJson.Default.IntegrationResult);
+        new(ActionIdConverter.Wire(ActionId.SystemIntegration), false, 1800000, EngineContractJson.Default.IntegrationRequest, EngineReader.For<IntegrationResult>());
     /// <summary>Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.</summary>
     internal static EngineMethod<MaintenanceRequest, MaintenanceResult> SystemMaintenance { get; } =
-        new("system/maintenance", false, 1800000, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
+        new(ActionIdConverter.Wire(ActionId.SystemMaintenance), false, 1800000, EngineContractJson.Default.MaintenanceRequest, EngineReader.For<MaintenanceResult>());
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
-        new("settings/search", true, 10000, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsSearch), true, 10000, EngineContractJson.Default.SettingsSearchRequest, EngineReader.For<SettingsSearchResult>());
     /// <summary>Draw one Settings detail using the actions and words owned by the engine.</summary>
     internal static EngineMethod<SettingsDetailRequest, SettingsDetailResult> SettingsDetail { get; } =
-        new("settings/detail", true, 10000, EngineContractJson.Default.SettingsDetailRequest, EngineContractJson.Default.SettingsDetailResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsDetail), true, 10000, EngineContractJson.Default.SettingsDetailRequest, EngineReader.For<SettingsDetailResult>());
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
-        new("settings/file", true, 10000, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
+        new(ActionIdConverter.Wire(ActionId.SettingsFile), true, 10000, EngineContractJson.Default.SettingsFileRequest, EngineReader.For<SettingsFile>());
     /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
     internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
-        new("app/updates", false, 1800000, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
+        new(ActionIdConverter.Wire(ActionId.AppUpdates), false, 1800000, EngineContractJson.Default.UpdatesRequest, EngineReader.For<UpdatesResult>());
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
     internal static EngineMethod<SettingsCatalogueRequest, SettingsCatalogueResult> SettingsCatalogue { get; } =
-        new("settings/catalogue", true, 10000, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
+        new("settings/catalogue", true, 10000, EngineContractJson.Default.SettingsCatalogueRequest, EngineReader.For<SettingsCatalogueResult>());
     /// <summary>The bundled project licence and individual third-party licences.</summary>
     internal static EngineMethod<SettingsLicencesRequest, SettingsLicencesResult> SettingsLicences { get; } =
-        new("settings/licences", true, 10000, EngineContractJson.Default.SettingsLicencesRequest, EngineContractJson.Default.SettingsLicencesResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsLicences), true, 10000, EngineContractJson.Default.SettingsLicencesRequest, EngineReader.For<SettingsLicencesResult>());
     /// <summary>Import portable settings from a file chosen by the person.</summary>
     internal static EngineMethod<SettingsBackupRequest, SettingsBackupResult> SettingsImport { get; } =
-        new("settings/import", false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsImport), false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineReader.For<SettingsBackupResult>());
     /// <summary>Export portable settings to a file chosen by the person.</summary>
     internal static EngineMethod<SettingsBackupRequest, SettingsBackupResult> SettingsExport { get; } =
-        new("settings/export", false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
+        new(ActionIdConverter.Wire(ActionId.SettingsExport), false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineReader.For<SettingsBackupResult>());
     /// <summary>Cite a public DOI from Welcome using the person's online setting.</summary>
     internal static EngineMethod<WelcomeLookupRequest, WelcomeLookupResult> WelcomeLookup { get; } =
-        new("welcome/lookup", true, 10000, EngineContractJson.Default.WelcomeLookupRequest, EngineContractJson.Default.WelcomeLookupResult);
+        new(ActionIdConverter.Wire(ActionId.WelcomeLookup), true, 10000, EngineContractJson.Default.WelcomeLookupRequest, EngineReader.For<WelcomeLookupResult>());
     /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
-        new("diagnostics/report", true, 10000, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
+        new(ActionIdConverter.Wire(ActionId.DiagnosticsReport), true, 10000, EngineContractJson.Default.DiagnosticsRequest, EngineReader.For<DiagnosticsReport>());
     /// <summary>The public page for reporting a problem or suggesting an idea, filled with the version and system.</summary>
     internal static EngineMethod<FeedbackRequest, FeedbackLink> AppFeedback { get; } =
-        new("app/feedback", true, 10000, EngineContractJson.Default.FeedbackRequest, EngineContractJson.Default.FeedbackLink);
+        new(ActionIdConverter.Wire(ActionId.AppFeedback), true, 10000, EngineContractJson.Default.FeedbackRequest, EngineReader.For<FeedbackLink>());
     /// <summary>The window's sections, supported files and controls.</summary>
     internal static EngineMethod<HomeReadRequest, HomeModel> HomeModel { get; } =
-        new("home/model", true, 10000, EngineContractJson.Default.HomeReadRequest, EngineContractJson.Default.HomeModel);
+        new(ActionIdConverter.Wire(ActionId.HomeModel), true, 10000, EngineContractJson.Default.HomeReadRequest, EngineReader.For<HomeModel>());
     /// <summary>The Library page the window starts on with no document.</summary>
     internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
-        new("home/overview", true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
+        new(ActionIdConverter.Wire(ActionId.HomeOverview), true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineReader.For<HomeLibraryOverview>());
     /// <summary>The number of proposals waiting for approval. Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
-        new("home/start", false, 20000, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
+        new(ActionIdConverter.Wire(ActionId.HomeStart), false, 20000, EngineContractJson.Default.HomeStartRequest, EngineReader.For<HomeJobState>());
     /// <summary>Read progress or the final result on the connection that started a job.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomePoll { get; } =
-        new("home/poll", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
+        new("home/poll", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
     /// <summary>Stop the running job at its next cancellation point.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
-        new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
+        new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
     internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
@@ -313,6 +505,79 @@ internal static class EngineMethods
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
+
+// Use the generated polymorphism tables for writing. On input only, replace
+// .NET 8's tag-first dispatch with a converter for each tagged union.
+internal static class EngineReader
+{
+    private static readonly JsonSerializerOptions Options = new(EngineContractJson.Default.Options)
+    {
+        TypeInfoResolver = EngineContractJson.Default.WithAddedModifier(info => info.PolymorphismOptions = null),
+        Converters =
+        {
+            new Tagged<AiAdditionDecision>(EngineContractJson.Default.AiAdditionDecision),
+            new Tagged<BibRequest>(EngineContractJson.Default.BibRequest),
+            new Tagged<BibResult>(EngineContractJson.Default.BibResult),
+            new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
+            new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
+            new Tagged<HomeFix>(EngineContractJson.Default.HomeFix),
+            new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
+            new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
+            new Tagged<HomeUploadService>(EngineContractJson.Default.HomeUploadService),
+            new Tagged<HomeWork>(EngineContractJson.Default.HomeWork),
+            new Tagged<IntegrationAction>(EngineContractJson.Default.IntegrationAction),
+            new Tagged<ItemSelector>(EngineContractJson.Default.ItemSelector),
+            new Tagged<PickerChangeFormatRequest>(EngineContractJson.Default.PickerChangeFormatRequest),
+            new Tagged<PickerEffect>(EngineContractJson.Default.PickerEffect),
+            new Tagged<PickerIntent>(EngineContractJson.Default.PickerIntent),
+            new Tagged<PickerPracticeRequest>(EngineContractJson.Default.PickerPracticeRequest),
+            new Tagged<PickerShelf>(EngineContractJson.Default.PickerShelf),
+            new Tagged<PreviewWireTargetRequest>(EngineContractJson.Default.PreviewWireTargetRequest),
+            new Tagged<SettingsCatalogueRequest>(EngineContractJson.Default.SettingsCatalogueRequest),
+            new Tagged<SettingsChangeRequest>(EngineContractJson.Default.SettingsChangeRequest),
+            new Tagged<SettingsDetailAction>(EngineContractJson.Default.SettingsDetailAction),
+            new Tagged<SettingsDetailControl>(EngineContractJson.Default.SettingsDetailControl),
+            new Tagged<SettingsDetailTarget>(EngineContractJson.Default.SettingsDetailTarget),
+            new Tagged<SettingsLicencesRequest>(EngineContractJson.Default.SettingsLicencesRequest),
+            new Tagged<SettingsReadRequest>(EngineContractJson.Default.SettingsReadRequest),
+            new Tagged<SystemAction>(EngineContractJson.Default.SystemAction),
+            new Tagged<SystemActionResult>(EngineContractJson.Default.SystemActionResult),
+            new Tagged<SystemReferenceChange>(EngineContractJson.Default.SystemReferenceChange),
+            new Tagged<UpdatesRequest>(EngineContractJson.Default.UpdatesRequest),
+        },
+    };
+
+    static EngineReader() => Options.MakeReadOnly();
+    internal static JsonTypeInfo<T> For<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
+
+    // Scan a copy at this depth only. Nested fields use their own converters.
+    private sealed class Tagged<T>(JsonTypeInfo<T> contract) : JsonConverter<T>
+    {
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var union = contract.PolymorphismOptions!;
+            if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();
+            var scan = reader;
+            string? tag = null;
+            while (scan.Read() && scan.TokenType == JsonTokenType.PropertyName)
+            {
+                if (scan.ValueTextEquals(union.TypeDiscriminatorPropertyName))
+                {
+                    if (tag != null || !scan.Read() || scan.TokenType != JsonTokenType.String) throw new JsonException();
+                    tag = scan.GetString();
+                }
+                else scan.Skip();
+            }
+            foreach (var variant in union.DerivedTypes)
+                if (Equals(variant.TypeDiscriminator, tag))
+                    return (T)JsonSerializer.Deserialize(ref reader, options.GetTypeInfo(variant.DerivedType))!;
+            throw new JsonException($"Unknown {typeof(T).Name}");
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, contract);
+    }
+}
 
 public sealed partial record AboutLink(
     [property: JsonPropertyName("label"), JsonRequired] string Label,

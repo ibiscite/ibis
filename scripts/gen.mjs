@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
+import { checkActions, contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
@@ -265,7 +265,9 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const contractTypes = new Set(types.map(({ name }) => name));
   const adjacent = pickerAdjacentInputs(types, JSON.parse(made("picker-adjacent-inputs.json")));
   const macSystemWords = systemWords(JSON.parse(made("system-words.json")));
+  const actionIds = JSON.parse(made("action-ids.json"));
   const publicDeadlines = JSON.parse(made("public-deadlines.json"));
+  checkActions(actionIds, publicDeadlines, pickerSchema);
   const budgets = { ...publicDeadlines, ...Object.fromEntries(pickerSchema.map((row) => [row.method, row.deadline_ms])) };
   const ack = pickerSchema.find((row) => row.turn === "held").ack.enum;
   const native = {
@@ -273,12 +275,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n" +
       "export const deliveryAck = " + JSON.stringify(Object.fromEntries(ack.map((name) => [name, name]))) + ";\n",
     [OUTPUTS.wordPickerInputs]: wordPickerInputs(types, adjacent),
-    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent, actionIds),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, languages),
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
-    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json")), JSON.parse(made("design.json"))),
   };

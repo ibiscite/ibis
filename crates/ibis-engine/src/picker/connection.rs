@@ -755,6 +755,7 @@ impl<'a> Connection<'a> {
         self.session.set_pdf_places(places);
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
+        #[deny(unreachable_patterns)]
         let result = match method {
             ShellMethod::Hello => answer::<shell_methods::Hello>(params, |request| {
                 let _speaking = self.speak_as(request.language)?;

@@ -1,8 +1,9 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
+use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
-use ibis_engine::{ShellMethod, catalogue, picker, settings::declaration};
+use ibis_engine::{Method, ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[test]
@@ -37,10 +38,20 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(ibis_core::contract::picker::PickerIntent::ADJACENT_REPLACEMENTS)?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
-    let public: BTreeMap<_, _> = ibis_engine::Method::ALL
-        .into_iter()
-        .map(|method| (method.as_str(), method.deadline().millis()))
-        .collect();
+    fs::write(directory.join("action-ids.json"), serde_json::to_vec(ActionId::ALL)?)?;
+    let mut handlers = BTreeMap::new();
+    let mut public = BTreeMap::new();
+    for method in Method::ALL {
+        let name = method.as_str();
+        if let Some(other) = handlers.insert(method.handler_id(), name) {
+            panic!("duplicate handler for {other} and {name}");
+        }
+        assert!(ShellMethod::parse(name).is_none(), "shell method shadows {name}");
+        assert!(
+            public.insert(name, method.deadline().millis()).is_none(),
+            "duplicate method {name}"
+        );
+    }
     fs::write(directory.join("public-deadlines.json"), serde_json::to_vec(&public)?)?;
     // GTK reads Fluent directly. Export the lookup results with the same
     // per-message English fallback GTK uses at runtime.

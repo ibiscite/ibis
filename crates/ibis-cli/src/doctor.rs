@@ -12,7 +12,7 @@ use clap::ArgMatches;
 use ibis_core::contract::diagnostics::{AnsweringEngine, CheckName, CheckStatus, code_name};
 use ibis_core::contract::*;
 use ibis_engine::settings;
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, diagnostics, health};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, diagnostics, health};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -74,7 +74,7 @@ pub(super) fn run(
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
         "stdout_tty": mode.stdout_terminal(),
-        "capabilities": {"methods":Method::ALL.as_slice(), "key_outputs":key_outputs, "csl_styles":{
+        "capabilities": {"actions":super::public_actions().collect::<Vec<_>>(), "key_outputs":key_outputs, "csl_styles":{
             "count":styles.total, "locales":styles.locales.len(),
             "styles_release":styles.styles_release, "locales_release":styles.locales_release,
         }},
@@ -204,7 +204,7 @@ fn report_text(data: &Value, now_ms: u64) -> String {
         &[
             ("version", ibis_core::VERSION),
             ("contract", &data["contract_version"].to_string()),
-            ("methods", &count("methods")),
+            ("methods", &count("actions")),
             ("outputs", &count("key_outputs")),
             ("styles", &data["capabilities"]["csl_styles"]["count"].to_string()),
         ],
@@ -501,7 +501,7 @@ mod tests {
     fn report(sources: Vec<Value>) -> Value {
         json!({
             "contract_version": 1,
-            "capabilities": {"methods": ["search", "cite"], "key_outputs": [{}], "csl_styles": {"count": 3}},
+            "capabilities": {"actions": ["search", "cite"], "key_outputs": [{}], "csl_styles": {"count": 3}},
             "config": {"status":"not-checked", "code":"config-not-requested", "message":"Add --config to check settings."},
             "library_check": {"status":"ok", "code":"sources-reported", "message":"Each selected source has its own result below."},
             "sources": sources,

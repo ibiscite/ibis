@@ -302,7 +302,7 @@ function __ibis_command
                 fish_quote(&arg.get_help().map(ToString::to_string).unwrap_or_default())
             ));
         }
-        // Finite positional values (currently the shell for `completions`).
+        // Finite positional values include the public targets of `call`.
         for arg in command.get_positionals() {
             let choices = values(arg);
             if !choices.is_empty() {

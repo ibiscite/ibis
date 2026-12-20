@@ -54,6 +54,94 @@ let publicDeadlines: [String: Int] = [
     "zotero-link": 10000,
 ]
 
+enum ActionId: String, Codable, Hashable, Sendable {
+    case libraries = "libraries"
+    case search = "search"
+    case show = "show"
+    case zoteroLink = "zotero-link"
+    case cite = "cite"
+    case lookup = "lookup"
+    case add = "add"
+    case undo = "undo"
+    case retractionCheck = "retraction-check"
+    case deadLinkCheck = "dead-link-check"
+    case archiveLink = "archive-link"
+    case openAccess = "open-access"
+    case checkIdentifiers = "check-identifiers"
+    case suggestNames = "suggest-names"
+    case records = "records"
+    case project = "project"
+    case bib = "bib"
+    case authorities = "authorities"
+    case trials = "trials"
+    case check = "check"
+    case verify = "verify"
+    case importPreview = "import-preview"
+    case format = "format"
+    case referenceSet = "reference-set"
+    case entry = "entry"
+    case attachments = "attachments"
+    case read = "read"
+    case find = "find"
+    case index = "index"
+    case indexStatus = "index-status"
+    case quote = "quote"
+    case highlights = "highlights"
+    case pageImage = "page-image"
+    case pack = "pack"
+    case exportBib = "export-bib"
+    case fields = "fields"
+    case clues = "clues"
+    case styles = "styles"
+    case outputs = "outputs"
+    case libraryOpen = "library/open"
+    case pickerPracticeOpen = "picker/practice-open"
+    case pickerPractice = "picker/practice"
+    case pickerFormat = "picker/format"
+    case pickerFormatMenu = "picker/format-menu"
+    case pickerFormatPreview = "picker/format-preview"
+    case pickerWhyFormat = "picker/why-format"
+    case pickerPeek = "picker/peek"
+    case pickerDrag = "picker/drag"
+    case previewOpen = "preview/open"
+    case previewPage = "preview/page"
+    case previewOutline = "preview/outline"
+    case previewText = "preview/text"
+    case previewFind = "preview/find"
+    case previewSelect = "preview/select"
+    case previewAct = "preview/act"
+    case previewPlace = "preview/place"
+    case previewClose = "preview/close"
+    case pickerPdfPlace = "picker/pdf-place"
+    case pickerChangeFormat = "picker/change-format"
+    case pickerForms = "picker/forms"
+    case pickerDeliver = "picker/deliver"
+    case bibRun = "bib/run"
+    case pickerProjectUndo = "picker/project-undo"
+    case settingsRead = "settings/read"
+    case settingsChange = "settings/change"
+    case settingsAi = "settings/ai"
+    case settingsAiChange = "settings/ai-change"
+    case systemAction = "system/action"
+    case systemReferenceChange = "system/reference-change"
+    case systemSpotlightChange = "system/spotlight-change"
+    case systemIntegration = "system/integration"
+    case systemMaintenance = "system/maintenance"
+    case settingsSearch = "settings/search"
+    case settingsDetail = "settings/detail"
+    case settingsFile = "settings/file"
+    case appUpdates = "app/updates"
+    case settingsLicences = "settings/licences"
+    case settingsImport = "settings/import"
+    case settingsExport = "settings/export"
+    case welcomeLookup = "welcome/lookup"
+    case diagnosticsReport = "diagnostics/report"
+    case appFeedback = "app/feedback"
+    case homeModel = "home/model"
+    case homeOverview = "home/overview"
+    case homeStart = "home/start"
+}
+
 /// The shell's interface language, sent first on each new connection.
 enum PickerHelloMethod: ReconnectableRPC {
     static let name = "picker/hello"
@@ -72,7 +160,8 @@ enum PickerCapturePolicyMethod: ReconnectableRPC {
 
 /// Open the picker for a destination, or open it again after a reconnect.
 enum LibraryOpenMethod: ReconnectableRPC {
-    static let name = "library/open"
+    static let action = ActionId.libraryOpen
+    static let name = action.rawValue
     static let deadlineMs = 40000
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
@@ -96,7 +185,8 @@ enum LibraryWatchMethod: ReconnectableRPC {
 
 /// Open the practice, apart from any library.
 enum PickerPracticeOpenMethod: ReconnectableRPC {
-    static let name = "picker/practice-open"
+    static let action = ActionId.pickerPracticeOpen
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerPracticeOpenRequest
     typealias Reply = PickerPracticeResult
@@ -104,7 +194,8 @@ enum PickerPracticeOpenMethod: ReconnectableRPC {
 
 /// The practice's typing, moves and completion.
 enum PickerPracticeMethod: PickerRPC {
-    static let name = "picker/practice"
+    static let action = ActionId.pickerPractice
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = PickerPracticeRequest
     typealias Reply = PickerPracticeResult
@@ -120,7 +211,8 @@ enum PickerActMethod: PickerRPC {
 
 /// The session again, with the format scope its destination has now.
 enum PickerFormatMethod: ReconnectableRPC {
-    static let name = "picker/format"
+    static let action = ActionId.pickerFormat
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerFormatRequest
     typealias Reply = PickerState
@@ -128,7 +220,8 @@ enum PickerFormatMethod: ReconnectableRPC {
 
 /// Filter the picker catalogue for the current destination.
 enum PickerFormatMenuMethod: ReconnectableRPC {
-    static let name = "picker/format-menu"
+    static let action = ActionId.pickerFormatMenu
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerFormatMenuRequest
     typealias Reply = PickerFormatMenu
@@ -136,7 +229,8 @@ enum PickerFormatMenuMethod: ReconnectableRPC {
 
 /// Display the current citation in a format being considered.
 enum PickerFormatPreviewMethod: ReconnectableRPC {
-    static let name = "picker/format-preview"
+    static let action = ActionId.pickerFormatPreview
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerFormatPreviewRequest
     typealias Reply = PickerFormatPreviewResult
@@ -144,7 +238,8 @@ enum PickerFormatPreviewMethod: ReconnectableRPC {
 
 /// Explain and compare the current format and a useful alternative.
 enum PickerWhyFormatMethod: ReconnectableRPC {
-    static let name = "picker/why-format"
+    static let action = ActionId.pickerWhyFormat
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerWhyFormatRequest
     typealias Reply = PickerWhyFormat
@@ -152,7 +247,8 @@ enum PickerWhyFormatMethod: ReconnectableRPC {
 
 /// Render one visible reference independently of the citation to deliver.
 enum PickerPeekMethod: ReconnectableRPC {
-    static let name = "picker/peek"
+    static let action = ActionId.pickerPeek
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerPeekRequest
     typealias Reply = PickerPeek
@@ -160,7 +256,8 @@ enum PickerPeekMethod: ReconnectableRPC {
 
 /// Read the native drag representations for a row or the whole citation on this revision.
 enum PickerDragMethod: ReconnectableRPC {
-    static let name = "picker/drag"
+    static let action = ActionId.pickerDrag
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerDragRequest
     typealias Reply = PickerDragResult
@@ -168,7 +265,8 @@ enum PickerDragMethod: ReconnectableRPC {
 
 /// Open a PDF preview, optionally at a printed page.
 enum PreviewOpenMethod: PickerRPC {
-    static let name = "preview/open"
+    static let action = ActionId.previewOpen
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireOpenRequest
     typealias Reply = PreviewWireReply
@@ -176,7 +274,8 @@ enum PreviewOpenMethod: PickerRPC {
 
 /// Read one physical page’s dimensions and printed label.
 enum PreviewPageMethod: PickerRPC {
-    static let name = "preview/page"
+    static let action = ActionId.previewPage
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWirePageRequest
     typealias Reply = PreviewWireReply
@@ -184,7 +283,8 @@ enum PreviewPageMethod: PickerRPC {
 
 /// Read the document contents.
 enum PreviewOutlineMethod: PickerRPC {
-    static let name = "preview/outline"
+    static let action = ActionId.previewOutline
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireDocRequest
     typealias Reply = PreviewWireReply
@@ -208,7 +308,8 @@ enum PreviewReleaseMethod: PickerRPC {
 
 /// Read selectable text and its geometry.
 enum PreviewTextMethod: PickerRPC {
-    static let name = "preview/text"
+    static let action = ActionId.previewText
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWirePageRequest
     typealias Reply = PreviewWireReply
@@ -216,7 +317,8 @@ enum PreviewTextMethod: PickerRPC {
 
 /// Find matches in the next batch of pages.
 enum PreviewFindMethod: PickerRPC {
-    static let name = "preview/find"
+    static let action = ActionId.previewFind
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireFindRequest
     typealias Reply = PreviewWireReply
@@ -224,7 +326,8 @@ enum PreviewFindMethod: PickerRPC {
 
 /// Select text or a region between two page points.
 enum PreviewSelectMethod: PickerRPC {
-    static let name = "preview/select"
+    static let action = ActionId.previewSelect
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireSelectRequest
     typealias Reply = PreviewWireReply
@@ -232,7 +335,8 @@ enum PreviewSelectMethod: PickerRPC {
 
 /// Cite, copy or open the current page or selection.
 enum PreviewActMethod: PickerRPC {
-    static let name = "preview/act"
+    static let action = ActionId.previewAct
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireActRequest
     typealias Reply = PreviewWireReply
@@ -240,7 +344,8 @@ enum PreviewActMethod: PickerRPC {
 
 /// Remember the current place or confirm a printed label.
 enum PreviewPlaceMethod: PickerRPC {
-    static let name = "preview/place"
+    static let action = ActionId.previewPlace
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWirePlaceRequest
     typealias Reply = PreviewWireReply
@@ -248,7 +353,8 @@ enum PreviewPlaceMethod: PickerRPC {
 
 /// Close a preview and cancel its work.
 enum PreviewCloseMethod: PickerRPC {
-    static let name = "preview/close"
+    static let action = ActionId.previewClose
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireDocRequest
     typealias Reply = PreviewWireReply
@@ -288,7 +394,8 @@ enum PreviewWordsMethod: PickerRPC {
 
 /// Remember the page read in a previewed PDF and learn its printed page numbers.
 enum PickerPdfPlaceMethod: PickerRPC {
-    static let name = "picker/pdf-place"
+    static let action = ActionId.pickerPdfPlace
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = PickerPdfPlaceRequest
     typealias Reply = PickerPdfPlace
@@ -296,7 +403,8 @@ enum PickerPdfPlaceMethod: PickerRPC {
 
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
-    static let name = "picker/change-format"
+    static let action = ActionId.pickerChangeFormat
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = PickerChangeFormatRequest
     typealias Reply = PickerState
@@ -304,7 +412,8 @@ enum PickerChangeFormatMethod: PickerRPC {
 
 /// The citation forms of one reference in a preview.
 enum PickerFormsMethod: ReconnectableRPC {
-    static let name = "picker/forms"
+    static let action = ActionId.pickerForms
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PickerFormsRequest
     typealias Reply = FormDetails
@@ -312,7 +421,8 @@ enum PickerFormsMethod: ReconnectableRPC {
 
 /// Copy or paste the previewed citation; held open until the shell's native write ends.
 enum PickerDeliverMethod: PickerRPC {
-    static let name = "picker/deliver"
+    static let action = ActionId.pickerDeliver
+    static let name = action.rawValue
     static let deadlineMs = 2000
     typealias Parameters = PickerDeliverRequest
     typealias Reply = PickerDeliverResult
@@ -328,7 +438,8 @@ enum PickerDeliveryReceiptMethod: PickerRPC {
 
 /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
 enum BibRunMethod: PickerRPC {
-    static let name = "bib/run"
+    static let action = ActionId.bibRun
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = BibRequest
     typealias Reply = BibResult
@@ -336,7 +447,8 @@ enum BibRunMethod: PickerRPC {
 
 /// Undo the latest unchanged append to a saved project's bibliography.
 enum PickerProjectUndoMethod: PickerRPC {
-    static let name = "picker/project-undo"
+    static let action = ActionId.pickerProjectUndo
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = ProjectUndoRequest
     typealias Reply = ProjectUndoResult
@@ -344,7 +456,8 @@ enum PickerProjectUndoMethod: PickerRPC {
 
 /// The settings, or the libraries Ibis can find.
 enum SettingsReadMethod: ReconnectableRPC {
-    static let name = "settings/read"
+    static let action = ActionId.settingsRead
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsReadRequest
     typealias Reply = SettingsResult
@@ -360,7 +473,8 @@ enum SettingsWatchMethod: ReconnectableRPC {
 
 /// Change one setting or the library.
 enum SettingsChangeMethod: PickerRPC {
-    static let name = "settings/change"
+    static let action = ActionId.settingsChange
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SettingsChangeRequest
     typealias Reply = SettingsResult
@@ -368,7 +482,8 @@ enum SettingsChangeMethod: PickerRPC {
 
 /// Observe local AI app connections and prepare manual setup.
 enum SettingsAiMethod: ReconnectableRPC {
-    static let name = "settings/ai"
+    static let action = ActionId.settingsAi
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsAiRequest
     typealias Reply = SettingsAiResult
@@ -376,7 +491,8 @@ enum SettingsAiMethod: ReconnectableRPC {
 
 /// Change one AI app connection against the revision shown.
 enum SettingsAiChangeMethod: PickerRPC {
-    static let name = "settings/ai-change"
+    static let action = ActionId.settingsAiChange
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SettingsAiChangeRequest
     typealias Reply = SettingsAiResult
@@ -384,7 +500,8 @@ enum SettingsAiChangeMethod: PickerRPC {
 
 /// References, formatted citations and metadata for desktop system actions.
 enum SystemActionMethod: ReconnectableRPC {
-    static let name = "system/action"
+    static let action = ActionId.systemAction
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SystemActionRequest
     typealias Reply = SystemActionResult
@@ -400,7 +517,8 @@ enum SystemAiAdditionsWatchMethod: ReconnectableRPC {
 
 /// Apply a reference action the person chose in the desktop shell.
 enum SystemReferenceChangeMethod: PickerRPC {
-    static let name = "system/reference-change"
+    static let action = ActionId.systemReferenceChange
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SystemReferenceChange
     typealias Reply = SystemReferenceChanged
@@ -408,7 +526,8 @@ enum SystemReferenceChangeMethod: PickerRPC {
 
 /// Grant or revoke local system indexing of a saved library.
 enum SystemSpotlightChangeMethod: PickerRPC {
-    static let name = "system/spotlight-change"
+    static let action = ActionId.systemSpotlightChange
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SpotlightChangeRequest
     typealias Reply = SpotlightChangeResult
@@ -416,7 +535,8 @@ enum SystemSpotlightChangeMethod: PickerRPC {
 
 /// Read or change a writing integration and return its localized controls.
 enum SystemIntegrationMethod: PickerRPC {
-    static let name = "system/integration"
+    static let action = ActionId.systemIntegration
+    static let name = action.rawValue
     static let deadlineMs = 1800000
     typealias Parameters = IntegrationRequest
     typealias Reply = IntegrationResult
@@ -424,7 +544,8 @@ enum SystemIntegrationMethod: PickerRPC {
 
 /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
 enum SystemMaintenanceMethod: PickerRPC {
-    static let name = "system/maintenance"
+    static let action = ActionId.systemMaintenance
+    static let name = action.rawValue
     static let deadlineMs = 1800000
     typealias Parameters = MaintenanceRequest
     typealias Reply = MaintenanceResult
@@ -432,7 +553,8 @@ enum SystemMaintenanceMethod: PickerRPC {
 
 /// Settings rows matching typed words, ranked the same on every system.
 enum SettingsSearchMethod: ReconnectableRPC {
-    static let name = "settings/search"
+    static let action = ActionId.settingsSearch
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsSearchRequest
     typealias Reply = SettingsSearchResult
@@ -440,7 +562,8 @@ enum SettingsSearchMethod: ReconnectableRPC {
 
 /// Draw one Settings detail using the actions and words owned by the engine.
 enum SettingsDetailMethod: ReconnectableRPC {
-    static let name = "settings/detail"
+    static let action = ActionId.settingsDetail
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsDetailRequest
     typealias Reply = SettingsDetailResult
@@ -448,7 +571,8 @@ enum SettingsDetailMethod: ReconnectableRPC {
 
 /// The settings file, made if missing, and a note when Ibis cannot use it.
 enum SettingsFileMethod: ReconnectableRPC {
-    static let name = "settings/file"
+    static let action = ActionId.settingsFile
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsFileRequest
     typealias Reply = SettingsFile
@@ -456,7 +580,8 @@ enum SettingsFileMethod: ReconnectableRPC {
 
 /// Windows and Linux updates: check, download and put a newer build in place.
 enum AppUpdatesMethod: PickerRPC {
-    static let name = "app/updates"
+    static let action = ActionId.appUpdates
+    static let name = action.rawValue
     static let deadlineMs = 1800000
     typealias Parameters = UpdatesRequest
     typealias Reply = UpdatesResult
@@ -472,7 +597,8 @@ enum SettingsCatalogueMethod: ReconnectableRPC {
 
 /// The bundled project licence and individual third-party licences.
 enum SettingsLicencesMethod: ReconnectableRPC {
-    static let name = "settings/licences"
+    static let action = ActionId.settingsLicences
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = SettingsLicencesRequest
     typealias Reply = SettingsLicencesResult
@@ -480,7 +606,8 @@ enum SettingsLicencesMethod: ReconnectableRPC {
 
 /// Import portable settings from a file chosen by the person.
 enum SettingsImportMethod: PickerRPC {
-    static let name = "settings/import"
+    static let action = ActionId.settingsImport
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SettingsBackupRequest
     typealias Reply = SettingsBackupResult
@@ -488,7 +615,8 @@ enum SettingsImportMethod: PickerRPC {
 
 /// Export portable settings to a file chosen by the person.
 enum SettingsExportMethod: PickerRPC {
-    static let name = "settings/export"
+    static let action = ActionId.settingsExport
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = SettingsBackupRequest
     typealias Reply = SettingsBackupResult
@@ -496,7 +624,8 @@ enum SettingsExportMethod: PickerRPC {
 
 /// Cite a public DOI from Welcome using the person's online setting.
 enum WelcomeLookupMethod: ReconnectableRPC {
-    static let name = "welcome/lookup"
+    static let action = ActionId.welcomeLookup
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = WelcomeLookupRequest
     typealias Reply = WelcomeLookupResult
@@ -504,7 +633,8 @@ enum WelcomeLookupMethod: ReconnectableRPC {
 
 /// The diagnostics report, with the shell's own facts.
 enum DiagnosticsReportMethod: ReconnectableRPC {
-    static let name = "diagnostics/report"
+    static let action = ActionId.diagnosticsReport
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = DiagnosticsRequest
     typealias Reply = DiagnosticsReport
@@ -512,7 +642,8 @@ enum DiagnosticsReportMethod: ReconnectableRPC {
 
 /// The public page for reporting a problem or suggesting an idea, filled with the version and system.
 enum AppFeedbackMethod: ReconnectableRPC {
-    static let name = "app/feedback"
+    static let action = ActionId.appFeedback
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = FeedbackRequest
     typealias Reply = FeedbackLink
@@ -520,7 +651,8 @@ enum AppFeedbackMethod: ReconnectableRPC {
 
 /// The window's sections, supported files and controls.
 enum HomeModelMethod: ReconnectableRPC {
-    static let name = "home/model"
+    static let action = ActionId.homeModel
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = HomeReadRequest
     typealias Reply = HomeModel
@@ -528,7 +660,8 @@ enum HomeModelMethod: ReconnectableRPC {
 
 /// The Library page the window starts on with no document.
 enum HomeOverviewMethod: ReconnectableRPC {
-    static let name = "home/overview"
+    static let action = ActionId.homeOverview
+    static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = HomeOverviewRequest
     typealias Reply = HomeLibraryOverview
@@ -536,7 +669,8 @@ enum HomeOverviewMethod: ReconnectableRPC {
 
 /// The number of proposals waiting for approval. Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
-    static let name = "home/start"
+    static let action = ActionId.homeStart
+    static let name = action.rawValue
     static let deadlineMs = 20000
     typealias Parameters = HomeStartRequest
     typealias Reply = HomeJobState
