@@ -56,6 +56,7 @@ internal sealed class PickerEngine : IDisposable
     private sealed record Pending(string Method, TaskCompletionSource<JsonElement> Reply);
     private TaskCompletionSource<PickerOpenResult>? loading;
     private ulong opening;
+    private Channel<HomeJobState?>? home;
     public Task<PickerOpenResult>? LibraryChange => loading?.Task;
     private ulong epoch, sequence;
     private string? session;
@@ -350,11 +351,51 @@ internal sealed class PickerEngine : IDisposable
     public Task<HomeLibraryOverview> ReadHomeOverviewAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeOverview, new HomeOverviewRequest(interfaceLanguage), cancellation);
 
-    public Task<HomeJobState> StartHomeAsync(HomeWork work, CancellationToken cancellation, string? libraryFile = null) =>
-        CallAsync(EngineMethods.HomeStart, new HomeStartRequest(interfaceLanguage, work, libraryFile), cancellation);
-
-    public Task<HomeJobState> PollHomeAsync(ulong id, bool cancel, CancellationToken cancellation) =>
-        CallAsync(cancel ? EngineMethods.HomeCancel : EngineMethods.HomePoll, new HomeJobRequest(id), cancellation);
+    public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
+        Action<HomeJobState>? draw = null, CancellationToken cancel = default)
+    {
+        if (session is null) await SubscribeAsync(null, closing);
+        // Register before sending the request. A fast job can finish before
+        // the UI thread resumes from the start reply.
+        var updates = Channel.CreateBounded<HomeJobState?>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
+        lock (Gate)
+        {
+            if (home is not null) throw InvalidResponse("home-busy");
+            home = updates;
+        }
+        try
+        {
+            var request = new HomeStartRequest(interfaceLanguage, work, libraryFile);
+            var job = await CallAsync(EngineMethods.HomeStart, request, closing);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(closing, cancel);
+            while (job.Running)
+            {
+                closing.ThrowIfCancellationRequested();
+                draw?.Invoke(job);
+                try
+                {
+                    if (!await updates.Reader.WaitToReadAsync(job.Cancellable ? wait.Token : closing))
+                        throw new IOException(SettingsDeclaration.Text("disconnected"));
+                }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested && !closing.IsCancellationRequested)
+                {
+                    job = await CallAsync(EngineMethods.HomeCancel, new HomeJobRequest(job.Id), closing);
+                    continue;
+                }
+                if (!updates.Reader.TryRead(out var next)) continue;
+                if (next is null) await SubscribeAsync(null, closing);
+                else if (next.Id == job.Id) job = next;
+            }
+            return job;
+        }
+        finally
+        {
+            lock (Gate) home = null;
+        }
+    }
 
     /// <summary>Check, preview, make or undo a change to a .bib file.</summary>
     public Task<BibResult> BibAsync(BibRequest request, CancellationToken cancellation) =>
@@ -679,6 +720,7 @@ internal sealed class PickerEngine : IDisposable
         if (session is null || (change.Session is not null && change.Session != session)) return;
         if (change.Epoch != epoch)
         {
+            home?.Writer.TryWrite(null);
             Resync?.Invoke();
             return;
         }
@@ -693,10 +735,14 @@ internal sealed class PickerEngine : IDisposable
                 opened.Opening.Revision == opening:
                 loading?.TrySetResult(opened.Opening);
                 break;
+            case EventJob update when change.Session == session && change.Revision == update.Job.Id:
+                home?.Writer.TryWrite(update.Job);
+                break;
             case EventDelivery delivery when change.Session == session:
                 DeliveryChanged?.Invoke(delivery);
                 break;
             case EventResync:
+                home?.Writer.TryWrite(null);
                 Resync?.Invoke();
                 break;
             default:
@@ -748,6 +794,7 @@ internal sealed class PickerEngine : IDisposable
             relay.Detach(channel);
             var error = new IOException(SettingsDeclaration.Text("disconnected"));
             loading?.TrySetException(error);
+            home?.Writer.TryComplete();
             foreach (var turn in pending.Values) turn.Reply.TrySetException(error);
             pending.Clear();
             disconnected.TrySetResult();

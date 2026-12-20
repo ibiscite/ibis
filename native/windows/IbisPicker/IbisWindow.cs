@@ -31,7 +31,7 @@ public sealed partial class IbisWindow : Window
     private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
-    private bool cancelRequested;
+    private CancellationTokenSource? cancelJob;
 
     internal IbisWindow()
     {
@@ -554,7 +554,8 @@ public sealed partial class IbisWindow : Window
         }
         finally
         {
-            busy = canCancel = cancelRequested = false;
+            busy = canCancel = false;
+            cancelJob = null;
             if (!closing.IsCancellationRequested)
             {
                 RefreshControls();
@@ -572,25 +573,24 @@ public sealed partial class IbisWindow : Window
     private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
     {
         var token = closing.Token;
-        var job = await client.StartHomeAsync(work, token, libraryFile);
+        using var cancel = new CancellationTokenSource();
+        cancelJob = cancel;
         bool showedDocument = false;
-        while (true)
+        void Draw(HomeJobState state)
         {
             token.ThrowIfCancellationRequested();
-            if (!showedDocument && job.OpenedDocument is { } opened)
+            if (!showedDocument && state.OpenedDocument is { } opened)
             {
                 ShowOpenedDocument(opened);
                 showedDocument = true;
             }
-            if (!job.Running)
-                break;
-            JobStatus.Text = job.Status;
-            canCancel = job.Cancellable;
+            if (state.Running) JobStatus.Text = state.Status;
+            canCancel = state.Cancellable;
             RefreshControls();
-            await Task.Delay(220, token);
-            job = await client.PollHomeAsync(job.Id, cancelRequested && job.Cancellable, token);
         }
-        canCancel = cancelRequested = false;
+        var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+        cancelJob = null;
+        Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);
         if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
@@ -600,7 +600,7 @@ public sealed partial class IbisWindow : Window
 
     private void CancelClicked(object sender, RoutedEventArgs args)
     {
-        cancelRequested = true;
+        cancelJob?.Cancel();
         CancelButton.IsEnabled = false;
     }
 
@@ -705,7 +705,7 @@ public sealed partial class IbisWindow : Window
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
-        CancelButton.IsEnabled = !cancelRequested;
+        CancelButton.IsEnabled = cancelJob is { IsCancellationRequested: false };
     }
 
     private void SizeOnOpen()

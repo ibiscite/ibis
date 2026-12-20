@@ -111,12 +111,7 @@ try
     File.WriteAllText(refs, "@book{kept2020, title={Kept}, year={2020}}\n");
     File.WriteAllText(document, @"\cite{vale2026lantern,kept2020}." + "\n" + @"\bibliography{refs}");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    var job = await engine.StartHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
-    while (job.Running)
-    {
-        await Task.Delay(50, timeout.Token);
-        job = await engine.PollHomeAsync(job.Id, false, timeout.Token);
-    }
+    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
     if (job.Result is not HomeResultReport { Report: var report }
         || report.Findings.Select(f => f.Fix).OfType<HomeFixAdd>().SingleOrDefault() is not { } add)
         throw new Exception($"Missing Add fix in document report: {job.Status}");
@@ -135,14 +130,16 @@ static void CheckTaggedReplies()
 {
     // Exercise the generated reader directly, including an array of findings with its own tag.
     static string Report(string outcome, string fix) => $$$"""
-        {"cancellable":false,"id":1,"running":false,"status":"Done","result":{
+        {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{
+          "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"document":"draft.tex","kind":"citation","text":"Rename","fix":{
               "after":"new","before":"old","from":"old","label":"Rename","line":1,"to":"new","fix":"{{{fix}}}"}}
-          ]},"outcome":"{{{outcome}}}"}}
+          ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
         """;
-    var job = JsonSerializer.Deserialize(Report("report", "rename"), EngineMethods.HomePoll.Reply);
-    if (job?.Result is not HomeResultReport { Report.Findings: [{ Fix: HomeFixRename { From: "old", To: "new" } }] })
+    var change = JsonSerializer.Deserialize(Report("report", "rename"), EngineReader.For<Change>());
+    if (change?.Event is not EventJob { Job.Result: HomeResultReport {
+        Report.Findings: [{ Fix: HomeFixRename { From: "old", To: "new" } }] } })
         throw new Exception("Expected a nested rename with both tags last.");
 
     foreach (string json in new[] { """{"outcome":"checked","findings":[]}""", """{"findings":[],"outcome":"checked"}""" })
@@ -151,7 +148,7 @@ static void CheckTaggedReplies()
 
     foreach (string invalid in new[] { Report("unknown", "rename"), Report("report", "unknown") })
     {
-        try { JsonSerializer.Deserialize(invalid, EngineMethods.HomePoll.Reply); }
+        try { JsonSerializer.Deserialize(invalid, EngineReader.For<Change>()); }
         catch (JsonException) { continue; }
         throw new Exception("Accepted an unknown reply variant.");
     }
