@@ -10,15 +10,16 @@ import verify
 class PluginChecks(unittest.TestCase):
     def test_plugin_changes_use_one_filtered_cli_run(self, _crates):
         steps, _ = verify.plan(["plugins/word/session.mjs", "plugins/obsidian/main.js"], "linux")
-        self.assertEqual(steps, [("plugin tests", [
+        self.assertEqual(steps[0][1][-1], "design_scale")
+        self.assertEqual(steps[1:], [("plugin tests", [
             "cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact",
             "plugins::word", "plugins::obsidian", "plugins::google_docs",
         ])])
 
     def test_sidebar_changes_run_only_google_docs(self, _crates):
         steps, devices = verify.plan(["plugins/google-docs/sidebar.mjs"], "linux")
-        self.assertEqual([name for name, _ in steps], ["plugin tests"])
-        self.assertEqual(steps[0][1][-1], "plugins::google_docs")
+        self.assertEqual([name for name, _ in steps], ["design boundaries", "plugin tests"])
+        self.assertEqual(steps[-1][1][-1], "plugins::google_docs")
         self.assertTrue(any("Google Docs" in device for device in devices))
 
     def test_full_cli_run_already_covers_plugins(self, _crates):

@@ -29,6 +29,7 @@ def changed(base):
         ).stdout)
 
     merge = git("merge-base", "--", base, "HEAD").strip()
+    os.environ["IBIS_DESIGN_BASE"] = merge
     paths = set(git("diff", "--name-only", "--no-renames", "-z", merge, "--").split("\0"))
     paths.update(git("diff", "--name-only", "--no-renames", "-z", "--cached", "--").split("\0"))
     paths.update(git("ls-files", "-z", "--others", "--exclude-standard").split("\0"))
@@ -76,6 +77,8 @@ def plan(paths, system):
             steps.append(("format", ["rustfmt", "--edition", "2024", "--check", *files]))
         steps.append(("lint", ["cargo", "clippy", "--locked", "--all-targets", *packages, "--", "-D", "warnings"]))
         steps.append(("Rust tests", ["bash", "scripts/dev.sh", "check", "tests", *packages]))
+    if "ibis-engine" not in rust and under("native/", "plugins/", "brand/", "docs/patterns.md", "crates/", "scripts/gen"):
+        steps.append(("design boundaries", ["cargo", "test", "--locked", "-p", "ibis-engine", "--test", "engine", "design_scale"]))
     plugins = [name for name in ("word", "obsidian", "libreoffice") if under(f"plugins/{name}/")]
     google_docs = under(
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
