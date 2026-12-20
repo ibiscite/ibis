@@ -17,9 +17,10 @@ while the installed app is open. They share the picker, and cites fall back to
 
 ## 1. Install and first run
 
-1. Download the Nightly from the release page. Install it the way the page
-   says (Mac: drag to Applications; Windows: run the installer or unzip;
-   Ubuntu: open the .deb).
+1. Download the Nightly from the release page. On Mac open Ibis on the
+   mounted disk image. On Windows open `Ibis-Windows-x64.exe`. On Ubuntu
+   make `Ibis-Linux-x64.run` executable and run it. Check the system-managed
+   .deb separately.
 2. Open Ibis. Mac only: follow [first-run.md](first-run.md) for the one-time
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
 3. Welcome shows. Check every step:
@@ -147,23 +148,25 @@ With the test Zotero profile:
 
 ## 8. Update
 
-- Settings > Updates shows the channel and checks now.
-- Install the previous Nightly, then update to this one: settings, library
-  choices and the Word setup survive.
+- Check the channel and Check Now in Settings > Updates. A system-managed
+  copy names its package manager.
+- Install the previous Nightly and leave automatic updates on. Check that
+  Ibis waits until idle to restart and keeps settings, library choices and Word
+  setup. On Mac this requires a signed Sparkle feed.
 
 ## 9. Remove
 
 - Settings > Word > Remove takes the add-in and certificate out; Word no
   longer lists Ibis.
-- Settings > Advanced > Repair Ibis: on a clean setup it says nothing needs
-  repair; after deleting the Obsidian plugin folder by hand, it lists that vault
-  and puts the plugin back.
-- Settings > Advanced > Remove Ibis lists what it will take out, removes it, then
-  quits and hands over (Mac: Finder shows Ibis for the Bin; Windows: Installed
-  apps opens; Ubuntu: the dialog says to use the software app).
-- Uninstall Ibis the system's way (Mac: drag to Bin; Windows: Settings >
-  Apps; Ubuntu: App Center or `apt remove`). Nothing is left running, no
-  login item stays, and the other apps (Zotero, Word, Obsidian) are as they were.
+- Use Settings > Advanced > Repair Ibis to restore a missing per-user launcher.
+  After deleting the Obsidian plugin folder by hand, check that Repair lists
+  that vault and puts the plugin back.
+- Settings > Advanced > Remove Ibis lists what it will take out, including
+  the Writer add-on if installed. Check that the per-user installation, launcher
+  and CLI entry are gone. Check Windows Installed apps and the user PATH.
+- For a Mac bundle, move the revealed app to the Bin. For MSIX or a Debian
+  package, finish in Installed apps or App Center. Nothing is left running,
+  no login item stays, and the other apps are as they were.
 
 ## Result
 

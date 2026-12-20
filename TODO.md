@@ -43,9 +43,9 @@ development and [Later](docs/later.md) for deferred work.
   from an earlier delivery leaves a newer delivery untouched.
 - [ ] In the Word pane, use the engine's row commands for Copy and Open PDF in
   Cite and Swap. Check caret editing and explicit Keep/Restore for manual edits.
-- [ ] Verify that the per-user Windows ZIP can be found, updated and removed
-  consistently. Keep MSIX ownership separate and verify Writer cleanup. Start
-  once the Preview package inventory is known.
+- [ ] On a fresh Windows account, check Start search, PATH in a new terminal,
+  login, automatic updates and removal from Installed apps, including Writer.
+  Check that a separate MSIX install stays untouched.
 
 ## Device checks
 

@@ -110,7 +110,11 @@ the Mac app. Its build number is the release time, so it rises across channels.
 Numbered releases also publish the MCP bundles and register them.
 Numbered releases update the Homebrew formula. Nightly has none.
 
-Download the disk image from the workflow's release link. Compare its
+On Windows open `Ibis-Windows-x64.exe` ([per-user setup](native/windows/package/README.md)).
+On Linux make `Ibis-Linux-x64.run` executable and run it for a per-user install
+under `~/.local/lib/ibis`, with a launcher and `~/.local/bin/ibis`. The .deb remains
+system-managed. Keep the ZIP files alongside the installers on the release page
+for automatic updates. On Mac download the disk image from the workflow's release link. Compare its
 SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run
 `gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`
 to check its provenance. See [first run](docs/first-run.md) for opening and updating.

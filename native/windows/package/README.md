@@ -1,8 +1,25 @@
 # Windows x64 packages
 
-This development package can be built and qualified locally.
+Open **Ibis-Windows-x64.exe** once. The self-extractor installs the same files
+as the update ZIP in `%LOCALAPPDATA%\Programs\Ibis`. It creates a Start shortcut,
+adds the command to the user PATH for new terminals, registers Installed apps
+and starts Ibis. Writer registration uses LibreOffice's per-user extension
+manager when available. Word needs certificate consent and Obsidian needs a
+vault choice in Welcome. No administrator rights are required.
 
-## Build and check a Nightly zip
+The ZIP is the update payload. Copies extracted elsewhere and MSIX do not
+own this folder. Check for updates and automatic updates use the selected
+channel. On a failed launch Ibis restores the previous directory. Remove Ibis
+in Settings or run `ibis uninstall` to remove the per-user installation.
+Libraries, documents and Ibis settings stay.
+
+To exercise the local feed without touching the account's registry, pass
+two stamped builds to `python native/windows/qualification/check-install.py
+OLD/Ibis-Windows-x64.exe NEW/Ibis-Windows-x64.zip`. On a disposable Windows
+account also check Start, a new terminal, launch at login, repair and
+removal from Installed apps. Check MSIX separately.
+
+## Build and check a Nightly installer
 
 Build on Windows x64 with the .NET 8 SDK, Visual Studio C++ build tools, Rust,
 Node.js and Python 3.11 or later. Use the three notice files from the same
@@ -15,9 +32,11 @@ From the repository root in PowerShell, with the generated files under `target/n
 
 ```powershell
 $env:IBIS_BUILD_COMMIT = git rev-parse HEAD
+$env:IBIS_BUNDLE_VERSION = "20261207000000"
 $env:IBIS_VERSION = "0.3.14-nightly.20261207000000+$($env:IBIS_BUILD_COMMIT.Substring(0, 7))"
 cargo build --locked -p ibis -p ibis-native-ffi --release --target x86_64-pc-windows-msvc
 python native/windows/package/package.py build target/x86_64-pc-windows-msvc/release/ibis.exe target/notices target/Ibis-Windows-x64.zip
+python scripts/installer.py target/x86_64-pc-windows-msvc/release/ibis-install.exe target/Ibis-Windows-x64.zip target/Ibis-Windows-x64.exe
 $destination = Join-Path target ([guid]::NewGuid().ToString())
 python native/windows/package/package.py verify target/Ibis-Windows-x64.zip $destination $env:IBIS_VERSION
 python -B native/windows/qualification/check-picker.py (Join-Path $destination IbisPicker.exe)
