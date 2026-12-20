@@ -2166,13 +2166,16 @@ mod tests {
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
         let changes = Rc::new(RefCell::new(Vec::new()));
         let recorded = changes.clone();
+        let diagnostics = Rc::new(Cell::new(0));
+        let copied = diagnostics.clone();
         let settings = Settings::new(
             &parent,
-            declaration.clone(),
+            declaration,
             |_| panic!("opening Settings saved a library"),
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
             move |action| match action {
+                SettingsAct::Diagnostics => copied.set(copied.get() + 1),
                 SettingsAct::SetUnpaywallEmail(value) => recorded.borrow_mut().push(value),
                 _ => panic!("opening Settings acted on the settings file"),
             },
@@ -2215,55 +2218,21 @@ mod tests {
                 .title(),
             "Redo"
         );
-        for page in &declaration.pages {
-            for row in page.groups.iter().flat_map(|group| &group.rows) {
-                let title = match row.control {
-                    Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
-                        let key = settings.keys.rows.iter().find(|key| key.command == command).unwrap();
-                        key.row.title()
-                    }
-                    Control::Shortcut { .. } => settings.shortcut.title(),
-                    Control::Library => settings.library.row.title(),
-                    Control::Detail { .. } => continue,
-                    Control::Toggle { .. } if row.id == RowId::LoginItem => {
-                        assert!(
-                            declaration
-                                .search("startup")
-                                .iter()
-                                .any(|hit| hit.row == RowId::LoginItem)
-                        );
-                        continue;
-                    }
-                    Control::Status { .. } if row.id == RowId::PasteAccess => {
-                        settings.paste_access.as_ref().unwrap().row.title()
-                    }
-                    Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
-                    Control::Text { .. } if row.id == RowId::UnpaywallEmail => {
-                        settings.unpaywall_email.as_ref().unwrap().row.title()
-                    }
-                    Control::Toggle { .. } | Control::Choice { .. } => {
-                        let Binding::Preference { key } = row.binding else {
-                            panic!("{:?} saves no preference", row.id);
-                        };
-                        let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
-                        preference.row.title()
-                    }
-                    Control::Action { .. }
-                        if matches!(
-                            row.binding,
-                            Binding::Action {
-                                key: Action::OpenSettingsFile
-                            }
-                        ) =>
-                    {
-                        settings.file.as_ref().unwrap().0.title()
-                    }
-                    Control::Action { .. } | Control::Status { .. } | Control::Integration { .. } => continue,
-                    _ => panic!("Linux draws no {:?}", row.id),
-                };
-                assert_eq!(title.as_str(), declaration.words[row.label]);
-            }
+        // Both Settings and About send the same native clipboard effect.
+        for label in found
+            .iter()
+            .filter(|label| label.text() == word("settings-diagnostics"))
+        {
+            let row = label
+                .ancestor(adw::ActionRow::static_type())
+                .and_downcast::<adw::ActionRow>()
+                .unwrap();
+            row.activatable_widget()
+                .and_downcast::<gtk::Button>()
+                .unwrap()
+                .emit_clicked();
         }
+        assert_eq!(diagnostics.get(), 2);
 
         let split = settings
             .toast

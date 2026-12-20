@@ -101,9 +101,9 @@ def exercise(app, env, module, driver, pictures):
 
         def picker_switch(label, current):
             find_hit(label)
-            wait(process, lambda: (s := state(target=label)).get("page") == "Picker"
+            wait(process, lambda: (s := state(target=label)).get("page") == "Citing"
                  and s.get("targetFocused") and s.get("toggle") == current,
-                 f"Picker with {label} focused and {current}")
+                 f"Citing with {label} focused and {current}")
 
         def change_switch(key, on):
             press(SPACE)
