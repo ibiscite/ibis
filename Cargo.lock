@@ -1128,6 +1128,7 @@ dependencies = [
  "rcgen",
  "rusqlite",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
