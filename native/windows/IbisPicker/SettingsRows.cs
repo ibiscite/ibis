@@ -223,7 +223,39 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },
-            onText: _ => { },
+            onText: text =>
+            {
+                var email = new TextBox
+                {
+                    PlaceholderText = text.Placeholder is { } id ? Text(id) : "",
+                    IsEnabled = false,
+                    MinWidth = 180,
+                };
+                AutomationProperties.SetName(email, label);
+                void Save()
+                {
+                    if (!editable || closed || !email.IsEnabled || email.Text == (saved?.UnpaywallEmail ?? ""))
+                        return;
+                    pendingPreferences++;
+                    email.IsEnabled = false;
+                    ShowProblem(null);
+                    submit(this, new SettingsChangeRequestSetUnpaywallEmail(email.Text));
+                }
+                email.KeyDown += (_, args) =>
+                {
+                    if (args.Key != Windows.System.VirtualKey.Enter)
+                        return;
+                    args.Handled = true;
+                    Save();
+                };
+                email.LostFocus += (_, _) => Save();
+                preferences.Add(new PreferenceRow(row.EnabledWhen, email, _ =>
+                {
+                    if (email.FocusState == FocusState.Unfocused)
+                        email.Text = saved?.UnpaywallEmail ?? "";
+                }));
+                card.Content = focus = email;
+            },
             onAction: action =>
             {
                 if (row.Target is { } target && Navigate is { } navigate)
@@ -1071,7 +1103,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetAppDelivery)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)

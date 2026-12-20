@@ -156,6 +156,15 @@ def exercise(app, env, module, driver, pictures):
                     raise AssertionError("WinUI did not select Libraries")
                 stays_on_page("Libraries", LANGUAGE)
 
+                phase = "saving the Unpaywall email"
+                find_hit("Email for Unpaywall")
+                wait(process, lambda: state().get("focus") == "Email for Unpaywall", "email editor focus")
+                press(check.CTRL, 0x41)
+                driver.text("reader@example.org")
+                press(check.ENTER)
+                wait(process, lambda: setting(cli, env, "get", "unpaywall_email") == "reader@example.org",
+                     "email submitted to Settings")
+
                 phase = "searching for Editable citations in Word"
                 find_hit(WORD_FIELDS)
                 wait(process, lambda: state().get("page") == "Microsoft Word", "the Microsoft Word subpage")
@@ -254,7 +263,7 @@ def main():
                 env = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
                 env.pop("IBIS_PSEUDO_LANGUAGE", None)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
-                                   ("paste", "false"), ("row_authors", "true")):
+                                   ("paste", "false"), ("row_authors", "true"), ("online_actions", "true")):
                     setting(cli, env, "set", key, value)
                 check.save_fixture(cli, check.ROOT / REVIEW["fixture"], env)
                 show_window(driver, document, DOCUMENT_TITLE)
