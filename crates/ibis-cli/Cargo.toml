@@ -33,6 +33,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 tempfile = "3.27.0"
+x509-parser = { version = "=0.18.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Parser resource limits and the daemon's peer credentials and socket waits.
@@ -63,6 +64,8 @@ socket2 = "0.6.5"
 tempfile = "3.27.0"
 # Builds and reads invented office documents in the format tests.
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+# Word certificate tests also run on Linux.
+x509-parser = { version = "=0.18.1", default-features = false }
 
 # Decision 0029 scopes Win32 calls to daemon/windows.rs.
 [lints.rust]

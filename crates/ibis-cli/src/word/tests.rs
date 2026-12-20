@@ -228,18 +228,6 @@ fn word_https_checks_requests_before_calling_the_engine() {
 }
 
 #[test]
-fn setup_renews_a_certificate_that_ends_within_a_month() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join(CERT);
-    for (days, ending) in [(730, false), (40, false), (10, true), (-5, true)] {
-        std::fs::write(&path, certificate::generate_for(days).unwrap().0).unwrap();
-        assert_eq!(certificate::ending(&path), ending, "{days} days");
-    }
-    std::fs::write(&path, "not a certificate").unwrap();
-    assert!(!certificate::ending(&path));
-}
-
-#[test]
 fn the_settings_row_names_what_keeps_the_pane_from_working() {
     use ibis_engine::WordState;
     let ready = Status {
