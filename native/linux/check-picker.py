@@ -609,6 +609,7 @@ def verify_citations(frame, _citation, _reopen, _app):
     key("Return")
     desktop = pyatspi.Registry.getDesktop(0)
     wait(lambda: named(desktop, say("verify-copy-original")), "the clipboard review did not open")
+    assert frame.getState().contains(pyatspi.STATE_SHOWING), "opening Check Citations hid the picker"
     put("Clipboard changed during review")
     click(desktop, say("verify-copy-original"))
     wait(lambda: clipboard("UTF8_STRING") == original.encode(), "Copy Original lost the snapshot")

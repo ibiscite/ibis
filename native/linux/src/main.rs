@@ -1084,7 +1084,7 @@ impl PickerApplication {
                         if let Some(picker) = picker.upgrade()
                             && shown.is_visible()
                             && !shown.is_active()
-                            && !picker.stays_on_click_away()
+                            && !picker.stays_on_click_away(&shown)
                         {
                             picker.step_aside(&shown);
                         }
@@ -5131,18 +5131,21 @@ impl Picker {
         self.search.grab_focus_without_selecting();
     }
 
-    fn stays_on_click_away(&self) -> bool {
+    fn stays_on_click_away(&self, picker: &adw::ApplicationWindow) -> bool {
         self.stay_rules.borrow().iter().any(|rule| match rule {
             PickerStayRule::KeepOpen => self.keep_open.get(),
             PickerStayRule::ReviewingAddition => self.reviewing_addition.get(),
             PickerStayRule::ReadingScreen => self.reading_screen.get(),
             PickerStayRule::ChooserOpen => self.outside.get() > 0,
-            PickerStayRule::OwnWindowActive => gio::Application::default()
-                .and_downcast::<gtk::Application>()
-                .is_some_and(|app| {
-                    app.windows()
-                        .iter()
-                        .any(|window| window.is_visible() && window.is_active())
+            // Adwaita can present a dialog in its own transient window.
+            // Wayland deactivates the picker before the modal gets focus.
+            PickerStayRule::OwnWindowActive => gtk::Window::list_toplevels()
+                .iter()
+                .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
+                .any(|window| {
+                    window.is_visible()
+                        && (window.is_active()
+                            || (window.is_modal() && window.transient_for().as_ref() == Some(picker.upcast_ref())))
                 }),
         })
     }
