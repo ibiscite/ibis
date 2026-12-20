@@ -823,3 +823,73 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
         "invalid-unknown-argument"
     );
 }
+
+#[test]
+fn revoked_additions_refuse_before_resolving_a_project_reference() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    let mut session = mcp::Session::default().with_formats(path.clone());
+    for denied in [false, true] {
+        std::fs::write(
+            &path,
+            json!({"schema_version":2,"ai_grants":{"manual":{"adding_denied":denied}}}).to_string(),
+        )
+        .unwrap();
+        let list = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.iter().any(|tool| tool["name"] == "project_append"), !denied);
+    }
+    let call = modern(
+        2,
+        "tools/call",
+        json!({"name":"project_append","arguments":{"project":"Example","ref":"missing"}}),
+    );
+    let reply = mcp::handle(&engine, &mut session, &call).unwrap();
+    assert_eq!(reply["result"]["structuredContent"]["error"]["code"], "adding-disabled");
+}
+
+#[test]
+fn discovery_does_not_cache_or_recommend_paused_actions() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"schema_version":2,"pause_ai":true}"#).unwrap();
+    let mut session = mcp::Session::default().with_formats(path);
+    let discover = mcp::handle(&engine, &mut session, &modern(1, "server/discover", json!({}))).unwrap();
+    let result = &discover["result"];
+    assert_eq!(result["cacheScope"], "private");
+    assert_eq!(result["ttlMs"], 0);
+    assert!(!result["instructions"].as_str().unwrap().contains("Start with search"));
+    let listed = mcp::handle(&engine, &mut session, &modern(2, "tools/list", json!({}))).unwrap();
+    assert_eq!(listed["result"]["tools"], json!([]));
+}
+
+#[test]
+fn direct_cli_json_call_and_tool_return_the_same_styles_or_refusal() {
+    let engine = Engine::new().unwrap();
+    for limit in [1, 0] {
+        let params = json!({"limit":limit});
+        let result = tool(&engine, "styles", params.clone());
+        for args in [
+            ["ibis", "styles", "--limit", &limit.to_string(), "--json"].as_slice(),
+            &["ibis", "call", "styles", "--params", &params.to_string(), "--json"],
+        ] {
+            let mut output = Vec::new();
+            ibis::run_with(
+                engine.clone(),
+                args.iter().map(Into::into).collect(),
+                std::io::empty(),
+                &mut output,
+                std::io::sink(),
+                ibis::OutputMode::Plain,
+            );
+            let cli: Value = serde_json::from_slice(&output).unwrap();
+            if limit == 0 {
+                assert_eq!(cli["error"]["code"], "bad-input");
+                assert_eq!(cli["error"], result["structuredContent"]["error"]);
+            } else {
+                assert_eq!(cli["data"]["styles"].as_array().unwrap().len(), 1);
+                assert_eq!(cli["data"], result["structuredContent"]);
+            }
+        }
+    }
+}

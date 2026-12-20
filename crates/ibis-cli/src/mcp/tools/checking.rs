@@ -5,7 +5,7 @@
 //! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;
-use ibis_engine::{CheckResult, DocumentChecked, Finding};
+use ibis_engine::{CheckRequest, CheckResult, DocumentChecked, Finding};
 
 /// Findings one answer lists at most; `more` counts the rest.
 pub const MAX_FINDINGS: usize = 200;
@@ -77,7 +77,7 @@ pub(super) fn check_output() -> Value {
 
 pub(super) fn check(
     engine: &Engine,
-    _: &Formats,
+    _: &Session,
     arguments: &Map<String, Value>,
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
@@ -86,6 +86,8 @@ pub(super) fn check(
         Some(Value::Array(records)) if records.iter().all(Value::is_object) => Some(records.clone()),
         Some(_) => return Err(Refusal::bad(ToolProblem::Set, &[])),
     };
+    // MCP may supply an inline set, never a path to a second file.
+    let check = |request| engine.call::<methods::Check>(request, cancel).map(|answer| answer.data);
     let result = match (arguments.get("path"), arguments.get("text")) {
         (Some(path), None) => {
             let path = path
@@ -96,7 +98,13 @@ pub(super) fn check(
             if arguments.contains_key("kind") {
                 return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[]));
             }
-            engine.check_file(path, set, cancel)?
+            match set {
+                Some(_) => engine.check_file(path, set, cancel)?,
+                None => check(CheckRequest {
+                    document: Some(path.to_owned()),
+                    ..Default::default()
+                })?,
+            }
         }
         (None, Some(text)) => {
             let text = text
@@ -107,7 +115,14 @@ pub(super) fn check(
                 .and_then(Value::as_str)
                 .and_then(TextKind::from_name)
                 .ok_or_else(|| Refusal::bad(ToolProblem::ManuscriptKind, &[]))?;
-            engine.check_text(kind, text, set, cancel)?
+            match set {
+                Some(_) => engine.check_text(kind, text, set, cancel)?,
+                None => check(CheckRequest {
+                    text: Some(text.to_owned()),
+                    kind: Some(kind),
+                    ..Default::default()
+                })?,
+            }
         }
         _ => return Err(Refusal::bad(ToolProblem::ManuscriptPath, &[])),
     };
@@ -190,7 +205,7 @@ pub(super) fn bib_output() -> Value {
 /// `bib_check`: what is wrong with a `.bib` file, by key, field and line.
 pub(super) fn check_bib(
     engine: &Engine,
-    _: &Formats,
+    _: &Session,
     arguments: &Map<String, Value>,
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
@@ -201,7 +216,9 @@ pub(super) fn check_bib(
         .filter(|path| path.is_absolute())
         .ok_or_else(|| Refusal::bad(ToolProblem::BibPath, &[]))?;
     let request = ibis_engine::request::BibRequest::Check { path };
-    let ibis_engine::write::bibtools::BibResult::Checked { findings } = engine.bib(&request, cancel)? else {
+    let ibis_engine::write::bibtools::BibResult::Checked { findings } =
+        engine.call::<methods::Bib>(request, cancel)?.data
+    else {
         return Err(Refusal::bad(ToolProblem::BibPath, &[]));
     };
     let shown: Vec<_> = findings
