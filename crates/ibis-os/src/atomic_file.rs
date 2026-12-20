@@ -28,6 +28,12 @@ impl AtomicFile {
         Ok(staged)
     }
 
+    /// Inspect the file identity before publication, while the destination
+    /// name is still free. The staged name is private to this write.
+    pub fn staged_path(&self) -> &Path {
+        &self.temporary.path
+    }
+
     /// Refuse a read-only target with `PermissionDenied`, even if the folder
     /// permits renaming over it. Keep an existing target's permissions.
     pub fn replace(mut self) -> io::Result<()> {

@@ -84,7 +84,7 @@ impl Engine {
         // caught, as for an applied proposal (write::apply_proposal).
         let given = std::path::absolute(folder).map_err(|_| WriteProblem::Unreadable)?;
         let resolved = std::fs::canonicalize(&given).map_err(|_| WriteProblem::Unreadable)?;
-        let identity = FolderIdentity::of(&resolved).ok_or(WriteProblem::Unreadable)?;
+        let identity = FileIdentity::of(&resolved, true).ok_or(WriteProblem::Unreadable)?;
         let readable = ibis_sources::folder::readable(&given).map_err(|_| WriteProblem::Unreadable)?;
         let path = resolved.join(LIBRARY_FILE);
         let before = state(&path)?;
@@ -152,7 +152,7 @@ impl Engine {
             if cancel.is_cancelled() {
                 return Err(WriteProblem::NotWritten);
             }
-            if FolderIdentity::of(&resolved).as_ref() != Some(&identity)
+            if FileIdentity::of(&resolved, true).as_ref() != Some(&identity)
                 || std::fs::canonicalize(&given).ok().as_ref() != Some(&resolved)
             {
                 return Err(WriteProblem::FolderChanged);
@@ -207,21 +207,26 @@ fn state(path: &Path) -> Result<Option<String>, WriteError> {
     }
 }
 
-/// A folder as the file system knows it, not by its name: a real folder,
-/// never a link, with its device and inode on Unix or volume serial and file
-/// index on Windows. If identity is unavailable, keeping must refuse.
+/// The object at a name, never a symlink. Check a staged file before
+/// creating it, or a directory before keeping the PDFs it contains.
 #[derive(Debug, PartialEq, Eq)]
-struct FolderIdentity(u64, u64);
-impl FolderIdentity {
-    fn of(path: &Path) -> Option<Self> {
+pub(super) struct FileIdentity(pub u64, pub u64, pub u128);
+impl FileIdentity {
+    pub(super) fn of(path: &Path, directory: bool) -> Option<Self> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
-        if !metadata.is_dir() {
+        if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
             return None;
         }
+        // Inodes can be reused after deletion. Include birth time where available.
+        let birth = metadata
+            .created()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_nanos());
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            Some(Self(metadata.dev(), metadata.ino()))
+            Some(Self(metadata.dev(), metadata.ino(), birth))
         }
         #[cfg(windows)]
         {
@@ -244,13 +249,13 @@ impl FolderIdentity {
             let info = handle.GetFileInformationByHandle().ok()?;
             // Check the opened object too: the name could have changed since
             // symlink_metadata. A zero index cannot prove a folder's identity.
-            if !info.dwFileAttributes.has(co::FILE_ATTRIBUTE::DIRECTORY)
+            if info.dwFileAttributes.has(co::FILE_ATTRIBUTE::DIRECTORY) != directory
                 || info.dwFileAttributes.has(co::FILE_ATTRIBUTE::REPARSE_POINT)
                 || info.nFileIndex() == 0
             {
                 return None;
             }
-            Some(Self(u64::from(info.dwVolumeSerialNumber), info.nFileIndex()))
+            Some(Self(u64::from(info.dwVolumeSerialNumber), info.nFileIndex(), birth))
         }
         #[cfg(not(any(unix, windows)))]
         {

@@ -102,8 +102,10 @@ pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
 }
 
 /// Names the creation of `path` holding `after`: it may be removed while unchanged.
-pub(super) fn created(path: &Path, after: &str) -> Fingerprint {
-    token(path, "\0created", after)
+pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
+    use super::folder::FileIdentity;
+    let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
+    Ok(token(path, &format!("\0created:{volume}:{index}:{birth}"), after))
 }
 
 /// Replace `before` with `after` in `target`, keeping a backup, while the
@@ -133,8 +135,11 @@ pub(crate) fn undo(
 ) -> Result<(), WriteError> {
     let _lock = store.lock()?;
     let current = read(path)?;
-    if created(path, &current) == *expected {
+    if created(path, path, &current).as_ref() == Ok(expected) {
         check_write(&target(path)?, &current, cancel)?;
+        if created(path, path, &current)? != *expected {
+            return Err(WriteProblem::Changed.into());
+        }
         std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
         ibis_os::atomic_file::sync_directory(path);
         return Ok(());

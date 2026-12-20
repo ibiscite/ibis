@@ -1005,10 +1005,11 @@ fn write(
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
     if create {
         new_target(path)?;
-        ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes())
-            .and_then(ibis_os::atomic_file::AtomicFile::create)
-            .map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(bib::created(path, after));
+        let staged =
+            ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+        let undo = bib::created(path, staged.staged_path(), after)?;
+        staged.create().map_err(|_| WriteProblem::NotWritten)?;
+        return Ok(undo);
     }
     let target = bib::target(path)?;
     match alongside {
@@ -1391,6 +1392,13 @@ mod tests {
             path: to.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
+        let original = to.with_extension("original");
+        std::fs::rename(&to, &original).unwrap();
+        std::fs::copy(&original, &to).unwrap();
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Refused { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+        std::fs::remove_file(&to).unwrap();
+        std::fs::rename(original, &to).unwrap();
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
         assert!(!to.exists());
     }
