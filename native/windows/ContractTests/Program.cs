@@ -17,6 +17,7 @@ foreach (bool accept in new[] { false, true })
     stop.Cancel();
     await listener;
 }
+CheckPreviewReplies();
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
@@ -65,6 +66,7 @@ try
         throw new Exception("Expected the initial picker settings.");
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
+    await CheckEarlyPreviewChange(engine, token);
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
     if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
@@ -180,6 +182,65 @@ static void CheckTaggedReplies()
         catch (JsonException) { continue; }
         throw new Exception("Accepted an unknown reply variant.");
     }
+}
+
+static void CheckPreviewReplies()
+{
+    var reply = PickerEngine.Reply(EngineMethods.PreviewOpen, 7, """
+        {"jsonrpc":"2.0","id":7,"result":{"job":42,"kind":"started"}}
+        """u8.ToArray());
+    if (reply is not PreviewWireReplyStarted { Job: 42 })
+        throw new Exception("Expected the preview job from an unordered reply.");
+
+    string[] malformedReplies =
+    [
+        """{"kind":"tile","value":{"path":"tile"}}""",
+        """{"kind":"unknown"}""",
+        """{"value":{}}""",
+    ];
+    foreach (string malformed in malformedReplies)
+    {
+        try
+        {
+            JsonSerializer.Deserialize(malformed, EngineMethods.PreviewTile.Reply);
+        }
+        catch (JsonException)
+        {
+            continue;
+        }
+        throw new Exception("Accepted a malformed preview result.");
+    }
+
+    if (JsonSerializer.Deserialize("""{"kind":"empty"}""", EngineMethods.PreviewClose.Reply) is not PreviewWireReplyEmpty)
+        throw new Exception("Expected the explicit empty preview success.");
+    try
+    {
+        PickerEngine.Reply(EngineMethods.PreviewClose, 7, """
+            {"jsonrpc":"2.0","id":7,"error":{"code":-32602,"data":{"code":"bad-input","text":"Refused"}}}
+            """u8.ToArray());
+        throw new Exception("A preview RPC refusal was accepted as an empty success.");
+    }
+    catch (PickerRequestException refusal) when (refusal.Code == -32602) { }
+}
+
+static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken token)
+{
+    static Change Cancelled(ulong job, ulong sequence) => JsonSerializer.Deserialize($$"""
+        {"event":{"job":{{job}},"reply":{"kind":"cancelled"},"kind":"preview"},
+         "sequence":{{sequence}},"epoch":1,"revision":{{job}}}
+        """, EngineReader.For<Change>()) ?? throw new Exception("Missing preview change.");
+
+    var current = engine.PreviewCompletion(42);
+    engine.PublishChange(Cancelled(42, 1) with { Revision = 41 });
+    engine.PublishChange(Cancelled(41, 1));
+    if (current.IsCompleted)
+        throw new Exception("An obsolete preview completion satisfied a newer job.");
+    engine.PublishChange(Cancelled(42, 2));
+    if (await current.WaitAsync(token) is not PreviewWireReplyCancelled ||
+        await engine.PreviewCompletion(41).WaitAsync(token) is not PreviewWireReplyCancelled)
+        throw new Exception("A preview completion was lost before the job was registered.");
+    engine.ForgetPreview(41);
+    engine.ForgetPreview(42);
 }
 
 namespace IbisPicker

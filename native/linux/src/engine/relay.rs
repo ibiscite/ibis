@@ -8,7 +8,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
-use tokio::sync::mpsc as wake;
+use tokio::sync::{broadcast, mpsc as wake};
+
+pub type Completion = Option<(u64, Arc<ibis_core::contract::preview::PreviewReply>)>;
 
 const CHANNELS: usize = 16;
 static APP: Mutex<App> = Mutex::new(App {
@@ -79,6 +81,7 @@ struct Envelope {
 pub enum Notice {
     Settings,
     Opened(Box<ibis_core::contract::picker::PickerOpenResult>),
+    Worker(Box<Change>),
     Resync,
 }
 
@@ -91,6 +94,7 @@ struct Notices {
     ready: Option<wake::Sender<()>>,
     pending: VecDeque<Notice>,
     cursor: Option<Cursor>,
+    completions: Option<broadcast::Sender<Completion>>,
 }
 
 struct Cursor {
@@ -113,6 +117,7 @@ impl Route {
             ready: Some(sender),
             pending: VecDeque::new(),
             cursor: None,
+            completions: None,
         }));
         self.notices = Some(notices.clone());
         Changes { ready, notices }
@@ -155,6 +160,7 @@ impl Drop for Route {
         if let Some(notices) = &self.notices {
             let mut notices = lock(notices);
             notices.ready.take();
+            notices.completions.take();
             notices.pending.clear();
         }
     }
@@ -185,6 +191,14 @@ impl Notices {
         }
         let scoped = change.session.is_some() && change.session == cursor.session;
         let notice = match change.event {
+            Event::Preview { job, ref reply } if scoped && job == change.revision => {
+                cursor.sequence = change.sequence;
+                if let Some(done) = &self.completions {
+                    let _ = done.send(Some((job, reply.clone())));
+                }
+                return;
+            }
+            Event::Peek { .. } | Event::Suggestion { .. } if scoped => Notice::Worker(Box::new(change)),
             Event::Opened { opening } if scoped && opening.revision == change.revision => {
                 let Ok(opening) = Arc::try_unwrap(opening) else { return };
                 Notice::Opened(Box::new(opening))
@@ -200,12 +214,20 @@ impl Notices {
             | Event::Library { .. }
             | Event::Settings { .. }
             | Event::Resync {}
-            | Event::Delivery { .. } => return,
+            | Event::Delivery { .. }
+            | Event::Preview { .. }
+            | Event::Peek { .. }
+            | Event::Suggestion { .. } => return,
         };
         cursor.sequence = change.sequence;
-        let kind = std::mem::discriminant(&notice);
-        self.pending.retain(|old| std::mem::discriminant(old) != kind);
-        if matches!(notice, Notice::Resync) {
+        if !matches!(notice, Notice::Worker(_)) {
+            let kind = std::mem::discriminant(&notice);
+            self.pending.retain(|old| std::mem::discriminant(old) != kind);
+        }
+        if matches!(notice, Notice::Resync) || self.pending.len() >= 64 {
+            if let Some(done) = &self.completions {
+                let _ = done.send(None);
+            }
             self.pending.clear();
             self.cursor = None;
             self.pending.push_back(Notice::Resync);
@@ -406,6 +428,13 @@ impl Channel {
             .get_mut(&self.number)
             .ok_or_else(broken)?
             .changes())
+    }
+
+    pub fn completions(&self) -> io::Result<broadcast::Receiver<Completion>> {
+        let router = lock(&self.relay.router);
+        let route = router.channels.get(&self.number).ok_or_else(broken)?;
+        let mut notices = lock(route.notices.as_ref().ok_or_else(broken)?);
+        Ok(notices.completions.get_or_insert_with(|| broadcast::channel(64).0).subscribe())
     }
 
     pub fn turn(&self, id: Option<u64>, frame: Value, until: Instant) -> io::Result<Value> {

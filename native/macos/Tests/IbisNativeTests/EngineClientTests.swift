@@ -47,6 +47,72 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(recorded.contains("word-inserted"))
     }
 
+    @MainActor
+    func testPreviewEventsCanCompleteBeforeTheStartedReplyAndAfterACancelledJob() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("preview-engine")
+        let started = fixture.root.appendingPathComponent("started")
+        let cancelled = fixture.root.appendingPathComponent("cancelled")
+        try #"""
+        #!/bin/sh
+        export LC_ALL=C
+        cd "$(dirname "$0")" || exit 1
+        send() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+        while IFS= read -r header && IFS= read -r separator; do
+          count=$(printf '%s' "$header" | tr -dc '0-9')
+          request=$(dd bs=1 count="$count" 2>/dev/null)
+          id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+          case "$request" in
+            *'"changes/subscribe"'*)
+              result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
+            *'"preview/cancel"'*)
+              case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
+              result='{"kind":"empty"}' ;;
+            *'"preview/open"'*cancel.pdf*)
+              result='{"kind":"started","job":7}'
+              touch started ;;
+            *'"preview/open"'*next.pdf*)
+              [ -e cancelled ] || exit 3
+              result='{"kind":"started","job":8}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":7,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":8,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","error":"preview-error-slow","title":"Invented Preview","retry":true}}}}' ;;
+            *'"preview/open"'*malformed.pdf*)
+              result='{"kind":"started","job":9}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":9,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
+            *) exit 1 ;;
+          esac
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":'"$result"'}'
+        done
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let client = PreviewClient(engine: fixture.client(binary: helper))
+        let first = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("cancel.pdf")))
+        let opening = Task { try await client.open(first) }
+        defer { opening.cancel() }
+        try await eventually { FileManager.default.fileExists(atPath: started.path) }
+        opening.cancel()
+        do {
+            _ = try await opening.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cancelled.path))
+
+        let next = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("next.pdf")))
+        do {
+            _ = try await client.open(next)
+            XCTFail("Expected the second job's failure")
+        } catch let error as PreviewFailure {
+            XCTAssertEqual(error.title, "Invented Preview")
+            XCTAssertTrue(error.retry)
+        }
+
+        let malformed = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("malformed.pdf")))
+        do {
+            _ = try await client.open(malformed)
+            XCTFail("Expected a decoding error")
+        } catch is DecodingError {}
+    }
+
     func testStalledWriteUsesOneDeadline() throws {
         let pipe = Pipe()
         let fd = pipe.fileHandleForWriting.fileDescriptor

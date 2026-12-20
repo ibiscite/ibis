@@ -1264,18 +1264,19 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
         revision,
         include_pdf: None,
     };
+    let (send, receive) = std::sync::mpsc::channel();
+    picker.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
     let show = |picker: &mut PickerSession, revision| {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let reply = picker.peek(&engine, request(revision))?;
-            if !reply.pending {
-                return Ok::<_, EngineError>(reply);
-            }
-            assert!(std::time::Instant::now() < deadline, "Peek didn’t finish");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        assert!(picker.peek(&engine, request(revision))?.pending);
+        receive.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let (at, shown, result) = picker.take_peek(false).unwrap();
+        assert_eq!((at, shown), (revision, item.clone()));
+        Ok::<_, EngineError>(result)
     };
-    assert!(picker.peek(&engine, request(state.revision),).unwrap().pending);
+    assert_eq!(
+        picker.peek_location(state.revision, &item).unwrap().0.as_deref(),
+        Some("12")
+    );
     let peek = show(&mut picker, state.revision).unwrap();
     assert!(!picker.peek(&engine, request(state.revision)).unwrap().pending);
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");

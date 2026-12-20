@@ -189,7 +189,7 @@ public sealed partial class PickerWindow
         }
         var client = AppWindow.ClientSize;
         FitLayout(client.Width / scale, client.Height / scale);
-        if (peekItem is not null)
+        if (peekRequest is not null)
             UpdatePeek();
     }
 

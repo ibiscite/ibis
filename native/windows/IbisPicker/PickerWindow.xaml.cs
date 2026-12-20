@@ -159,6 +159,9 @@ public sealed partial class PickerWindow : Window
             engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
                 interfaceLanguage: SettingsDeclaration.Language);
             Subscribe(engine);
+            var origin = engine;
+            completedSuggestion = null;
+            origin.Changed += change => dispatcher.TryEnqueue(() => ApplyPickerChange(origin, change));
             return true;
         }
         catch (Exception error) when (IsEngineError(error))
@@ -190,7 +193,6 @@ public sealed partial class PickerWindow : Window
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
                 PasteReady: reason is null);
-            lastPresentation = editor is null ? presentation : null;
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null);

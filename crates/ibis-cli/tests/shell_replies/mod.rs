@@ -199,11 +199,9 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::PreviewAct => decode_preview::<shell_methods::PreviewAct>(turn),
                 ShellMethod::PreviewPlace => decode_preview::<shell_methods::PreviewPlace>(turn),
                 ShellMethod::PreviewClose => decode_preview::<shell_methods::PreviewClose>(turn),
-                ShellMethod::PreviewPoll => decode_preview::<shell_methods::PreviewPoll>(turn),
                 ShellMethod::PreviewCancel => decode_preview::<shell_methods::PreviewCancel>(turn),
                 ShellMethod::PreviewKeys => decode_preview::<shell_methods::PreviewKeys>(turn),
                 ShellMethod::PreviewWords => decode_preview::<shell_methods::PreviewWords>(turn),
-                ShellMethod::PdfPlace => decode::<PickerPdfPlaceRequest, PickerPdfPlace>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
@@ -403,13 +401,7 @@ fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(turn: &Turn) -> 
 }
 
 fn decode_preview<M: ShellRow>(turn: &Turn) -> Value {
-    let mut decoded = decode::<M::Params, M::Result>(turn);
-    // The same envelope serves a pending job and its several final shapes.
-    // Its unused optional fields can be omitted on the wire.
-    if let Some(fields) = decoded.as_object_mut() {
-        fields.retain(|name, value| !value.is_null() || turn.reply["result"].get(name).is_some());
-    }
-    decoded
+    decode::<M::Params, M::Result>(turn)
 }
 
 /// The part of JSON Schema 2020-12 the method schemas use. Any other keyword

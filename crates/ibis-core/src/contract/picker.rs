@@ -269,39 +269,22 @@ pub struct PickerPeekRequest {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
-    /// The citation is rendering. Poll this same revision and item for the result.
+    /// The citation is rendering. The scoped Peek change carries the result.
     pub pending: bool,
     pub heading: String,
     pub citation: Option<PickerPeekText>,
     pub entry: Option<PickerPeekText>,
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub pdf: Option<PickerPeekPdf>,
+    pub file_uri: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<Vec<String>>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerPeekPdf {
-    /// A local URL from the same resolver that supplies Quick Look.
-    pub uri: String,
-    /// Quotation id bound to this attachment and the text the engine verified.
-    pub attachment: Option<String>,
-    /// A missing label needs the reader's confirmation, never the physical index.
-    pub page_labels: Option<Vec<Option<String>>>,
-    pub quote_style: Option<String>,
-    /// Where the person was in this PDF, kept while Recent citations is on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub place: Option<PickerPdfPlace>,
-    /// The attachment's key when Zotero keeps this PDF: `zotero-link` opens it there at a page.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub zotero_attachment: Option<String>,
 }
 
 /// The page last read in one previewed PDF, and how its printed pages run.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPdfPlace {
-    /// Names this attachment across openings. Send it back with `picker/pdf-place`.
+    /// Names this attachment across openings.
     pub key: Fingerprint,
     /// The PDF page last read, counted from 1.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -49,7 +49,6 @@ final class PickerStore: ObservableObject {
         case libraryChoice(LibrarySources)
         case copy(String)
         case action
-        case pageUnavailable(UInt64)
         case screenRecording(offersCopiedScreenshot: Bool)
         /// Settings opened for Screen Recording; macOS may need Ibis restarted.
         case screenRecordingRestart
@@ -60,7 +59,6 @@ final class PickerStore: ObservableObject {
             case .libraryChoice(let libraries): libraries.replacementProblem
             case let .copy(text): text
             case .action: PickerWords.text(.requestFailed)
-            case .pageUnavailable(let page): PickerWords.text(.readerPageUnavailable, String(page))
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             case .screenRecordingRestart: PickerWords.text(.screenRecordingRestart)
             }
@@ -96,7 +94,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var renderedPeek: PickerPeek?
     private var previewPanel = false
     var openExternal: (URL) -> Bool = { NSWorkspace.shared.open($0) }
-    @Published private var peekDestination: (url: URL, page: UInt64, item: ItemRef?)?
     private var peekOverride: Bool?
     private var peekRequest: PickerPeekRequest?
     private var peekTask: Task<Void, Never>?
@@ -200,8 +197,6 @@ final class PickerStore: ObservableObject {
     }
 
     private let engine: EngineClient
-    let legacyPeekPDF: Bool
-    var needsLegacyPeekPDF: Bool { legacyPeekPDF || peekDestination != nil }
 
     var previewClient: PreviewClient { PreviewClient(engine: engine) }
 
@@ -269,10 +264,8 @@ final class PickerStore: ObservableObject {
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
-         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision,
-         legacyPeekPDF: Bool = ProcessInfo.processInfo.environment["IBIS_PREVIEW_PDFKIT"] == "1") {
+         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
-        self.legacyPeekPDF = legacyPeekPDF
         self.openPicker = openPicker ?? engine.open
         self.libraryChange = libraryChange ?? { try await engine.libraryChange(revision: $0) }
         self.loginOffer = loginOffer
@@ -285,7 +278,15 @@ final class PickerStore: ObservableObject {
         self.now = now
         self.file = file
         self.nativePasteDecision = nativePasteDecision
+        suggestionTask = Task { [weak self, engine] in
+            for await change in engine.suggestionChanges.stream {
+                guard let self else { return }
+                self.suggestionChange = change
+            }
+        }
     }
+
+    deinit { suggestionTask?.cancel() }
 
     // MARK: What the views read
 
@@ -302,8 +303,15 @@ final class PickerStore: ObservableObject {
         guard let target = screen?.peekTarget, target.id == peek else { return nil }
         return target
     }
-    var highlightCard: PickerSuggestion? { highlightHidden || isOpening ? nil : state?.suggestion }
-    var waitsForHighlight: Bool { !highlightHidden && !isOpening && state?.suggestionPending == true }
+    @Published private var suggestionChange: Change?
+    private var suggestionTask: Task<Void, Never>?
+
+    var highlightCard: PickerSuggestion? {
+        guard !highlightHidden, !isOpening else { return nil }
+        if let change = suggestionChange, change.revision == state?.revision,
+           case .suggestion(let suggestion) = change.event { return suggestion }
+        return state?.suggestion
+    }
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
@@ -679,6 +687,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func open(_ request: PickerOpenRequest, copyReceiptSpoken: Bool = false) {
+        suggestionChange = nil
         closeWhyFormat(refocus: false)
         setPeek(nil)
         announcer.cancel()
@@ -1213,12 +1222,6 @@ final class PickerStore: ObservableObject {
         readingScreen = false
     }
 
-    func pollHighlight() {
-        if waitsForHighlight && settled {
-            send(.presentation(presentation: presentation()))
-        }
-    }
-
     /// Intents go to the engine one at a time, in order. Typing coalesces:
     /// only the newest text waits behind the request in flight.
     func send(_ intent: PickerIntent) { enqueue(intent) }
@@ -1314,7 +1317,6 @@ final class PickerStore: ObservableObject {
                             if currentQuery, delivery == nil || !outbox.contains(where: { !$0.intent.isPassive }) {
                                 paletteEffect = (effect, next.query, next.highlight)
                             }
-                        case .rowAction(_, let item): performEffect(effect, item: item)
                         default: performEffect(effect)
                         }
                     }
@@ -1680,8 +1682,8 @@ final class PickerStore: ObservableObject {
     }
 
     private func queueEnter(_ delivery: ReturnDelivery, runAction: Bool = false, seen: ItemRef? = nil,
-                            clicked: ItemRef? = nil, page: PickerEnterPage? = nil) {
-        enqueue(.enter(clicked: clicked, page: page, runAction: runAction, seen: seen), returning: delivery)
+                            clicked: ItemRef? = nil) {
+        enqueue(.enter(clicked: clicked, page: nil, runAction: runAction, seen: seen), returning: delivery)
     }
 
     private func deliverCitation(copyOnly: Bool, shown: DeliveryPlan?, bibliography: Bool = false,
@@ -2009,7 +2011,7 @@ final class PickerStore: ObservableObject {
         guard offersReferenceFile(item), let state else { throw CocoaError(.fileNoSuchFile) }
         let request = PickerPeekRequest(includePdf: true, item: item, revision: state.revision)
         let peek = try await engine.renderedPeek(request)
-        guard let uri = peek.pdf?.uri, let file = URL(string: uri), file.isFileURL,
+        guard let uri = peek.fileUri, let file = URL(string: uri), file.isFileURL,
               FileManager.default.isReadableFile(atPath: file.path) else { throw CocoaError(.fileNoSuchFile) }
         return file
     }
@@ -2037,25 +2039,6 @@ final class PickerStore: ObservableObject {
     }
 
     func libraryReader() -> LibraryEngine { engine.libraryReader(file: file) }
-
-    /// Where the person is in a previewed PDF; nil when the engine keeps no place.
-    func rememberPdfPlace(_ request: PickerPdfPlaceRequest) async -> PickerPdfPlace? {
-        try? await engine.pdfPlace(request)
-    }
-
-    /// The reader uses the same draft turn as locator editing. A delayed Return
-    /// belongs only to the reference and printed page it asked the engine for.
-    func usePeekPage(_ item: ItemRef, printedPage: String?, deliverNow: Bool = false) {
-        guard peek == item, !inPalette, !isOpening, !isDelivering, let entry = entry(item) else { return }
-        let target = entry.target
-        let details = details(for: target)
-        let locator = printedPage.map { Locator(term: .page, value: $0) }
-        if locator != nil || details.locator?.term == .page {
-            changeDetails(target, to: details.with(locator: locator), keepSearch: true)
-        }
-        guard deliverNow, let locator else { return }
-        queueEnter(ReturnDelivery(copyOnly: optionHeld, shown: screen?.deliveryPlan), page: PickerEnterPage(item: item, locator: locator))
-    }
 
     /// A library file opens as in the chooser. The engine reads a dropped PDF.
     func dropFile(_ file: URL) -> Bool {
@@ -2131,48 +2114,8 @@ final class PickerStore: ObservableObject {
         refreshPeek()
     }
 
-    /// The engine resolved the printed page to a file page. Keep it until the
-    /// matching reader is ready, even when Peek is still loading the PDF.
-    func openPeek(_ url: URL, page: UInt64, item: ItemRef?) {
-        if let item, item != screen?.peekTarget?.id { highlight(item) }
-        let target = item ?? screen?.peekTarget?.id
-        if peek != target { setPeek(nil) }
-        peekOverride = true
-        peekDestination = (url, page, target)
-        refreshPeek()
-        if settled, (peekRow == nil || (renderedPeek != nil && renderedPeek?.pdf?.uri != url.absoluteString)) {
-            finishPeek(.external)
-        }
-    }
-
-    func navigatePeek(in reader: PeekPDFReader?) {
-        guard let destination = peekDestination, destination.item == peekRow?.id, settled else { return }
-        guard let reader, reader.source.uri == destination.url.absoluteString else { finishPeek(.external); return }
-        finishPeek(reader.openPage(destination.page) ? .opened : .unavailable)
-    }
-
-    private enum PeekOutcome { case opened, unavailable, external, cancelled }
-
-    private func finishPeek(_ outcome: PeekOutcome) {
-        guard let destination = peekDestination.take() else { return }
-        switch outcome {
-        case .opened:
-            if case .pageUnavailable = failure { failure = nil }
-        case .unavailable: failure = .pageUnavailable(destination.page)
-        case .external:
-            // The attachment the person can open may be outside Ibis's reading folders.
-            peekOverride = false
-            setPeek(nil)
-            if !openExternal(destination.url) { reportFailedAction() }
-        case .cancelled: break
-        }
-    }
-
     private func setPeek(_ item: ItemRef?) {
         if peek != item {
-            if let destination = peekDestination, destination.item != item {
-                finishPeek(.cancelled)
-            }
             peek = item
             renderedPeek = nil
             peekTask?.cancel()
@@ -2183,15 +2126,10 @@ final class PickerStore: ObservableObject {
     private func refreshPeek() {
         guard opening != nil, !practicing, !isOpening, !formatMenuOpen, !citationDetailsOpen,
               peekOverride ?? previewPanel else {
-            finishPeek(.cancelled)
             setPeek(nil)
             return
         }
         let target = screen?.peekTarget?.id
-        if let destination = peekDestination, target == nil || destination.item != target {
-            guard settled else { return }
-            finishPeek(.cancelled)
-        }
         setPeek(target)
         if peekRequest?.revision != state?.revision {
             renderedPeek = nil
@@ -2199,7 +2137,7 @@ final class PickerStore: ObservableObject {
             peekRequest = nil
         }
         guard settled, let item = peekRow?.id, let revision = state?.revision else { return }
-        let request = PickerPeekRequest(includePdf: needsLegacyPeekPDF, item: item, revision: revision)
+        let request = PickerPeekRequest(includePdf: nil, item: item, revision: revision)
         guard request != peekRequest else { return }
         peekTask?.cancel()
         peekRequest = request
@@ -2208,10 +2146,6 @@ final class PickerStore: ObservableObject {
             guard !Task.isCancelled, let self, peekRequest == request else { return }
             guard settled, state?.revision == request.revision, screen?.peekTarget?.id == request.item else {
                 peekRequest = nil
-                return
-            }
-            if let destination = peekDestination, preview?.pdf?.uri != destination.url.absoluteString {
-                finishPeek(.external)
                 return
             }
             if preview == nil { peekRequest = nil }

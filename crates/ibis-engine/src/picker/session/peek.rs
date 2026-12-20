@@ -6,20 +6,19 @@ use crate::{
 };
 use ibis_core::contract::picker::{PickerDetails, PickerPeek, PickerPeekRequest, PickerPeekText};
 use ibis_core::contract::{CitationForm, EngineError, ErrorCode, ItemRef, Language, OutputSpec};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 
-type Key = (ItemRef, String, bool);
-
-/// One in-flight render and a bounded cache for the current picker revision.
+/// The current reference has at most one render and one explicit file request.
+/// Replacing the picker revision drops both receivers before any stale delivery.
 #[derive(Default)]
 pub(super) struct Peeks {
-    rendered: HashMap<Key, PickerPeek>,
-    work: Option<Work>,
+    rendered: BTreeMap<bool, PickerPeek>,
+    work: BTreeMap<bool, Work>,
 }
 
 struct Work {
-    key: Key,
+    item: ItemRef,
     received: mpsc::Receiver<PickerPeek>,
     cancel: Cancellation,
 }
@@ -67,7 +66,7 @@ impl PickerSession {
             citation: None,
             entry: None,
             note: origin,
-            pdf: None,
+            file_uri: None,
             history: None,
         };
         let output = self
@@ -91,69 +90,98 @@ impl PickerSession {
             peek.heading =
                 crate::catalogue::say(lang, "picker-peek-heading", &[("format", &output_name(output, lang))]);
         }
-        let include_pdf = cfg!(target_os = "macos") && request.include_pdf == Some(true);
-        let key = (
-            request.item,
-            output.as_ref().map_or_else(String::new, |output| output.id.clone()),
-            include_pdf,
-        );
+        let include_pdf = request.include_pdf == Some(true);
         let peeks = &mut self.peeks;
-        if peeks.work.as_ref().is_some_and(|work| work.key != key) {
-            peeks.work = None;
-        }
-        if let Some(rendered) = peeks.rendered.get(&key) {
+        if let Some(rendered) = peeks.rendered.get(&include_pdf) {
             return Ok(rendered.clone());
         }
-        if let Some(work) = &peeks.work {
-            match work.received.try_recv() {
-                Ok(rendered) => {
-                    peeks.work = None;
-                    if peeks.rendered.len() >= 24 {
-                        peeks.rendered.clear();
-                    }
-                    peeks.rendered.insert(key, rendered.clone());
-                    return Ok(rendered);
+        if peeks.work.contains_key(&include_pdf) {
+            peek.pending = true;
+            return Ok(peek);
+        }
+        let wake = self.wake.clone();
+        let cancel = Cancellation::default();
+        let worker = cancel.clone();
+        let (send, received) = mpsc::sync_channel(1);
+        let engine = engine.clone();
+        let initial = peek.clone();
+        let locale = self.choices.citation_locale.clone();
+        if std::thread::Builder::new()
+            .name("ibis-picker-peek".into())
+            .spawn(crate::catalogue::carried(move || {
+                let mut initial = initial;
+                if include_pdf {
+                    initial.file_uri = engine.picker_file_uri(&row.id, &worker);
                 }
-                Err(mpsc::TryRecvError::Empty) => {
-                    peek.pending = true;
-                    return Ok(peek);
+                let rendered = render(
+                    &engine,
+                    lang,
+                    initial,
+                    &row,
+                    output.as_deref(),
+                    locale.as_deref(),
+                    &worker,
+                );
+                if send.send(rendered).is_ok()
+                    && let Some(wake) = wake
+                {
+                    wake();
                 }
-                Err(mpsc::TryRecvError::Disconnected) => peeks.work = None,
-            }
-        } else {
-            let cancel = Cancellation::default();
-            let worker = cancel.clone();
-            let (send, received) = mpsc::sync_channel(1);
-            let engine = engine.clone();
-            let initial = peek.clone();
-            let locale = self.choices.citation_locale.clone();
-            if std::thread::Builder::new()
-                .name("ibis-picker-peek".into())
-                .spawn(crate::catalogue::carried(move || {
-                    let mut initial = initial;
-                    if include_pdf {
-                        initial.pdf = engine.picker_pdf(&row.id, &worker);
-                    }
-                    let rendered = render(
-                        &engine,
-                        lang,
-                        initial,
-                        &row,
-                        output.as_deref(),
-                        locale.as_deref(),
-                        &worker,
-                    );
-                    let _ = send.send(rendered);
-                }))
-                .is_ok()
-            {
-                peeks.work = Some(Work { key, received, cancel });
-                peek.pending = true;
-                return Ok(peek);
-            }
+            }))
+            .is_ok()
+        {
+            peeks.work.insert(
+                include_pdf,
+                Work {
+                    item: request.item,
+                    received,
+                    cancel,
+                },
+            );
+            peek.pending = true;
+            return Ok(peek);
         }
         append_note(&mut peek, w("picker-peek-unavailable"));
         Ok(peek)
+    }
+    pub(in crate::picker) fn take_peek(&mut self, file: bool) -> Option<(u64, ItemRef, PickerPeek)> {
+        let work = self.peeks.work.get(&file)?;
+        let peek = work.received.try_recv().ok()?;
+        let item = work.item.clone();
+        self.peeks.work.remove(&file);
+        self.peeks.rendered.insert(file, peek.clone());
+        Some((self.revision, item, peek))
+    }
+
+    pub(crate) fn peek_location(
+        &self,
+        revision: u64,
+        item: &ItemRef,
+    ) -> Result<(Option<String>, Option<String>), EngineError> {
+        if self.revision != revision || self.reference_target().map(|r| &r.id) != Some(item) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let locator = self
+            .pending()
+            .into_iter()
+            .rev()
+            .find(|entry| entry.row.id == *item)
+            .and_then(|entry| entry.details.locator);
+        let suggestion = self.suggestion_card.as_ref().filter(|card| {
+            card.shown.item == *item
+                && matches!(
+                    card.shown.kind,
+                    ibis_core::contract::picker::PickerSuggestionKind::ZoteroHighlight
+                )
+        });
+        let printed = locator
+            .or_else(|| suggestion?.entries.first()?.1.locator.clone())
+            .filter(|locator| locator.term == ibis_core::contract::LocatorTerm::Page)
+            .map(|locator| first_label(&locator.value).to_owned());
+        let quote = suggestion
+            .map(|card| card.shown.excerpt.clone())
+            .filter(|quote| !quote.is_empty());
+        Ok((printed, quote))
     }
 }
 
@@ -171,9 +199,6 @@ fn render(
         append_note(&mut peek, w("picker-peek-choose-format"));
         return peek;
     };
-    if let (Some(pdf), OutputSpec::Csl { style }) = (&mut peek.pdf, &output.output) {
-        pdf.quote_style = Some(style.clone());
-    }
     let render = |form, label| {
         cancel.check().ok()?;
         let mut draft = citation_draft([(row, &PickerDetails::default())], &output.id, false);
@@ -218,4 +243,24 @@ fn append_note(peek: &mut PickerPeek, note: String) {
             .take()
             .map_or_else(|| note.clone(), |origin| format!("{origin}\n{note}")),
     );
+}
+
+fn first_label(value: &str) -> &str {
+    let value = value.trim();
+    let numeric = |s: &str| {
+        !s.trim().is_empty()
+            && s.trim()
+                .chars()
+                .all(|c| c.is_ascii_digit() || "ivxlcdmIVXLCDM".contains(c))
+    };
+    if let Some((first, _)) = value.split_once(['–', '—']) {
+        first.trim()
+    } else if let Some((first, last)) = value.split_once('-')
+        && numeric(first)
+        && numeric(last)
+    {
+        first.trim()
+    } else {
+        value
+    }
 }

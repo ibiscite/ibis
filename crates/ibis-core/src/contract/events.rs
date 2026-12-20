@@ -52,6 +52,18 @@ pub enum Event {
         ack: DeliveryAck,
         effect: Option<DeliveryEffect>,
     },
+    Preview {
+        job: u64,
+        reply: Arc<super::preview::PreviewReply>,
+    },
+    Peek {
+        item: super::ItemRef,
+        include_pdf: bool,
+        peek: Arc<super::picker::PickerPeek>,
+    },
+    Suggestion {
+        suggestion: Option<super::picker::PickerSuggestion>,
+    },
     /// Call changes/subscribe again. Never replay an outstanding write.
     Resync {},
 }

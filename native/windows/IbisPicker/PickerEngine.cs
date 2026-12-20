@@ -56,6 +56,51 @@ internal sealed class PickerEngine : IDisposable
     private sealed record Pending(string Method, TaskCompletionSource<JsonElement> Reply);
     private TaskCompletionSource<PickerOpenResult>? loading;
     private ulong opening;
+    private readonly object jobLock = new();
+    private readonly Dictionary<ulong, TaskCompletionSource<PreviewWireReply>> previewJobs = [];
+    private IOException? changeFailure;
+    internal event Action<Change>? Changed;
+
+    internal Task<PreviewWireReply> PreviewCompletion(ulong job)
+    {
+        lock (jobLock)
+        {
+            if (changeFailure is { } error)
+                return Task.FromException<PreviewWireReply>(error);
+            return Job(job).Task;
+        }
+    }
+
+    internal void ForgetPreview(ulong job)
+    {
+        lock (jobLock)
+            previewJobs.Remove(job);
+    }
+
+    private TaskCompletionSource<PreviewWireReply> Job(ulong job)
+    {
+        if (!previewJobs.TryGetValue(job, out var result))
+        {
+            if (previewJobs.Count >= 128)
+                throw InvalidResponse("preview-jobs");
+            result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            previewJobs.Add(job, result);
+        }
+        return result;
+    }
+
+    internal void PublishChange(Change change)
+    {
+        if (change.Event is EventPreview preview)
+        {
+            if (change.Revision != preview.Job)
+                return;
+            lock (jobLock)
+                Job(preview.Job).TrySetResult(preview.Reply);
+        }
+        else
+            Changed?.Invoke(change);
+    }
     public Task<PickerOpenResult>? LibraryChange => loading?.Task;
     private ulong epoch, sequence;
     private string? session;
@@ -656,6 +701,7 @@ internal sealed class PickerEngine : IDisposable
                     ?? throw InvalidResponse("snapshot");
                 session = snapshot.Session ?? throw InvalidResponse("session");
                 epoch = snapshot.Epoch;
+                lock (jobLock) changeFailure = null;
                 sequence = 0;
                 foreach (var change in snapshot.Changes)
                     if (change.Sequence <= snapshot.Sequence) Apply(change);
@@ -679,6 +725,7 @@ internal sealed class PickerEngine : IDisposable
         if (session is null || (change.Session is not null && change.Session != session)) return;
         if (change.Epoch != epoch)
         {
+            FailPreviews(InvalidResponse("change-epoch"));
             Resync?.Invoke();
             return;
         }
@@ -697,7 +744,11 @@ internal sealed class PickerEngine : IDisposable
                 DeliveryChanged?.Invoke(delivery);
                 break;
             case EventResync:
+                FailPreviews(InvalidResponse("change-resync"));
                 Resync?.Invoke();
+                break;
+            case EventPeek or EventSuggestion or EventPreview when change.Session == session:
+                PublishChange(change);
                 break;
             default:
                 return;
@@ -739,6 +790,16 @@ internal sealed class PickerEngine : IDisposable
         return error;
     }
 
+    private void FailPreviews(IOException error)
+    {
+        lock (jobLock)
+        {
+            changeFailure = error;
+            foreach (var completion in previewJobs.Values)
+                completion.TrySetException(error);
+        }
+    }
+
     private void Stop()
     {
         lock (Gate)
@@ -748,6 +809,7 @@ internal sealed class PickerEngine : IDisposable
             relay.Detach(channel);
             var error = new IOException(SettingsDeclaration.Text("disconnected"));
             loading?.TrySetException(error);
+            FailPreviews(error);
             foreach (var turn in pending.Values) turn.Reply.TrySetException(error);
             pending.Clear();
             disconnected.TrySetResult();

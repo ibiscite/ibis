@@ -22,6 +22,7 @@ impl SuggestionRead {
         details: RowDetails,
         selection: bool,
         titles: Vec<String>,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Option<Self> {
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
@@ -59,13 +60,17 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                let _ = send.send(found);
+                if send.send(found).is_ok()
+                    && let Some(wake) = wake
+                {
+                    wake();
+                }
             }))
             .ok()?;
         Some(Self { received, cancel })
     }
 
-    pub(super) fn poll(&self) -> Option<Option<SuggestionCard>> {
+    pub(super) fn take(&self) -> Option<Option<SuggestionCard>> {
         match self.received.try_recv() {
             Ok(card) => Some(card),
             Err(mpsc::TryRecvError::Disconnected) => Some(None),
@@ -306,6 +311,7 @@ fn picker_highlight_admitted_at_read_time_stays_actionable_for_the_opening() {
         received,
         cancel: Cancellation::default(),
     });
+    session.wake = Some(Arc::new(|| {}));
     let shown = session
         .act(
             &engine,
@@ -314,12 +320,15 @@ fn picker_highlight_admitted_at_read_time_stays_actionable_for_the_opening() {
             },
         )
         .unwrap();
-    assert!(shown.suggestion.is_some());
+    assert!(shown.suggestion.is_none());
+    let (revision, suggestion) = session.take_suggestion().unwrap();
+    assert_eq!(revision, shown.revision);
+    assert!(session.take_suggestion().is_none());
     let cited = session.act(&engine, PickerIntent::CiteSuggestion).unwrap();
     assert!(cited.citation[0].added);
     assert_eq!(cited.citation[0].details.locator.as_ref().unwrap().value, "42");
     assert_eq!(
         cited.screen.preview.unwrap().text,
-        shown.suggestion.unwrap().citation.unwrap()
+        suggestion.unwrap().citation.unwrap()
     );
 }

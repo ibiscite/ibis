@@ -104,8 +104,18 @@ impl PreviewSession {
     }
 
     /// Opening or switching takes a strictly newer generation. Page jobs
-    /// belong to exactly one successful open. A late poll can never repoint it.
+    /// belong to exactly one successful open. A late completion can never repoint it.
     pub fn start(&mut self, view: PreviewView, generation: u64, work: PreviewWork) -> Result<PreviewJob, PreviewError> {
+        self.start_notifying(view, generation, work, |_| {})
+    }
+
+    pub(super) fn start_notifying(
+        &mut self,
+        view: PreviewView,
+        generation: u64,
+        work: PreviewWork,
+        ready: impl FnOnce(u64) + Send + 'static,
+    ) -> Result<PreviewJob, PreviewError> {
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
         let opening = matches!(work, PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. });
         if opening {
@@ -157,20 +167,26 @@ impl PreviewSession {
             },
             cancel: cancel.clone(),
             run: Box::new(move || {
+                let send = |result| {
+                    if tx.send(result).is_ok() {
+                        ready(job.id);
+                    }
+                };
                 if Instant::now() >= deadline {
-                    let _ = tx.send(Err(RenderError::Timeout.into()));
+                    send(Err(RenderError::Timeout.into()));
                     return;
                 }
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
-                        let (target, printed, library, profile) = match work {
-                            PreviewWork::Open(target) => (target, None, None, None),
+                        let (target, printed, quote, library, profile) = match work {
+                            PreviewWork::Open(target) => (target, None, None, None, None),
                             PreviewWork::OpenConfigured {
                                 target,
                                 printed,
+                                quote,
                                 library,
                                 profile,
-                            } => (target, printed, library, profile),
+                            } => (target, printed, quote, library, profile),
                             _ => unreachable!(),
                         };
                         library
@@ -179,7 +195,9 @@ impl PreviewSession {
                                 crate::picker::open_library(&engine, library, false, profile.as_deref(), &cancel)
                             })
                             .map_err(PreviewError::from)
-                            .and_then(|()| shared.open(&engine, target, printed.as_deref(), &cancel, deadline))
+                            .and_then(|()| {
+                                shared.open(&engine, target, printed.as_deref(), quote.as_deref(), &cancel, deadline)
+                            })
                             .map(|(document, opened)| {
                                 Completion::Opened(Installed {
                                     document,
@@ -193,7 +211,7 @@ impl PreviewSession {
                         .and_then(|doc| doc.run(work, &cancel))
                         .map(Completion::PageWork),
                 };
-                let _ = tx.send(if Instant::now() >= deadline {
+                send(if Instant::now() >= deadline {
                     Err(RenderError::Timeout.into())
                 } else {
                     completion
@@ -209,17 +227,20 @@ impl PreviewSession {
         Ok(job)
     }
 
-    pub fn poll(&mut self, job: PreviewJob) -> Result<Option<PreviewResponse>, PreviewError> {
+    /// The ordered writer calls this only after the worker signals completion.
+    pub fn finish(&mut self, job: PreviewJob) -> Result<PreviewResponse, PreviewError> {
         let view = self
             .views
             .get_mut(&job.view)
             .filter(|v| v.generation == job.generation)
             .ok_or(PreviewError::Stale)?;
-        let pending = self.jobs.get(&job).ok_or(PreviewError::Stale)?;
-        let result = match pending.rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) if Instant::now() >= pending.deadline => Err(RenderError::Timeout.into()),
-            Err(mpsc::TryRecvError::Empty) => return Ok(None),
-            Err(mpsc::TryRecvError::Disconnected) => Err(RenderError::Damaged.into()),
+        let pending = self.jobs.remove(&job).ok_or(PreviewError::Stale)?;
+        let result = match pending
+            .rx
+            .recv_timeout(pending.deadline.saturating_duration_since(Instant::now()))
+        {
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(RenderError::Timeout.into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
                 Completion::Opened(doc) => {
                     let source = &doc.info.source;
@@ -235,8 +256,7 @@ impl PreviewSession {
                 Completion::PageWork(result) => Ok(result),
             }),
         };
-        self.jobs.remove(&job);
-        Ok(Some(PreviewResponse { job, result }))
+        Ok(PreviewResponse { job, result })
     }
 
     pub fn cancel(&mut self, job: PreviewJob) -> bool {
@@ -264,7 +284,7 @@ struct Workers {
     outstanding: usize,
 }
 
-// Count unpolled completions too. A collection of idle connections cannot
+// Count undelivered completions too. A collection of idle connections cannot
 // accumulate unlimited replies by taking turns filling the worker queue.
 struct Permit(Arc<Mutex<Workers>>);
 

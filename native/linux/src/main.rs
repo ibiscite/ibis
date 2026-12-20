@@ -582,7 +582,7 @@ impl PickerApplication {
                     && window.picker.search.is_mapped()
                     && let Some(item) = window.picker.highlighted.borrow().clone()
                 {
-                    window.picker.open_preview(&item, None);
+                    window.picker.open_preview(&item, None, None);
                 }
             }
         ));
@@ -941,7 +941,12 @@ impl PickerApplication {
             .as_ref()
             .map_or_else(preview_client::Client::standalone, Picker::preview_client);
         let picker = picker.as_ref().map(Rc::downgrade);
-        preview_window::open(app, client, target, library, printed, find, move || {
+        let location = preview_window::Location {
+            printed,
+            query: find,
+            ..Default::default()
+        };
+        preview_window::open(app, client, target, library, location, move || {
             if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
                 picker.enqueue(Input::Edit(PickerIntent::Preview));
             }
@@ -1252,6 +1257,7 @@ enum Input {
     Reload,
     LibraryChanged(Box<PickerOpenResult>),
     ResyncChanges,
+    Worker(Box<ibis_core::contract::events::Change>),
     ReadSettings,
     ReadAiAdditions,
     CopyRecent(RecentAction),
@@ -1275,8 +1281,6 @@ enum Input {
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
-    /// Ask whether the opening's suggestion is ready.
-    AskSuggestion,
     EditReference(ItemRef, Option<u64>),
     StartPractice,
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
@@ -1289,6 +1293,7 @@ enum Input {
     /// The engine's formatted citation and entry for the reference Peek shows.
     Peek(ItemRef, u64),
     PreviewTurn(
+        u32,
         &'static str,
         serde_json::Value,
         tokio::sync::oneshot::Sender<preview_client::Result>,
@@ -1401,7 +1406,6 @@ struct Picker {
     peek_target: RefCell<Option<Row>>,
     /// The state revision Peek last asked the engine about.
     peek_revision: Cell<Option<u64>>,
-    peek_printed: RefCell<Option<String>>,
     /// The part of the Peek card the engine fills: the citation and its entry.
     peek_section: RefCell<Option<gtk::Box>>,
     revision: Cell<u64>,
@@ -1932,7 +1936,6 @@ impl Picker {
             peek_enabled: Cell::new(false),
             peek_target: RefCell::default(),
             peek_revision: Cell::new(None),
-            peek_printed: RefCell::default(),
             peek_section: RefCell::default(),
             revision: Cell::new(0),
             text_size: Cell::new(TextSize::Default),
@@ -2051,6 +2054,7 @@ impl Picker {
                                 match notice {
                                     engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
                                     engine::Notice::Settings => picker.enqueue(Input::ReadSettings),
+                                    engine::Notice::Worker(change) => picker.enqueue(Input::Worker(change)),
                                     engine::Notice::Resync => picker.enqueue(Input::ResyncChanges),
                                 }
                             }
@@ -3311,6 +3315,22 @@ impl Picker {
                     paste_ready: self.paste_ready(),
                     app: self.delivery.focus.app(),
                 },
+                Input::Worker(change) => {
+                    use ibis_core::contract::events::Event;
+                    if change.revision == self.revision.get() && !self.practice.get() && self.search.is_mapped() {
+                        match change.event {
+                            Event::Peek { item, peek, .. } if self.peek.borrow().as_ref() == Some(&item) => {
+                                self.show_peek_text(&peek)
+                            }
+                            Event::Suggestion { suggestion } if self.search.text().is_empty() => {
+                                self.suggestion.update(suggestion.as_ref());
+                                self.fit_frame();
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
                 Input::LibraryChanged(opened) => {
                     if self.loading.get() != Some(opened.revision) || self.practice.get() {
                         continue;
@@ -3318,7 +3338,10 @@ impl Picker {
                     self.opened(opened, None, false, false, true, stream);
                     return;
                 }
-                Input::PreviewTurn(method, params, answer) => {
+                Input::PreviewTurn(id, method, params, answer) => {
+                    if self.process.borrow().as_ref().map(Process::id) != Some(id) {
+                        continue;
+                    }
                     let picker = Rc::downgrade(self);
                     glib::spawn_future_local(async move {
                         let exchange = gio::spawn_blocking(move || {
@@ -3377,7 +3400,6 @@ impl Picker {
                     self.applying_query.set(false);
                     Turn::PracticeOpen
                 }
-                Input::AskSuggestion => Turn::AskSuggestion,
                 Input::EditReference(item, occurrence) => {
                     let Some(index) = self
                         .entries
@@ -4199,19 +4221,7 @@ impl Picker {
                             .borrow()
                             .as_ref()
                             .is_some_and(|row| row.id == request.item);
-                    if current && result.pending {
-                        // The citation is still rendering: ask again for the same revision.
-                        let revision = request.revision;
-                        let item = request.item;
-                        glib::timeout_add_local_once(
-                            Duration::from_millis(35),
-                            glib::clone!(
-                                #[weak]
-                                picker,
-                                move || picker.enqueue(Input::Peek(item, revision))
-                            ),
-                        );
-                    } else if current {
+                    if current && !result.pending {
                         picker.show_peek_text(&result);
                     }
                     picker.stream.set(Some(stream));
@@ -4689,15 +4699,7 @@ impl Picker {
         self.update_footer();
         self.tall.set(state.screen.expanded);
         let offered = state.suggestion.as_ref().filter(|_| !self.practice.get());
-        let asker = Rc::downgrade(self);
-        self.suggestion
-            .update(offered, state.suggestion_pending && !self.practice.get(), move || {
-                if let Some(picker) = asker.upgrade()
-                    && picker.search.is_mapped()
-                {
-                    picker.enqueue(Input::AskSuggestion);
-                }
-            });
+        self.suggestion.update(offered);
         self.fit_frame();
         self.ticket.replace(ticket);
         self.preview_pending.set(pending);
@@ -5023,7 +5025,7 @@ impl Picker {
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed } => {
-                self.open_preview(&item, printed);
+                self.open_preview(&item, printed, None);
                 true
             }
         };
@@ -5734,6 +5736,7 @@ impl Picker {
     }
 
     fn preview_client(self: &Rc<Self>) -> preview_client::Client {
+        let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
         preview_client::Client::new(move |method, params| {
             let picker = picker.clone();
@@ -5743,14 +5746,24 @@ impl Picker {
                     .filter(|picker| !picker.closed.get())
                     .ok_or(io::ErrorKind::BrokenPipe)?;
                 let (answer, reply) = tokio::sync::oneshot::channel();
-                picker.enqueue(Input::PreviewTurn(method, params, answer));
+                picker.enqueue(Input::PreviewTurn(
+                    id.ok_or(io::ErrorKind::BrokenPipe)?,
+                    method,
+                    params,
+                    answer,
+                ));
                 drop(picker);
                 reply.await.map_err(|_| io::ErrorKind::BrokenPipe)?
             })
         })
     }
 
-    fn open_preview(self: &Rc<Self>, item: &ItemRef, page: Option<String>) {
+    fn open_preview(
+        self: &Rc<Self>,
+        item: &ItemRef,
+        page: Option<String>,
+        anchor: Option<(u64, ibis_core::contract::preview::PreviewAnchor)>,
+    ) {
         let Some(app) = self
             .search
             .root()
@@ -5766,8 +5779,11 @@ impl Picker {
             self.preview_client(),
             preview_client::item_target(item),
             self.library_file.borrow().clone(),
-            page,
-            None,
+            preview_window::Location {
+                printed: page,
+                anchor,
+                ..Default::default()
+            },
             move || {
                 if let Some(picker) = picker.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
@@ -5794,7 +5810,6 @@ impl Picker {
         }
         self.peek_section.take();
         self.peek_revision.set(None);
-        self.peek_printed.take();
         self.peek_pane.set_visible(false);
         self.peek_pane.set_child(gtk::Widget::NONE);
         self.fit_frame();
@@ -5810,29 +5825,8 @@ impl Picker {
             self.hide_peek();
             return;
         };
-        let printed = self.entries.borrow().iter().rev().find_map(|entry| {
-            if entry.row.id != row.id {
-                return None;
-            }
-            entry
-                .details
-                .locator
-                .as_ref()
-                .filter(|locator| locator.term == ibis_core::contract::LocatorTerm::Page)
-                .map(|locator| locator.value.clone())
-        });
-        if self.peek.borrow().as_ref() == Some(&row.id) && *self.peek_printed.borrow() == printed {
-            // The same reference in a new state: its citation may read differently now.
-            if self.peek_revision.get() != Some(self.revision.get()) {
-                self.peek_revision.set(Some(self.revision.get()));
-                let id = row.id.clone();
-                if let Some(section) = self.peek_section.borrow().as_ref() {
-                    while let Some(child) = section.first_child() {
-                        section.remove(&child);
-                    }
-                }
-                self.enqueue(Input::Peek(id, self.revision.get()));
-            }
+        let revision = self.revision.get();
+        if self.peek.borrow().as_ref() == Some(&row.id) && self.peek_revision.get() == Some(revision) {
             return;
         }
         let card = gtk::Box::builder()
@@ -5873,16 +5867,6 @@ impl Picker {
             card.append(&key);
         }
         let preview = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
-        let open = gtk::Button::with_label(&word("preview-open-window"));
-        let item = row.id.clone();
-        let open_printed = printed.clone();
-        let picker = Rc::downgrade(self);
-        open.connect_clicked(move |_| {
-            if let Some(picker) = picker.upgrade() {
-                picker.open_preview(&item, open_printed.clone());
-            }
-        });
-        card.append(&open);
         card.append(&preview);
         let section = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         card.append(&section);
@@ -5890,7 +5874,6 @@ impl Picker {
         let id = row.id.clone();
         self.peek_section.replace(Some(section));
         self.peek_revision.set(Some(self.revision.get()));
-        self.peek_printed.replace(printed.clone());
         self.peek.replace(Some(id.clone()));
         self.peek_pane.set_child(Some(&card));
         self.peek_pane.vadjustment().set_value(0.0);
@@ -5899,16 +5882,15 @@ impl Picker {
         self.enqueue(Input::Peek(id.clone(), self.revision.get()));
         let expand = Rc::downgrade(self);
         let update = expand.clone();
-        let open_printed = printed.clone();
         preview_window::peek(
             &preview,
             self.preview_client(),
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
-            printed,
-            move || {
-                if let Some(picker) = expand.upgrade() {
-                    picker.open_preview(&id, open_printed.clone());
+            revision,
+            move |anchor| {
+                if let Some(picker) = expand.upgrade().filter(|picker| picker.revision.get() == revision) {
+                    picker.open_preview(&id, None, anchor.map(|anchor| (revision, anchor)));
                 }
             },
             move || {

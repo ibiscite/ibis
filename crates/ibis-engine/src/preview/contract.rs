@@ -1,10 +1,11 @@
 //! Native-only wire records. Each turn uses the fields named in its method row.
 use crate::request::ItemSelector;
-use ibis_core::contract::{Fingerprint, ItemRef, picker::PickerKeyChord};
+use ibis_core::contract::Fingerprint;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Bookmark, PixelRect, PreviewPlace, PreviewRect};
+use super::PixelRect;
+pub use ibis_core::contract::preview::*;
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -27,6 +28,8 @@ pub enum PreviewTargetRequest {
 #[schemars(rename = "PreviewWireOpenRequest")]
 pub struct PreviewOpenRequest {
     pub target: PreviewTargetRequest,
+    pub peek: Option<u64>,
+    pub handoff: Option<PreviewAnchor>,
     pub printed: Option<String>,
     pub library_file: Option<String>,
 }
@@ -81,7 +84,7 @@ pub struct PreviewFindRequest {
     pub from: Option<u32>,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWirePoint")]
 pub struct PreviewPoint {
@@ -90,7 +93,7 @@ pub struct PreviewPoint {
     pub y: i32,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "PreviewWireSelectionMode")]
 pub enum PreviewSelectionMode {
@@ -108,7 +111,7 @@ pub struct PreviewSelectRequest {
     pub mode: PreviewSelectionMode,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "PreviewWireAction")]
 pub enum PreviewAction {
@@ -146,109 +149,3 @@ pub struct PreviewPlaceRequest {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireCatalogueRequest")]
 pub struct PreviewCatalogueRequest {}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireCatalogueWord")]
-pub struct PreviewCatalogueWord {
-    pub id: String,
-    pub text: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireShortcut")]
-pub struct PreviewShortcut {
-    pub id: String,
-    pub title: String,
-    pub key: PickerKeyChord,
-    pub label: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWirePageReply")]
-pub struct PreviewPageReply {
-    pub page: u32,
-    pub width: i32,
-    pub height: i32,
-    pub rotation: u16,
-    pub label: Option<String>,
-    pub indicator: String,
-    pub description: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireHit")]
-pub struct PreviewHit {
-    pub place: PreviewPlace,
-    pub rects: Vec<PreviewRect>,
-    pub snippet: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireSelectionPage")]
-pub struct PreviewSelectionPage {
-    pub page: u32,
-    pub rects: Vec<PreviewRect>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireEffect")]
-pub enum PreviewEffect {
-    Copy,
-    Added,
-    File,
-    Uri,
-    Ask,
-    None,
-}
-
-/// An initial turn may return a pending job, whose terminal fields arrive
-/// through the same reply schema on preview/poll.
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(rename = "PreviewWireReply")]
-pub struct PreviewReply {
-    pub pending: Option<u64>,
-    pub doc: Option<u64>,
-    pub identity: Option<Fingerprint>,
-    pub title: Option<String>,
-    pub authors: Option<String>,
-    pub year: Option<String>,
-    pub reference: Option<ItemRef>,
-    pub pages: Option<u32>,
-    pub first: Option<PreviewPageReply>,
-    pub open_at: Option<PreviewPlace>,
-    pub error: Option<String>,
-    pub recovery_uri: Option<String>,
-    pub requested_missing: Option<String>,
-    pub page: Option<u32>,
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    pub rotation: Option<u16>,
-    pub label: Option<String>,
-    pub indicator: Option<String>,
-    pub description: Option<String>,
-    pub entries: Option<Vec<Bookmark>>,
-    pub inferred: Option<bool>,
-    pub path: Option<String>,
-    pub x: Option<u32>,
-    pub y: Option<u32>,
-    pub lease: Option<u64>,
-    pub text: Option<String>,
-    pub chars: Option<Vec<super::PreviewChar>>,
-    pub runs: Option<Vec<super::PreviewRun>>,
-    pub hits: Option<Vec<PreviewHit>>,
-    pub searched_pages: Option<u32>,
-    pub done: Option<bool>,
-    pub id: Option<u64>,
-    pub rects_by_page: Option<Vec<PreviewSelectionPage>>,
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub unknown_page: Option<u32>,
-    pub kind: Option<PreviewEffect>,
-    pub html: Option<String>,
-    pub rtf: Option<String>,
-    pub uri: Option<String>,
-    pub name: Option<String>,
-    pub shortcuts: Option<Vec<PreviewShortcut>>,
-    pub words: Option<Vec<PreviewCatalogueWord>>,
-}

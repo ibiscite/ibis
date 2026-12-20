@@ -17,6 +17,7 @@ use ibis_core::contract::picker::{
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
     PickerWhyFormatRequest, ShellError,
 };
+use ibis_core::contract::preview::PreviewReply;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
     SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
@@ -31,7 +32,7 @@ use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::settings::detail::SettingsDetailResult;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
-pub use relay::{Notice, shutdown};
+pub use relay::{Completion, Notice, shutdown};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -78,7 +79,6 @@ impl Process {
             editor: None,
             zotero: None,
             previous_zotero: false,
-            presentation: None,
             app: None,
         };
         if catalogue::language() != ibis_core::contract::Language::default() {
@@ -114,8 +114,6 @@ pub struct Stream {
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
     app: Option<crate::desktop_focus::App>,
-    /// What the last opening told the engine, so a later check repeats it.
-    presentation: Option<PickerPresentation>,
 }
 
 pub enum Turn {
@@ -153,8 +151,6 @@ pub enum Turn {
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
-    /// Ask whether the suggestion the opening started reading is ready.
-    AskSuggestion,
     Forms(PickerFormsRequest),
     PracticeOpen,
     Practice(PickerPracticeRequest),
@@ -364,10 +360,6 @@ impl Stream {
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
-            Turn::AskSuggestion => match self.presentation.clone() {
-                Some(presentation) => self.act(&PickerIntent::Presentation { presentation }),
-                None => self.act(&PickerIntent::Preview),
-            },
             Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
             Turn::PracticeOpen => self
                 .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
@@ -433,7 +425,7 @@ impl Stream {
             has_previous_zotero: self.previous_zotero,
             word_pane: false,
         });
-        self.presentation = presentation.clone();
+        self.subscribe()?;
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
@@ -555,14 +547,20 @@ impl Stream {
         Ok(reply)
     }
 
-    pub fn preview_turn(&mut self, method: &'static str, params: Value) -> io::Result<Value> {
+    pub fn preview_turn(&mut self, method: &'static str, params: Value) -> crate::preview_client::Result {
+        if !self.subscribed {
+            self.subscribe()?;
+        }
+        // Register before writing so even a cached result cannot outrun us.
+        let replies = self.channel.completions()?;
         debug_assert!(method.starts_with("preview/"));
         let until = Instant::now() + std::time::Duration::from_secs(5);
         self.id += 1;
-        self.exchange(
+        let reply = self.exchange(
             json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }),
             until,
-        )
+        )?;
+        Ok((reply, replies))
     }
 
     fn subscribe(&mut self) -> io::Result<()> {
@@ -688,7 +686,18 @@ mod tests {
     #[test]
     fn refusal_keeps_the_code_and_words() {
         let reply = json!({"jsonrpc":"2.0","id":7,"error":{"data":{"code":"already-delivered","text":"Check Word."}}});
-        let error = decode::<bool>(reply, 7).unwrap_err();
+        let error = decode::<PreviewReply>(reply, 7).err().unwrap();
+        assert!(matches!(
+            decode::<PreviewReply>(json!({"jsonrpc":"2.0","id":7,"result":{"kind":"empty"}}), 7),
+            Ok(PreviewReply::Empty {})
+        ));
+        assert!(
+            decode::<PreviewReply>(
+                json!({"jsonrpc":"2.0","id":7,"result":{"kind":"tile","value":{"lease":1}}}),
+                7
+            )
+            .is_err()
+        );
         let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
         assert_eq!(refused.0.code, ibis_core::contract::ErrorCode::AlreadyDelivered);
         assert_eq!(error.to_string(), "Check Word.");
@@ -812,6 +821,7 @@ mod tests {
                 "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
                 "picker/drag" => decode::<PickerDragResult>(reply.clone(), *id).map(drop),
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
+                method if method.starts_with("preview/") => decode::<PreviewReply>(reply.clone(), *id).map(drop),
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),

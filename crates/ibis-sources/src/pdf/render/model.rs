@@ -9,43 +9,7 @@ pub const MAX_OUTLINE: usize = 4096;
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: u32 = 4 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderPreviewPlace")]
-pub struct PreviewPlace {
-    pub page: u32,
-    pub y: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderPreviewRect")]
-pub struct PreviewRect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl PreviewRect {
-    pub fn union(self, other: Self) -> Self {
-        Self {
-            left: self.left.min(other.left),
-            top: self.top.min(other.top),
-            right: self.right.max(other.right),
-            bottom: self.bottom.max(other.bottom),
-        }
-    }
-
-    pub(super) fn valid(self) -> bool {
-        0 <= self.left
-            && self.left < self.right
-            && self.right <= 100_000_000
-            && 0 <= self.top
-            && self.top < self.bottom
-            && self.bottom <= 100_000_000
-    }
-}
+pub use ibis_core::contract::preview::{Bookmark, PageText, PreviewChar, PreviewPlace, PreviewRect, PreviewRun};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -69,44 +33,6 @@ impl PageInfo {
                 .as_ref()
                 .is_none_or(|s| !s.is_empty() && s.len() <= 1024 && !s.contains(char::is_control))
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderBookmark")]
-pub struct Bookmark {
-    pub title: String,
-    pub level: u32,
-    pub place: PreviewPlace,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderPageText")]
-pub struct PageText {
-    pub text: String,
-    /// Same order as Unicode scalars in text. Generated whitespace and
-    /// line breaks need not have drawable geometry.
-    pub chars: Vec<PreviewChar>,
-    pub runs: Vec<PreviewRun>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderPreviewChar")]
-pub struct PreviewChar {
-    pub rect: Option<PreviewRect>,
-    pub font_size: i32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PdfRenderPreviewRun")]
-pub struct PreviewRun {
-    /// Half-open Unicode scalar offsets into PageText, never byte offsets.
-    pub start: u32,
-    pub end: u32,
-    pub rect: PreviewRect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

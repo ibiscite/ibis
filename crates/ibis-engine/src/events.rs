@@ -165,12 +165,24 @@ impl Subscription {
     }
 
     pub fn drain(&self) -> VecDeque<Change> {
-        self.state
-            .recover_lock()
-            .listeners
-            .get_mut(&self.id)
-            .map(|listener| std::mem::take(&mut listener.pending))
-            .unwrap_or_default()
+        self.drain_workers(Vec::new())
+    }
+
+    /// Completed worker results are already bounded by the session's job
+    /// permits. Stamp them on the writer's drain, so a coalesced wake or an
+    /// overflowing settings queue cannot lose a terminal result or its lease.
+    pub(crate) fn drain_workers(&self, workers: Vec<(u64, Event)>) -> VecDeque<Change> {
+        let mut state = self.state.recover_lock();
+        let Some(listener) = state.listeners.get_mut(&self.id) else {
+            return VecDeque::new();
+        };
+        let mut pending = std::mem::take(&mut listener.pending);
+        for (revision, event) in workers {
+            let mut change = state.change(Some(self.id.clone()), event);
+            change.revision = revision;
+            pending.push_back(change);
+        }
+        pending
     }
 
     pub(crate) fn clear_opening(&self) {
@@ -291,9 +303,19 @@ mod tests {
             first.delivery(delivery(id), DeliveryAck::Written, None);
         }
         feed.publish(settings(false));
-        let pending = first.drain();
-        assert_eq!(pending.len(), 1);
+        let pending = first.drain_workers(vec![(
+            17,
+            Event::Preview {
+                job: 17,
+                reply: Arc::new(ibis_core::contract::preview::PreviewReply::Cancelled {}),
+            },
+        )]);
+        assert_eq!(pending.len(), 2);
         assert!(matches!(pending[0].event, Event::Resync {}));
+        assert!(matches!(pending[1].event, Event::Preview { job: 17, .. }));
+        assert!(pending[1].sequence > pending[0].sequence);
+        assert_eq!(pending[1].revision, 17);
+        assert_eq!(pending[1].session, initial.session);
         assert_eq!(second.snapshot().changes.len(), 1);
         // Another busy session cannot evict this one's unobserved outcomes.
         for id in 100..100 + MAX_KEPT {

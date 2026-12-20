@@ -493,8 +493,6 @@ pub struct Connection<'a> {
     last_delivery: Option<(DeliveryId, String)>,
     ai_files: Option<watches::Files>,
     library_files: Option<watches::Files>,
-    /// The PDFs Peek showed lately, and whether each has verified page labels.
-    shown_pdfs: Vec<(Fingerprint, bool)>,
 }
 
 impl Drop for Connection<'_> {
@@ -544,12 +542,103 @@ impl<'a> Connection<'a> {
             last_delivery: None,
             ai_files: None,
             library_files: None,
-            shown_pdfs: Vec::new(),
         })
     }
 
-    pub fn drain_changes(&self) -> impl Iterator<Item = ibis_core::contract::events::Change> {
-        self.changes.iter().flat_map(crate::events::Subscription::drain)
+    pub fn drain_changes(&mut self) -> std::collections::VecDeque<ibis_core::contract::events::Change> {
+        use ibis_core::contract::{events::Event, preview::PreviewReply};
+        if self.changes.is_none() {
+            return Default::default();
+        }
+        let _speaking = crate::catalogue::speak(self.language);
+        let mut events = Vec::new();
+        if let Some((revision, suggestion)) = self.session.take_suggestion() {
+            events.push((revision, Event::Suggestion { suggestion }));
+        }
+        for include_pdf in [false, true] {
+            if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
+                peek.history = self.reference_history(&item);
+                events.push((
+                    revision,
+                    Event::Peek {
+                        item,
+                        include_pdf,
+                        peek: Arc::new(peek),
+                    },
+                ));
+            }
+        }
+        for job in self.preview.ready() {
+            let reply = self
+                .preview_turn(true, |shell, mut cx| shell.finish(job, &mut cx))
+                .unwrap_or_else(|_| PreviewReply::Failure {
+                    title: String::new(),
+                    error: "picker-native-request-failed".into(),
+                    retry: false,
+                    recovery_uri: None,
+                });
+            events.push((
+                job,
+                Event::Preview {
+                    job,
+                    reply: Arc::new(reply),
+                },
+            ));
+        }
+        self.changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default()
+    }
+
+    fn preview_turn(
+        &mut self,
+        settings: bool,
+        run: impl FnOnce(
+            &mut crate::preview::shell::Shell,
+            crate::preview::shell::Context<'_>,
+        ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
+    ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
+        use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
+        let places = self
+            .history()
+            .enabled(&self.settings)
+            .then(|| PdfPlaces::beside(&self.settings));
+        let saved = settings.then(|| self.owner().view());
+        let library = saved.as_ref().and_then(|saved| {
+            let settings = saved.cites().ok()?;
+            (self.source().is_none() && settings.portable.search_library())
+                .then(|| settings.portable.library.clone())
+                .flatten()
+        });
+        let profile = saved
+            .as_ref()
+            .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());
+        let cx = crate::preview::shell::Context {
+            engine: &self.engine,
+            picker: self.preview_picker_open.then_some(&mut self.session),
+            places,
+            library,
+            profile,
+            output: saved
+                .as_ref()
+                .and_then(|saved| saved.cites().ok())
+                .map(|settings| crate::format::choose(settings, None).output),
+            output_locale: saved
+                .as_ref()
+                .and_then(|saved| saved.cites().ok()?.portable.citation_locale.clone()),
+        };
+
+        let result = run(&mut self.preview, cx);
+        if matches!(
+            result,
+            Ok(PreviewReply::Effect {
+                value: PreviewEffect::Added {}
+            })
+        ) {
+            self.keep();
+        }
+        result
     }
 
     /// A refusal as the shell receives it, in words of the picker's language.
@@ -776,6 +865,8 @@ impl<'a> Connection<'a> {
                 let changes = self
                     .owner()
                     .subscribe(request.resume, self.services.wake_changes.clone())?;
+                self.session.wake = Some(self.services.wake_changes.clone());
+                self.preview.subscribe(self.services.wake_changes.clone());
                 Ok(self.changes.insert(changes).snapshot())
             }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
@@ -913,9 +1004,6 @@ impl<'a> Connection<'a> {
                 let mut reply = self.session.peek(&self.engine, request)?;
                 if include_history && !reply.pending {
                     reply.history = self.reference_history(&item);
-                    if let Some(pdf) = &mut reply.pdf {
-                        self.place_pdf(pdf);
-                    }
                 }
                 Ok(reply)
             }),
@@ -933,51 +1021,14 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewAct
             | ShellMethod::PreviewPlace
             | ShellMethod::PreviewClose
-            | ShellMethod::PreviewPoll
             | ShellMethod::PreviewCancel
             | ShellMethod::PreviewKeys
-            | ShellMethod::PreviewWords => {
-                let places = self
-                    .history()
-                    .enabled(&self.settings)
-                    .then(|| PdfPlaces::beside(&self.settings));
-                let saved = matches!(
-                    method,
-                    ShellMethod::PreviewOpen | ShellMethod::PreviewAct | ShellMethod::PreviewPoll
+            | ShellMethod::PreviewWords => self
+                .preview_turn(
+                    matches!(method, ShellMethod::PreviewOpen | ShellMethod::PreviewAct),
+                    |shell, cx| shell.call(method, params.clone(), cx),
                 )
-                .then(|| self.owner().view());
-                let library = saved.as_ref().and_then(|saved| {
-                    let settings = saved.cites().ok()?;
-                    (self.source().is_none() && settings.portable.search_library())
-                        .then(|| settings.portable.library.clone())
-                        .flatten()
-                });
-                let profile = saved
-                    .as_ref()
-                    .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());
-                let cx = crate::preview::shell::Context {
-                    engine: &self.engine,
-                    picker: self.preview_picker_open.then_some(&mut self.session),
-                    places,
-                    library,
-                    profile,
-                    output: saved
-                        .as_ref()
-                        .and_then(|saved| saved.cites().ok())
-                        .map(|settings| crate::format::choose(settings, None).output),
-                    output_locale: saved
-                        .as_ref()
-                        .and_then(|saved| saved.cites().ok()?.portable.citation_locale.clone()),
-                };
-                let result = self.preview.call(method, params.clone(), cx);
-                if result.as_ref().is_ok_and(|reply| reply["kind"] == "added") {
-                    self.keep();
-                }
-                result
-            }
-            ShellMethod::PdfPlace => {
-                answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
-            }
+                .map(|reply| serde_json::json!(reply)),
             ShellMethod::ChangeFormat => answer::<shell_methods::ChangeFormat>(params, |request| {
                 let mut state = self.change_format(request)?;
                 self.session
@@ -1418,39 +1469,6 @@ impl<'a> Connection<'a> {
             })
             .collect::<Vec<_>>();
         (!titles.is_empty()).then_some(titles)
-    }
-
-    /// The page and offset remembered for a PDF Peek shows. Only while Recent
-    /// citations is on: otherwise the shell gets no key to remember by.
-    fn place_pdf(&mut self, pdf: &mut PickerPeekPdf) {
-        let Some(key) = pdf.place.as_ref().map(|place| place.key.clone()) else {
-            return;
-        };
-        if !self.history().enabled(&self.settings) {
-            pdf.place = None;
-            return;
-        }
-        let labeled = pdf.page_labels.is_some();
-        self.shown_pdfs.retain(|(shown, _)| shown != &key);
-        self.shown_pdfs.insert(0, (key.clone(), labeled));
-        self.shown_pdfs.truncate(16);
-        pdf.place = Some(PdfPlaces::beside(&self.settings).place(&key, labeled));
-    }
-
-    /// Only a PDF this connection showed without page labels learns an offset.
-    fn remember_pdf_place(&mut self, request: &PickerPdfPlaceRequest) -> Result<PickerPdfPlace, EngineError> {
-        let labeled = self
-            .shown_pdfs
-            .iter()
-            .find(|(shown, _)| shown == &request.key)
-            .is_none_or(|(_, labeled)| *labeled);
-        if !self.history().enabled(&self.settings) {
-            return Err(ErrorCode::BadInput.into());
-        }
-        self.session.forget_file_pages();
-        PdfPlaces::beside(&self.settings)
-            .remember(request, labeled)
-            .map_err(|_| ErrorCode::SourceUnavailable.into())
     }
 
     /// What Settings may say about the library this connection read last.

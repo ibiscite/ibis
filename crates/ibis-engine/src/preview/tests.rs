@@ -1,5 +1,4 @@
 use super::*;
-use std::time::{Duration, Instant};
 
 fn target(attachment: Option<Fingerprint>) -> PreviewTarget {
     PreviewTarget::Item {
@@ -114,27 +113,20 @@ fn stale_jobs_cannot_install_after_switch_cancel_close_or_disconnect() {
     assert_ne!(one, two);
     let work = || PreviewWork::Open(PreviewTarget::File(root.path().join("missing.pdf")));
     let old = first.start(one, 1, work()).unwrap();
-    assert_eq!(second.poll(old).err(), Some(PreviewError::Stale));
+    assert_eq!(second.finish(old).err(), Some(PreviewError::Stale));
     let new = first.start(one, 2, work()).unwrap();
     assert_eq!(first.start(one, 1, work()), Err(PreviewError::Stale));
-    assert_eq!(first.poll(old).err(), Some(PreviewError::Stale));
+    assert_eq!(first.finish(old).err(), Some(PreviewError::Stale));
     assert!(first.cancel(new));
-    assert_eq!(first.poll(new).err(), Some(PreviewError::Stale));
+    assert_eq!(first.finish(new).err(), Some(PreviewError::Stale));
     let pending = first.start(one, 3, work()).unwrap();
     assert!(first.close(one));
-    assert_eq!(first.poll(pending).err(), Some(PreviewError::Stale));
+    assert_eq!(first.finish(pending).err(), Some(PreviewError::Stale));
     drop(first);
     let job = second.start(two, 1, work()).unwrap();
-    let started = Instant::now();
-    loop {
-        if let Some(reply) = second.poll(job).unwrap() {
-            assert_eq!(reply.job, job);
-            assert_eq!(reply.result.err(), Some(PreviewError::File(TextAvailability::Missing)));
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let reply = second.finish(job).unwrap();
+    assert_eq!(reply.job, job);
+    assert_eq!(reply.result.err(), Some(PreviewError::File(TextAvailability::Missing)));
 }
 
 #[test]
@@ -219,4 +211,31 @@ fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     assert!(unrelated.exists());
     drop(lease);
     assert!(!file.exists());
+}
+
+#[test]
+fn terminal_replies_reject_missing_fields_and_unknown_tags() {
+    use super::contract::PreviewReply;
+    use serde_json::{from_value, json};
+    for invalid in [
+        json!({}),
+        json!({"kind":"missing"}),
+        json!({"kind":"open","value":{"doc":3}}),
+        json!({"kind":"page","value":{"page":4}}),
+        json!({"kind":"selection","value":{"id":1}}),
+        json!({"kind":"failure","error":"preview-error-slow"}),
+        json!({"kind":"tile","value":{"lease":1}}),
+        json!({"kind":"outline","value":{"inferred":false}}),
+        json!({"kind":"effect","value":{"kind":"uri"}}),
+        json!({"kind":"hits","value":{"done":true}}),
+    ] {
+        assert!(from_value::<PreviewReply>(invalid.clone()).is_err(), "{invalid}");
+    }
+    for valid in [
+        json!({"kind":"cancelled"}),
+        json!({"kind":"empty"}),
+        json!({"kind":"hits","value":{"hits":[],"searched_pages":0,"done":true}}),
+    ] {
+        assert_eq!(json!(from_value::<PreviewReply>(valid.clone()).unwrap()), valid);
+    }
 }

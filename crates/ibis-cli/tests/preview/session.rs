@@ -1,21 +1,10 @@
 //! Through the actual engine job API and the real child executable.
 use super::fixtures::*;
 use ibis_engine::{Cancellation, Engine, preview::*, request::ItemSelector};
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::path::PathBuf;
 
 fn finish(session: &mut PreviewSession, job: PreviewJob) -> Result<PreviewResult, PreviewError> {
-    let since = Instant::now();
-    loop {
-        if let Some(reply) = session.poll(job)? {
-            assert_eq!(reply.job, job);
-            return reply.result;
-        }
-        assert!(since.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    session.finish(job)?.result
 }
 
 fn tile(session: &mut PreviewSession, view: PreviewView, generation: u64) -> TileLease {
@@ -60,7 +49,19 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     };
     let standalone = || PreviewWork::Open(PreviewTarget::File(file.clone()));
     let pa = peek.start(a, 1, item(None)).unwrap();
-    let pb = window.start(b, 1, standalone()).unwrap();
+    let pb = window
+        .start(
+            b,
+            1,
+            PreviewWork::OpenConfigured {
+                target: PreviewTarget::File(file.clone()),
+                printed: Some("A-3".into()),
+                quote: Some("Turning east".into()),
+                library: None,
+                profile: None,
+            },
+        )
+        .unwrap();
     if std::env::var_os("IBIS_PDFIUM").is_none() {
         for result in [finish(&mut peek, pa), finish(&mut window, pb)] {
             assert_eq!(result.err(), Some(PreviewError::Renderer(RenderError::Unavailable)));
@@ -74,6 +75,12 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     let PreviewResult::Opened(detached) = finish(&mut window, pb).unwrap() else {
         panic!()
     };
+    let hit = detached.hit.as_ref().unwrap();
+    assert_eq!(detached.at, Some(5));
+    assert_eq!(hit.place.page, 5);
+    assert_eq!(hit.snippet, "Turning east");
+    assert_eq!(hit.place.y, hit.rects[0].top);
+    assert!(hit.place.y.abs_diff(60_000) < 2_000);
     assert_eq!(first.revision, detached.revision);
     assert_ne!(first.source.identity, detached.source.identity);
     assert!(first.source.reference.is_some() && detached.source.reference.is_none());

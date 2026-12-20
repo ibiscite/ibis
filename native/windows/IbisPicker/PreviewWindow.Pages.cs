@@ -134,7 +134,7 @@ public sealed partial class PreviewWindow
 
     private async Task DrawTiles()
     {
-        if (document is not { Error: null } opened || pageTops.Length < 3 || lifetime.IsCancellationRequested ||
+        if (document is not { } opened || pageTops.Length < 3 || lifetime.IsCancellationRequested ||
             Viewport.ViewportWidth <= 0 || Viewport.ViewportHeight <= 0)
             return;
         int turn = ++renderTurn;
