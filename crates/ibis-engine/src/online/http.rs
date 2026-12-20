@@ -30,6 +30,7 @@ pub(crate) const REDIRECTS: usize = 5;
 #[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
+    cancel: crate::Cancellation,
     /// The proxy `agent` goes through, as its URI; `None` connects directly.
     proxy: Option<String>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
@@ -57,6 +58,7 @@ impl Http {
         #[cfg(not(test))]
         let proxy = system_proxy();
         Self {
+            cancel: crate::Cancellation::default(),
             agent: agent(
                 proxy.clone(),
                 #[cfg(test)]
@@ -72,7 +74,12 @@ impl Http {
 
     /// This client, allowed to reach only `services`, through the proxy the
     /// system names now: it can change while the app runs.
-    pub(crate) fn allowing(&self, services: BTreeSet<OnlineService>, email: Option<String>) -> Self {
+    pub(crate) fn allowing(
+        &self,
+        cancel: &crate::Cancellation,
+        services: BTreeSet<OnlineService>,
+        email: Option<String>,
+    ) -> Self {
         #[cfg(not(test))]
         if let proxy = system_proxy()
             && proxy.as_ref().map(|proxy| proxy.uri().to_string()) != self.proxy
@@ -80,11 +87,13 @@ impl Http {
             return Self {
                 agent: agent(proxy.clone()),
                 proxy: proxy.map(|proxy| proxy.uri().to_string()),
+                cancel: cancel.clone(),
                 services,
                 email,
             };
         }
         Self {
+            cancel: cancel.clone(),
             services,
             email,
             ..self.clone()
@@ -125,14 +134,45 @@ impl Http {
 
     pub(super) fn endpoint(&self, base: &str) -> Result<Url, EngineError> {
         let url = Url::parse(base).map_err(|_| service())?;
-        if let Some(service) = host_service(url.host_str()) {
-            self.require(service)?;
-        }
-        #[cfg(test)]
-        if let Some(local) = &self.local {
-            return local.join(url.path()).map_err(|_| service());
-        }
+        self.check_catalogue(&url)?;
         Ok(url)
+    }
+
+    fn check_catalogue(&self, url: &Url) -> Result<(), EngineError> {
+        if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() {
+            return Err(service());
+        }
+        match url.host_str() {
+            // Naming a software package is explicit consent under Online actions.
+            Some(
+                "pypi.org"
+                | "crandb.r-pkg.org"
+                | "registry.npmjs.org"
+                | "zenodo.org"
+                | "api.github.com"
+                | "raw.githubusercontent.com",
+            ) => Ok(()),
+            host => self.require(host_service(host).ok_or_else(service)?),
+        }
+    }
+
+    // Only substitute a fixture after validating the real destination. Apply
+    // the offline gate to every method, including probes and PDF downloads.
+    fn target(&self, url: &Url) -> Result<Url, EngineError> {
+        self.cancel.check()?;
+        #[cfg(test)]
+        let target = if let Some(local) = &self.local {
+            let mut target = local.clone();
+            target.set_path(url.path());
+            target.set_query(url.query());
+            target
+        } else {
+            url.clone()
+        };
+        #[cfg(not(test))]
+        let target = url.clone();
+        offline_in_tests(&target)?;
+        Ok(target)
     }
 
     pub(super) fn link(&self, value: &str) -> Result<Url, EngineError> {
@@ -144,6 +184,9 @@ impl Http {
         PublicUrl::new(value).ok_or_else(input)?;
         // A proxy looks up the name itself, so the resolver never sees it. Look
         // it up here too and refuse a name this computer knows as private.
+        if self.proxy.is_some() {
+            offline_in_tests(&url)?;
+        }
         if self.proxy.is_some()
             && let Some(host) = url.host_str()
             && let Ok(addresses) = (host, url.port_or_known_default().unwrap_or(443)).to_socket_addrs()
@@ -167,15 +210,7 @@ impl Http {
         content_type: &str,
         body: impl ureq::AsSendBody,
     ) -> Result<Response<Body>, EngineError> {
-        #[cfg(test)]
-        let local = self.local.as_ref().map(|local| {
-            let mut local = local.clone();
-            local.set_path(url.path());
-            local
-        });
-        #[cfg(test)]
-        let url = local.as_ref().unwrap_or(url);
-        offline_in_tests(url)?;
+        let url = self.target(url)?;
         let authorization = format!("Bearer {token}");
         let request = match method {
             "POST" => self.agent.post(url.as_str()),
@@ -194,17 +229,19 @@ impl Http {
     }
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
-        #[cfg(test)]
-        let local = self.local.as_ref().map(|local| {
-            let mut local = local.clone();
-            local.set_path(url.path());
-            local.set_query(url.query());
-            local
-        });
-        #[cfg(test)]
-        let url = local.as_ref().unwrap_or(url);
-        offline_in_tests(url)?;
-        let request = self.agent.get(url.as_str()).header("Accept", accept);
+        self.check_catalogue(url)?;
+        self.fetch(url, accept)
+    }
+
+    /// The page the person pasted or its provider's fixed oEmbed URL. This
+    /// is separate from permission to probe all links in a bibliography.
+    pub(super) fn page(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
+        self.fetch(url, accept)
+    }
+
+    fn fetch(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
+        let target = self.target(url)?;
+        let request = self.agent.get(target.as_str()).header("Accept", accept);
         // The Wayback Machine often takes 4-8 seconds to answer the first time.
         let request = match url.host_str() {
             Some("archive.org" | "web.archive.org") => {
@@ -221,15 +258,7 @@ impl Http {
 
     /// Fetch a file the person asked to save: [`Http::get`] with time for a large one.
     pub(super) fn download(&self, url: &Url) -> Result<Response<Body>, EngineError> {
-        #[cfg(test)]
-        let local = self.local.as_ref().map(|local| {
-            let mut local = local.clone();
-            local.set_path(url.path());
-            local.set_query(url.query());
-            local
-        });
-        #[cfg(test)]
-        let url = local.as_ref().unwrap_or(url);
+        let url = self.target(url)?;
         self.agent
             .get(url.as_str())
             .header("Accept", "application/pdf")
@@ -253,15 +282,7 @@ impl Http {
         let url = Url::parse("https://api.zotero.org/")
             .and_then(|base| base.join(path))
             .map_err(|_| TransportError::Malformed)?;
-        #[cfg(test)]
-        let local = self.local.as_ref().map(|local| {
-            let mut local = local.clone();
-            local.set_path(url.path());
-            local.set_query(url.query());
-            local
-        });
-        #[cfg(test)]
-        let url = local.unwrap_or(url);
+        let url = self.target(&url).map_err(|_| TransportError::Unreachable)?;
         let mut request = self
             .agent
             .get(url.as_str())
@@ -306,6 +327,7 @@ impl Http {
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {
         self.require(OnlineService::Websites)?;
+        let url = self.target(url)?;
         let request = if get {
             self.agent.get(url.as_str())
         } else {
@@ -498,5 +520,48 @@ fn unreached(error: ureq::Error) -> EngineError {
     match error {
         ureq::Error::Io(_) | ureq::Error::ConnectionFailed => offline(),
         _ => service(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalogue_requests_check_the_final_origin_before_transport() {
+        let client = Http::local(Url::parse("http://127.0.0.1:1/").unwrap());
+        let disabled = Url::parse("https://api.crossref.org/works").unwrap();
+        assert_eq!(
+            client.get(&disabled, "application/json").unwrap_err().reason,
+            Some(ErrorReason::OnlineServiceOff)
+        );
+        for url in [
+            "https://unknown.example/works",
+            "http://api.crossref.org/works",
+            "https://api.crossref.org:8443/works",
+            "https://reader@api.crossref.org/works",
+        ] {
+            assert_eq!(
+                client
+                    .get(&Url::parse(url).unwrap(), "application/json")
+                    .unwrap_err()
+                    .reason,
+                Some(ErrorReason::OnlineService),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn offline_checks_precede_even_a_loopback_proxy() {
+        let proxy = Proxy::new("http://127.0.0.1:1").unwrap();
+        let mut http = Http::new(None);
+        http.agent = agent(Some(proxy), None);
+        http.services.insert(OnlineService::Websites);
+        let url = Url::parse("http://lanterns.invalid/atlas").unwrap();
+        assert_eq!(
+            http.probe(&url, false, Duration::from_secs(1)).unwrap_err().reason,
+            Some(ErrorReason::OnlineOffline)
+        );
     }
 }

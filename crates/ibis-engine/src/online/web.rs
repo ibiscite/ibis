@@ -109,7 +109,7 @@ impl Provider {
         if endpoint.host_str() == Some("www.youtube.com") {
             endpoint.query_pairs_mut().append_pair("format", "json");
         }
-        let response = http.get(&endpoint, JSON).ok()?;
+        let response = http.page(&endpoint, JSON).ok()?;
         response
             .status()
             .is_success()
@@ -128,7 +128,7 @@ fn youtube_video(url: &Url) -> bool {
 pub(super) fn record(http: &Http, text: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
     let page = http.link(text)?;
     let provider = Provider::of(&page);
-    let response = http.get(&page, "text/html, application/xhtml+xml");
+    let response = http.page(&page, "text/html, application/xhtml+xml");
     cancel.check()?;
     if response
         .as_ref()

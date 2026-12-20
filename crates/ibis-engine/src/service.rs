@@ -523,9 +523,9 @@ impl Engine {
             .unwrap_or_default();
         #[cfg(test)]
         if let Some(http) = &self.online_test_http {
-            return Ok(http.allowing(services, email));
+            return Ok(http.allowing(cancel, services, email));
         }
-        Ok(crate::online::http::Http::shared().allowing(services, email))
+        Ok(crate::online::http::Http::shared().allowing(cancel, services, email))
     }
 
     /// One-shot callers read files without installing background watches.
