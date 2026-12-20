@@ -1225,7 +1225,12 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     assert_eq!(tidied["entry"]["change"], "changed");
     assert_eq!(
         tidied["entry"]["fields"][0],
-        json!({"field":"DOI","before":"doi:10.5555/lanterns","after":"10.5555/lanterns"})
+        json!({
+            "field": "DOI",
+            "before": "doi:10.5555/lanterns",
+            "after": "10.5555/lanterns",
+            "comparison": "doi:10.5555/lanterns → 10.5555/lanterns"
+        })
     );
     // Capitals alone are no change; a tidied DOI keeps the publisher's capitals.
     let suggested: Vec<_> = review["changes"]
