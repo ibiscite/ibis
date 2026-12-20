@@ -168,15 +168,15 @@ fn delivery(s: &mut Session<'_>, file: &str, preview: &Value) {
     assert_eq!(
         copies
             .iter()
-            .map(|c| c["bibliography"].as_bool().unwrap())
+            .map(|c| c["action"]["bibliography"].as_bool().unwrap())
             .collect::<Vec<_>>(),
         [false, true]
     );
     let system = s.case::<SystemAction>();
     for copy in copies {
-        let action = json!({"action":"recent","id":copy["id"],"bibliography":copy["bibliography"]});
+        let action = json!({"action":"recent","copy":copy["action"]});
         let answer = s.run(system, json!({"language":language,"file":file,"action":action}));
-        let expected = if copy["bibliography"] == true {
+        let expected = if copy["action"]["bibliography"] == true {
             &preview["entry"]
         } else {
             preview
