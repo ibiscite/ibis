@@ -49,7 +49,7 @@ impl PickerSession {
         } else if clicked.is_some() && clicked != state.highlight {
             false
         } else {
-            state.citation_decided || (seen.is_some() && seen == state.highlight)
+            Self::can_enter(&state, seen)
         };
         Ok(state)
     }

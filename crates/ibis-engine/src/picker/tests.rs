@@ -147,6 +147,41 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
     );
 }
 
+proptest::proptest! {
+    #[test]
+    fn queued_edits_preserve_other_occurrences_and_commands(
+        edits in proptest::collection::vec((0..5u8, 0..3u64, proptest::option::of(proptest::bool::ANY)), 1..40)
+    ) {
+        let mut queue = Vec::<PickerIntent>::new();
+        let mut expected = Vec::new();
+        for (i, &(kind, occurrence, keep_search)) in edits.iter().enumerate() {
+            let item = ItemRef { library: LibraryId::new("invented").unwrap(), key: "vale".into() };
+            let intent = match kind {
+                0 => PickerIntent::Type { query: i.to_string() },
+                1 => PickerIntent::Details {
+                    item, occurrence: Some(occurrence), keep_search,
+                    details: PickerDetails { suffix: Some(i.to_string()), ..Default::default() },
+                },
+                2 => PickerIntent::Move { step: 1 },
+                3 => PickerIntent::Highlight { item },
+                _ => PickerIntent::Enter { seen: None, clicked: None, page: None, run_action: true },
+            };
+            if queue.last().is_some_and(|prior| intent.replaces_adjacent(prior)) {
+                queue.pop();
+            }
+            if !edits.get(i + 1).is_some_and(|next| match kind {
+                0 => next.0 == 0,
+                1 => next == &edits[i],
+                _ => false,
+            }) {
+                expected.push(serde_json::to_value(&intent).unwrap());
+            }
+            queue.push(intent);
+        }
+        proptest::prop_assert_eq!(serde_json::to_value(queue).unwrap(), json!(expected));
+    }
+}
+
 #[test]
 fn return_during_library_read_belongs_to_one_uninterrupted_search() {
     let (_dir, engine) = two_books();
@@ -181,6 +216,25 @@ fn return_during_library_read_belongs_to_one_uninterrupted_search() {
         let later = picker.state(&engine);
         assert!(!later.deliver && later.held_return.is_none());
     }
+}
+
+#[test]
+fn return_on_a_visible_loading_snapshot_keeps_the_seen_row() {
+    let (_dir, engine) = two_books();
+    let mut picker = PickerSession::default();
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
+    let row = shown.highlight.unwrap();
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":row,"run_action":true}),
+    );
+    let ready = picker.complete_library(&engine, ready_library(), None);
+    assert!(!ready.citation_decided);
+    assert!(ready.deliver && ready.highlight.as_ref() == Some(&row));
 }
 
 #[test]

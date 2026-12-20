@@ -2130,7 +2130,7 @@ impl<'a> Connection<'a> {
                 .last(&self.settings)
                 .ok_or_else(|| ErrorCode::NotFound.into())
                 .and_then(|last| self.session.reopen_last(&self.engine, last)),
-            Some(intent) => self.session.act(&self.engine, intent),
+            Some(intent) => self.session.apply_intent(&self.engine, intent),
             None => Ok(self.session.state(&self.engine)),
         };
         // A refused intent leaves nothing deferred for the next reply.
