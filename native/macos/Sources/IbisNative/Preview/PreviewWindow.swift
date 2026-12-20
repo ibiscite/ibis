@@ -338,7 +338,10 @@ final class PreviewReader: ObservableObject {
                                                   selection: selected, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
-                if case .ask(let page) = effect {
+                if case .none = effect, action == .zotero {
+                    self.document?.zotero = false
+                    self.status = self.word("error-unavailable")
+                } else if case .ask(let page) = effect {
                     self.retryAction = (action, withSelection, fromPage)
                     self.printed = ""
                     self.askedPage = Int(page)
@@ -787,7 +790,7 @@ struct PreviewOpenFailureView: View {
                     .multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
                 if let uri = reader.openFailure?.recoveryUri, let url = URL(string: uri) {
-                    Button(reader.word(url.scheme == "zotero" ? "open-zotero" : "open-in")) { NSWorkspace.shared.open(url) }
+                    Button(url.scheme == "zotero" ? reader.word("open-zotero") : PickerWords.text(.openLibrary)) { NSWorkspace.shared.open(url) }
                 }
             }
             .padding()

@@ -187,6 +187,12 @@ public sealed partial class PickerWindow
                 return;
             switch (effect)
             {
+                case PreviewWireEffectNone when action == "zotero":
+                    peekDocument = opened with { Zotero = false };
+                    if (shownState?.Screen.PeekTarget is { } row)
+                        ShowPeek(row, peekDetails);
+                    SetStatus(SettingsDeclaration.Text("preview-error-unavailable"));
+                    break;
                 case PreviewWireEffectAdded:
                     RefreshPreviewCitation(origin);
                     break;
@@ -295,9 +301,9 @@ public sealed partial class PickerWindow
         };
         show.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
         peekShowButton = show;
-        if (peekImage is not null)
+        if (peekImage is not null && peekPage is { } info)
         {
-            var image = new Image { Source = peekImage, MaxHeight = 240 };
+            var image = PreviewWindow.PeekImage(peekImage, info, anchor?.Hit);
             AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
             var thumbnail = new Button
             {
@@ -306,8 +312,7 @@ public sealed partial class PickerWindow
             thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
             AutomationProperties.SetName(thumbnail, SettingsDeclaration.Text("preview-open"));
             stack.Children.Add(thumbnail);
-            if (peekPage is { } info)
-                stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
+            stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
             if (anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
         }
@@ -320,16 +325,16 @@ public sealed partial class PickerWindow
         Grid.SetColumnSpan(show, physical is null ? 2 : 1);
         if (physical is { } number)
         {
-            AddAction("preview-cite-page", "cite", 1, 0, true);
-            AddAction("preview-open-in", "open", 0, 1, true);
-            bool zotero = peekDocument?.Zotero == true;
-            AddAction("preview-open-zotero", "zotero", 1, 1, zotero);
+            AddAction("preview-cite-page", "cite", 1, 0);
+            AddAction("preview-open-in", "open", 0, 1);
+            if (peekDocument?.Zotero == true)
+                AddAction("preview-open-zotero", "zotero", 1, 1);
 
-            void AddAction(string label, string action, int column, int line, bool enabled)
+            void AddAction(string label, string action, int column, int line)
             {
                 var button = new Button
                 {
-                    Content = SettingsDeclaration.Text(label), IsEnabled = enabled,
+                    Content = SettingsDeclaration.Text(label),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                 };
                 button.Click += async (_, _) => await ActOnPeek(row.Id, shown, number, action);

@@ -360,10 +360,10 @@ public sealed partial class PreviewWindow : Window
         indicator.IsEnabled = document is { Pages: > 0 };
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
-        cite.IsEnabled = page is not null && target.Kind != "file";
+        cite.IsEnabled = page is not null && document?.Reference is not null;
         share.IsEnabled = page is not null;
         original.IsEnabled = page is not null;
-        zotero.IsEnabled = document?.Zotero == true;
+        zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
     }
 

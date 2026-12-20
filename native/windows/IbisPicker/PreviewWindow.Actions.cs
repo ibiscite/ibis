@@ -633,19 +633,42 @@ public sealed partial class PreviewWindow
             foreach (var rect in group.Rects)
                 Draw(rect, accessibility.HighContrast ? 0.8 : 0.42);
 
-        void Draw(WinPreviewRect rect, double opacity)
+        void Draw(WinPreviewRect rect, double opacity) => DrawMark(surface, rect, ink, opacity);
+    }
+
+    private static void DrawMark(Canvas surface, WinPreviewRect rect, Brush ink, double opacity)
+    {
+        if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return;
+        var shape = new Rectangle
         {
-            if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
-                return;
-            var shape = new Rectangle
-            {
-                Width = (rect.Right - rect.Left) * DipPerMillipoint,
-                Height = (rect.Bottom - rect.Top) * DipPerMillipoint, Fill = ink, Opacity = opacity,
-            };
-            Canvas.SetLeft(shape, rect.Left * DipPerMillipoint);
-            Canvas.SetTop(shape, rect.Top * DipPerMillipoint);
-            surface.Children.Add(shape);
+            Width = (rect.Right - rect.Left) * DipPerMillipoint,
+            Height = (rect.Bottom - rect.Top) * DipPerMillipoint, Fill = ink, Opacity = opacity,
+        };
+        Canvas.SetLeft(shape, rect.Left * DipPerMillipoint);
+        Canvas.SetTop(shape, rect.Top * DipPerMillipoint);
+        surface.Children.Add(shape);
+    }
+
+    internal static Viewbox PeekImage(ImageSource source, WinPreviewPage page, PreviewWireHit? hit)
+    {
+        var paper = new Grid
+        {
+            FlowDirection = FlowDirection.LeftToRight,
+            Width = page.Width * DipPerMillipoint,
+            Height = page.Height * DipPerMillipoint,
+        };
+        paper.Children.Add(new Image { Source = source, Stretch = Stretch.Fill });
+        if (hit is not null && hit.Place.Page == page.Page)
+        {
+            var marks = new Canvas();
+            var system = new Windows.UI.ViewManagement.UISettings();
+            var ink = new SolidColorBrush(system.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight));
+            foreach (var rect in PreviewEngine.Hit(hit).Rects)
+                DrawMark(marks, rect, ink, 0.48);
+            paper.Children.Add(marks);
         }
+        return new Viewbox { Child = paper, MaxHeight = 240, Stretch = Stretch.Uniform };
     }
 
     private void SelectionContext(object sender, ContextRequestedEventArgs args)
@@ -734,6 +757,12 @@ public sealed partial class PreviewWindow
                     break;
                 case PreviewWireEffectFile file:
                     await ShareFile(file.Path, file.Name);
+                    break;
+                case PreviewWireEffectNone when action == "zotero":
+                    if (document is { } current)
+                        document = current with { Zotero = false };
+                    UpdateActions();
+                    SetNotice(Word("preview-error-unavailable"));
                     break;
                 case PreviewWireEffectNone or PreviewWireEffectAsk or PreviewWireEffectCopy:
                     break;

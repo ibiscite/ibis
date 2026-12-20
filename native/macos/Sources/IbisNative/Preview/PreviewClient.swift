@@ -32,13 +32,13 @@ struct PreviewDocumentInfo {
     let openAt: PreviewPlace
     let requestedMissing: String?
     let anchor: PreviewWireAnchor
-    let zotero: Bool
+    var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
         doc = PreviewDocumentHandle(id: value.doc, generation: generation)
         identity = value.identity
         pages = Int(value.pages)
-        openAt = PreviewPlace(value.openAt)
+        openAt = PreviewPlace(value.anchor.place)
         title = value.title
         authors = value.authors
         year = value.year

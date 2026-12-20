@@ -119,11 +119,11 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
         try
         {
             token.ThrowIfCancellationRequested();
-            if (doc.Doc == 0 || doc.Pages == 0 || doc.Anchor is null || doc.OpenAt is null ||
-                doc.OpenAt.Page == 0 || doc.OpenAt.Page > doc.Pages)
+            if (doc.Doc == 0 || doc.Pages == 0 || doc.Anchor is null || doc.Anchor.Place is null ||
+                doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages)
                 throw InvalidReply();
             return new(doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
-                doc.First is { } first ? Page(first) : null, Place(doc.OpenAt), doc.RequestedMissing,
+                doc.First is { } first ? Page(first) : null, Place(doc.Anchor.Place), doc.RequestedMissing,
                 doc.Reference, doc.Anchor, doc.Zotero);
         }
         catch

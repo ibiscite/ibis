@@ -79,6 +79,7 @@ struct Reader {
     indicator: gtk::Label,
     status: gtk::Label,
     cite: gtk::Button,
+    zotero: gtk::Button,
     back: gtk::Button,
     forward: gtk::Button,
     change_selection: gtk::Box,
@@ -165,14 +166,14 @@ pub fn peek(
                     _ => ("picker-native-request-failed".to_owned(), None),
                 };
                 view.append(&gtk::Label::new(Some(&word(&message))));
-                if let Some(uri) = uri.filter(|uri| uri.starts_with("zotero:")) {
-                    view.append(&peek_zotero(slot.clone(), uri));
+                if let Some(uri) = uri {
+                    view.append(&peek_recovery(slot.clone(), uri));
                 }
                 open.connect_clicked(move |_| expand(None));
                 return;
             }
         };
-        let page = opened.open_at.page;
+        let page = opened.anchor.place.page;
         let anchor = opened.anchor;
         if let Some(quote) = &anchor.quote {
             let label = gtk::Label::new(Some(quote));
@@ -219,10 +220,18 @@ pub fn peek(
             return;
         };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        for (label, action) in [("preview-cite-page", "cite"), ("preview-open-in", "open")] {
+        for (label, action) in [
+            ("preview-cite-page", "cite"),
+            ("preview-open-in", "open"),
+            ("preview-open-zotero", "zotero"),
+        ] {
+            if action == "zotero" && !opened.zotero {
+                continue;
+            }
             let button = gtk::Button::with_label(&word(label));
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
-            button.connect_clicked(move |_| {
+            button.connect_clicked(move |button| {
+                let button = button.downgrade();
                 let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
                 glib::spawn_future_local(async move {
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
@@ -244,6 +253,12 @@ pub fn peek(
                         Ok(Effect::Uri { uri }) => {
                             gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
+                        Ok(Effect::None {}) if action == "zotero" => {
+                            if let Some(button) = button.upgrade() {
+                                button.set_label(&word("preview-error-unavailable"));
+                                button.set_sensitive(false);
+                            }
+                        }
                         Ok(Effect::File { .. } | Effect::None {}) | Err(_) => {}
                     }
                 });
@@ -251,20 +266,19 @@ pub fn peek(
             controls.append(&button);
         }
         view.append(&controls);
-        if opened.zotero
-            && let Ok(Effect::Uri { uri }) = lease
-                .client
-                .act(json!({ "doc": lease.doc, "action": "zotero", "page": page }), current)
-                .await
-            && current()
-        {
-            controls.append(&peek_zotero(slot.clone(), uri));
-        }
     });
 }
 
-fn peek_zotero(slot: glib::WeakRef<gtk::Box>, uri: String) -> gtk::Button {
-    let button = gtk::Button::with_label(&word("preview-open-zotero"));
+fn recovery_label(uri: &str) -> &'static str {
+    if uri.starts_with("zotero:") {
+        "preview-open-zotero"
+    } else {
+        "picker-native-open-library"
+    }
+}
+
+fn peek_recovery(slot: glib::WeakRef<gtk::Box>, uri: String) -> gtk::Button {
+    let button = gtk::Button::with_label(&word(recovery_label(&uri)));
     button.connect_clicked(move |_| {
         if let Some(parent) = slot
             .upgrade()
@@ -448,6 +462,9 @@ pub fn open(
     cite.add_css_class("suggested-action");
     cite.set_sensitive(false);
     header.pack_end(&cite);
+    let zotero = gtk::Button::with_label(&word("preview-open-zotero"));
+    zotero.set_visible(false);
+    header.pack_end(&zotero);
     let share = button("document-send-symbolic", "preview-share");
     let find_button = button("edit-find-symbolic", "preview-find");
     let handoff = button("document-open-symbolic", "preview-open-in");
@@ -545,6 +562,7 @@ pub fn open(
         indicator,
         status,
         cite,
+        zotero,
         back,
         forward,
         change_selection,
@@ -599,6 +617,7 @@ pub fn open(
     reader.connect(reader.back.clone(), |reader| reader.history(true));
     reader.connect(reader.forward.clone(), |reader| reader.history(false));
     reader.connect(reader.cite.clone(), |reader| reader.act("cite", None));
+    reader.connect(reader.zotero.clone(), |reader| reader.act("zotero", None));
     reader.connect(share, |reader| reader.act("share", None));
     reader.connect(find_button, |reader| reader.show_find());
     reader.connect(handoff, move |reader| {
@@ -756,7 +775,7 @@ impl Reader {
                         if let Some(missing) = opened.requested_missing {
                             existing.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
                         } else {
-                            existing.navigate(opened.open_at, true);
+                            existing.navigate(opened.anchor.place, true);
                         }
                     }
                     existing.focus_request(None, query);
@@ -785,13 +804,14 @@ impl Reader {
                 .scroll
                 .update_property(&[gtk::accessible::Property::Label(&opened.title)]);
             reader.cite.set_sensitive(opened.reference.is_some());
+            reader.zotero.set_visible(opened.zotero);
             if let Some(hit) = opened.anchor.hit {
                 reader.hits.replace(vec![hit]);
                 reader.current_hit.set(Some(0));
             }
             reader.populate_pages();
             reader.scroll.set_child(Some(&reader.strip));
-            reader.reset_flow(opened.open_at);
+            reader.reset_flow(opened.anchor.place);
             reader.populate_contents();
             if let Some(quote) = opened.anchor.quote {
                 reader.say(&quote);
@@ -903,25 +923,23 @@ impl Reader {
             .title(word(error))
             .icon_name("document-open-symbolic")
             .build();
+        let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        state.set_child(Some(&actions));
         if can_retry {
             let button = gtk::Button::with_label(&word("preview-try-again"));
             button.set_halign(gtk::Align::Center);
             self.connect(button.clone(), retry);
-            state.set_child(Some(&button));
-        } else if let Some(uri) = recovery_uri {
-            let label = if uri.starts_with("zotero:") {
-                "preview-open-zotero"
-            } else {
-                "preview-open-in"
-            };
-            let button = gtk::Button::with_label(&word(label));
+            actions.append(&button);
+        }
+        if let Some(uri) = recovery_uri {
+            let button = gtk::Button::with_label(&word(recovery_label(&uri)));
             button.set_halign(gtk::Align::Center);
             self.connect(button.clone(), move |reader| {
                 if let Some(window) = reader.window.upgrade() {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
                 }
             });
-            state.set_child(Some(&button));
+            actions.append(&button);
         }
         self.scroll.set_child(Some(&state));
     }
@@ -1734,6 +1752,10 @@ impl Reader {
                 }
                 Ok(Effect::File { path, name }) => reader.share(&window, &path, &name),
                 Ok(Effect::Ask { page: unknown }) => reader.ask(&window, unknown, action, selection, from_page, page),
+                Ok(Effect::None {}) if action == "zotero" => {
+                    reader.zotero.set_visible(false);
+                    reader.say(&word("preview-error-unavailable"));
+                }
                 Ok(Effect::None {}) => (),
                 Err(_) => reader.say(&word("picker-native-request-failed")),
             }
