@@ -110,3 +110,13 @@ impl DerefMut for AgentHome {
         &mut self.home
     }
 }
+
+/// Compare the stable wire fields and rendered words selected by an inline
+/// snapshot. Missing fields differ from explicit nulls.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn snapshot(reply: &serde_json::Value, expected: serde_json::Value) {
+    for (key, value) in expected.as_object().unwrap() {
+        assert_eq!(reply.get(key), Some(value), "snapshot field {key}");
+    }
+}

@@ -1223,9 +1223,12 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
         .unwrap();
     assert_eq!(tidied["fields"]["DOI"], "10.5555/lanterns");
     assert_eq!(tidied["entry"]["change"], "changed");
-    assert_eq!(
-        tidied["entry"]["fields"][0],
-        json!({"field":"DOI","before":"doi:10.5555/lanterns","after":"10.5555/lanterns"})
+    crate::test_support::snapshot(
+        &tidied["entry"]["fields"][0],
+        json!({
+            "field":"DOI","before":"doi:10.5555/lanterns","after":"10.5555/lanterns",
+            "comparison":"doi:10.5555/lanterns \u{2192} 10.5555/lanterns"
+        }),
     );
     // Capitals alone are no change; a tidied DOI keeps the publisher's capitals.
     let suggested: Vec<_> = review["changes"]
