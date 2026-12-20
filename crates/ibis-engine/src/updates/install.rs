@@ -217,7 +217,11 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
     use std::os::unix::fs::symlink;
     let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
     let bin = home.join(".local/bin");
-    let desktop = home.join(".local/share/applications/org.ibiscite.Ibis.desktop");
+    let data = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let desktop = data.join("applications/org.ibiscite.Ibis.desktop");
     let link = bin.join("ibis");
     let cli = app.join("ibis");
     let owned = fs::read_link(&link).is_ok_and(|target| target == cli);
@@ -241,8 +245,30 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
         if owned {
             fs::remove_file(link)?;
         }
-        if desktop.exists() {
-            fs::remove_file(desktop)?;
+        let config = env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.join(".config"));
+        remove_launchers(&desktop, &config, app)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, test))]
+fn remove_launchers(desktop: &Path, config: &Path, app: &Path) -> io::Result<()> {
+    let login = config.join("autostart/org.ibiscite.Ibis.desktop");
+    let picker = format!("{}/ibis-gtk", app.display());
+    for path in [desktop, &login] {
+        let text = match fs::read_to_string(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        if text
+            .lines()
+            .filter_map(|line| line.strip_prefix("Exec="))
+            .any(|exec| exec.trim_matches('"') == picker)
+        {
+            fs::remove_file(path)?;
         }
     }
     Ok(())
@@ -346,6 +372,23 @@ mod tests {
         assert!(!install.app.exists());
         assert_eq!(fs::read(sibling).unwrap(), b"fixture");
         assert!(install.remove_with(|_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn cleanup_removes_the_gnome_login_entry_only_for_our_picker() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("Ibis");
+        let desktop = root.path().join("org.ibiscite.Ibis.desktop");
+        let login = root.path().join("autostart/org.ibiscite.Ibis.desktop");
+        fs::create_dir(login.parent().unwrap()).unwrap();
+        let entry = format!("Exec=\"{}/ibis-gtk\"\n", app.display());
+        fs::write(&desktop, &entry).unwrap();
+        fs::write(&login, entry).unwrap();
+        remove_launchers(&desktop, root.path(), &app).unwrap();
+        assert!(!login.exists() && !desktop.exists());
+        fs::write(&login, "Exec=/other/ibis-gtk").unwrap();
+        remove_launchers(&desktop, root.path(), &app).unwrap();
+        assert!(login.exists());
     }
 
     #[test]
