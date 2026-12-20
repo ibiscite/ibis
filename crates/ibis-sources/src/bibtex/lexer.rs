@@ -361,39 +361,13 @@ pub(crate) fn parse_entry<'s>(block: &Block<'s>) -> Result<RawEntry<'s>, Problem
     if block.kind.contains('}') {
         return Err(Problem::new(WarningCause::UnexpectedText, None));
     }
-    let mut p = Parser::new(block.body);
-    let key = p
-        .key()
-        .ok_or_else(|| Problem::new(WarningCause::NoKey, None))?
-        .to_string();
-    let mut fields = Vec::new();
-    loop {
-        p.skip_ws();
-        match p.peek() {
-            None => break,
-            Some(',') => {
-                p.bump();
-                continue;
-            }
-            Some(_) => {}
-        }
-        let name = p
-            .ident()
-            .ok_or_else(|| Problem::new(WarningCause::UnexpectedText, None))?;
-        p.skip_ws();
-        if p.peek() != Some('=') {
-            return Err(Problem::new(WarningCause::MissingValue, Some(&name)));
-        }
-        p.bump();
-        let parts = p.value().map_err(|cause| Problem::new(cause, Some(&name)))?;
-        fields.push(Field {
-            name: name.to_ascii_lowercase(),
-            parts,
-        });
-    }
+    let (key, fields) = parse_fields(block.body, |field| Field {
+        name: field.name,
+        parts: field.parts,
+    })?;
     Ok(RawEntry {
         kind: canonical_kind(&block.kind).to_string(),
-        key,
+        key: block.body[key].to_owned(),
         fields,
         line: block.line,
         macro_epoch: 0,
@@ -414,10 +388,19 @@ pub(crate) struct FieldSpan<'s> {
 /// An entry body's key and fields with where each is written, for an edit
 /// that keeps every other byte. `None` when the body cannot be read.
 pub(crate) fn field_spans(body: &str) -> Option<(std::ops::Range<usize>, Vec<FieldSpan<'_>>)> {
+    parse_fields(body, |field| field).ok()
+}
+
+// Reads and edits must agree on field boundaries, including comments after a value.
+fn parse_fields<'a, T>(
+    body: &'a str,
+    keep: impl Fn(FieldSpan<'a>) -> T,
+) -> Result<(std::ops::Range<usize>, Vec<T>), Problem> {
     let mut p = Parser::new(body);
     p.skip_ws();
-    let key_start = p.pos;
-    let key = p.key()?.len();
+    let start = p.pos;
+    p.key().ok_or_else(|| Problem::new(WarningCause::NoKey, None))?;
+    let key = start..p.pos;
     let mut fields = Vec::new();
     loop {
         p.skip_ws();
@@ -430,23 +413,25 @@ pub(crate) fn field_spans(body: &str) -> Option<(std::ops::Range<usize>, Vec<Fie
             Some(_) => {}
         }
         let start = p.pos;
-        let name = p.ident()?;
+        let name = p
+            .ident()
+            .ok_or_else(|| Problem::new(WarningCause::UnexpectedText, None))?;
         p.skip_ws();
         if p.peek() != Some('=') {
-            return None;
+            return Err(Problem::new(WarningCause::MissingValue, Some(&name)));
         }
         p.bump();
         p.skip_ws();
         let value_start = p.pos;
-        let parts = p.value().ok()?;
-        fields.push(FieldSpan {
-            name: name.to_ascii_lowercase(),
+        let parts = p.value().map_err(|cause| Problem::new(cause, Some(&name)))?;
+        fields.push(keep(FieldSpan {
             whole: start..p.part_end,
             value: value_start..p.part_end,
+            name: name.to_ascii_lowercase(),
             parts,
-        });
+        }));
     }
-    Some((key_start..key_start + key, fields))
+    Ok((key, fields))
 }
 
 /// BibLaTeX's canonical name for entry-type aliases.
