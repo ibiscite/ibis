@@ -19,6 +19,7 @@ pdf-reader = ["dep:lopdf"]
 
 [dependencies]
 base64 = "0.23.1"
+encoding_rs = "0.8.44"
 percent-encoding = { version = "2.3.2", optional = true }
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }

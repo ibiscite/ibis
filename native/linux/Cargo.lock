@@ -1282,6 +1282,7 @@ version = "0.3.13"
 dependencies = [
  "base64",
  "biblatex",
+ "encoding_rs",
  "getrandom 0.4.3",
  "ibis-core",
  "ibis-os",

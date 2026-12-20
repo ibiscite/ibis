@@ -138,6 +138,20 @@ fn profile_choices_only_offer_the_valid_committed_copy() {
     drop(store);
     std::fs::remove_file(source.path().join(FILES[0])).unwrap();
     assert_eq!(offer().unwrap(), ["Saved"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let root = cache.path().join(ROOT);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o750)).unwrap();
+        assert_eq!(offer().err(), Some(ClosedError::PrivateStorage));
+        for profile in &found.directories {
+            assert_eq!(
+                Store::read_committed(cache.path(), profile.path(), &control(), None).err(),
+                Some(ClosedError::PrivateStorage)
+            );
+        }
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let read = Store::read_committed(cache.path(), source.path(), &control(), None).unwrap();
     assert_eq!(read.snapshot.libraries[0].items[0].data.key, "SYNTH001");
     std::fs::remove_file(database).unwrap();
@@ -425,14 +439,4 @@ fn source_replacement_and_restored_mtime_changes_are_detected() {
         assert_eq!(result.err(), Some(ClosedError::Changing));
         assert_eq!(attempts, 3);
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn native_process_guard_refuses_a_synthetic_zotero_named_process() {
-    let child = platform::tests::NamedProcess::start("zotero");
-    let _ = child.snapshot();
-    let observed = platform::closed(&control());
-    drop(child);
-    assert_eq!(observed, Err(ClosedError::Running));
 }

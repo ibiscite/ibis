@@ -145,8 +145,8 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 impl SourceAdapter {
-    /// Resolve a built-in name or the executable explicitly configured for this name.
-    pub fn find(name: &str, built_in: Option<&Path>, configured: Option<&Path>) -> Result<Self, AdapterError> {
+    /// Only approved built-ins can run inside an isolated Ibis child.
+    pub fn built_in(name: &str, built_in: Option<&Path>) -> Result<Self, AdapterError> {
         if matches!(name, ENDNOTE | BOOKMARKS) {
             let program = built_in
                 .filter(|path| path.is_absolute())
@@ -159,7 +159,7 @@ impl SourceAdapter {
                 deadline: DEADLINE,
             });
         }
-        Self::at(name, configured.ok_or(AdapterError::NotFound)?.to_path_buf())
+        Err(AdapterError::NotFound)
     }
 
     /// Approve one external adapter, also for programs that embed Ibis.
@@ -327,20 +327,16 @@ mod tests {
         let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let ibis = directory.path().join("ibis");
         let external = directory.path().join("adapter.exe");
-        let built_in =
-            SourceAdapter::find(ENDNOTE, Some(&ibis), Some(&external)).unwrap_or_else(|_| panic!("built in"));
+        let built_in = SourceAdapter::built_in(ENDNOTE, Some(&ibis)).unwrap_or_else(|_| panic!("built in"));
         assert_eq!(built_in.program, ibis);
         assert_eq!(built_in.arguments, [OsString::from(CHILD_ARGUMENT), ENDNOTE.into()]);
+        assert_eq!(SourceAdapter::at(ENDNOTE, external), Err(AdapterError::NotFound));
         assert_eq!(
-            SourceAdapter::find(ENDNOTE, None, Some(&external)),
+            SourceAdapter::built_in("obsidian", Some(&ibis)),
             Err(AdapterError::NotFound)
         );
         assert_eq!(
-            SourceAdapter::find("obsidian", Some(&ibis), None),
-            Err(AdapterError::NotFound)
-        );
-        assert_eq!(
-            SourceAdapter::find("obsidian", None, Some(Path::new("adapter.exe"))),
+            SourceAdapter::at("obsidian", PathBuf::from("adapter.exe")),
             Err(AdapterError::NotFound),
         );
     }

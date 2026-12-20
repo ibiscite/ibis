@@ -80,6 +80,7 @@ pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
 pub mod home;
+mod integrations;
 /// Keyboard bindings for the opening shortcut and picker commands.
 pub mod keys;
 

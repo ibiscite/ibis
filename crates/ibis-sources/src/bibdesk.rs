@@ -16,14 +16,10 @@ pub(crate) const MAX_FILES: usize = 64;
 
 /// The file a `bdsk-file-N` value names, as a path from the library's folder.
 pub(crate) fn relative_path(value: &str) -> Option<String> {
-    let compact: String = value
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .take(MAX_FIELD + 1)
-        .collect();
-    if compact.len() > MAX_FIELD {
+    if value.len() > MAX_FIELD {
         return None;
     }
+    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
     let list = Plist::read(base64(&compact)?)?;
     let path = list.relative_path()?;
     (!path.is_empty() && !path.starts_with('/') && !path.chars().any(char::is_control)).then_some(path)
@@ -84,7 +80,7 @@ impl Plist {
     fn relative_path(&self) -> Option<String> {
         let archived = match self.objects.get(self.top)? {
             Object::Dict(top) => match self.value(top, "$objects").and_then(|index| self.objects.get(index)) {
-                Some(Object::Array(items)) => Some(items.clone()),
+                Some(Object::Array(items)) => Some(items),
                 _ => None,
             },
             _ => None,
@@ -94,7 +90,7 @@ impl Plist {
             let value = self.value(dict, "relativePath")?;
             match self.objects.get(value)? {
                 Object::Text(path) => Some(path.clone()),
-                Object::Uid(uid) => self.text(*archived.as_ref()?.get(*uid)?).map(str::to_owned),
+                Object::Uid(uid) => self.text(*archived?.get(*uid)?).map(str::to_owned),
                 _ => None,
             }
         })
@@ -167,7 +163,11 @@ fn refs(bytes: &[u8], at: usize, count: usize, ref_size: usize) -> Option<Vec<us
 }
 
 fn base64(text: &str) -> Option<Vec<u8>> {
-    let decoder = if text.ends_with('=') { STANDARD } else { STANDARD_NO_PAD };
+    let decoder = if text.ends_with('=') {
+        STANDARD
+    } else {
+        STANDARD_NO_PAD
+    };
     decoder.decode(text).ok()
 }
 
@@ -213,6 +213,60 @@ mod tests {
             out.push('=');
         }
         out
+    }
+
+    #[test]
+    fn folded_fields_require_complete_base64_and_a_bounded_plist() {
+        for path in ["a.pdf", "ab.pdf", "abc.pdf"] {
+            let bytes = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii(path)]);
+            let field = encode(&bytes);
+            let bare = field.trim_end_matches('=');
+            for valid in [&field, bare] {
+                let folded = format!("{}\r\n\t {}", &valid[..5], &valid[5..]);
+                assert_eq!(relative_path(&folded).as_deref(), Some(path));
+            }
+            for bad in [
+                format!("{field}="),
+                format!("{bare}!"),
+                format!("{field}A"),
+                format!("{}{field}", " ".repeat(MAX_FIELD)),
+            ] {
+                assert_eq!(relative_path(&bad), None);
+            }
+            if field.ends_with("==") {
+                assert_eq!(relative_path(&format!("{bare}=")), None);
+            }
+            let mut corrupt = bytes;
+            let trailer = corrupt.len() - 32;
+            corrupt[trailer + 8..trailer + 16].copy_from_slice(&4097u64.to_be_bytes());
+            assert_eq!(relative_path(&encode(&corrupt)), None);
+        }
+    }
+
+    #[test]
+    fn keyed_archives_stop_at_one_uid_and_ignore_unrelated_objects() {
+        // The dictionary is outside the root walk. The array refers to itself,
+        // an unsupported object, the UID itself and the same string twice.
+        for (uid, expected) in [
+            (0, None),
+            (1, None),
+            (2, None),
+            (3, Some("a.pdf")),
+            (4, Some("a.pdf")),
+            (5, None),
+        ] {
+            let bytes = plist(&[
+                vec![0xd1, 1, 2],
+                ascii("$objects"),
+                vec![0xa5, 2, 3, 4, 5, 5],
+                vec![0x00],
+                vec![0x80, uid],
+                ascii("a.pdf"),
+                vec![0xd1, 7, 4],
+                ascii("relativePath"),
+            ]);
+            assert_eq!(relative_path(&encode(&bytes)).as_deref(), expected);
+        }
     }
 
     #[test]

@@ -464,3 +464,36 @@ fn literal_backslashes_are_not_commands_or_placeholder_collisions() {
     assert_eq!(plain(&r, "space", "title").as_deref(), Some(r"A \B"));
     assert_eq!(r.warnings.len(), 2, "{:?}", r.warnings);
 }
+
+#[test]
+fn editing_a_literal_preserves_comments_macro_epochs_and_duplicate_neighbours() {
+    use ibis_sources::bibtex_edit::{BibFile, EditProblem};
+    for (open, close) in [('{', '}'), ('(', ')')] {
+        let text = format!(
+            r#"@comment{{@book{{hidden,title={{Example}}}}}}
+@string{{part = {{First}}}}
+@book{{earlier, title=part}}
+@string{{part = {{Second}}}}
+@book{open}target, % É
+ title = part # " title",
+ note = {{Old {{nested}}}}   , year = 2026{close}
+@book{{dup,title={{One}}}}
+@book{{dup,title={{Two}}}}
+"#
+        )
+        .replace('\n', "\r\n");
+        let file = BibFile::read(&text).unwrap();
+        assert!(file.key_taken("hidden"));
+        assert_eq!(file.entry("dup").err(), Some(EditProblem::Repeated));
+        let entry = file.entry("target").unwrap();
+        assert_eq!(entry.literal("title"), Some(Err(EditProblem::NotLiteral)));
+        let edited = entry.edited(&[("note", Some("{New}".into()))]);
+        assert_eq!(edited, text.replace("{Old {nested}}", "{New}"));
+        let loaded = load(&edited);
+        assert_eq!(keys(&loaded), ["earlier", "target"]);
+        assert_eq!(plain(&loaded, "earlier", "title").as_deref(), Some("First"));
+        assert_eq!(plain(&loaded, "target", "title").as_deref(), Some("Second title"));
+        assert_eq!(warned_at(&loaded, WarningCode::DuplicateKey, 8), 1);
+        assert_eq!(warned_at(&loaded, WarningCode::DuplicateKey, 9), 1);
+    }
+}

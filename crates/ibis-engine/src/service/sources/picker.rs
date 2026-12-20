@@ -3,6 +3,7 @@
 use super::*;
 use crate::settings::{self, LibrarySetting};
 use ibis_sources::zotero_local::api::{Presence, presence};
+use ibis_sources::zotero_source::ZoteroMode;
 use std::io::Read;
 use std::sync::{TryLockError, Weak};
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ const PUBLICATIONS: usize = 4;
 struct Key {
     settings: PathBuf,
     port: u16,
+    fixed_profile: Option<LibraryId>,
     profile: Option<String>,
     better_bibtex: bool,
     libraries: Vec<Library>,
@@ -25,6 +27,7 @@ impl Key {
         Some(Self {
             settings: engine.online_settings.clone()?,
             port: engine.zotero_port(),
+            fixed_profile: engine.resources.fixed_profile.clone(),
             profile: profile.map(str::to_owned),
             better_bibtex: engine.better_bibtex(),
             libraries: libraries.to_vec(),
@@ -75,6 +78,7 @@ impl Cache {
             let key = Key {
                 settings: path.to_path_buf(),
                 port: engine.zotero_port(),
+                fixed_profile: engine.resources.fixed_profile.clone(),
                 profile: choice.device.zotero_profile.clone(),
                 better_bibtex: choice.device.zotero_better_bibtex.unwrap_or(true),
                 libraries: libraries.libraries().to_vec(),
@@ -531,7 +535,10 @@ fn a_saved_picker_snapshot_is_searchable_before_refresh_and_bound_to_its_profile
             .len(),
         1
     );
-    let other = Engine::with_zotero_profile(1, b"other").unwrap();
+    let mut other = Engine::with_zotero_profile(1, b"other")
+        .unwrap()
+        .with_online_settings(settings.clone());
+    assert!(!cache.use_snapshot(&mut other, &[Library::User], None));
     assert!(Publication::load(&other, &publication.key).is_none());
     owner
         .change(|saved| {

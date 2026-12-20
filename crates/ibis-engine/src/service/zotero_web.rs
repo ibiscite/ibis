@@ -8,9 +8,9 @@
 //! sync keeps the copy, with the reason in the library's health.
 //! Read-only: writes stay in Zotero.
 
-use super::sources::info;
 use super::{Engine, State, error};
 use crate::Cancellation;
+use crate::integrations::{Context, Reader, Web, ZOTERO};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind};
 use ibis_core::zotero::WebLibrary;
 use ibis_os::sync::MutexExt;
@@ -419,18 +419,16 @@ impl WebRead {
         } = self;
         cancel.check()?;
         let mut next = if self.changed {
-            let mut loaded = Vec::new();
-            for library in &selection.chosen {
-                let mut read = selection.copies[library]
-                    .loaded(&|| cancel.is_cancelled())
-                    .map_err(super::sources::zotero_error)?;
-                if let Some(read) = Arc::get_mut(&mut read) {
-                    read.snapshot.reuse_unchanged(base.index.snapshot());
-                }
-                let mut observed = info(&read);
-                observed.zotero_web = Some(*library);
-                loaded.push((observed, read));
-            }
+            let loaded = ZOTERO
+                .read(
+                    Context { cancel, loads: None },
+                    Web {
+                        libraries: &selection.chosen,
+                        copies: &selection.copies,
+                        previous: base.index.snapshot(),
+                    },
+                )
+                .map_err(super::sources::zotero_error)?;
             let entries = loaded
                 .iter()
                 .map(|(info, read)| (info.clone(), &read.snapshot))

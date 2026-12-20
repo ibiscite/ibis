@@ -2691,6 +2691,9 @@ settings-welcome-zotero-found-here = Found on this computer
 settings-welcome-zotero-opening = Opening your Zotero library…
 # Under a library file another reference manager has open; $app is its name, such as JabRef.
 settings-found-in = Open in { $app }
+settings-manager-endnote = EndNote
+settings-manager-jabref = JabRef
+settings-manager-mendeley = Mendeley
 # The button that makes a found library Ibis's library.
 settings-use-found = Use
 # Heading over the libraries other reference managers have open.

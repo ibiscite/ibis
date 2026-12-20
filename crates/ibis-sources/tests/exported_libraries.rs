@@ -364,6 +364,20 @@ fn csv_rows_that_do_not_fit_the_template_are_skipped_with_their_lines() {
 }
 
 #[test]
+fn malformed_csv_quotes_warn_on_the_row_start_and_keep_the_next_row() {
+    let text = "type,title\r\nbook,\"Line\r\ntwo\"extra\r\nbook,stra\"y\r\nbook,\"A, \"\"title\"\"\"\r\n";
+    let loaded = ibis_sources::load_text(ibis_core::contract::LibraryId::digest(b"csv"), "refs.csv", text).unwrap();
+    assert_eq!(citation_fields(&loaded)[0]["title"], "A, \"title\"");
+    assert_eq!(
+        loaded.warnings,
+        [
+            skipped(2, WarningCause::UnexpectedText, None),
+            skipped(4, WarningCause::UnexpectedText, None),
+        ]
+    );
+}
+
+#[test]
 fn a_csv_whose_header_is_not_the_template_is_refused() {
     let directory = tempfile::tempdir().unwrap();
     assert_eq!(

@@ -4,112 +4,93 @@ use ibis_os::checked_file::resident;
 use std::fs::{File, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 use std::process::{Command, Stdio};
-#[cfg(unix)]
-use std::time::Duration;
 
-/// Conservative: refuse every running Zotero, even a different profile. An
-/// incomplete/failed process enumeration is never evidence that Zotero is closed.
+/// Refuse every running Zotero, even one using a different profile.
 pub(super) fn closed(control: &Control) -> Result<(), ClosedError> {
     control.check()?;
     #[cfg(unix)]
+    if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").try_exists().unwrap_or(true) {
+        return Err(ClosedError::ProcessCheck);
+    }
+    #[cfg(target_os = "linux")]
     {
-        if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
+        use nix::sys::statfs::{PROC_SUPER_MAGIC, statfs};
+        if !statfs("/proc").is_ok_and(|fs| fs.filesystem_type() == PROC_SUPER_MAGIC) {
             return Err(ClosedError::ProcessCheck);
         }
-        let bytes = output(Command::new("/bin/ps").args(["-A", "-ww", "-o", "pid=,comm="]), control)?;
-        process_list(&bytes, std::process::id())
+        let entries = std::fs::read_dir("/proc").map_err(|_| ClosedError::ProcessCheck)?;
+        let pids = entries.filter_map(|entry| match entry {
+            Err(_) => Some(Err(ClosedError::ProcessCheck)),
+            Ok(entry) => {
+                let name = entry.file_name();
+                let bytes = name.as_encoded_bytes();
+                bytes.iter().all(u8::is_ascii_digit).then(|| {
+                    name.to_str()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or(ClosedError::ProcessCheck)
+                })
+            }
+        });
+        process_list(control, pids, |pid| {
+            let mut name = Vec::with_capacity(32);
+            File::open(format!("/proc/{pid}/comm"))
+                .and_then(|file| file.take(65).read_to_end(&mut name))
+                .map_err(|_| ClosedError::ProcessCheck)?;
+            if name.len() > 64 || name.pop() != Some(b'\n') {
+                return Err(ClosedError::ProcessCheck);
+            }
+            Ok(name)
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::closed(control)
     }
     #[cfg(windows)]
     {
         windows::closed(control)
     }
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     Err(ClosedError::ProcessCheck)
 }
 
 #[cfg(unix)]
-fn process_list(bytes: &[u8], own_pid: u32) -> Result<(), ClosedError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| ClosedError::ProcessCheck)?;
-    let mut seen_self = false;
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let (pid, name) = line
-            .trim()
-            .split_once(char::is_whitespace)
-            .ok_or(ClosedError::ProcessCheck)?;
-        let pid: u32 = pid.parse().map_err(|_| ClosedError::ProcessCheck)?;
-        if pid == own_pid {
-            seen_self = true;
-        }
-        if name.trim().is_empty() {
+const MAX_PROCESSES: usize = 131_072;
+
+/// Require both init and this process. A partial view, an unreadable entry
+/// or a failed iteration cannot establish absence.
+#[cfg(unix)]
+fn process_list(
+    control: &Control,
+    pids: impl IntoIterator<Item = Result<u32, ClosedError>>,
+    name: impl Fn(u32) -> Result<Vec<u8>, ClosedError>,
+) -> Result<(), ClosedError> {
+    let (mut init, mut own) = (false, false);
+    for (index, pid) in pids.into_iter().enumerate() {
+        control.check()?;
+        let pid = pid?;
+        if index >= MAX_PROCESSES || pid == 0 {
             return Err(ClosedError::ProcessCheck);
         }
-        if zotero_process(name) {
+        let name = name(pid)?;
+        let name = name.trim_ascii();
+        if name.is_empty() || name.contains(&0) {
+            return Err(ClosedError::ProcessCheck);
+        }
+        if name.eq_ignore_ascii_case(b"zotero") || name.eq_ignore_ascii_case(b"zotero-bin") {
             return Err(ClosedError::Running);
         }
+        init |= pid == 1;
+        own |= pid == std::process::id();
     }
-    if seen_self {
+    control.check()?;
+    if init && own {
         Ok(())
     } else {
         Err(ClosedError::ProcessCheck)
     }
-}
-
-#[cfg(unix)]
-fn zotero_process(name: &str) -> bool {
-    let name = Path::new(name.trim())
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    matches!(name.as_str(), "zotero" | "zotero-bin")
-}
-
-/// Bounded native-helper output stays private. Read concurrently so a full pipe
-/// cannot turn process enumeration or locality checking into an unbounded wait.
-#[cfg(unix)]
-pub(super) fn output(command: &mut Command, control: &Control) -> Result<Vec<u8>, ClosedError> {
-    const LIMIT: u64 = 4 * 1024 * 1024;
-    control.check()?;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| control.check().err().unwrap_or(ClosedError::ProcessCheck))?;
-    let stdout = child.stdout.take().ok_or(ClosedError::ProcessCheck)?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.take(LIMIT + 1).read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let outcome = loop {
-        if let Err(error) = control.check() {
-            break Err(error);
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status.success()),
-            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(_) => break Err(ClosedError::ProcessCheck),
-        }
-    };
-    if outcome.is_err() {
-        // Reap before returning a stop.
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let bytes = reader.join().ok().and_then(Result::ok);
-    let result = outcome.and_then(|success| {
-        control.check()?;
-        let bytes = bytes.as_ref().ok_or(ClosedError::ProcessCheck)?;
-        if !success || bytes.len() as u64 > LIMIT {
-            Err(ClosedError::ProcessCheck)
-        } else {
-            Ok(())
-        }
-    });
-    result?;
-    bytes.ok_or(ClosedError::ProcessCheck)
 }
 
 pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
@@ -376,7 +357,10 @@ pub(super) fn create_private(path: &Path, control: &Control) -> Result<(), Close
             .map_err(|_| ClosedError::PrivateStorage)?;
         let created = std::fs::symlink_metadata(path).map_err(|_| ClosedError::PrivateStorage)?;
         #[cfg(target_os = "macos")]
-        let result = clear_inherited_acl(path, control).and_then(|()| secure(path, control));
+        let result = control
+            .check()
+            .and_then(|()| macos::check_acl(path, &created, true))
+            .and_then(|()| secure(path, control));
         #[cfg(not(target_os = "macos"))]
         let result = secure(path, control);
         if result.is_err()
@@ -445,11 +429,99 @@ pub(super) fn private_lock(path: &Path, control: &Control) -> Result<FileLease, 
     })
 }
 
+// Darwin libproc and extended ACLs. Keep the directory pinned while
+// clearing a newly inherited ACL or validating an existing private root.
 #[cfg(target_os = "macos")]
-fn clear_inherited_acl(path: &Path, control: &Control) -> Result<(), ClosedError> {
-    output(Command::new("/bin/chmod").args(["-h", "-N"]).arg(path), control)
-        .map(|_| ())
-        .map_err(|e| e.context(ClosedError::PrivateStorage))
+#[allow(unsafe_code)]
+mod macos {
+    use super::*;
+    use nix::libc::{self, c_int, c_void};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+
+    pub(super) fn closed(control: &Control) -> Result<(), ClosedError> {
+        let mut pids = vec![0i32; MAX_PROCESSES + 1];
+        // SAFETY: libproc receives the exact writable size in bytes, and returns a PID count.
+        let count = unsafe {
+            libc::proc_listallpids(
+                pids.as_mut_ptr().cast(),
+                std::mem::size_of_val(pids.as_slice()) as c_int,
+            )
+        };
+        control.check()?;
+        if count <= 0 || count as usize >= pids.len() {
+            return Err(ClosedError::ProcessCheck);
+        }
+        // PID zero is kernel_task, not a user process.
+        let pids = pids
+            .into_iter()
+            .take(count as usize)
+            .filter(|pid| *pid != 0)
+            .map(|pid| u32::try_from(pid).map_err(|_| ClosedError::ProcessCheck));
+        process_list(control, pids, |pid| {
+            let mut name = [0u8; 64];
+            // SAFETY: the PID came from libproc and the buffer is writable for the stated size.
+            let len = unsafe { libc::proc_name(pid as c_int, name.as_mut_ptr().cast(), name.len() as u32) };
+            if len <= 0 || len as usize >= name.len() {
+                return Err(ClosedError::ProcessCheck);
+            }
+            Ok(name[..len as usize].to_vec())
+        })
+    }
+
+    unsafe extern "C" {
+        fn filesec_init() -> *mut c_void;
+        fn filesec_set_property(sec: *mut c_void, property: c_int, value: *const c_void) -> c_int;
+        fn filesec_free(sec: *mut c_void);
+        fn fchmodx_np(fd: c_int, sec: *mut c_void) -> c_int;
+        fn acl_get_fd(fd: c_int) -> *mut c_void;
+        fn acl_free(acl: *mut c_void) -> c_int;
+    }
+
+    pub(super) fn check_acl(path: &Path, expected: &Metadata, fresh: bool) -> Result<(), ClosedError> {
+        use nix::fcntl::{OFlag, open};
+        use nix::sys::stat::Mode;
+        let flags = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let dir = open(path, flags, Mode::empty())
+            .map(File::from)
+            .map_err(|_| ClosedError::PrivateStorage)?;
+        let current = dir.metadata().map_err(|_| ClosedError::PrivateStorage)?;
+        if (expected.dev(), expected.ino()) != (current.dev(), current.ino()) {
+            return Err(ClosedError::PrivateStorage);
+        }
+        let fd = dir.as_raw_fd();
+        if fresh {
+            // sys/fcntl.h FILESEC_ACL and _FILESEC_REMOVE_ACL.
+            const FILESEC_ACL: c_int = 5;
+            const REMOVE_ACL: *const c_void = std::ptr::without_provenance(1);
+            // SAFETY: the filesec is owned until freed, and the descriptor
+            // stays live throughout. The sentinel is interpreted by Darwin.
+            unsafe {
+                let sec = filesec_init();
+                if sec.is_null() {
+                    return Err(ClosedError::PrivateStorage);
+                }
+                let ok = filesec_set_property(sec, FILESEC_ACL, REMOVE_ACL) == 0 && fchmodx_np(fd, sec) == 0;
+                filesec_free(sec);
+                if !ok {
+                    return Err(ClosedError::PrivateStorage);
+                }
+            }
+        }
+        // SAFETY: the descriptor remains open. A returned ACL is owned and
+        // freed once. ENOENT on a pinned fd means no extended ACL property.
+        unsafe {
+            let acl = acl_get_fd(fd);
+            if acl.is_null() {
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
+                    return Ok(());
+                }
+            } else {
+                acl_free(acl);
+            }
+        }
+        Err(ClosedError::PrivateStorage)
+    }
 }
 
 pub(super) fn secure(path: &Path, control: &Control) -> Result<(), ClosedError> {
@@ -465,17 +537,8 @@ pub(super) fn secure(path: &Path, control: &Control) -> Result<(), ClosedError> 
         {
             return Err(ClosedError::PrivateStorage);
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        // Darwin extended ACLs can grant access despite mode0700. Refuse any
-        // existing ACL; only freshly created empty directories are stripped.
-        // -b escapes filename newlines, so an ACL-free listing has one line.
-        let report = output(Command::new("/bin/ls").args(["-lde", "-b"]).arg(path), control)
-            .map_err(|e| e.context(ClosedError::PrivateStorage))?;
-        if report.split(|b| *b == b'\n').filter(|line| !line.is_empty()).count() != 1 {
-            return Err(ClosedError::PrivateStorage);
-        }
+        #[cfg(target_os = "macos")]
+        macos::check_acl(path, &m, false)?;
     }
     #[cfg(windows)]
     {
@@ -621,156 +684,97 @@ mod path_tests {
 #[allow(unsafe_code)]
 pub(super) mod windows;
 
-#[cfg(test)]
-#[cfg(unix)]
-pub(super) mod tests {
+#[cfg(all(test, unix))]
+mod tests {
     use super::*;
     use crate::zotero_local::closed::tests::control;
     use std::sync::Arc;
 
-    fn synthetic_helper(root: &Path) -> Command {
-        helper_command(
-            &std::env::current_exe().unwrap_or_else(|error| fixture_error("executable", error)),
-            root,
-        )
+    #[test]
+    fn incomplete_or_malformed_process_lists_are_not_closed() {
+        let me = Ok(std::process::id());
+        let init = Ok(1);
+        let refused = Err(ClosedError::ProcessCheck);
+        let scan = |pids: &[Result<u32, ClosedError>], name: &[u8]| {
+            process_list(&control(), pids.iter().copied(), |_| Ok(name.to_vec()))
+        };
+        for pids in [
+            &[][..],
+            &[me],
+            &[init],
+            &[me, init, Err(ClosedError::ProcessCheck)],
+            &[me, init, Ok(0)],
+        ] {
+            assert_eq!(scan(pids, b"ibis"), refused);
+        }
+        for name in [b"".as_slice(), b" ", b"bad\0name"] {
+            assert_eq!(scan(&[me, init], name), refused);
+        }
+        assert_eq!(
+            process_list(&control(), [me, init], |_| Err(ClosedError::ProcessCheck)),
+            refused
+        );
+        for name in [b"Zotero".as_slice(), b"zotero-BIN"] {
+            assert_eq!(scan(&[me, init], name), Err(ClosedError::Running));
+        }
+        assert_eq!(scan(&[me, init], b"zotero-mcp"), Ok(()));
     }
 
-    fn helper_command(executable: &Path, root: &Path) -> Command {
-        let mut command = Command::new(executable);
-        command
+    #[test]
+    fn process_enumeration_honors_cancellation_and_deadline() {
+        let pids = [Ok(1), Ok(std::process::id())];
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let signal = stop.clone();
+        let token = Control::new(Arc::new(move || signal.load(std::sync::atomic::Ordering::Relaxed)));
+        let result = process_list(&token, pids, |_| {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(b"init".to_vec())
+        });
+        assert_eq!(result, Err(ClosedError::Cancelled));
+        let mut expired = control();
+        expired.deadline = std::time::Instant::now();
+        assert_eq!(
+            process_list(&expired, pids, |_| unreachable!()),
+            Err(ClosedError::TimedOut)
+        );
+    }
+
+    #[test]
+    #[ignore = "subprocess helper for the process guard"]
+    fn synthetic_native_helper() {
+        if std::env::var_os("IBIS_TEST_CLOSED_NATIVE_ROOT").is_some() {
+            // Parent closes stdin or terminates the child after enumeration.
+            let _ = std::io::stdin().read_exact(&mut [0]);
+        }
+    }
+
+    #[test]
+    fn native_process_guard_refuses_a_synthetic_zotero_named_process() {
+        let source = std::env::current_exe().unwrap();
+        let root = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
+        let executable = root.path().join("zotero");
+        std::fs::hard_link(source, &executable).unwrap();
+        let mut child = Command::new(executable)
             .args([
                 "--exact",
                 "zotero_local::closed::platform::tests::synthetic_native_helper",
                 "--ignored",
-                "--nocapture",
             ])
-            .env("IBIS_TEST_CLOSED_NATIVE_ROOT", root);
-        command
-    }
-
-    fn fixture_error(stage: &str, error: std::io::Error) -> ! {
-        panic!(
-            "synthetic process {stage}: kind={:?}, errno={:?}",
-            error.kind(),
-            error.raw_os_error()
-        );
-    }
-
-    pub(in crate::zotero_local::closed) struct NamedProcess {
-        child: std::process::Child,
-        executable: PathBuf,
-        _root: tempfile::TempDir,
-    }
-
-    impl NamedProcess {
-        pub(in crate::zotero_local::closed) fn start(name: &str) -> Self {
-            let source = std::env::current_exe().unwrap_or_else(|error| fixture_error("executable", error));
-            // Reuse the running inode: no executable write descriptor can be
-            // inherited by a concurrent fork. Keep the alias on the same FS.
-            let root = tempfile::tempdir_in(source.parent().unwrap_or_else(|| panic!("synthetic executable parent")))
-                .unwrap_or_else(|error| fixture_error("directory", error));
-            let executable = root.path().join(name);
-            std::fs::hard_link(&source, &executable).unwrap_or_else(|error| fixture_error("link", error));
-            let child = helper_command(&executable, root.path())
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap_or_else(|error| fixture_error("spawn", error));
-            Self {
-                child,
-                executable,
-                _root: root,
-            }
+            .env("IBIS_TEST_CLOSED_NATIVE_ROOT", root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        // A running instance blocks every profile, even when a caller
+        // explicitly selected another data directory.
+        let cache = tempfile::tempdir().unwrap();
+        let reader = crate::zotero_local::closed::ClosedReader::new(cache.path());
+        for profile in ["Lab", "Field"] {
+            let data = root.path().join(profile);
+            std::fs::create_dir(&data).unwrap();
+            assert_eq!(reader.read(&data).err(), Some(ClosedError::Running));
         }
-
-        pub(in crate::zotero_local::closed) fn snapshot(&self) -> Vec<u8> {
-            let own = std::process::id();
-            let child = self.child.id().to_string();
-            // Never enumerate unrelated processes for the fixture-name oracle.
-            let bytes = output(
-                Command::new("/bin/ps").args(["-ww", "-p", &format!("{own},{child}"), "-o", "pid=,comm="]),
-                &control(),
-            )
-            .unwrap_or_else(|_| panic!("synthetic process snapshot"));
-            let text = std::str::from_utf8(&bytes).unwrap_or_else(|_| panic!("synthetic process encoding"));
-            let observed = text
-                .lines()
-                .filter_map(|line| line.trim().split_once(char::is_whitespace))
-                .find_map(|(pid, name)| (pid == child).then_some(name))
-                .and_then(|name| Path::new(name.trim()).file_name());
-            assert!(
-                observed == self.executable.file_name(),
-                "synthetic child must have the exact native process name"
-            );
-            bytes
-        }
-    }
-
-    impl Drop for NamedProcess {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
-
-    #[test]
-    #[ignore = "subprocess helper; parent creates only invented temporary files"]
-    fn synthetic_native_helper() {
-        let Some(root) = std::env::var_os("IBIS_TEST_CLOSED_NATIVE_ROOT") else {
-            return;
-        };
-        let root = PathBuf::from(root);
-        let held = File::create(root.join("held")).unwrap_or_else(|_| panic!("synthetic held file"));
-        held.try_lock().unwrap_or_else(|_| panic!("synthetic child lock"));
-        std::fs::write(root.join("ready"), b"ready").unwrap_or_else(|_| panic!("synthetic child ready"));
-        std::thread::sleep(Duration::from_secs(90));
-        drop(held);
-    }
-
-    #[test]
-    fn running_native_child_is_cancelled_and_reaped() {
-        let root = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic child root"));
-        let ready = root.path().join("ready");
-        let cancelled = Control::new(Arc::new(move || ready.exists()));
-        assert_eq!(
-            output(&mut synthetic_helper(root.path()), &cancelled).err(),
-            Some(ClosedError::Cancelled)
-        );
-        assert!(root.path().join("ready").exists(), "cancellation follows child entry");
-        let held = File::open(root.path().join("held")).unwrap_or_else(|_| panic!("synthetic child lock file"));
-        assert!(held.try_lock().is_ok(), "return must follow child termination");
-    }
-
-    #[test]
-    fn running_native_child_uses_the_callers_deadline() {
-        let root = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic child root"));
-        let mut expired = control();
-        expired.deadline = std::time::Instant::now() + Duration::from_millis(100);
-        assert_eq!(
-            output(&mut synthetic_helper(root.path()), &expired).err(),
-            Some(ClosedError::TimedOut)
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn incomplete_or_malformed_process_lists_are_not_closed() {
-        use super::{ClosedError, process_list};
-        assert_eq!(process_list(b" 42 /synthetic/ibis\n 43 /bin/ps\n", 42), Ok(()));
-        for bytes in [b"".as_slice(), b"43 ps\n", b"invalid\n", b"42 \n"] {
-            assert_eq!(process_list(bytes, 42), Err(ClosedError::ProcessCheck));
-        }
-        assert_eq!(
-            process_list(b"42 ibis\n43 /synthetic/zotero\n", 42),
-            Err(ClosedError::Running)
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn zotero_mcp_process_does_not_mean_zotero_is_running() {
-        assert_eq!(process_list(b"42 ibis\n43 /synthetic/zotero-mcp\n", 42), Ok(()));
+        assert!(child.wait().unwrap().success());
     }
 }
 
@@ -792,12 +796,6 @@ mod macos_acl_tests {
         assert!(status.success());
         let child = parent.path().join("private");
         create_private(&child, &crate::zotero_local::closed::tests::control()).unwrap_or_else(|e| panic!("{e}"));
-        let report = output(
-            Command::new("/bin/ls").args(["-lde", "-b"]).arg(&child),
-            &crate::zotero_local::closed::tests::control(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(report.split(|b| *b == b'\n').filter(|line| !line.is_empty()).count(), 1);
         // Existing roots with an unexpected ACL are refused, never repaired.
         let status = Command::new("/bin/chmod")
             .args(["+a", "everyone allow list,search"])
