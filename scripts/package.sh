@@ -57,14 +57,17 @@ case "$system" in
     zip=$dist/Ibis-Windows-x64.zip
     packager=native/windows/package/package.py
     verify_flags=()
-    if [[ -v IBIS_WINDOWS_SIGNING_DLIB ]]; then
+    if [[ -n ${IBIS_WINDOWS_SIGNING_DLIB:-} &&
+          -n ${AZURE_TENANT_ID:-} && -n ${AZURE_CLIENT_ID:-} && -n ${AZURE_CLIENT_SECRET:-} &&
+          -n ${IBIS_WINDOWS_SIGNING_ENDPOINT:-} && -n ${IBIS_WINDOWS_SIGNING_ACCOUNT:-} &&
+          -n ${IBIS_WINDOWS_SIGNING_PROFILE:-} && -n ${IBIS_WINDOWS_PUBLISHER:-} ]]; then
       "$python" "$packager" build --stage "$bin/$binary" "$notices" "$work/staged"
       AZURE_TENANT_ID="${AZURE_TENANT_ID:-}" AZURE_CLIENT_ID="${AZURE_CLIENT_ID:-}" \
         AZURE_CLIENT_SECRET="${AZURE_CLIENT_SECRET:-}" \
         "$python" "$packager" sign "$work/staged" "$zip" "$IBIS_WINDOWS_SIGNING_DLIB"
       verify_flags=(--signed)
     else
-      echo 'Skipping Windows signing for local packaging.'
+      echo 'Skipping Windows signing because the signing configuration is incomplete. The ZIP will be unsigned.'
       "$python" "$packager" build "$bin/$binary" "$notices" "$zip"
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.

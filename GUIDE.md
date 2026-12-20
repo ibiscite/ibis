@@ -96,11 +96,15 @@ For a numbered build, set `IBIS_RELEASE_CHANNEL=stable` and
 In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
 blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
 defaults to `mac`. Enter `mac,windows,linux` to ship all three.
-Mac means Apple silicon. The workflow signs the Mac app and must start the
-installed copy before publication. Releases are immutable, so each Nightly is
-a new prerelease tagged `nightly-` and its time, and the run deletes the
+Mac means Apple silicon. The workflow must start the installed copy before
+publication. With the signing credentials configured, it signs the Mac app
+with the pinned certificate and signs the Windows package with Microsoft
+Artifact Signing. If those credentials are unavailable, the Mac build uses
+ad-hoc signing and the Windows ZIP is unsigned. Releases are immutable, so each
+Nightly is a new prerelease tagged `nightly-` and its time, and the run deletes the
 Nightly it replaced: the releases page shows one Nightly beside the numbered
-releases. Every Mac release then moves its channel's signed Sparkle feed
+releases. A Mac release with both certificate and Sparkle signing configured
+then moves its channel's signed Sparkle feed
 (`stable/` or `nightly/`) on the `updates` branch, which ibiscite.org serves to
 the Mac app. Its build number is the release time, so it rises across channels.
 Numbered releases also publish the MCP bundles and register them.
