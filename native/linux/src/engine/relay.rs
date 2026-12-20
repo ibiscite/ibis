@@ -78,6 +78,7 @@ struct Envelope {
 
 pub enum Notice {
     Settings,
+    Job(Arc<ibis_core::contract::home::HomeJobState>),
     Opened(Box<ibis_core::contract::picker::PickerOpenResult>),
     Resync,
 }
@@ -185,6 +186,7 @@ impl Notices {
         }
         let scoped = change.session.is_some() && change.session == cursor.session;
         let notice = match change.event {
+            Event::Job { job } if scoped && job.id == change.revision => Notice::Job(job),
             Event::Opened { opening } if scoped && opening.revision == change.revision => {
                 let Ok(opening) = Arc::try_unwrap(opening) else { return };
                 Notice::Opened(Box::new(opening))
@@ -196,7 +198,8 @@ impl Notices {
                 cursor.sequence = change.sequence;
                 return;
             }
-            Event::Opened { .. }
+            Event::Job { .. }
+            | Event::Opened { .. }
             | Event::Library { .. }
             | Event::Settings { .. }
             | Event::Resync {}

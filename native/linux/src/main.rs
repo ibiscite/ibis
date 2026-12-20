@@ -2040,6 +2040,7 @@ impl Picker {
                             }
                             for notice in notices {
                                 match notice {
+                                    engine::Notice::Job(_) => {} // Home has its own session.
                                     engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
                                     engine::Notice::Settings => picker.enqueue(Input::ReadSettings),
                                     engine::Notice::Resync => picker.enqueue(Input::ResyncChanges),
