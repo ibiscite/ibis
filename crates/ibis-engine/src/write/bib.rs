@@ -134,7 +134,9 @@ pub(crate) fn undo(
     let _lock = store.lock()?;
     let current = read(path)?;
     if created(path, &current) == *expected {
+        check_write(&target(path)?, &current, cancel)?;
         std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
+        ibis_os::atomic_file::sync_directory(path);
         return Ok(());
     }
     let target = target(path)?;
@@ -188,30 +190,21 @@ pub(crate) fn remove_appended(
     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
         return Err(WriteProblem::Changed.into());
     }
-    let exact = offset.checked_add(*length).and_then(|end| {
-        let bounds = *offset..end;
-        before
-            .get(bounds.clone())
-            .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)?;
-        Some(bounds)
-    });
-    let after = match exact {
-        Some(bounds) => {
-            // Keep the text written after the entry off the line before it.
-            let removed = &before[bounds.clone()];
-            let separator = if bounds.start > 0
-                && !before[..bounds.start].ends_with('\n')
-                && before[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r')
-            {
-                if removed.starts_with("\r\n") { "\r\n" } else { "\n" }
-            } else {
-                ""
-            };
-            let mut after = before.clone();
-            after.replace_range(bounds, separator);
-            after
-        }
-        None => current.removed(),
+    let bounds = *offset..offset.checked_add(*length).ok_or(WriteProblem::Changed)?;
+    let removed = before
+        .get(bounds.clone())
+        .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)
+        .ok_or(WriteProblem::Changed)?;
+    // Keep the text written after the entry off the line before it.
+    let separator = if bounds.start > 0
+        && !before[..bounds.start].ends_with('\n')
+        && before[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r')
+    {
+        if removed.starts_with("\r\n") { "\r\n" } else { "\n" }
+    } else {
+        ""
     };
+    let mut after = before.clone();
+    after.replace_range(bounds, separator);
     replace(store, file, &before, &after, cancel).map(|_| ())
 }

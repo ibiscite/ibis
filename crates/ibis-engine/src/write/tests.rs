@@ -340,3 +340,16 @@ fn every_write_refusal_reaches_front_ends_as_itself() {
         }
     }
 }
+
+#[test]
+fn a_relocated_copy_is_not_the_append_named_by_undo() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let id = fixture.add("codex", "Quiet signals").unwrap().id;
+    fixture.decide(Add { id: id.clone() }).unwrap();
+    let written = fs::read_to_string(&fixture.bib).unwrap();
+    let replacement = format!("% replacement\n{written}");
+    fs::write(&fixture.bib, &replacement).unwrap();
+    assert_eq!(fixture.decide(Remove { id }).unwrap_err().kind, WriteProblem::Changed);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
+}
