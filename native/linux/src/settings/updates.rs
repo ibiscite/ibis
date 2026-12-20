@@ -200,10 +200,11 @@ impl Updates {
             updates.each(|status| status.press.set_sensitive(true));
             match result {
                 Ok(Ok(result)) => {
-                    if result.restart {
-                        relaunch();
-                    }
+                    let restart_failed = result.restart && !relaunch();
                     updates.show(result);
+                    if restart_failed {
+                        updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
+                    }
                 }
                 _ => updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed"))),
             }
@@ -269,17 +270,21 @@ fn when(at: &glib::DateTime) -> String {
     at.format(format).map(String::from).unwrap_or_default()
 }
 
-fn relaunch() {
-    let Some(app) = gio::Application::default() else { return };
-    let Ok(exe) = std::env::current_exe() else { return };
+fn relaunch() -> bool {
+    let Some(app) = gio::Application::default() else {
+        return false;
+    };
+    let Ok(exe) = std::env::current_exe() else { return false };
     if std::process::Command::new(exe.with_file_name("ibis"))
         .arg("__apply_update")
         .arg(std::process::id().to_string())
         .spawn()
-        .is_ok()
+        .is_err()
     {
-        app.quit();
+        return false;
     }
+    app.quit();
+    true
 }
 
 pub fn watch(app: &adw::Application) {
@@ -300,9 +305,10 @@ fn schedule(app: &adw::Application, seconds: u32) {
                 return schedule(&app, ibis_engine::updates::FRESH_SECONDS as u32);
             };
             crate::tray::set_update(result.menu_label);
-            if result.restart && !app.windows().iter().any(|window| window.is_visible()) {
-                relaunch();
-            } else if result.available {
+            if result.restart && !app.windows().iter().any(|window| window.is_visible()) && relaunch() {
+                return;
+            }
+            if result.available {
                 schedule(&app, result.interval_seconds as u32);
             }
         });

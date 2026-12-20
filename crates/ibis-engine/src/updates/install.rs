@@ -126,6 +126,11 @@ impl Installation {
             let _ = pid;
         }
         let ready = self.app.join(".ibis-started");
+        match fs::remove_file(&ready) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         let mut child = command.env("IBIS_CONFIRM_START", "1").spawn()?;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
@@ -420,6 +425,22 @@ mod tests {
         for name in install.files() {
             assert_eq!(fs::read(install.app.join(name)).unwrap(), b"old");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_startup_marker_cannot_confirm_a_failed_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::LinuxZip);
+        fs::write(install.picker(), "#!/bin/sh\nexit 0\n").unwrap();
+        let marker = install.app.join(".ibis-started");
+        fs::write(&marker, []).unwrap();
+
+        assert!(matches!(
+            install.launch(None),
+            Err(Problem::Invalid("Ibis exited before startup"))
+        ));
+        assert!(!marker.exists());
     }
 
     #[test]

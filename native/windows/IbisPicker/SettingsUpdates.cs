@@ -96,9 +96,7 @@ internal sealed class SettingsUpdates
 
     private void Pressed()
     {
-        if (shown is { Restart: true })
-            Relaunch();
-        else if (shown?.State is UpdatesState.Available or UpdatesState.Ready)
+        if (shown?.State is UpdatesState.Available or UpdatesState.Ready)
             _ = Ask(new UpdatesRequestInstall());
         else
             _ = Ask(new UpdatesRequestCheck(true));
