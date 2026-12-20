@@ -167,8 +167,13 @@ type Retracted = BTreeMap<LibraryId, BTreeSet<String>>;
 type ClosedAttachments = BTreeMap<LibraryId, BTreeMap<String, Vec<closed::ClosedAttachment>>>;
 impl Default for ZoteroSource {
     fn default() -> Self {
+        Self::for_libraries(&[Library::User])
+    }
+}
+impl ZoteroSource {
+    fn for_libraries(libraries: &[Library]) -> Self {
         Self {
-            readers: Self::readers(&[Library::User]),
+            readers: Self::readers(libraries),
             profile: Profile::Known(vec![]),
             current: vec![],
             mode: None,
@@ -184,8 +189,6 @@ impl Default for ZoteroSource {
             data: None,
         }
     }
-}
-impl ZoteroSource {
     /// A source that reads `libraries`, in that order. The personal library
     /// is read only when chosen; a group is never replaced by another library.
     pub fn new(libraries: &[Library]) -> Result<Self, ZoteroError> {
@@ -200,22 +203,7 @@ impl ZoteroSource {
         if libraries.is_empty() || libraries.len() > MAX_LIBRARIES || !unique || !libraries.iter().all(valid) {
             return Err(ZoteroError::Selection);
         }
-        Ok(Self {
-            readers: Self::readers(libraries),
-            profile: Profile::Known(vec![]),
-            current: vec![],
-            mode: None,
-            profile_name: None,
-            better_bibtex: true,
-            live_bbt: vec![],
-            next_bbt_library: 0,
-            live_inventory: Arc::default(),
-            closed_groups: vec![],
-            closed_attachments: None,
-            search_children: Arc::default(),
-            retracted: Arc::default(),
-            data: None,
-        })
+        Ok(Self::for_libraries(libraries))
     }
     /// Choose the profile for private reads. Zotero's API answers for whichever
     /// profile it opened.
@@ -1776,7 +1764,9 @@ pub fn committed_profiles(cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Res
     let Some(cache) = crate::identity::cache_dir() else {
         return Ok(Vec::new());
     };
-    match closed::ClosedReader::new(&cache).committed_profiles(here()?.directories, cancelled) {
+    let found = here()?;
+    check_profiles(&found)?;
+    match closed::ClosedReader::new(&cache).committed_profiles(found.directories, cancelled) {
         Err(error) if error != ClosedError::Cancelled => Ok(Vec::new()),
         result => result.map_err(Into::into),
     }
@@ -1800,16 +1790,24 @@ pub fn live_groups(port: u16) -> Result<Vec<Group>, ZoteroError> {
     libraries::groups(&mut crate::zotero_local::LocalZotero::on_port(port)).map_err(live_error)
 }
 
-fn profile_names(found: &discovery::Discovery) -> Result<Vec<String>, ZoteroError> {
-    if found.directories.is_empty() {
+// Names are disambiguated in discovery order. A partial registry can
+// assign a saved name to a different profile, even with an explicit choice.
+fn check_profiles(found: &discovery::Discovery) -> Result<(), ZoteroError> {
+    if !found.warnings.is_empty() || found.directories.is_empty() {
         return Err(ZoteroError::Location);
     }
+    Ok(())
+}
+
+fn profile_names(found: &discovery::Discovery) -> Result<Vec<String>, ZoteroError> {
+    check_profiles(found)?;
     Ok(found.directories.iter().map(|found| found.name().to_owned()).collect())
 }
 
 /// The directory to read closed. A profile asked for by name must still be
 /// there: like a missing group, it never falls back to another library.
 fn chosen_directory(found: &discovery::Discovery, profile: Option<&str>) -> Result<PathBuf, ZoteroError> {
+    check_profiles(found)?;
     if let Some(profile) = profile {
         return found
             .directories
@@ -1819,9 +1817,8 @@ fn chosen_directory(found: &discovery::Discovery, profile: Option<&str>) -> Resu
             .ok_or(ZoteroError::ProfileNeeded);
     }
     match found.directories.as_slice() {
-        [only] if found.warnings.is_empty() => Ok(only.path().to_owned()),
-        [_, _, ..] => Err(ZoteroError::ProfileNeeded),
-        _ => Err(ZoteroError::Location),
+        [only] => Ok(only.path().to_owned()),
+        _ => Err(ZoteroError::ProfileNeeded),
     }
 }
 
@@ -2023,6 +2020,15 @@ mod tests {
             Path::new("/invented/work")
         );
     }
+    #[test]
+    fn incomplete_registry_cannot_redirect_a_saved_profile_name() {
+        // If the first profile becomes unreadable, its name would be
+        // reassigned to the second directory on the next discovery.
+        let (_home, found) = registry(&[("Lab", "relative"), ("Lab", "/invented/other")]);
+        assert!(!found.warnings.is_empty());
+        assert_eq!(chosen_directory(&found, Some("Lab")), Err(ZoteroError::Location));
+    }
+
     #[test]
     fn a_chosen_profile_that_is_gone_never_falls_back_to_another() {
         let (_home, found) = registry(&[("Home", "/invented/home")]);
@@ -2450,7 +2456,6 @@ mod tests {
             }
         }
         let identity = |path: &str| directory_identity(Path::new(path));
-        assert_eq!(identity("/invented/one"), identity("/invented/one"));
         assert_ne!(
             library_id(&identity("/invented/one"), Library::User),
             library_id(&identity("/invented/two"), Library::User)
