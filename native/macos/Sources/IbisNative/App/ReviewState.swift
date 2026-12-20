@@ -470,11 +470,14 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeReviewChanges || self == .homeCheckLibrary {
                 if self == .homeCheckLibrary {
-                    var checkVisible = false
-                    store.didShowCheckLibrary = { checkVisible = true }
+                    var checkLibrary: (() -> Void)?
+                    store.didShowAction = { action, perform in
+                        if case .checkLibrary = action.target { checkLibrary = perform }
+                    }
+                    defer { store.didShowAction = nil }
                     store.select(.cited)
-                    await waitFor("Check Library in Cited") { checkVisible && !store.busy }
-                    store.checkLibrary()
+                    await waitFor("Check Library in Cited") { checkLibrary != nil && !store.busy }
+                    checkLibrary?()
                     await waitFor("the library report") {
                         store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
                             && !store.busy && store.inlineReview() != nil
