@@ -86,6 +86,7 @@ final class PickerFormatMode: ObservableObject {
 struct PickerFormatChooser: View {
     @ObservedObject var store: PickerStore
     @ObservedObject var mode: PickerFormatMode
+    let compact: Bool
     @Environment(\.pickerLayout) private var scale
     /// Where each line of the list ends, in the list's own space, so the list
     /// can end on a whole line rather than cut one at its edge.
@@ -94,7 +95,9 @@ struct PickerFormatChooser: View {
 
     /// As tall as the room allows; a list taller than that ends on its last whole line.
     private var height: CGFloat {
-        let room = max(1, min(scale.formatChooserHeight, store.heightLimit - store.measurements.chromeHeight))
+        if compact { return scale.formatChooserHeight }
+        let first = lineEnds.values.min() ?? scale.bodyPoints
+        let room = max(first, min(scale.formatChooserHeight, store.heightLimit - store.measurements.chromeHeight))
         guard listHeight > room, let fitted = lineEnds.values.filter({ $0 <= room }).max(), fitted > 0 else { return room }
         return fitted
     }
@@ -102,9 +105,9 @@ struct PickerFormatChooser: View {
     var body: some View {
         let read = mode.read
         let choice = mode.choice
-        // The list keeps the results' columns: the current format's check in the
-        // icon column, names under the search text. The preview takes the other half.
-        HStack(alignment: .top, spacing: 0) {
+        let layout = compact ? AnyLayout(VStackLayout(spacing: scale.tightSpacing))
+                             : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        layout {
             formatList
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             Divider()
@@ -202,18 +205,21 @@ struct PickerFormatChooser: View {
     }
 
     private var footer: some View {
-        HStack(spacing: scale.spacing) {
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .trailing, spacing: scale.tightSpacing))
+                             : AnyLayout(HStackLayout(spacing: scale.spacing))
+        return layout {
             Button { store.closeFormatMenu() } label: {
                 Label(PickerWords.text(.references), systemImage: "chevron.backward")
             }
             .anchor(.recoveryAction("Format Back"), if: ReviewState.requested != nil)
             if let menu = mode.menu { formatOptions(menu) }
-            Spacer(minLength: 0)
+            if !compact { Spacer(minLength: 0) }
             if let label = mode.menu?.rememberLabel {
                 Button(label) { mode.accept(remember: true) }.disabled(!mode.canRemember)
                     .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
             }
             Button(PickerWords.text(.useOnce)) { mode.accept() }
+                .layoutPriority(Double(CollapseRole.content.rawValue))
                 .buttonStyle(.borderedProminent)
                 .disabled(!mode.canUse)
                 .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)

@@ -93,11 +93,11 @@ struct SettingsRoot: View {
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
         .background {
             GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size.width, initial: true) { old, width in
-                    let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint)
-                    narrow = width < breakpoint
-                    if narrow { columns = .detailOnly }
-                    else if old < breakpoint { columns = .all }
+                let scale = PickerScale(model.saved?.preferences.textSize ?? .default)
+                let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint) * scale.bodyPoints / PickerScale().bodyPoints
+                Color.clear.onChange(of: geometry.size.width < breakpoint, initial: true) { _, compact in
+                    narrow = compact
+                    columns = compact ? .detailOnly : .all
                 }
             }
         }

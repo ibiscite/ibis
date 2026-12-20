@@ -10,7 +10,7 @@ enum MacLayout {
     static let popoverWidth = CGFloat(LayoutTokens.pickerFormatPopover)
     /// The bird above Welcome's title, a step larger than About's.
     static let welcomeMark = appIconWidth + 2 * DesignTokens.gapRelated
-    /// Welcome's fixed size, the same on every system: no page scrolls.
+    /// Welcome's preferred opening size.
     static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
     /// The illustration on Welcome's light steps, the intro and the last.
     static let welcomeHero = 2 * appIconWidth

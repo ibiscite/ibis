@@ -62,8 +62,6 @@ struct PickerScale {
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
     /// The format chooser's list and preview: about three quarters as tall as the popover is wide.
     var formatChooserHeight: CGFloat { popoverWidth * 0.76 }
-    /// A result's title takes a second line at the larger reading sizes, where one line holds little.
-    var titleLines: Int { bodyPoints > Self.standardPoints ? 2 : 1 }
     /// A key cap's glyph sits this far inside its cap.
     var keyInset: EdgeInsets {
         EdgeInsets(top: 0, leading: tightSpacing, bottom: 0, trailing: tightSpacing)

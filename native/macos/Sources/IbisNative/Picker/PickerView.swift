@@ -4,6 +4,14 @@ import SwiftUI
 struct PickerView: View {
     @ObservedObject var store: PickerStore
     @FocusState private var focusedControl: PickerControl?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var width = CGFloat(LayoutTokens.pickerMacWidth)
+
+    // Compactness reflects the room available for controls at this text size.
+    private func collapses(_ role: CollapseRole) -> Bool {
+        role.rawValue <= CollapseRole.sample.rawValue &&
+        width <= CGFloat(LayoutTokens.pickerCompactMacWidth) * scale.bodyPoints / PickerScale(.default).bodyPoints
+    }
     private var scale: PickerScale { PickerScale(store.textSize) }
 
     var body: some View {
@@ -16,9 +24,47 @@ struct PickerView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
             .environment(\.pickerScale, scale)
-            .tint(store.accent.pickerColor)
+            .tint(store.accent.pickerColor(contrast))
         } else {
             picker
+        }
+    }
+
+    @ViewBuilder private var pickerBody: some View {
+        if let mode = store.formatMode {
+            PickerFormatChooser(store: store, mode: mode, compact: collapses(.sample))
+        } else if store.keyboardHelpOpen, let keys = store.screen?.keys {
+            PickerKeyboardHelp(keys: keys, title: store.title(.keyboardHelp), room: store.heightLimit
+                               - store.measurements.chromeHeight) {
+                store.keyboardHelpOpen = false
+                store.focusSearch()
+            }
+                .anchor(.emptyBody)
+                .anchor(.results)
+        } else if store.citationDetailsOpen {
+            PickerCitationDetails(store: store, focus: $focusedControl)
+            PickerCitationDetailsFooter(store: store)
+                .anchor(.footerChrome)
+        } else {
+            if let empty = store.screen?.empty {
+                if store.scopeSuggestions.isEmpty {
+                    EmptyStateView(state: empty, store: store, focus: $focusedControl)
+                        .anchor(.emptyBody)
+                        .anchor(.results)
+                }
+            } else if store.showsList {
+                ResultsList(store: store)
+                    .frame(height: store.resultsHeight)
+                    .anchor(.results)
+            }
+            VStack(spacing: 0) {
+                // Outside the list, so a long list never scrolls the card away from its row.
+                if store.showsList, let row = store.flaggedRow, let flag = row.flag {
+                    PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
+                }
+                PickerShelfRegion(store: store, focus: $focusedControl, compact: collapses(.tools))
+            }
+            .anchor(.footerChrome)
         }
     }
 
@@ -26,45 +72,15 @@ struct PickerView: View {
         VStack(spacing: 0) {
             header
                 .anchor(.searchChrome)
-            if let mode = store.formatMode {
-                PickerFormatChooser(store: store, mode: mode)
-            } else if store.keyboardHelpOpen, let keys = store.screen?.keys {
-                PickerKeyboardHelp(keys: keys, title: store.title(.keyboardHelp), room: store.heightLimit
-                                   - store.measurements.chromeHeight) {
-                    store.keyboardHelpOpen = false
-                    store.focusSearch()
-                }
-                    .anchor(.emptyBody)
-                    .anchor(.results)
-            } else if store.citationDetailsOpen {
-                PickerCitationDetails(store: store, focus: $focusedControl)
-                PickerCitationDetailsFooter(store: store)
-                    .anchor(.footerChrome)
-            } else {
-                if let empty = store.screen?.empty {
-                    if store.scopeSuggestions.isEmpty {
-                        EmptyStateView(state: empty, store: store, focus: $focusedControl)
-                            .anchor(.emptyBody)
-                            .anchor(.results)
-                    }
-                } else if store.showsList {
-                    ResultsList(store: store)
-                        .frame(height: store.resultsHeight)
-                        .anchor(.results)
-                }
-                VStack(spacing: 0) {
-                    // Outside the list, so a long list never scrolls the card away from its row.
-                    if store.showsList, let row = store.flaggedRow, let flag = row.flag {
-                        PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
-                    }
-                    PickerShelfRegion(store: store, focus: $focusedControl)
-                }
-                .anchor(.footerChrome)
+            ScrollView {
+                VStack(spacing: 0) { pickerBody }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .clipped()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dropDestination(for: URL.self, isEnabled: !store.choosingLibrary && !store.isDelivering && !store.formatMenuOpen) { urls, _ in
             guard urls.count == 1, let url = urls.first, url.isFileURL else { return }
             _ = store.dropFile(url.standardizedFileURL)
@@ -72,7 +88,7 @@ struct PickerView: View {
         .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
         .environment(\.pickerScale, scale)
         .environment(\.backgroundMaterial, .regular)
-        .tint(store.accent.pickerColor)
+        .tint(store.accent.pickerColor(contrast))
         .onChange(of: store.showsFooter) { _, shown in
             if !shown { store.closeFormatMenu() }
         }
@@ -104,7 +120,7 @@ struct PickerView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if store.searchVisible { SearchHeader(store: store) }
+            if store.searchVisible { SearchHeader(store: store, compact: collapses(.tools)) }
             if !store.formatMenuOpen && !store.citationDetailsOpen { referenceHeader }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -202,6 +218,7 @@ struct PickerView: View {
 private struct SearchHeader: View {
     @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
+    let compact: Bool
 
     var body: some View {
         let label = store.formatMenuOpen ? PickerWords.text(.searchFormats)
@@ -226,7 +243,7 @@ private struct SearchHeader: View {
             .alignmentGuide(.firstTextBaseline) { NativeTextField.baseline(inHeight: $0.height, font: font) }
             .anchor(.query)
             .overlay(alignment: .trailing) {
-                SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen && !store.keyboardHelpOpen)
+                SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen && !store.keyboardHelpOpen && !compact)
             }
         }
         .padding(.horizontal, scale.inset)
@@ -245,6 +262,7 @@ private struct SearchHeader: View {
 /// each keeps its shortcut and its place in Commands. The engine names them.
 private struct SearchTools: View {
     @Environment(\.pickerLayout) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: PickerStore
     let shown: Bool
     private static let tools: [(PickerActionId, String)] = [
@@ -274,7 +292,7 @@ private struct SearchTools: View {
         .opacity(shown ? 1 : 0)
         .allowsHitTesting(shown)
         .accessibilityHidden(!shown)
-        .animation(.easeOut(duration: 0.15), value: shown)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown)
     }
 }
 
@@ -519,7 +537,7 @@ private struct PickerPaletteRow: View {
                 PickerKeycap(glyph: key, selected: highlighted && isKey)
             }
         }
-        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
         .pickerRow(fill: highlighted ? MacLayout.selection(isKey) : .clear, compact: true)
         .contentShape(Rectangle())
         .help(action.refusal?.text ?? action.description)
@@ -627,10 +645,7 @@ struct ResultRow: View {
     private var lines: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                // Long titles take a second line where the text is large enough to need it.
-                // Without a mark beside it, the title holds the whole column, so a wrapped title
-                // measures the same whether or not the row's actions show.
-                Text(row.title).macTextStyle(.headline).lineLimit(scale.titleLines)
+                Text(row.title).macTextStyle(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
                     .anchor(.rowTitle, if: marksColumns)
@@ -648,7 +663,7 @@ struct ResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .leading) {
                 Text(verbatim: " ").hidden().accessibilityHidden(true)
-                RowByline(options: bylines, note: note, matchReasons: row.matchReasons, date: row.dateText)
+                RowByline(parts: [row.bylines.first, bylineKind, row.dateText, note].compactMap { $0 }, matchReasons: row.matchReasons)
                     .measured("row.byline \(row.id.key)")
             }
             .macTextStyle(.subheadline)
@@ -674,12 +689,6 @@ struct ResultRow: View {
         case "dataset", "software": row.kindLabel
         default: nil
         }
-    }
-
-    private var bylines: [String] {
-        guard let bylineKind else { return row.bylines }
-        if row.bylines.isEmpty { return [bylineKind] }
-        return row.bylines.map { "\($0) · \(bylineKind)" }
     }
 
     var spokenLabel: String {
@@ -710,43 +719,24 @@ struct ResultRow: View {
 
 /// The people, venue, date, locator and match reason share one byline.
 struct RowByline: View {
-    let options: [String]
-    let note: String?
+    let parts: [String]
     let matchReasons: [String]
-    var date: String? = nil
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(options, id: \.self) { byline($0).fixedSize() }
-            byline(options.last ?? "")
+        VStack(alignment: .leading, spacing: 0) {
+            if !parts.isEmpty { Text(verbatim: Self.line(parts, direction)) }
+            if !matchReasons.isEmpty { Text(verbatim: Self.line(matchReasons, direction)).italic() }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func byline(_ source: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if !source.isEmpty { Text(source).lineLimit(1) }
-            if let date {
-                Text(verbatim: Self.line([date], after: source.isEmpty ? "" : " · ", direction))
-                    .monospacedDigit().fixedSize()
-            }
-            if let note {
-                Text(verbatim: Self.line([note], after: source.isEmpty && date == nil ? "" : " · ", direction))
-                    .lineLimit(1)
-            }
-            if !matchReasons.isEmpty {
-                Text(verbatim: Self.line(matchReasons, after: source.isEmpty && date == nil && note == nil ? "" : " · ", direction))
-                    .italic().lineLimit(1)
-            }
-        }
-    }
-
-    /// `parts` joined by " · " after `lead`. A direction mark sets the line in the layout's
+    /// A direction mark sets the line in the layout's
     /// direction and each part is isolated, so the separators stay between the parts in either
     /// direction, whatever script each part is in.
-    static func line(_ parts: [String], after lead: String, _ direction: LayoutDirection) -> String {
+    static func line(_ parts: [String], _ direction: LayoutDirection) -> String {
         let mark = direction == .rightToLeft ? "\u{200F}" : "\u{200E}"
-        return mark + lead + parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
+        return mark + parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
     }
 }
 
@@ -1184,8 +1174,8 @@ extension View {
 }
 
 extension Accent {
-    var pickerColor: Color? {
-        self == .ibis ? .ibisScarlet : nil
+    func pickerColor(_ contrast: ColorSchemeContrast) -> Color? {
+        self == .ibis && contrast != .increased ? .ibisScarlet : nil
     }
 }
 
