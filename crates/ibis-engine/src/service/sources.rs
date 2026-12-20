@@ -37,6 +37,8 @@ pub(super) struct Owners {
     /// The open zotero.org libraries and any refresh waiting for a search or opening.
     pub(super) web: super::zotero_web::WebLock,
     zotero_port: Option<u16>,
+    // An isolated endpoint can host different profiles on the same port.
+    fixed_profile: Option<LibraryId>,
     #[cfg(test)]
     zotero_discovery: Option<(Arc<ibis_sources::zotero_source::discovery::Discovery>, PathBuf)>,
     /// What the last closed read listed. Apart from `zotero`, which a read
@@ -61,8 +63,10 @@ struct Adapters {
 }
 impl Owners {
     pub(super) fn on_port(port: u16, profile: &[u8]) -> Self {
+        let source = ZoteroSource::default().on_profile(profile);
         Self {
-            zotero: Mutex::new(ZoteroSource::default().on_profile(profile)),
+            fixed_profile: source.id_of(Library::User),
+            zotero: Mutex::new(source),
             zotero_port: Some(port),
             ..Self::default()
         }
@@ -281,6 +285,7 @@ impl Engine {
                 Owners {
                     zotero: Mutex::new(source),
                     zotero_port: self.resources.zotero_port,
+                    fixed_profile: self.resources.fixed_profile.clone(),
                     #[cfg(test)]
                     zotero_discovery: self.resources.zotero_discovery.clone(),
                     closed_groups: Mutex::new(groups),
