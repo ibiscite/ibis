@@ -31,7 +31,7 @@ function type(shape) {
 function declaration(name, shape, decodable) {
   switch (shape.kind) {
     case "enum": {
-      const cases = shape.values.map((wire) => `    case ${fieldName(wire)} = ${JSON.stringify(wire)}`);
+      const cases = shape.values.map((wire) => `    case ${fieldName(wire.replaceAll("/", "-"))} = ${JSON.stringify(wire)}`);
       return `enum ${name}: String, Codable, Hashable, Sendable {\n${cases.join("\n")}\n}`;
     }
     case "union": return taggedUnion(name, shape, decodable);
@@ -130,7 +130,7 @@ function taggedUnion(name, { tag, variants }, decodable) {
   ].join("\n");
 }
 
-export function swiftBindings(schemas, publicDeadlines, adjacent) {
+export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds) {
   const { methods, types } = contractShapes(schemas);
   // Replies, errors and values embedded in Codable records need a decoder.
   const decodable = new Set(schemas.flatMap(({ params, result, error }) => [
@@ -139,12 +139,13 @@ export function swiftBindings(schemas, publicDeadlines, adjacent) {
   ]));
   // Named for the method, so a request type can be named for what it holds.
   const methodName = (method) => `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
-  const calls = methods.map(({ method, turn, deadlineMs, docs, params, result }) => {
+  const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => {
     const name = methodName(method);
     return [
       ...docs.split("\n").filter(Boolean).map((line) => `/// ${line.trim()}`),
       `enum ${name}: ${turn === "read" ? "ReconnectableRPC" : "PickerRPC"} {`,
-      `    static let name = ${JSON.stringify(method)}`,
+      ...(action ? [`    static let action = ActionId.${fieldName(action.replaceAll("/", "-"))}`] : []),
+      `    static let name = ${action ? "action.rawValue" : JSON.stringify(method)}`,
       `    static let deadlineMs = ${deadlineMs}`,
       `    typealias Parameters = ${params}`,
       `    typealias Reply = ${result}`,
@@ -158,6 +159,7 @@ export function swiftBindings(schemas, publicDeadlines, adjacent) {
     ["let publicDeadlines: [String: Int] = [",
       ...Object.entries(publicDeadlines).map(([name, ms]) => "    " + JSON.stringify(name) + ": " + ms + ","),
       "]"].join("\n"),
+    declaration("ActionId", { kind: "enum", values: actionIds }, true),
     ...calls,
     [
       "/// Every shell method, so the contract fixture tests decode each captured reply by its own type.",

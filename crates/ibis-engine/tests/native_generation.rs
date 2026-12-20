@@ -1,6 +1,7 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
+use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
 use ibis_engine::{Method, ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
@@ -37,6 +38,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(ibis_core::contract::picker::PickerIntent::ADJACENT_REPLACEMENTS)?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
+    fs::write(directory.join("action-ids.json"), serde_json::to_vec(ActionId::ALL)?)?;
     let mut handlers = BTreeMap::new();
     let mut public = BTreeMap::new();
     for method in Method::ALL {

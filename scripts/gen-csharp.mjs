@@ -25,7 +25,7 @@ function unique(scope, wires, name = pascal) {
   });
 }
 
-export function csharpBindings(schemas, adjacent) {
+export function csharpBindings(schemas, adjacent, actionIds) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
@@ -161,8 +161,8 @@ export function csharpBindings(schemas, adjacent) {
   }
 
   const declarations = types.map(({ name, shape }) => declaration(name, shape)).filter(Boolean);
-  const calls = methods.map(({ method, turn, deadlineMs, docs, params, result }) => ({
-    method, turn, deadlineMs, docs, member: pascal(method), params: root(method, params), result: root(method, result),
+  const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => ({
+    method, action, turn, deadlineMs, docs, member: pascal(method), params: root(method, params), result: root(method, result),
   }));
   unique("EngineMethods", calls.map(({ method }) => method));
   // Refusals decode with the same context as replies.
@@ -191,12 +191,14 @@ export function csharpBindings(schemas, adjacent) {
     "    internal JsonTypeInfo<TReply> Reply { get; } = reply;",
     "}",
     "",
+    enumeration("ActionId", actionIds),
+    "",
     "internal static class EngineMethods",
     "{",
-    ...calls.map(({ method, turn, deadlineMs, docs, member, params, result }) =>
+    ...calls.map(({ method, action, turn, deadlineMs, docs, member, params, result }) =>
       (docs ? `    /// <summary>${docs.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</summary>\n` : "") +
       `    internal static EngineMethod<${params}, ${result}> ${member} { get; } =\n` +
-      `        new(${quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineReader.For<${result}>());`),
+      `        new(${action ? `ActionIdConverter.Wire(ActionId.${pascal(action)})` : quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineReader.For<${result}>());`),
     "",
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
     "}",
