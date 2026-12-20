@@ -464,9 +464,15 @@ fn a_client_waits_for_a_retiring_engine_to_release_its_lease() {
     lease.lock().unwrap();
 
     let mut client = search_cli(&home, &path);
-    // Keep the retiring lease past both of the premature launch attempts,
-    // while leaving time for the client to start the replacement.
-    std::thread::sleep(Duration::from_secs(2));
+    let start = home.socket_path().with_extension("start");
+    wait_for("the client to start a successor", READINESS_TIMEOUT, || {
+        let file = std::fs::File::open(&start)?;
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => Ok(()),
+            _ => Err(std::io::ErrorKind::WouldBlock.into()),
+        }
+    })
+    .unwrap();
     let fell_back = client.try_wait().unwrap().is_some();
     drop(lease);
 
@@ -1298,7 +1304,8 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
     let after_writes = home.connect(Path::new(IBIS));
     assert_eq!(after_writes.status().pid, connection.status().pid);
     assert_eq!(after_writes.status().cli_connections, 3);
-    std::thread::sleep(Duration::from_secs(3));
+    // Each project command replies after the settings owner has published
+    // the change and synchronously cleared disabled history.
     let after = std::fs::metadata(&history).unwrap();
     assert_eq!(after.modified().unwrap(), before.modified().unwrap());
     #[cfg(unix)]
@@ -1879,6 +1886,90 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
         if frame["params"]["event"]["kind"] == kind {
             return frame["params"]["event"].clone();
         }
+    }
+}
+
+#[test]
+fn a_busy_profile_keeps_its_editor_setting_and_does_not_advertise_the_address() {
+    let home = Home::new();
+    let path = editor_settings(&home, 43210);
+    let lease = ibis_os::atomic_file::open_private(&path.with_file_name("editor.lock")).unwrap();
+    lease.lock().unwrap();
+    let mut picker = PrivateEngine::start(&home);
+    let snapshot = picker.call("changes/subscribe", json!({"desktop":true}));
+    assert!(
+        snapshot["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["event"]["kind"] == "editor")
+    );
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], true);
+    assert!(state["editor_endpoint"]["address"].is_null());
+    assert!(std::fs::read_to_string(&path).unwrap().contains(INVENTED_EDITOR_TOKEN));
+    picker.close();
+}
+
+#[test]
+fn private_and_warm_desktops_cannot_displace_an_editor_owner() {
+    for (first, second) in [
+        ("__picker_stdio", "__picker_daemon"),
+        ("__picker_daemon", "__picker_stdio"),
+    ] {
+        let home = Home::new();
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let settings = editor_settings(&home, port);
+        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+        home.connect(Path::new(IBIS));
+        let mut owner = PrivateEngine::start_with_mode(&home, first);
+        let mut rival = PrivateEngine::start_with_mode(&home, second);
+        owner.call("library/open", json!({"language":"en-US"}));
+        owner.call("changes/subscribe", json!({"desktop":true}));
+        assert!(owner.call("settings/read", json!({"operation":"read"}))["editor_endpoint"]["address"].is_string());
+        let editor = editor_http(port, "format=citet", "");
+        let request = desktop_event(&mut owner, "editor");
+        rival.call("changes/subscribe", json!({"desktop":true}));
+        let state = rival.call("settings/read", json!({"operation":"read"}));
+        assert!(state["editor_endpoint"]["address"].is_null());
+        assert!(
+            std::fs::read_to_string(&settings)
+                .unwrap()
+                .contains(INVENTED_EDITOR_TOKEN)
+        );
+        let open = json!({"language":"en-US","editor":request["request"]});
+        assert_eq!(
+            rival.reply("library/open", open.clone())["error"]["data"]["code"],
+            "not-found"
+        );
+        owner.call("library/open", open.clone());
+        owner.call("library/open", open);
+        let state = owner.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let preview = &state["screen"]["preview"];
+        owner.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+                "intent":{"action":"return","shown":"send-to-editor"}, "delivery":"c".repeat(32)
+            }),
+        );
+        assert_eq!(owner.finish_editor_delivery()["result"], true);
+        assert!(http_reply(editor).ends_with(r"\citet{lantern}"));
+        owner.close();
+        wait_for("editor ownership handoff", READINESS_TIMEOUT, || {
+            let state = rival.call("settings/read", json!({"operation":"read"}));
+            state["editor_endpoint"]["address"]
+                .is_string()
+                .then_some(())
+                .ok_or("still owned")
+        })
+        .unwrap();
+        assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
+        rival.close();
     }
 }
 

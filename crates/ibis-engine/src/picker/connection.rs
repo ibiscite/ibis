@@ -486,6 +486,7 @@ pub struct Connection<'a> {
     found: Arc<Mutex<Option<Found>>>,
     /// The library an opening still waits for.
     loading: Option<Loading>,
+    editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
     last_delivery: Option<(DeliveryId, String)>,
@@ -508,7 +509,13 @@ impl<'a> Connection<'a> {
     /// A connection reading that settings file, with its drafts and recent
     /// citations beside it.
     pub fn new(services: Services<'a>, access: Access<'a>, settings: PathBuf) -> Result<Self, EngineError> {
+        let create = || Editors::new((services.settings)(settings.clone()));
+        let editors = match &access {
+            Access::Warm { editors, .. } => editors.get_or_init(create).clone(),
+            Access::Private { .. } => create(),
+        };
         Ok(Self {
+            editors,
             engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
             changes: None,
@@ -552,8 +559,8 @@ impl<'a> Connection<'a> {
         let mut pending = self.changes.as_ref().map(|s| s.drain()).unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
-            if settings && let Some(editors) = self.editors() {
-                editors.refresh();
+            if settings {
+                self.editors.refresh();
             }
             if self.ai_dirty.swap(false, Ordering::AcqRel) || settings {
                 self.refresh_additions();
@@ -807,7 +814,7 @@ impl<'a> Connection<'a> {
                         )
                         .map_err(|_| ErrorCode::SourceUnavailable)?,
                     );
-                    self.editor_listener = self.editors().map(|editors| editors.attach(&changes));
+                    self.editor_listener = Some(self.editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
                 }
                 self.changes = Some(changes.clone());
@@ -1079,10 +1086,6 @@ impl<'a> Connection<'a> {
                     }
                     _ => {}
                 }
-                let editors = self.editors();
-                if editors.is_none() && matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true }) {
-                    return Err(ErrorCode::SourceUnavailable.into());
-                }
                 let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
                 let endpoint_change = matches!(
                     request,
@@ -1127,19 +1130,12 @@ impl<'a> Connection<'a> {
                         Ok(references)
                     })
                 };
-                let mut saved = match editors {
-                    Some(editors) if endpoint_change => {
-                        let (mut saved, endpoint) = editors.change(edit)?;
-                        saved.editor_endpoint = endpoint;
-                        saved
-                    }
-                    Some(editors) => {
-                        let mut saved = edit()?;
-                        saved.editor_endpoint = editors.status();
-                        saved
-                    }
-                    None => edit()?,
+                let (mut saved, endpoint) = if endpoint_change {
+                    self.editors.change(edit)?
+                } else {
+                    (edit()?, self.editors.status())
                 };
+                saved.editor_endpoint = endpoint;
                 let history = self.history();
                 if clear_history {
                     history.forget().map_err(|_| ErrorCode::SourceUnavailable)?;
@@ -1300,9 +1296,7 @@ impl<'a> Connection<'a> {
     ) -> Result<ibis_core::contract::settings::SettingsResult, EngineError> {
         let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
         saved.recent_copies = self.history().recent_copies(&self.settings);
-        if let Some(editors) = self.editors() {
-            saved.editor_endpoint = editors.status();
-        }
+        saved.editor_endpoint = self.editors.status();
         Ok(saved)
     }
 
@@ -1370,18 +1364,9 @@ impl<'a> Connection<'a> {
         }
     }
 
-    fn editors(&self) -> Option<Arc<Editors>> {
-        match &self.access {
-            Access::Warm { editors, .. } => Some(editors.get_or_init(|| Editors::new(self.owner())).clone()),
-            Access::Private { .. } => None,
-        }
-    }
-
     fn leave_editor(&mut self) {
-        if let Some(request) = self.editor.take()
-            && let Some(editors) = self.editors()
-        {
-            editors.cancel(&request.id);
+        if let Some(request) = self.editor.take() {
+            self.editors.cancel(&request.id);
         }
     }
 
@@ -1504,11 +1489,7 @@ impl<'a> Connection<'a> {
         let editor = request
             .editor
             .as_deref()
-            .map(|id| {
-                self.editors()
-                    .and_then(|editors| editors.claim(id, continuing_editor))
-                    .ok_or(ErrorCode::NotFound)
-            })
+            .map(|id| self.editors.claim(id, continuing_editor).ok_or(ErrorCode::NotFound))
             .transpose()?;
         if !continuing_editor {
             self.leave_editor();
@@ -2516,14 +2497,8 @@ impl<'a> Connection<'a> {
         if self.pending.is_some() {
             return refuse(self, ErrorCode::Cancelled.into());
         }
-        let editor = self
-            .editor
-            .clone()
-            .and_then(|request| self.editors().map(|editors| (request, editors)));
-        if editor
-            .as_ref()
-            .is_some_and(|(request, editors)| !editors.waiting(&request.id))
-        {
+        let editor = self.editor.as_ref();
+        if editor.is_some_and(|request| !self.editors.waiting(&request.id)) {
             self.end_editor_delivery();
             return refuse(self, ErrorCode::Cancelled.into());
         }
@@ -2559,15 +2534,15 @@ impl<'a> Connection<'a> {
                 }),
                 shares_references: session.shares_references(),
                 language: self.language,
-                editor: editor.as_ref().map(|(request, _)| PickerEditorDelivery {
+                editor: editor.map(|request| PickerEditorDelivery {
                     copy: copy_to_clipboard || request.copy,
                 }),
                 bibliography: session.bibliography(),
                 project: session.scope().and_then(|scope| scope.project.as_deref()),
                 word_pane: session.word_pane(),
             },
-            |saved| match &editor {
-                Some((request, _)) => session.answers_editor(request),
+            |saved| match editor {
+                Some(request) => session.answers_editor(request),
                 None => {
                     session.reference_list_is_current(saved)
                         && session
@@ -2576,9 +2551,9 @@ impl<'a> Connection<'a> {
                 }
             },
             |result: PickerDeliverResult| -> io::Result<DeliveryAck> {
-                if let Some((request, editors)) = &editor {
+                if let Some(request) = editor {
                     // The request may have ended between checking the ticket and the grant.
-                    if !editors.waiting(&request.id) {
+                    if !self.editors.waiting(&request.id) {
                         editor_finished = true;
                         return Ok(DeliveryAck::Declined);
                     }
@@ -2592,7 +2567,7 @@ impl<'a> Connection<'a> {
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
                     return Ok(
-                        if accepted == DeliveryAck::Written && editors.answer(&request.id, result.text) {
+                        if accepted == DeliveryAck::Written && self.editors.answer(&request.id, result.text) {
                             DeliveryAck::Written
                         } else {
                             DeliveryAck::Declined
@@ -2618,11 +2593,12 @@ impl<'a> Connection<'a> {
                 Ok(accepted)
             },
         );
+        let for_editor = editor.is_some();
         if editor_finished {
             self.end_editor_delivery();
         }
         match delivered {
-            Ok((completed, _)) if editor.is_some() => {
+            Ok((completed, _)) if for_editor => {
                 if completed? == DeliveryAck::Written {
                     self.session.delivery_closed();
                     Ok(Turned::Reply(Ok(Value::Bool(true))))

@@ -1,4 +1,4 @@
-//! The daemon's Cite as You Write endpoint. One waiting request belongs to
+//! The engine's Cite as You Write endpoint. One waiting request belongs to
 //! one picker opening and ends with that opening or its HTTP connection.
 
 mod http;
@@ -34,7 +34,7 @@ struct Pending {
 struct State {
     shells: Vec<Weak<Subscription>>,
     generation: u64,
-    listener: Option<(EditorEndpoint, http::Listener)>,
+    listener: Option<(EditorEndpoint, http::Listener, std::fs::File)>,
     pending: Option<Pending>,
     // Never advertise or reopen an address that another process might have
     // learned, even if saving the change that turns it off failed.
@@ -87,11 +87,11 @@ impl Editors {
         if state
             .listener
             .as_ref()
-            .is_some_and(|(endpoint, _)| Some(endpoint) == wanted.as_ref())
+            .is_some_and(|(endpoint, ..)| Some(endpoint) == wanted.as_ref())
         {
             return;
         }
-        if let Some((_, listener)) = state.listener.take() {
+        if let Some(listener) = state.listener.take() {
             let pending = state.pending.take();
             self.notify(&mut state);
             drop(state);
@@ -116,9 +116,18 @@ impl Editors {
             state.note = Some("citations-editor-bad-setting");
             return;
         }
+        // A private picker and a warm daemon can share this profile. Only
+        // the lock holder can treat a bind failure as an unrelated listener.
+        let Ok(lock) = ibis_os::atomic_file::open_private(&self.owner.path().with_file_name("editor.lock")) else {
+            state.note = Some("citations-editor-unavailable");
+            return;
+        };
+        if lock.try_lock().is_err() {
+            return;
+        }
         match http::Listener::bind(&wanted, Arc::downgrade(self)) {
             Ok(listener) => {
-                state.listener = Some((wanted, listener));
+                state.listener = Some((wanted, listener, lock));
                 state.refused = None;
                 state.note = None;
             }
@@ -157,7 +166,7 @@ impl Editors {
         let state = self.state.recover_lock();
         let saved = self.configured();
         let on = saved.is_some() && saved != state.refused;
-        let address = state.listener.as_ref().and_then(|(endpoint, _)| {
+        let address = state.listener.as_ref().and_then(|(endpoint, ..)| {
             (saved.as_ref() == Some(endpoint))
                 .then(|| format!("http://127.0.0.1:{}/{}/{}", endpoint.port, endpoint.token, cayw::PATH))
         });
@@ -227,7 +236,7 @@ impl Editors {
         state
             .listener
             .as_ref()
-            .is_some_and(|(endpoint, _)| self.configured().as_ref() == Some(endpoint))
+            .is_some_and(|(endpoint, ..)| self.configured().as_ref() == Some(endpoint))
     }
 
     fn ready(&self) -> bool {
