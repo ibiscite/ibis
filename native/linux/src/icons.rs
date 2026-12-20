@@ -137,10 +137,6 @@ pub fn use_accent(ibis: bool) {
     });
 }
 
-pub fn welcome_mark() -> gtk::Image {
-    mark_image(52)
-}
-
 /// The bird at a size of its own, redrawn when the style turns dark or light.
 pub fn mark_image(size: i32) -> gtk::Image {
     // An image draws its paintable at icon size unless told the mark's own size.

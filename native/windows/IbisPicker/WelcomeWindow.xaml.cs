@@ -69,7 +69,7 @@ public sealed partial class WelcomeWindow : Window
             presenter.IsMaximizable = false;
             presenter.IsResizable = false;
         }
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, tryPractice);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening);
         Back.Content = SettingsDeclaration.Text("onboarding-back");
         Skip.Content = SettingsDeclaration.Text(Words.SkipPractice);
         BuildParts();

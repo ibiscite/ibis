@@ -31,7 +31,7 @@ pub enum Action {
     SearchFromScreen,
     Settings,
     /// An item of the Help submenu, declared once for every system, with its link.
-    Help(HelpCommand, Option<&'static str>),
+    Help(HelpCommand),
     /// Pause or resume every AI app's access.
     PauseAi(bool),
     AllowPaste,
@@ -85,10 +85,7 @@ fn help_entries() -> Vec<Entry> {
         if item.group_start && !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        entries.push(Entry::Run(
-            Action::Help(item.command, item.link),
-            crate::word(item.label),
-        ));
+        entries.push(Entry::Run(Action::Help(item.command), crate::word(item.label)));
     }
     entries
 }
@@ -600,6 +597,7 @@ mod tests {
     use super::*;
     use TrayLibraryCommand::{Choose, Locate};
     use ibis_core::contract::Language::English;
+    use ibis_core::contract::diagnostics::FeedbackKind;
 
     fn recent(bibliography: bool) -> RecentCopy {
         RecentCopy {
@@ -752,7 +750,13 @@ mod tests {
                 let mut found_report = false;
                 for child in children {
                     let (id, props, _) = Layout::try_from(child.try_clone().unwrap()).unwrap();
-                    if matches!(menu.action(id), Some(Action::Help(HelpCommand::ReportProblem, _))) {
+                    if matches!(
+                        menu.action(id),
+                        Some(Action::Help(HelpCommand::Feedback {
+                            form: FeedbackKind::Problem,
+                            ..
+                        }))
+                    ) {
                         assert!(previous_was_separator, "{language:?}: missing Help group separator");
                         assert_eq!(label(&props), Some(report));
                         found_report = true;
@@ -856,7 +860,18 @@ mod tests {
             assert_eq!(help.len(), help_entries().len());
             let report = help_entries()
                 .iter()
-                .position(|entry| matches!(entry, Entry::Run(Action::Help(HelpCommand::ReportProblem, _), _)))
+                .position(|entry| {
+                    matches!(
+                        entry,
+                        Entry::Run(
+                            Action::Help(HelpCommand::Feedback {
+                                form: FeedbackKind::Problem,
+                                ..
+                            }),
+                            _
+                        )
+                    )
+                })
                 .unwrap() as i32;
             menu_proxy
                 .call::<_, _, ()>("Event", &(HELP_IDS + report, "clicked", Value::new(0i32), 0u32))
@@ -864,7 +879,10 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 actions.try_recv(),
-                Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))
+                Ok(Action::Help(HelpCommand::Feedback {
+                    form: FeedbackKind::Problem,
+                    ..
+                }))
             ));
             let label = |id: i32| {
                 let menu_proxy = menu_proxy.clone();

@@ -359,6 +359,10 @@ impl Content {
                 stream.ai_settings(Some(&request)).map(|result| result.outcome)
             }),
             Effect::Change {
+                request: ibis_core::contract::settings::SettingsChangeRequest::ClearHistory {},
+                ..
+            } => (self.host.settings_act)(SettingsAct::ClearHistory),
+            Effect::Change {
                 request,
                 return_to_parent,
             } => self.write(return_to_parent, true, move |stream| {

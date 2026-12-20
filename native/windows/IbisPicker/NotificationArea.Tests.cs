@@ -85,12 +85,12 @@ internal sealed partial class NotificationArea
                         AssertMenuLabel(menu, Array.IndexOf(expected, Command.Recent), "Invented citation", context);
                     AssertMenuLabel(menu, helpPosition, help, context);
                     nint submenu = GetSubMenu(menu, helpPosition);
-                    int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command == HelpCommand.ReportProblem);
+                    int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command is HelpCommand.Feedback { Form: FeedbackKind.Problem });
                     if (reportCommand < 0)
                         throw new InvalidOperationException($"{context}: Report a Problem is missing from Help.");
                     for (int position = 0; position < GetMenuItemCount(submenu); position++)
                     {
-                        if (choices.GetValueOrDefault(GetMenuItemID(submenu, position))?.Help?.Command != HelpCommand.ReportProblem)
+                        if (choices.GetValueOrDefault(GetMenuItemID(submenu, position))?.Help?.Command is not HelpCommand.Feedback { Form: FeedbackKind.Problem })
                             continue;
                         AssertMenuLabel(submenu, position, report, context);
                         if (position == 0 || (GetMenuState(submenu, (uint)(position - 1), 0x0400) & 0x0800) == 0)

@@ -1037,37 +1037,26 @@ fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> R
 /// Puts one row back as it came. The shell owns login and updates, and
 /// permission grants belong to the destination, so a reset cannot revoke them.
 fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Row) {
-    use declaration::Action as A;
-    match row.binding {
-        Binding::Preference { key } => reset_preference(portable, key),
-        Binding::PickerKey { command } => set_picker_key(portable, command, None),
-        Binding::Action {
-            key: A::ResetPickerKeys,
-        } => reset_picker_keys(portable),
-        Binding::Action {
-            key: A::ManagePinnedStyles,
-        } => portable.pinned_styles.clear(),
-        Binding::Action {
-            key: A::ChooseDefaultFormat,
-        } => portable.output = None,
-        Binding::Action {
-            key: A::ChooseDefaultKeyFormat,
-        } => portable.key_output = None,
-        Binding::Action { key: A::EditAppFormats } => device.app_outputs.retain(|entry| {
+    use SettingsRowId as R;
+    match (&row.binding, row.id) {
+        (Binding::Preference { key }, _) => reset_preference(portable, *key),
+        (Binding::PickerKey { command }, _) => set_picker_key(portable, *command, None),
+        (_, R::ResetPickerKeys) => reset_picker_keys(portable),
+        (_, R::PinnedStyles) => portable.pinned_styles.clear(),
+        (_, R::DefaultFormat) => portable.output = None,
+        (_, R::DefaultKeyFormat) => portable.key_output = None,
+        (_, R::AppFormats) => device.app_outputs.retain(|entry| {
             entry.app.system != crate::SYSTEM && entry.app.system != ibis_core::destination::System::Web
         }),
-        Binding::Action {
-            key: A::ChooseCitationLocale,
-        } => portable.citation_locale = None,
-        Binding::Action {
-            key: A::ChooseZoteroProfile,
-        } => device.zotero_profile = None,
-        Binding::Action {
-            key: A::SetEditorEndpoint,
-        } => device.editor_endpoint = None,
-        Binding::Native {
-            key: Native::OpeningShortcut,
-        } if matches!(Platform::HERE, Platform::MacOS) => portable.shortcut.set_here(None),
+        (_, R::CitationLocale) => portable.citation_locale = None,
+        (_, R::ZoteroProfile) => device.zotero_profile = None,
+        (_, R::EditorEndpoint) => device.editor_endpoint = None,
+        (
+            Binding::Native {
+                key: Native::OpeningShortcut,
+            },
+            _,
+        ) if matches!(Platform::HERE, Platform::MacOS) => portable.shortcut.set_here(None),
         _ => {}
     }
 }
@@ -1095,37 +1084,28 @@ fn changed_rows(
     keys: &[SettingsKey],
     has_formats: bool,
 ) -> Vec<SettingsRowId> {
-    use declaration::Action as A;
+    use SettingsRowId as R;
     let defaults = self::preferences(&Portable::default());
     declaration::platform_pages(Platform::HERE)
         .iter()
         .flat_map(page_rows)
         .filter_map(|row| {
-            let changed = match row.binding {
-                Binding::Preference { key } => preferences.value(key) != defaults.value(key),
-                Binding::Native {
-                    key: Native::OpeningShortcut,
-                } => settings.portable.shortcut.here().is_some(),
-                Binding::PickerKey { command } => keys.iter().any(|key| key.command == command && key.custom),
-                Binding::Action {
-                    key: A::ManagePinnedStyles,
-                } => !settings.portable.pinned_styles.is_empty(),
-                Binding::Action {
-                    key: A::ChooseDefaultFormat,
-                } => settings.portable.output.is_some(),
-                Binding::Action {
-                    key: A::ChooseDefaultKeyFormat,
-                } => settings.portable.key_output.is_some(),
-                Binding::Action { key: A::EditAppFormats } => has_formats,
-                Binding::Action {
-                    key: A::ChooseCitationLocale,
-                } => settings.portable.citation_locale.is_some(),
-                Binding::Action {
-                    key: A::ChooseZoteroProfile,
-                } => settings.device.zotero_profile.is_some(),
-                Binding::Action {
-                    key: A::SetEditorEndpoint,
-                } => settings.device.editor_endpoint.is_some(),
+            let changed = match (&row.binding, row.id) {
+                (Binding::Preference { key }, _) => preferences.value(*key) != defaults.value(*key),
+                (
+                    Binding::Native {
+                        key: Native::OpeningShortcut,
+                    },
+                    _,
+                ) => settings.portable.shortcut.here().is_some(),
+                (Binding::PickerKey { command }, _) => keys.iter().any(|key| key.command == *command && key.custom),
+                (_, R::PinnedStyles) => !settings.portable.pinned_styles.is_empty(),
+                (_, R::DefaultFormat) => settings.portable.output.is_some(),
+                (_, R::DefaultKeyFormat) => settings.portable.key_output.is_some(),
+                (_, R::AppFormats) => has_formats,
+                (_, R::CitationLocale) => settings.portable.citation_locale.is_some(),
+                (_, R::ZoteroProfile) => settings.device.zotero_profile.is_some(),
+                (_, R::EditorEndpoint) => settings.device.editor_endpoint.is_some(),
                 _ => false,
             };
             changed.then_some(row.id)

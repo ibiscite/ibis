@@ -79,19 +79,14 @@ public sealed partial class PickerWindow
     /// <summary>One Help item, as the engine declares Help for every system.</summary>
     private void RunHelp(HelpItem item)
     {
-        System.Action run = item.Command switch
-        {
-            HelpCommand.Welcome => ReopenWelcome,
-            // The Demo window is the Mac's; Windows Help does not list it.
-            HelpCommand.Demo => () => { },
-            HelpCommand.KeyboardShortcuts => () => ShowSettingsPage(SettingsPageId.Shortcuts),
-            HelpCommand.WhatsNew => () => OpenHelpLink(item.Link),
-            HelpCommand.ReportProblem => () => OpenFeedback(FeedbackKind.Problem, item.Link),
-            HelpCommand.SuggestIdea => () => OpenFeedback(FeedbackKind.Idea, item.Link),
-            HelpCommand.CopyDiagnostics => CopyDiagnosticsFromTray,
-            HelpCommand.About => ShowAbout,
-        };
-        run();
+        item.Command.Match(
+            onWelcome: _ => ReopenWelcome(),
+            onDemo: _ => throw new InvalidOperationException("macOS only"),
+            onKeyboardShortcuts: _ => ShowSettingsPage(SettingsPageId.Shortcuts),
+            onWhatsNew: link => OpenHelpLink(link.Url),
+            onFeedback: feedback => OpenFeedback(feedback.Form, feedback.Fallback),
+            onCopyDiagnostics: _ => CopyDiagnosticsFromTray(),
+            onAbout: _ => ShowAbout());
     }
 
     private static async void OpenHelpLink(string? link)

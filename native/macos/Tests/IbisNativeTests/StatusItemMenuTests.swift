@@ -63,7 +63,8 @@ final class StatusItemMenuTests: XCTestCase {
                 let submenu = try XCTUnwrap(helpItem.submenu, context)
                 let reportIndex = try XCTUnwrap(submenu.items.firstIndex {
                     guard case let .help(item)? = $0.representedObject as? Action else { return false }
-                    return item.command == .reportProblem
+                    if case .feedback(_, .problem) = item.command { return true }
+                    return false
                 }, context)
                 XCTAssertEqual(submenu.items[reportIndex].title, report, context)
                 XCTAssertTrue(reportIndex > 0 && submenu.items[reportIndex - 1].isSeparatorItem, context)

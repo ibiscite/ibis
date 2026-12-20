@@ -11,7 +11,7 @@ namespace IbisPicker;
 /// <summary>Draws declared Settings rows and keeps their controls in sync with engine replies.</summary>
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
     Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
-    Action? openPicker = null, Action<SettingsRows>? openFile = null)
+    Action<SettingsRows>? openFile = null)
 {
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
 
@@ -207,7 +207,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 if (detail.Button is { } buttonLabel && ShowDetail is { } show)
                     card.Content = focus = Button(Text(buttonLabel), () => show(detail.Target));
-                else if (detail.Button is null && LinkRows.Contains(row.Id))
+                else if (row.Binding is SettingsBinding.DetailLink)
                     focus = Link(card, row.Target, () => ShowDetail?.Invoke(detail.Target), row.Id);
             },
             onIntegration: integration => focus = integration.App switch
@@ -269,55 +269,29 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         await Windows.System.Launcher.LaunchUriAsync(new Uri(link.Url)));
                     return;
                 }
-                if (row.Binding is not SettingsBinding.Action { Key: var actionKey })
-                    return;
-                Action? Go(SettingsPageId page) => Navigate is { } go ? () => go(page) : null;
-                // Every action says what Windows does with it, so a new one fails to build until it is handled.
-                Action? run = actionKey switch
+                var actionKey = ((SettingsBinding.Action)row.Binding).Key;
+                Action run = actionKey switch
                 {
-                    SettingsAction.OpenPicker => openPicker,
-                    SettingsAction.CopyDiagnostics => CopyDiagnostics,
-                    SettingsAction.OpenSettingsFile => () =>
+                    SettingsButtonCommand.CopyDiagnostics => CopyDiagnostics ?? throw new InvalidOperationException(),
+                    SettingsButtonCommand.OpenSettingsFile => () =>
                     {
                         ShowProblem(null);
-                        openFile?.Invoke(this);
+                        openFile!(this);
                     },
-                    SettingsAction.ResetSettings => () =>
+                    SettingsButtonCommand.ResetSettings => () =>
                     {
                         ShowProblem(null);
                         ConfirmReset();
                     },
-                    SettingsAction.RepairIbis => () => Maintain(MaintenanceAction.Repair),
-                    SettingsAction.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
-                    SettingsAction.ReloadLibrary => reloadLibrary,
-                    SettingsAction.OpenCiting => Go(SettingsPageId.Citing),
-                    SettingsAction.OpenOnline => Go(SettingsPageId.Libraries),
-                    SettingsAction.OpenShortcuts => Go(SettingsPageId.Shortcuts),
-                    SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
-                    // Only with a target, above.
-                    SettingsAction.OpenPage => null,
-                    SettingsAction.SetEditorEndpoint or SettingsAction.SetUnpaywallEmail => null,
-                    // The engine declares no such action row for Windows.
-                    SettingsAction.ChooseLibrary
-                        or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
-                        or SettingsAction.ChooseDefaultKeyFormat or SettingsAction.EditAppFormats
-                        or SettingsAction.ChooseCitationLocale or SettingsAction.ShowScreenAccess
-                        or SettingsAction.OpenLanguageSettings or SettingsAction.PauseAi
-                        or SettingsAction.ClearHistory or SettingsAction.ClearSearchHistory
-                        or SettingsAction.InstallCli or SettingsAction.ManagePinnedStyles
-                        or SettingsAction.ManageCustomStyles or SettingsAction.ManageProjects
-                        or SettingsAction.ResetPickerKeys or SettingsAction.ImportSettings
-                        or SettingsAction.ExportSettings
-                        or SettingsAction.CopyVersion or SettingsAction.ViewLicence
-                        or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
-                        or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
-                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate => null,
+                    SettingsButtonCommand.RepairIbis => () => Maintain(MaintenanceAction.Repair),
+                    SettingsButtonCommand.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
+                    SettingsButtonCommand.ReloadLibrary => reloadLibrary,
+                    SettingsButtonCommand.OpenPage => throw new InvalidOperationException("Missing page target"),
+                    SettingsButtonCommand.OpenLanguageSettings => throw new InvalidOperationException("macOS only"),
                 };
-                if (run is null)
-                    return;
                 var button = Button(Text(action.Button), run);
                 // The settings file's actions wait until the file has been read.
-                if (actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
+                if (actionKey is SettingsButtonCommand.OpenSettingsFile or SettingsButtonCommand.ResetSettings)
                 {
                     button.IsEnabled = false;
                     fileActions.Add(button);
@@ -436,10 +410,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         HorizontalAlignment = HorizontalAlignment.Left,
         Background = brush,
     };
-
-    /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
-    private static readonly HashSet<SettingsRowId> LinkRows =
-        [SettingsRowId.AiPermission, SettingsRowId.BackupFolder];
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
