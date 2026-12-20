@@ -197,8 +197,7 @@ def check_home_document(window, frame, document, out, appearance):
     for label, expected in [(actions[-1], original.replace(b"clouds2052", b"clouds2025")),
                             (check.say("picker-undo"), original)]:
         control = check.wait(lambda: check.named(frame, label, pyatspi.ROLE_PUSH_BUTTON), label)
-        control.queryComponent().grabFocus()
-        check.wait(lambda: control.getState().contains(pyatspi.STATE_FOCUSED), f"focus on {label}")
+        check.tab_to(control, label, window=check.output("xdotool", "getwindowname", window))
         check.click(frame, label)
         check.wait(lambda: document.read_bytes() == expected, f"the manuscript after {label}")
     check.wait(missing, "the original finding after Undo")
