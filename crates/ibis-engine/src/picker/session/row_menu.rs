@@ -268,10 +268,9 @@ impl PickerSession {
                 let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
                     return None;
                 };
-                let local = self
-                    .local_pdfs
-                    .as_ref()
-                    .is_some_and(|pdfs| pdfs.available && pdfs.item == row.id);
+                let local = self.local_pdfs.as_ref().is_some_and(|pdfs| {
+                    pdfs.available && pdfs.item == row.id && std::ptr::eq(pdfs.snapshot.as_ref(), snapshot)
+                });
                 let pdf = lookup.is_none() && (zotero || has_pdf(&row.id));
                 let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
                     .into_iter()
