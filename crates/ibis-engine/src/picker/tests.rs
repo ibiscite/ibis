@@ -1224,26 +1224,6 @@ fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket()
 }
 
 #[test]
-fn plain_drag_uses_only_plain_text() {
-    let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "apa");
-    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
-    for item in [state.highlight, None] {
-        let payload = picker
-            .drag(
-                &engine,
-                PickerDragRequest {
-                    revision: state.revision,
-                    item,
-                },
-            )
-            .unwrap();
-        assert_eq!(payload.text, "(Vale, 2024, p. 12)");
-        assert!(payload.html.is_none() && payload.rtf.is_none());
-    }
-}
-
-#[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

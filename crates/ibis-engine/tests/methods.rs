@@ -1,8 +1,8 @@
 #![cfg(test)]
-use ibis_core::contract::actions::{Confirmation, Surface};
-use ibis_core::contract::{ErrorCode, ErrorReason, Snapshot};
-use ibis_engine::actions::{ActionId, Route};
-use ibis_engine::{Cancellation, Engine, Turn};
+use ibis_core::contract::actions::Surface;
+use ibis_core::contract::{ErrorCode, Snapshot};
+use ibis_engine::actions::ActionId;
+use ibis_engine::{Cancellation, Engine};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -22,77 +22,6 @@ fn only_product_actions_can_be_named_by_an_action_caller() {
     ] {
         assert!(serde_json::from_value::<ActionId>(json!(name)).is_err(), "{name}");
     }
-}
-
-#[test]
-fn action_contracts_and_access_are_bound_to_their_handlers() {
-    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![]).unwrap()));
-    let cancel = Cancellation::default();
-    for &id in ActionId::ALL {
-        let spec = id.spec();
-        let name = serde_json::to_value(id).unwrap();
-        assert_eq!(serde_json::from_value::<ActionId>(name.clone()).unwrap(), id);
-        assert!(spec.params_schema().is_object(), "{id:?}");
-        assert!(spec.result_schema().is_object(), "{id:?}");
-        match spec.route {
-            Route::Public(method) => {
-                assert_eq!(name, method.as_str());
-                assert_eq!(method.action(), Some(id));
-                assert_eq!(spec.eligible(Surface::Shell), Err(ErrorCode::Usage));
-                // All public requests are records or tagged objects. Bad input
-                // must stop before entering a handler, even for writes.
-                for surface in [Surface::Public, Surface::WordPane] {
-                    let expected = if surface == Surface::Public || method.word_pane() {
-                        ErrorCode::BadInput
-                    } else {
-                        ErrorCode::Usage
-                    };
-                    assert_eq!(
-                        engine.run_action(surface, id, &json!(false), &cancel).unwrap_err().code,
-                        expected,
-                        "{surface:?} {id:?}"
-                    );
-                }
-            }
-            Route::Shell(method) => {
-                assert_eq!(name, method.as_str());
-                assert_eq!(method.action(), Some(id));
-                assert_eq!(spec.eligible(Surface::Shell), Ok(()));
-                assert_eq!(spec.confirmation == Confirmation::Held, method.turn() == Turn::Held);
-                for surface in [Surface::Public, Surface::WordPane, Surface::Shell] {
-                    assert_eq!(
-                        engine.run_action(surface, id, &Value::Null, &cancel).unwrap_err().code,
-                        ErrorCode::Usage,
-                        "{surface:?} {id:?} requires a connection"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn word_actions_recheck_permissions_and_arguments_at_execution() {
-    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![]).unwrap()));
-    let cancel = Cancellation::default();
-    let run = |id, args| engine.run_action(Surface::WordPane, id, &args, &cancel);
-    assert_eq!(
-        run(ActionId::Styles, json!({"limit": 1})).unwrap().data["styles"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        run(ActionId::Styles, json!({"limit": 0})).unwrap_err().code,
-        ErrorCode::BadInput
-    );
-    assert_eq!(
-        run(ActionId::Libraries, Value::Null).unwrap_err().code,
-        ErrorCode::Usage
-    );
-    let lookup = run(ActionId::Lookup, json!({"identifier": "10.1234/invented"})).unwrap_err();
-    assert_eq!(lookup.reason, Some(ErrorReason::OnlineActionsOff));
 }
 
 mod typed_calls {
@@ -130,22 +59,9 @@ mod typed_calls {
     }
 
     #[test]
-    fn a_typed_call_answers_as_json_dispatch_does() {
+    fn schema_and_call_check_nested_methods() {
         let engine = engine();
         let cancel = Cancellation::default();
-        let styles = StylesRequest {
-            query: Some("apa".into()),
-            limit: 5,
-            offset: 0,
-        };
-        assert_eq!(
-            alike::<methods::Styles>(&engine, styles, json!({"query": "apa", "limit": 5}), &cancel),
-            None
-        );
-        assert_eq!(
-            alike::<methods::Outputs>(&engine, OutputsRequest {}, Value::Null, &cancel),
-            None
-        );
         assert_eq!(
             alike::<methods::Schema>(
                 &engine,
@@ -156,50 +72,6 @@ mod typed_calls {
                 &cancel
             ),
             None
-        );
-        assert_eq!(
-            alike::<methods::Libraries>(&engine, LibrariesRequest::List {}, Value::Null, &cancel),
-            None
-        );
-        let search = SearchRequest {
-            display: None,
-            context: None,
-            query: "lanterns".into(),
-            limit: 10,
-            libraries: None,
-            tag: None,
-            collection: None,
-            interpret_locator: false,
-        };
-        assert_eq!(
-            alike::<methods::Search>(&engine, search, json!({"query": "lanterns"}), &cancel),
-            None
-        );
-    }
-
-    #[test]
-    fn typed_and_json_calls_refuse_alike() {
-        let engine = engine();
-        let cancel = Cancellation::default();
-        let too_many = StylesRequest {
-            limit: 0,
-            ..StylesRequest::default()
-        };
-        assert_eq!(
-            alike::<methods::Styles>(&engine, too_many, json!({"limit": 0}), &cancel),
-            Some(ErrorCode::BadInput)
-        );
-        let missing = ShowRequest {
-            item: ItemSelector::Key("vale2024lanterns".into()),
-        };
-        assert_eq!(
-            alike::<methods::Show>(
-                &engine,
-                missing,
-                json!({"item": {"by": "key", "value": "vale2024lanterns"}}),
-                &cancel
-            ),
-            Some(ErrorCode::NotFound)
         );
         let itself = CallRequest {
             method: Method::Call,
@@ -313,12 +185,26 @@ mod typed_calls {
 
     #[test]
     fn an_oversized_answer_is_refused_alike() {
-        // About 20 MiB of titles, past the 16 MiB a result may hold.
-        let title = "Invented ".repeat(56 * 1024);
-        let records: Vec<Value> = (0..40)
-            .map(|n| json!({"id": format!("r{n}"), "type": "book", "title": title}))
-            .collect();
-        let (_dir, engine) = opened("invented.json", &Value::Array(records).to_string());
+        // Exceed the reply budget with metadata. Keep the searchable title
+        // short so this exercises both dispatch paths without tokenizing MiB.
+        use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, Record};
+        let record = Record {
+            id: ItemRef {
+                library: LibraryId::digest(b"oversized"),
+                key: "lantern".into(),
+            },
+            csl: serde_json::from_value(json!({
+                "type":"book", "title":"Invented Lantern",
+                "archive_location":"x".repeat(ibis_engine::protocol::MAX_RESULT_BYTES)
+            }))
+            .unwrap(),
+            added_at: None,
+            aliases: vec![],
+            citation_keys: vec![],
+            identifiers: vec![],
+            warnings: vec![],
+        };
+        let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![LibraryObject::Record(record)]).unwrap()));
         let cancel = Cancellation::default();
         let search = SearchRequest {
             display: None,

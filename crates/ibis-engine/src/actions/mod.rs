@@ -82,3 +82,6 @@ impl Engine {
         self.dispatch(method, args, cancel)
     }
 }
+
+#[cfg(test)]
+mod tests;

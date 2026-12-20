@@ -1,0 +1,403 @@
+use super::*;
+use ibis_core::contract::{ErrorReason, Fingerprint};
+use std::time::Instant;
+
+use crate::test_support::snapshot;
+
+pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
+    preferences(s, root, file);
+    let state = picker(s, file);
+    delivery(s, file, &state["screen"]["preview"]);
+    system_actions(s, &state["highlight"], file);
+    home(s, root, file);
+    preview_cases(s);
+}
+
+fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
+    use shell_methods::*;
+    let key = Fingerprint::of_bytes(b"invented");
+    let settings = s
+        .request::<SettingsChange>(json!({"operation":"choose-file","file":file}))
+        .unwrap();
+    assert_eq!(settings["tray_library"]["file"], file);
+    snapshot(
+        &settings["tray_library"],
+        json!({"summary":"invented.bib","actions":[
+            {"command":"open","label":"Open \u{2068}invented.bib\u{2069}"},
+            {"command":"reload","label":"Reload Library"},
+            {"command":"choose","label":"Switch Library\u{2026}"}
+        ]}),
+    );
+    for (key, value) in [
+        ("appearance", json!("dark")),
+        ("text_size", json!("larger")),
+        ("paste", json!(false)),
+    ] {
+        s.run(
+            ShellMethod::SettingsChange,
+            json!({"operation":"set","key":key,"value":value}),
+        );
+    }
+    let path = s.request::<SettingsFile>(json!({})).unwrap();
+    assert_eq!(path["path"], json!(root.join("settings.json")));
+    let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
+    assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
+    let detail = s
+        .request::<SettingsDetail>(json!({"target":{"kind":"online-services"}}))
+        .unwrap();
+    assert!(!detail["groups"].as_array().unwrap().is_empty());
+    let ai = s.request::<SettingsAi>(json!({})).unwrap();
+    assert!(!ai["apps"].as_array().unwrap().is_empty());
+    let stale = s.request::<SettingsAiChange>(json!({"app":"invented","operation":"connect","revision":key}));
+    assert_eq!(stale.unwrap_err().code, ErrorCode::BadInput);
+    let updates = s.request::<Updates>(json!({"kind":"read"})).unwrap();
+    assert_eq!(updates["state"], "never");
+    let licence = s.request::<SettingsLicences>(json!({"operation":"project"})).unwrap();
+    assert!(!licence["text"].as_str().unwrap().is_empty());
+    let backup = json!({"file":root.join("backup.json")});
+    let exported = s.request::<SettingsExport>(backup.clone()).unwrap();
+    snapshot(&exported, json!({"message":"Settings exported."}));
+    let imported = s.request::<SettingsImport>(backup).unwrap();
+    snapshot(&imported, json!({"message":"Settings imported."}));
+    let lookup = s.request::<WelcomeLookup>(json!({"doi":"10.1234/invented"}));
+    assert_eq!(lookup.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
+}
+
+fn picker(s: &mut Session<'_>, file: &str) -> Value {
+    use shell_methods::*;
+    let language = Language::English;
+    let key = Fingerprint::of_bytes(b"invented PDF");
+    let exercise = s.request::<PracticeOpen>(json!({"language":language})).unwrap();
+    assert!(exercise["state"]["query"].as_str().unwrap().is_empty());
+    let practice = s
+        .request::<Practice>(json!({"action":"type","query":"shannon"}))
+        .unwrap();
+    assert_eq!(practice["preview"]["text"], "(Shannon, 1948) [Sample]");
+    assert_eq!(
+        s.run(ShellMethod::Practice, json!({"action":"complete"}))["completed"],
+        practice["preview"]["text"]
+    );
+
+    let opened = s
+        .request::<Open>(json!({"language":language,"app":"com.apple.TextEdit","file":file,
+        "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}}))
+        .unwrap();
+    snapshot(
+        &opened,
+        json!({"appearance":"dark","text_size":"larger","paste_enabled":false}),
+    );
+    let result = s
+        .connection
+        .complete_library(s.loaded.recv_timeout(Duration::from_secs(10)).unwrap())
+        .unwrap();
+    assert_eq!(result.revision, opened["revision"].as_u64().unwrap());
+    assert_eq!(result.libraries[0].file.as_deref(), Some(file));
+    let format = s.request::<Format>(json!({})).unwrap();
+    assert_eq!(format["format_scope"], opened["format_scope"]);
+    let changed = s
+        .request::<ChangeFormat>(json!({"action":"remember","format":"apa","expected":format["format_scope"]}))
+        .unwrap();
+    assert_eq!(changed["format"], "apa");
+    let state = s.run(ShellMethod::Act, json!({"intent":"type","query":"lantern"}));
+    let revision = &state["revision"];
+    let item = &state["highlight"];
+    let preview = &state["screen"]["preview"];
+    assert_eq!(preview["text"], "(Vale, 2026)");
+    let menu = s
+        .request::<FormatMenu>(json!({"revision":revision,"query":"apa","selection":"apa"}))
+        .unwrap();
+    assert_eq!(menu["preferred_selection"], "apa");
+    let edition = s.run(
+        ShellMethod::FormatMenu,
+        json!({"revision":revision,"query":"chicago 17th author-date"}),
+    );
+    assert_eq!(edition["preferred_selection"], "chicago-author-date-17th-edition");
+    assert_eq!(edition["groups"][0]["label"], "More");
+    let empty = s.run(
+        ShellMethod::FormatMenu,
+        json!({"revision":revision,"query":"zzqxvnoformat"}),
+    );
+    snapshot(&empty, json!({"groups":[],"preferred_selection":null}));
+    let sample = s
+        .request::<FormatPreview>(json!({"revision":revision,"id":"apa"}))
+        .unwrap();
+    assert_eq!(sample["citation"]["text"], preview["text"]);
+    let why = s.request::<WhyFormat>(json!({"revision":revision})).unwrap();
+    assert_eq!(why["title"], "Why This Format?");
+    let row = json!({"revision":revision,"item":item});
+    let mut peek = s.request::<Peek>(row.clone()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while peek["pending"] == true {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+        peek = s.run(ShellMethod::Peek, row.clone());
+    }
+    assert_eq!(peek["citation"]["text"], preview["text"]);
+    let drag = s.request::<Drag>(row).unwrap();
+    let shelf = s.run(ShellMethod::Drag, json!({"revision":revision}));
+    for payload in [drag, shelf] {
+        snapshot(&payload, json!({"text":preview["text"],"html":null,"rtf":null}));
+    }
+    let place = s.request::<PdfPlace>(json!({"key":key,"page":3})).unwrap();
+    snapshot(&place, json!({"key":key,"page":3}));
+    let forms = s
+        .request::<Forms>(json!({"item":0,"ticket":preview["ticket"],"content_hash":preview["content_hash"]}))
+        .unwrap();
+    assert!(!forms["forms"].as_array().unwrap().is_empty());
+
+    state
+}
+
+fn delivery(s: &mut Session<'_>, file: &str, preview: &Value) {
+    use shell_methods::*;
+    let language = Language::English;
+    let deliver = s.case::<Deliver>();
+    let request = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
+        "intent":{"action":"copy"},"delivery":"0123456789abcdef0123456789abcdef"});
+    let outcome = s
+        .connection
+        .answer(deliver, &request, |grant| {
+            assert_eq!(grant.text, preview["text"]);
+            Ok(DeliveryAck::Written)
+        })
+        .unwrap();
+    assert!(matches!(outcome, Turned::Delivered));
+
+    let saved = s.request::<SettingsRead>(json!({"operation":"read"})).unwrap();
+    let copies = saved["recent_copies"].as_array().unwrap();
+    assert_eq!(
+        copies
+            .iter()
+            .map(|c| c["bibliography"].as_bool().unwrap())
+            .collect::<Vec<_>>(),
+        [false, true]
+    );
+    let system = s.case::<SystemAction>();
+    for copy in copies {
+        let action = json!({"action":"recent","id":copy["id"],"bibliography":copy["bibliography"]});
+        let answer = s.run(system, json!({"language":language,"file":file,"action":action}));
+        let expected = if copy["bibliography"] == true {
+            &preview["entry"]
+        } else {
+            preview
+        };
+        assert_eq!(answer["citation"]["text"], expected["text"]);
+    }
+}
+
+fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
+    use shell_methods::*;
+    let language = Language::English;
+    let key = Fingerprint::of_bytes(b"unknown project");
+    let undo = s
+        .request::<ProjectUndo>(json!({"language":language,"project":"Missing","token":key}))
+        .unwrap();
+    assert_eq!(undo["undone"], false);
+    let review = s
+        .request::<SystemReferenceChange>(json!({"action":"review-ai-addition","decision":{"choice":"keep-all"}}))
+        .unwrap();
+    assert_eq!(review["completed"], true);
+    let grant = s
+        .request::<SpotlightChange>(json!({"library":item["library"],"enabled":true}))
+        .unwrap();
+    assert_eq!(grant, json!({"enabled":true}));
+    let vaults = s
+        .request::<Integration>(json!({"language":language,"action":{"action":"obsidian-status"}}))
+        .unwrap();
+    assert_eq!(vaults["vaults"], json!([]));
+    // The unit-test executable cannot supply an ibis CLI maintenance plan.
+    // A failed planner must not produce a confirmation or attempt a repair.
+    let plan = s.request::<Maintenance>(json!({"action":"repair"}));
+    assert_eq!(plan.unwrap_err().code, ErrorCode::Internal);
+    let report = s.request::<Diagnostics>(json!({})).unwrap();
+    assert_eq!(report["sources"].as_array().unwrap().len(), 1);
+    assert!(!report["text"].as_str().unwrap().contains(file));
+    let feedback = s.request::<Feedback>(json!({"kind":"idea"})).unwrap();
+    assert!(feedback["url"].as_str().unwrap().contains("/issues/new"));
+}
+
+fn preview_cases(s: &mut Session<'_>) {
+    use shell_methods::*;
+    let open = s
+        .request::<PreviewOpen>(json!({"target":{"kind":"key","key":"lantern"}}))
+        .unwrap();
+    assert!(open["pending"].is_u64());
+    s.run(ShellMethod::PreviewCancel, json!({"job":open["pending"]}));
+    // A cancelled view cannot serve even a well-formed request. Closing
+    // again is safe if the shell and the worker finish at the same time.
+    let page = json!({"doc":1,"page":1});
+    let point = json!({"page":1,"x":0,"y":0});
+    for reply in [
+        s.request::<PreviewPage>(page.clone()),
+        s.request::<PreviewOutline>(json!({"doc":1})),
+        s.request::<PreviewText>(page.clone()),
+        s.request::<PreviewFind>(json!({"doc":1,"query":"lantern"})),
+        s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
+        s.request::<PreviewAct>(json!({"doc":1,"action":"copy","page":1})),
+        s.request::<PreviewPlace>(page),
+    ] {
+        assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
+    }
+    assert_eq!(s.request::<PreviewClose>(json!({"doc":1})).unwrap(), json!({}));
+}
+
+fn job(s: &mut Session<'_>, file: &str, work: Value) -> Value {
+    let mut reply = s.run(
+        ShellMethod::HomeStart,
+        json!({"language":Language::English,"library_file":file,"work":work}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while reply["running"] == true {
+        assert!(Instant::now() < deadline, "{reply}");
+        std::thread::sleep(Duration::from_millis(2));
+        reply = s.run(ShellMethod::HomePoll, json!({"id":reply["id"]}));
+    }
+    assert!(!reply["result"].is_null(), "{reply}");
+    reply["result"].take()
+}
+
+fn home(s: &mut Session<'_>, root: &Path, file: &str) {
+    use shell_methods::*;
+    let language = Language::English;
+    let model = s.request::<HomeModel>(json!({"language":language})).unwrap();
+    snapshot(
+        &model,
+        json!({"sections":[
+            {"section":"this-document","title":"This Document"},
+            {"section":"cited","title":"Cited"},
+            {"section":"added-by-ai","title":"Added by AI"},
+            {"section":"share","title":"Share"}
+        ]}),
+    );
+    let overview = json!({"language":language});
+    let before = s.request::<HomeOverview>(overview.clone()).unwrap();
+    assert_eq!(before["path"], file);
+    snapshot(
+        &before,
+        json!({"name":"invented","references":"One reference","checked":"Not checked yet","bib":true,"problem":null}),
+    );
+    s.case::<HomeStart>();
+    let history = job(s, file, json!({"action":"cited"}));
+    let opening = job(s, file, json!({"action":"cited-since-opening"}));
+    assert_eq!(history["groups"], opening["groups"]);
+    let group = &history["groups"][0];
+    assert_eq!(group["app"], "com.apple.textedit");
+    assert!(group["title"].as_str().unwrap().contains("Invented Draft.md"));
+    assert_eq!(group["references"][0]["title"], "Invented Lantern");
+    s.run(
+        ShellMethod::SettingsChange,
+        json!({"operation":"set","key":"recent_citations","value":false}),
+    );
+    for action in ["cited", "cited-since-opening"] {
+        assert_eq!(job(s, file, json!({"action":action}))["groups"], json!([]));
+    }
+    job(s, file, json!({"action":"check-library"}));
+    assert_eq!(
+        s.run(ShellMethod::HomeOverview, overview.clone())["checked"],
+        "Checked today"
+    );
+    document(s, root);
+    std::fs::remove_file(file).unwrap();
+    let gone = s.run(ShellMethod::HomeOverview, overview);
+    assert!(gone["references"].is_null() && gone["problem"].is_string());
+}
+
+fn document(s: &mut Session<'_>, root: &Path) {
+    use crate::request::{BibRequest, CitedAs, ItemSelector};
+    use crate::write::bibtools::BibResult;
+    use ibis_core::contract::home::{HomeFix, HomeResult, HomeWork};
+    use serde_json::json;
+    use std::fs;
+
+    const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
+    let library = root.join("test.bib");
+    fs::write(&library, LIBRARY).unwrap();
+    let refs = root.join("refs.bib").to_str().unwrap().to_owned();
+    let existing = "@book{kept2020, title={Kept}, year={2020}}\n";
+    fs::write(&refs, existing).unwrap();
+    let path = root.join("draft.tex").to_str().unwrap().to_owned();
+    let manuscript = "\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n";
+    fs::write(&path, manuscript).unwrap();
+
+    let mut run =
+        |work| -> HomeResult { serde_json::from_value(job(s, library.to_str().unwrap(), json!(work))).unwrap() };
+    let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
+        panic!("Expected a document report");
+    };
+    // The finding carries its own fix; the typo's finding carries none.
+    let fixes: Vec<_> = report
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()? else {
+                return None;
+            };
+            Some((label, file, key, item))
+        })
+        .collect();
+    assert_eq!(
+        fixes.len(),
+        1,
+        "{:?}",
+        report.findings.iter().map(|f| &f.text).collect::<Vec<_>>()
+    );
+    let (label, file, key, item) = fixes[0];
+    assert_eq!(label, "Add to refs.bib");
+    assert_eq!(file, &refs);
+    assert_eq!(key, "vale2026lantern");
+    assert!(item.key.ends_with("lantern2026"));
+    let additions = report.additions.unwrap();
+    assert!(!additions.batch);
+    assert_eq!(additions.file, refs);
+    let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();
+    // The typo and the key the file already has are not offered.
+    assert_eq!(keys, ["vale2026lantern"]);
+    assert!(additions.entries[0].item.key.ends_with("lantern2026"));
+
+    // A follow-up job can run while the document report remains visible.
+    assert!(matches!(
+        run(HomeWork::ReviewBibliography {
+            items: vec![item.clone()],
+            style: None,
+        }),
+        HomeResult::Bibliography { .. }
+    ));
+
+    let bib = s.case::<shell_methods::Bib>();
+    let mut add = |apply| {
+        serde_json::from_value(s.run(
+            bib,
+            json!(BibRequest::Add {
+                path: file.into(),
+                entries: vec![CitedAs {
+                    key: key.clone(),
+                    item: ItemSelector::Id(item.clone()),
+                }],
+                apply,
+            }),
+        ))
+        .unwrap()
+    };
+    let BibResult::Preview(preview) = add(None) else {
+        panic!("Expected an Add preview");
+    };
+    assert_eq!(
+        preview.changes.presentation,
+        ibis_core::contract::change::ChangePresentation::Inline
+    );
+    assert_eq!(preview.changes.entries[0].key, *key);
+    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&library).unwrap(), LIBRARY);
+
+    // An edit in the source library cannot replace the reference in the preview.
+    let edited_library = LIBRARY.replace("An Invented Lantern", "A Different Work");
+    fs::write(&library, &edited_library).unwrap();
+    assert!(matches!(add(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    let after = fs::read_to_string(&refs).unwrap();
+    assert!(after.starts_with(existing), "{after}");
+    assert!(after.contains("{vale2026lantern,"), "{after}");
+    assert!(after.contains("An Invented Lantern"), "{after}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&library).unwrap(), edited_library);
+}
