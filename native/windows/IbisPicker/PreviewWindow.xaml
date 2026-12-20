@@ -7,7 +7,7 @@
           PreviewKeyDown="PreviewKeyDown">
         <Grid.Resources>
             <DataTemplate x:Key="PreviewNavigationTemplate" x:DataType="local:PreviewNavigationRow">
-                <StackPanel Spacing="4" Padding="0,3">
+                <StackPanel Spacing="{StaticResource GapTight}" Padding="{StaticResource GapTightVerticalInset}">
                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" MaxHeight="150" MaxWidth="140" Stretch="Uniform"
                            Visibility="{x:Bind ThumbnailVisibility, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap" />
@@ -21,17 +21,17 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TitleBar x:Name="Chrome" />
-        <StackPanel Grid.Row="1" Spacing="8" Margin="16,8">
+        <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}" Margin="{StaticResource PickerFormatsInset}">
             <TextBlock x:Name="ReferenceTitle" Style="{ThemeResource SubtitleTextBlockStyle}"
                        AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
             <TextBlock x:Name="ReferenceByline" TextWrapping="Wrap" />
             <InfoBar x:Name="Notice" IsClosable="True" />
-            <StackPanel x:Name="PageField" Spacing="6" Visibility="Collapsed" />
+            <StackPanel x:Name="PageField" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
             <CommandBar x:Name="Toolbar" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
                         HorizontalAlignment="Stretch" Background="Transparent" ClosedDisplayMode="Compact" />
         </StackPanel>
         <StackPanel Grid.Row="2" x:Name="FindBar" Orientation="Horizontal" Visibility="Collapsed"
-                    Padding="16,4,16,8" Spacing="8">
+                    Padding="{StaticResource PreviewFindInset}" Spacing="{StaticResource GapRelated}">
             <TextBox x:Name="FindField" Width="240" TextChanged="FindChanged" />
             <Button x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
             <Button x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
@@ -43,7 +43,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="Sidebar" Width="220" Padding="8,0" RowSpacing="4">
+            <Grid x:Name="Sidebar" Width="220" Padding="{StaticResource GapRelatedHorizontalInset}" RowSpacing="{StaticResource GapTight}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -66,10 +66,10 @@
                         ContextRequested="SelectionContext" />
             </ScrollViewer>
             <StackPanel Grid.Column="1" x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"
-                        Margin="20" Spacing="12">
+                        Margin="{StaticResource GapPageInset}" Spacing="{StaticResource GapGroup}">
                 <TextBlock x:Name="Problem" TextAlignment="Center" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
-                <StackPanel x:Name="RecoveryActions" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="8" />
+                <StackPanel x:Name="RecoveryActions" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" />
             </StackPanel>
         </Grid>
     </Grid>

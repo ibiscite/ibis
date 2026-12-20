@@ -10,7 +10,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 struct Server {
     port: u16,
@@ -51,18 +51,21 @@ impl Server {
                 let child = if group { "GROUP002" } else { "COLL0001" };
                 let collections = request.contains("/collections?");
                 // SYNTH001 has one file, which Zotero indexed in three pages.
+                let attachment = json!({"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment",
+                    "parentItem":"SYNTH001","title":"Invented atlas PDF","contentType":"application/pdf",
+                    "linkMode":"imported_file"}});
                 let body = if collections {
                     json!([
                         {"key":root,"data":{"name":if group {"Fieldwork"} else {"Projects"},"parentCollection":false}},
                         {"key":child,"data":{"name":"Reading","parentCollection":root}}
                     ])
-                } else if request.contains("/items?itemType=attachment") {
-                    json!([{"data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}])
+                } else if request.contains("/items?itemType=attachment")
+                    || request.contains("/items/SYNTH001/children?")
+                {
+                    json!([attachment])
                 } else if request.contains("/items?itemType=note") {
-                    json!([{"data":{"itemType":"note","parentItem":"SYNTH001","note":"Invented note contents"}}])
-                } else if request.contains("/items/SYNTH001/children?") {
-                    json!([{"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment","parentItem":"SYNTH001",
-                        "title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}])
+                    json!([{"key":"NOTEA001","data":{"key":"NOTEA001","itemType":"note",
+                        "parentItem":"SYNTH001","note":"Invented note contents"}}])
                 } else if request.contains("/items/PDFA0001/fulltext") {
                     json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.",
                         "indexedPages":3,"totalPages":3})
@@ -154,6 +157,7 @@ fn explicit_zotero_search_show_pandoc_apa_and_call_use_the_shared_engine() {
 fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     let server = Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();
+    let changes = engine.subscribe().unwrap();
     let (code, output) = run(
         &engine,
         &[
@@ -216,11 +220,21 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
 
     let power_query =
         r#"a:example in:Reading #maps type:book y:>2020 has:pdf has:notes -lib:"Zotero group 7" sort:-year"#;
-    let (code, output) = run(&engine, &["ibis", "search", power_query, "--json"]);
-    assert_eq!(code, 0);
-    let answer: Value = serde_json::from_str(&output).unwrap();
+    // The main library is searchable before Zotero's holdings are published.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let answer: Value = loop {
+        let (code, output) = run(&engine, &["ibis", "search", power_query, "--json"]);
+        assert_eq!(code, 0);
+        let answer: Value = serde_json::from_str(&output).unwrap();
+        if !answer["data"]["hits"].as_array().unwrap().is_empty() {
+            break answer;
+        }
+        changes
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|error| panic!("Zotero holdings did not become searchable: {error}: {output}"));
+    };
     let hits = answer["data"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1, "{output}");
+    assert_eq!(hits.len(), 1, "{answer}");
     assert_eq!(hits[0]["item"]["object"]["data"]["csl"]["title"], "Invented atlas");
     let answer = search(json!({"query":power_query}));
     let hits = answer["result"]["structuredContent"]["hits"].as_array().unwrap();

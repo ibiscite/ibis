@@ -76,7 +76,7 @@ public sealed partial class SettingsWindow : Window
         var title = new TextBlock
         {
             Text = Text("preview-shortcuts"), Style = Style("BodyStrongTextBlockStyle"),
-            Margin = new Thickness(1, 12, 0, 4),
+            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
         };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         section.Children.Add(title);
@@ -209,7 +209,7 @@ public sealed partial class SettingsWindow : Window
 
             if (page.Id == SettingsPageId.Shortcuts)
             {
-                previewShortcuts = new StackPanel { Spacing = 4 };
+                previewShortcuts = new StackPanel { Spacing = DesignTokens.GapTight };
                 content.Children.Add(previewShortcuts);
             }
             var label = new TextBlock

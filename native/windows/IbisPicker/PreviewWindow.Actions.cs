@@ -218,10 +218,10 @@ public sealed partial class PreviewWindow
 
     private async Task ShowShortcuts()
     {
-        var entries = new StackPanel { Spacing = 6 };
+        var entries = new StackPanel { Spacing = DesignTokens.GapRelated };
         foreach (var shortcut in shortcuts)
         {
-            var line = new Grid { ColumnSpacing = 16 };
+            var line = new Grid { ColumnSpacing = DesignTokens.GapSection };
             line.ColumnDefinitions.Add(new ColumnDefinition());
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var label = new TextBlock { Text = shortcut.Title, TextWrapping = TextWrapping.Wrap };
@@ -467,7 +467,7 @@ public sealed partial class PreviewWindow
                 args.Handled = true;
             }
         };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { field, submit, cancel } };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { field, submit, cancel } };
         SetPageField(message, () => Finish(null), row);
         field.Focus(FocusState.Programmatic);
         return result.Task;
@@ -764,7 +764,7 @@ public sealed partial class PreviewWindow
         var label = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, CanDrag = true };
         label.DragStarting += (_, args) => args.Data.SetStorageItems([file]);
         var copy = new Button { Content = Word("preview-copy"), HorizontalAlignment = HorizontalAlignment.Left };
-        var body = new StackPanel { Spacing = 8, Children = { label } };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { label } };
         Action<DataPackage> populate = package => package.SetStorageItems([file]);
         if (file.ContentType.StartsWith("image/", StringComparison.Ordinal))
         {

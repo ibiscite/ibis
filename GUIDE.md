@@ -46,20 +46,22 @@ After a contract change, regenerate the Swift and C# bindings with
 
 ## Test
 
-`scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
-runs format, Clippy and the regular Rust tests. `cargo nextest run -p CRATE FILTER`
-runs one. Test the changed path with invented data, never a real library.
+`scripts/dev.sh verify` picks the checks from the diff. `scripts/dev.sh check`
+runs format, Clippy and the regular Rust tests. Use `scripts/dev.sh check scripts`
+for generation and script tests or `scripts/dev.sh check native` for this desktop.
+`scripts/dev.sh check tests -p CRATE FILTER` runs one. Test the changed path with invented data, never a real library.
 `scripts/dev.sh check release` runs the Zotero Quick Copy comparison before every Nightly and numbered release.
 
 `IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
 no outside host is reached even after a test turns them on, and update
-checks wait to be asked. The CI, `scripts/check.sh`, `scripts/dev.sh`, the
+checks wait to be asked. CI, `scripts/dev.sh`, the
 Rust test homes and every app's test fixture set it; set `0` to try real
 lookups. `scripts/dev.sh shots` uses `shots`: the real defaults, still
 offline.
 
 On a pull request, Quick check runs the Rust tests and script checks on
-Linux. A desktop app builds in CI only when its own `native/` folder changes.
+Linux. CI builds the affected apps when desktop code, shared declarations
+or build scripts change.
 Engine changes are checked by hand on the real Mac, Windows and Ubuntu
 desktops: open the picker, search, cite into a text editor and Word, open
 Settings. Compare the same screens on all three systems side by side.
@@ -81,6 +83,15 @@ worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
 The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
+
+Build and check a local Nightly with `scripts/dev.sh package` in Bash.
+It uses the workspace version, the UTC time and the current commit. Packages
+and checksums go in `dist-local/VERSION/`. Install `cargo-about` 0.9.3 for
+licence notices, or pass a notices directory from the same checkout with
+`scripts/dev.sh package NOTICES [OUT]`. Linux also needs `cargo-about` for GTK
+and the [Debian test tools](native/linux/deb/README.md). OUT must be new.
+For a numbered build, set `IBIS_RELEASE_CHANNEL=stable` and
+`IBIS_RELEASE_VERSION=X.Y.Z`. Packaging never publishes.
 
 In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
 blank for Nightly or enter a new version such as `0.3.14`. **Platforms**

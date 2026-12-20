@@ -1,5 +1,5 @@
 //! GNOME's native PDF Preview window.
-use crate::{preview_client::Client, preview_page::Page, word, word_with};
+use crate::{design, preview_client::Client, preview_page::Page, word, word_with};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_engine::preview::{Bookmark, PageInfo, PageText, PreviewPlace, PreviewRect};
@@ -287,7 +287,7 @@ pub fn peek(
                 .build();
             view.append(&picture);
         }
-        let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         for (label, action) in [("preview-cite-page", "cite"), ("preview-open-in", "open")] {
             let button = gtk::Button::with_label(&word(label));
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
@@ -547,7 +547,7 @@ pub fn open(
         .vexpand(true)
         .build();
     let reader_content = column();
-    let find_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let find_bar = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
     find_bar.set_visible(false);
     let find = gtk::SearchEntry::builder()
         .placeholder_text(word("preview-find"))
@@ -567,14 +567,17 @@ pub fn open(
     }
     let status = gtk::Label::builder().wrap(true).visible(false).build();
     let indicator = gtk::Label::new(Some(&word("preview-loading")));
-    let toolbar = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
+    let toolbar = gtk::Box::builder()
+        .spacing(design::GAP_RELATED)
+        .halign(gtk::Align::Center)
+        .build();
     let previous_page = button("go-up-symbolic", "preview-previous-page");
     let next_page = button("go-down-symbolic", "preview-next-page");
     toolbar.append(&previous_page);
     toolbar.append(&indicator);
     toolbar.append(&next_page);
     let change_selection = gtk::Box::builder()
-        .spacing(6)
+        .spacing(design::GAP_RELATED)
         .halign(gtk::Align::Center)
         .visible(false)
         .build();
@@ -1795,7 +1798,10 @@ impl Reader {
         action_page: u32,
     ) {
         let prompt = word_with("preview-enter-printed-page", &[("page", &page.to_string())]);
-        let row = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
+        let row = gtk::Box::builder()
+            .spacing(design::GAP_RELATED)
+            .halign(gtk::Align::Center)
+            .build();
         let entry = gtk::Entry::builder().placeholder_text(&prompt).build();
         entry.update_property(&[gtk::accessible::Property::Label(&prompt)]);
         let save = gtk::Button::with_label(&word("preview-use-printed-page"));
@@ -1846,9 +1852,9 @@ impl Reader {
         let body = adw::ToolbarView::new();
         body.add_top_bar(&adw::HeaderBar::new());
         let view = column();
-        view.set_margin_start(18);
-        view.set_margin_end(18);
-        view.set_margin_bottom(18);
+        view.set_margin_start(design::GAP_SECTION);
+        view.set_margin_end(design::GAP_SECTION);
+        view.set_margin_bottom(design::GAP_SECTION);
         let label = gtk::Label::builder().label(name).wrap(true).build();
         view.append(&label);
         let save = gtk::Button::with_label(&word("preview-save-as"));
@@ -1959,11 +1965,11 @@ fn page_list(model: &gtk::StringList) -> (gtk::ListView, gtk::SignalListItemFact
         if let Some(item) = object.downcast_ref::<gtk::ListItem>() {
             let cell = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(4)
-                .margin_top(6)
-                .margin_bottom(6)
-                .margin_start(12)
-                .margin_end(12)
+                .spacing(design::GAP_TIGHT)
+                .margin_top(design::GAP_RELATED)
+                .margin_bottom(design::GAP_RELATED)
+                .margin_start(design::GAP_GROUP)
+                .margin_end(design::GAP_GROUP)
                 .build();
             let image = gtk::Picture::builder()
                 .accessible_role(gtk::AccessibleRole::Presentation)
@@ -1987,7 +1993,7 @@ fn page_list(model: &gtk::StringList) -> (gtk::ListView, gtk::SignalListItemFact
 }
 
 fn column() -> gtk::Box {
-    gtk::Box::new(gtk::Orientation::Vertical, 6)
+    gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED)
 }
 
 fn scroller(content: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {

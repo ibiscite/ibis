@@ -228,16 +228,15 @@ class Packages(unittest.TestCase):
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("shasum"), "needs the package collection tools")
     def test_collected_mac_packages_have_exact_checksums(self):
         target = "aarch64-apple-darwin"
-        bundle = self.dir / "bundle"
+        bundle = self.dir / "target" / target / "release/bundle"
         (bundle / "dmg").mkdir(parents=True)
         (bundle / "dmg/Ibis.dmg").write_bytes(b"invented disk image")
         (bundle / "macos/Ibis.app").mkdir(parents=True)
         cli = self.dir / "target" / target / "release/ibis"
-        cli.parent.mkdir(parents=True)
         cli.write_bytes(b"invented CLI")
         scripts = self.dir / "scripts"
         scripts.mkdir()
-        for name in ("collect-packages.sh", "pdfium.py", "native-licences.py"):
+        for name in ("dev.sh", "package.sh", "pdfium.py", "native-licences.py"):
             shutil.copyfile(Path(__file__).with_name(name), scripts / name)
         upstream = tar_bytes({
             "VERSION": b"BUILD=1234\n", "args.gn": b"pdf_enable_v8 = false\npdf_enable_xfa = false\n",
@@ -252,9 +251,14 @@ class Packages(unittest.TestCase):
         codesign = self.dir / "codesign"
         codesign.write_text('#!/bin/sh\ntest -s "$4"\n', encoding="utf-8")
         codesign.chmod(0o755)
-        collector = scripts / "collect-packages.sh"
-        subprocess.run(["bash", str(collector), str(bundle)], cwd=self.dir, check=True, capture_output=True,
-                       env={**os.environ, "TARGET": target, "NOTICES": str(self.notices), "PYTHON": sys.executable,
+        (scripts / "native-macos.sh").write_text('test "$1" = package && test "$2" = aarch64-apple-darwin\n')
+        for name, command in {"uname": "echo Darwin", "cargo": "exit 0"}.items():
+            tool = self.dir / name
+            tool.write_text(f"#!/bin/sh\n{command}\n")
+            tool.chmod(0o755)
+        subprocess.run(["bash", "scripts/dev.sh", "package", str(self.notices), "dist"], cwd=self.dir, check=True,
+                       env={**os.environ, "IBIS_RELEASE_VERSION": VERSION, "IBIS_RELEASE_CHANNEL": "nightly",
+                            "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
                             "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]})
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])

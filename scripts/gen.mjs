@@ -83,6 +83,7 @@ const WINDOWS_INSETS = {
   PickerShelfButtonInset: ["GapGroup", "GapRelated", "GapRelated", "GapRelated"],
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
+  PreviewFindInset: ["GapSection", "GapTight", "GapSection", "GapRelated"],
   WelcomeChoiceInset: ["GapRelated", null, "GapRelated", null],
   WelcomeFooterInset: ["GapPage", "GapGroup", "GapPage", "GapGroup"],
   WelcomePageInset: ["GapPage", "GapRelated", "GapPage", "GapRelated"],

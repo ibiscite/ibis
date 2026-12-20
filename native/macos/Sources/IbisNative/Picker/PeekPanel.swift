@@ -446,7 +446,7 @@ private struct PeekEngineView: View {
                         if !Task.isCancelled { drawFailed = true }
                     }
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     Text(reader.pageInfo[reader.current.page]?.indicator ?? "").monospacedDigit().lineLimit(1)
                     if let page = reader.askedPage {
                         Text(reader.word("print-page", [("page", String(page))]))
@@ -465,7 +465,7 @@ private struct PeekEngineView: View {
                         }
                     }
                 }
-                .padding(8)
+                .padding(DesignTokens.gapRelated)
             }
         }
     }
