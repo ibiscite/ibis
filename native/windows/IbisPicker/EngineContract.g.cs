@@ -4598,6 +4598,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("effect")] PickerEffect? Effect = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
+    [property: JsonPropertyName("held_return")] ulong? HeldReturn = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,

@@ -4379,6 +4379,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
     let forms: [CitationForm]
+    let heldReturn: UInt64?
     let highlight: ItemRef?
     let keepOrder: Bool
     let palette: PickerPalette?
@@ -4406,6 +4407,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case formatHeld = "format_held"
         case formatScope = "format_scope"
         case forms = "forms"
+        case heldReturn = "held_return"
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case palette = "palette"

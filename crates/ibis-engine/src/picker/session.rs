@@ -88,6 +88,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
+    held_return: Option<u64>,
     query: String,
     last_search: String,
     palette_source_query: String,
@@ -290,7 +291,17 @@ impl PickerSession {
         }
         self.forget_preview();
         self.entries.clear();
-        self.refresh(engine)
+        let mut state = self.refresh(engine);
+        if let Some(press) = self.held_return.take() {
+            state.held_return = Some(press);
+            // No row could have been seen while loading. A failed read,
+            // recovery button or newly available command never runs itself.
+            state.deliver = self.opening.ready()
+                && state.citation_decided
+                && state.screen.preview.is_some()
+                && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
+        }
+        state
     }
 
     fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
@@ -766,8 +777,24 @@ impl PickerSession {
         Ok(None)
     }
 
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        if !intent.is_passive()
+            && !matches!(
+                intent,
+                PickerIntent::Enter {
+                    clicked: None,
+                    page: None,
+                    ..
+                }
+            )
+        {
+            self.held_return = None;
+        }
+    }
+
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
+        self.observe_input(&intent);
         for prompt in notice::learned(&intent) {
             self.notice_memory.retire(prompt);
             if self.notice_tip.as_ref().is_some_and(|(shown, _)| *shown == prompt) {
@@ -896,6 +923,18 @@ impl PickerSession {
                 }
             }
             Preview => {}
+            Enter {
+                clicked: None,
+                page: None,
+                ..
+            } if self.opening.loading() && self.palette_input().is_none() => {
+                let mut state = self.state(engine);
+                if self.held_return.is_none() {
+                    self.held_return = Some(state.revision);
+                    state.held_return = self.held_return;
+                }
+                return Ok(state);
+            }
             Enter {
                 seen,
                 clicked,
@@ -2209,6 +2248,7 @@ impl PickerSession {
             effect: None,
             citation: entries,
             citation_decided,
+            held_return: None,
             deliver: false,
             keep_order,
             can_keep_order: self.can_keep_order(),

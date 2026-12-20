@@ -148,6 +148,42 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
 }
 
 #[test]
+fn return_during_library_read_belongs_to_one_uninterrupted_search() {
+    let (_dir, engine) = two_books();
+    for (later, deliver) in [
+        (vec![json!({"intent":"preview"})], true),
+        (vec![json!({"intent":"move","step":1})], false),
+        (
+            vec![
+                json!({"intent":"type","query":"bridges"}),
+                json!({"intent":"type","query":"lanterns"}),
+            ],
+            false,
+        ),
+        (vec![json!({"intent":"dismiss"})], false),
+    ] {
+        let mut picker = PickerSession::default();
+        let mut loading = ready_library();
+        loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+        picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let early = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert!(!early.deliver && early.effect.is_none());
+        assert_eq!(early.held_return, Some(early.revision));
+        let repeat = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert!(!repeat.deliver && repeat.held_return.is_none());
+        for intent in later {
+            assert!(!act(&mut picker, &engine, intent).deliver);
+        }
+        let ready = picker.complete_library(&engine, ready_library(), None);
+        assert_eq!(ready.deliver, deliver);
+        assert_eq!(ready.held_return, deliver.then_some(early.revision));
+        let later = picker.state(&engine);
+        assert!(!later.deliver && later.held_return.is_none());
+    }
+}
+
+#[test]
 fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
     let (_dir, engine) = two_books();
     let mut picker = PickerSession::default();

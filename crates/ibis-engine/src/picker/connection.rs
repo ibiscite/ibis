@@ -1911,7 +1911,10 @@ impl<'a> Connection<'a> {
         }
         self.session.assistant_notice = self.assistant_notice();
         if self.session.has_remark() || self.session.assistant_notice.is_some() {
-            result.state = self.session.state(&self.engine);
+            let mut refreshed = self.session.state(&self.engine);
+            refreshed.held_return = result.state.held_return;
+            refreshed.deliver = result.state.deliver;
+            result.state = refreshed;
         }
         // Over Zotero, or in the Word pane, the picker offers what was just
         // highlighted in Zotero's reader. The pane cites it in the document's
@@ -2019,6 +2022,8 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        // Some connection-owned intents never reach the session.
+        self.session.observe_input(&intent);
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
