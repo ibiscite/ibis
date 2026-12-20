@@ -551,12 +551,14 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         invalid = "17 [appendix]"
         send(lambda: driver.text(invalid))
         expect_page(invalid)
+        # Pandoc can escape brackets in a locator by itself. A suffix makes the boundary ambiguous.
+        wait(lambda: snapshot(action="SetAfter", review_query="and compare").get("chosen"), "entering a citation suffix")
         send(lambda: press(ESCAPE))
         wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
         highlight_format("APA")
         invoke("RecoverPage")
         expect_page(invalid)
-        clear_page("[@muller2019]")
+        clear_page("[@muller2019, {}and compare]")
         send_checked(lambda: press(ESCAPE), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Escape to clear the draft")
         send_checked(lambda: press(ESCAPE), "")

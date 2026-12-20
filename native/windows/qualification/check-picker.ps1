@@ -377,6 +377,13 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             $chosen = $true
                         }
                     }
+                    'SetAfter' {
+                        $after = Find-Named 'Text after' ([System.Windows.Automation.ControlType]::Edit)
+                        if ($after -and -not $after.Current.IsOffscreen -and $after.Current.IsEnabled) {
+                            $after.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue([string]$ReviewQuery)
+                            $chosen = $true
+                        }
+                    }
                     'ReadPage' {
                         $page = Find-Named 'Page' ([System.Windows.Automation.ControlType]::Edit)
                         $chosen = $page -and $page.Current.HasKeyboardFocus -and -not (Find-PopupId 'FormatOnce') -and
