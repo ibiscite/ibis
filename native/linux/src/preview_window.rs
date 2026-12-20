@@ -449,10 +449,6 @@ pub fn open(
     Location { printed, query, anchor }: Location,
     picker_updated: impl Fn() + 'static,
 ) {
-    let fallback = target
-        .get("path")
-        .and_then(Value::as_str)
-        .map(|path| gio::File::for_path(path).uri().to_string());
     if anchor.is_none()
         && let Some(opened) = find_reader(|reader| {
             reader
