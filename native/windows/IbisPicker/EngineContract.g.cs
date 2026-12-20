@@ -169,7 +169,7 @@ internal static class EngineMethods
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
         new("settings/file", true, 10000, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
-    /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
+    /// <summary>Desktop update policy, checks and verified downloads.</summary>
     internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
         new("app/updates", false, 1800000, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
@@ -2520,13 +2520,15 @@ internal sealed class MaintenanceActionConverter : JsonConverter<MaintenanceActi
 }
 
 [JsonConverter(typeof(MaintenanceKindConverter))]
-public enum MaintenanceKind { Word, Obsidian, AiApp, Cache }
+public enum MaintenanceKind { Installation, Word, Libreoffice, Obsidian, AiApp, Cache }
 
 internal sealed class MaintenanceKindConverter : JsonConverter<MaintenanceKind>
 {
     internal static MaintenanceKind? Parse(string? wire) => wire switch
     {
+        "installation" => MaintenanceKind.Installation,
         "word" => MaintenanceKind.Word,
+        "libreoffice" => MaintenanceKind.Libreoffice,
         "obsidian" => MaintenanceKind.Obsidian,
         "ai-app" => MaintenanceKind.AiApp,
         "cache" => MaintenanceKind.Cache,
@@ -2535,7 +2537,9 @@ internal sealed class MaintenanceKindConverter : JsonConverter<MaintenanceKind>
 
     internal static string Wire(MaintenanceKind value) => value switch
     {
+        MaintenanceKind.Installation => "installation",
         MaintenanceKind.Word => "word",
+        MaintenanceKind.Libreoffice => "libreoffice",
         MaintenanceKind.Obsidian => "obsidian",
         MaintenanceKind.AiApp => "ai-app",
         MaintenanceKind.Cache => "cache",
@@ -6440,11 +6444,11 @@ public sealed partial record UpdatesResult(
     [property: JsonPropertyName("available"), JsonRequired] bool Available,
     [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel,
     [property: JsonPropertyName("checks"), JsonRequired] bool Checks,
+    [property: JsonPropertyName("interval_seconds"), JsonRequired] ulong IntervalSeconds,
     [property: JsonPropertyName("restart"), JsonRequired] bool Restart,
     [property: JsonPropertyName("state"), JsonRequired] UpdatesState State,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
-    [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("managed_by")] string? ManagedBy = null,
     [property: JsonPropertyName("menu_label")] string? MenuLabel = null,
     [property: JsonPropertyName("notes")] string? Notes = null,

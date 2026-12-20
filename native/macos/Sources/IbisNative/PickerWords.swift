@@ -2794,7 +2794,7 @@ enum PickerWords {
             .settingsRememberedLine: "Review or forget the choices you saved for individual apps and sites.",
             .settingsRemoveIbis: "Remove Ibis",
             .settingsRemoveIbisButton: "Remove…",
-            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Writer, Obsidian and AI apps and keeps your libraries and settings.",
             .settingsRemoveIbisWords: "remove uninstall delete clean up",
             .settingsRepairIbis: "Repair Ibis",
             .settingsRepairIbisButton: "Repair…",

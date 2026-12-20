@@ -454,7 +454,7 @@ enum SettingsFileMethod: ReconnectableRPC {
     typealias Reply = SettingsFile
 }
 
-/// Windows and Linux updates: check, download and put a newer build in place.
+/// Desktop update policy, checks and verified downloads.
 enum AppUpdatesMethod: PickerRPC {
     static let name = "app/updates"
     static let deadlineMs = 1800000
@@ -2530,7 +2530,9 @@ enum MaintenanceAction: String, Codable, Hashable, Sendable {
 }
 
 enum MaintenanceKind: String, Codable, Hashable, Sendable {
+    case installation = "installation"
     case word = "word"
+    case libreoffice = "libreoffice"
     case obsidian = "obsidian"
     case aiApp = "ai-app"
     case cache = "cache"
@@ -6600,7 +6602,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let channel: UpdateChannel
     let checkedAt: UInt64?
     let checks: Bool
-    let file: String?
+    let intervalSeconds: UInt64
     let managedBy: String?
     let menuLabel: String?
     let notes: String?
@@ -6614,7 +6616,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case channel = "channel"
         case checkedAt = "checked_at"
         case checks = "checks"
-        case file = "file"
+        case intervalSeconds = "interval_seconds"
         case managedBy = "managed_by"
         case menuLabel = "menu_label"
         case notes = "notes"
