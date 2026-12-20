@@ -3675,8 +3675,20 @@ fn interrupt_word(mode: &str, restart: bool) {
                     document.push(reply["result"]["text"].clone());
                 }
                 if phase == AfterReceipt {
-                    let confirmed = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
-                    assert_eq!(confirmed["effect"]["outcome"], "word-inserted");
+                    // Lose the final reply after the engine commits the outcome.
+                    write_frame(
+                        &mut shell.input,
+                        &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/delivery-receipt",
+                                "params":word_receipt(WORD_ID)}),
+                    )
+                    .unwrap();
+                    wait_for("committed Word outcome", READINESS_TIMEOUT, || {
+                        (word_outcome(&home)["outcome"] == "word-inserted")
+                            .then_some(())
+                            .ok_or("still unknown")
+                    })
+                    .unwrap();
+                    drop(shell.output);
                 }
             }
         }
