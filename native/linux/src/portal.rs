@@ -201,6 +201,9 @@ fn login_failure(error: &(dyn std::error::Error + 'static)) -> Failure {
 }
 
 async fn login(portal: &Portal, parent: &str, enabled: bool, reason: &str) -> std::result::Result<bool, Failure> {
+    if parent.is_empty() {
+        return Err(Failure::Refused);
+    }
     let answer = portal
         .request("org.freedesktop.portal.Background", "RequestBackground", |token| {
             let mut opts = options(&token);
@@ -382,7 +385,9 @@ mod tests {
         ) -> OwnedObjectPath {
             let enabled = bool::try_from(&opts["autostart"]).unwrap();
             assert!(!<&str>::try_from(&opts["reason"]).unwrap().is_empty());
-            let status = u32::from(parent.is_empty()) * 2;
+            // An unparented prompt must never reach the service.
+            assert!(!parent.is_empty());
+            let status = u32::from(parent == "wayland:cancelled");
             answer(
                 bus,
                 &header,
@@ -416,6 +421,10 @@ mod tests {
             assert!(matches!(
                 login(&portal, "x11:123", false, "Invented reason").await,
                 Ok(false)
+            ));
+            assert!(matches!(
+                login(&portal, "wayland:cancelled", true, "Invented reason").await,
+                Err(Failure::Refused)
             ));
             assert!(matches!(
                 login(&portal, "", true, "Invented reason").await,

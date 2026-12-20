@@ -166,7 +166,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
             && done.applied
             && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
         if removed {
-            let _ = login::request(None, false, &done.title).await;
+            let _ = login::request(shown.surface(), false, &done.title).await;
             if let Some(app) = shown.application() {
                 app.activate_action("quit", None);
             }
