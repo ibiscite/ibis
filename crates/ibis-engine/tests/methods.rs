@@ -16,7 +16,6 @@ fn only_product_actions_can_be_named_by_an_action_caller() {
         "picker/delivery-receipt",
         "library/watch",
         "settings/watch",
-        "home/poll",
         "home/cancel",
         "preview/cancel",
     ] {

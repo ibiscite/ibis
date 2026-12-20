@@ -443,7 +443,7 @@ pub struct Connection<'a> {
     services: Services<'a>,
     access: Access<'a>,
     settings: PathBuf,
-    changes: Option<crate::events::Subscription>,
+    changes: Option<Arc<crate::events::Subscription>>,
     engine: Engine,
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
@@ -546,7 +546,7 @@ impl<'a> Connection<'a> {
     }
 
     pub fn drain_changes(&self) -> impl Iterator<Item = ibis_core::contract::events::Change> {
-        self.changes.iter().flat_map(crate::events::Subscription::drain)
+        self.changes.iter().flat_map(|changes| changes.drain())
     }
 
     /// A refusal as the shell receives it, in words of the picker's language.
@@ -778,7 +778,7 @@ impl<'a> Connection<'a> {
                 let changes = self
                     .owner()
                     .subscribe(request.resume, self.services.wake_changes.clone())?;
-                Ok(self.changes.insert(changes).snapshot())
+                Ok(self.changes.insert(Arc::new(changes)).snapshot())
             }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
@@ -836,8 +836,11 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request).unwrap_or(&self.engine);
-                engine.bib(&request, &Cancellation::default())
+                let engine = self.home.addition_engine(&request);
+                engine
+                    .as_ref()
+                    .unwrap_or(&self.engine)
+                    .bib(&request, &Cancellation::default())
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -1247,14 +1250,17 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));
-                self.home
-                    .start(request, self.services.engine, self.settings.clone(), opening)
+                let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
+                self.home.start(
+                    request,
+                    self.services.engine,
+                    self.settings.clone(),
+                    opening,
+                    changes.clone(),
+                )
             }),
-            ShellMethod::HomePoll => {
-                answer::<shell_methods::HomePoll>(params, |request| self.home.job(request.id, false))
-            }
             ShellMethod::HomeCancel => {
-                answer::<shell_methods::HomeCancel>(params, |request| self.home.job(request.id, true))
+                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
             }
             ShellMethod::Deliver => return self.deliver(params, grant),
         };
@@ -2007,6 +2013,7 @@ impl<'a> Connection<'a> {
         let (practice, result) = PickerPractice::open(request.language, choices)?;
         self.stop_loading();
         self.engine.citations().invalidate(SessionId::PICKER);
+        self.home.clear();
         self.practice = Some(practice);
         Ok(result)
     }

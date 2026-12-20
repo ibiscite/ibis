@@ -103,7 +103,6 @@ export const deadlineMs = {
   "home/model": 10000,
   "home/overview": 10000,
   "home/start": 20000,
-  "home/poll": 20000,
   "home/cancel": 20000
 };
 export const deliveryAck = {"written":"written","declined":"declined","held":"held"};

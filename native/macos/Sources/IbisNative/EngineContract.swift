@@ -684,15 +684,7 @@ enum HomeStartMethod: PickerRPC {
     typealias Reply = HomeJobState
 }
 
-/// Read progress or the final result on the connection that started a job.
-enum HomePollMethod: PickerRPC {
-    static let name = "home/poll"
-    static let deadlineMs = 20000
-    typealias Parameters = HomeJobRequest
-    typealias Reply = HomeJobState
-}
-
-/// Stop the running job at its next cancellation point.
+/// Cancel a window job on the connection that started it.
 enum HomeCancelMethod: PickerRPC {
     static let name = "home/cancel"
     static let deadlineMs = 20000
@@ -764,7 +756,6 @@ let pickerMethods: [any PickerRPC.Type] = [
     HomeModelMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
-    HomePollMethod.self,
     HomeCancelMethod.self,
 ]
 
@@ -1651,6 +1642,7 @@ enum Event: Codable, Hashable, Sendable {
     case library(libraries: UInt64, objects: UInt64)
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
+    case job(job: HomeJobState)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
     case resync
 
@@ -1662,6 +1654,7 @@ enum Event: Codable, Hashable, Sendable {
         case preferences = "preferences"
         case readable = "readable"
         case opening = "opening"
+        case job = "job"
         case ack = "ack"
         case delivery = "delivery"
         case effect = "effect"
@@ -1673,6 +1666,7 @@ enum Event: Codable, Hashable, Sendable {
         case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
+        case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
         case "resync": self = .resync
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
@@ -1694,6 +1688,9 @@ enum Event: Codable, Hashable, Sendable {
         case let .opened(opening):
             try container.encode("opened", forKey: .kind)
             try container.encode(opening, forKey: .opening)
+        case let .job(job):
+            try container.encode("job", forKey: .kind)
+            try container.encode(job, forKey: .job)
         case let .delivery(ack, delivery, effect):
             try container.encode("delivery", forKey: .kind)
             try container.encode(ack, forKey: .ack)

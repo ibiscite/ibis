@@ -397,14 +397,11 @@ internal static class EngineMethods
     /// <summary>The number of proposals waiting for approval. Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeStart), false, 20000, EngineContractJson.Default.HomeStartRequest, EngineReader.For<HomeJobState>());
-    /// <summary>Read progress or the final result on the connection that started a job.</summary>
-    internal static EngineMethod<HomeJobRequest, HomeJobState> HomePoll { get; } =
-        new("home/poll", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
-    /// <summary>Stop the running job at its next cancellation point.</summary>
+    /// <summary>Cancel a window job on the connection that started it.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -1835,6 +1832,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventLibrary), "library")]
 [JsonDerivedType(typeof(EventSettings), "settings")]
 [JsonDerivedType(typeof(EventOpened), "opened")]
+[JsonDerivedType(typeof(EventJob), "job")]
 [JsonDerivedType(typeof(EventDelivery), "delivery")]
 [JsonDerivedType(typeof(EventResync), "resync")]
 public abstract partial record Event;
@@ -1847,6 +1845,8 @@ public sealed partial record EventSettings(
     [property: JsonPropertyName("readable"), JsonRequired] bool Readable) : Event;
 public sealed partial record EventOpened(
     [property: JsonPropertyName("opening"), JsonRequired] PickerOpenResult Opening) : Event;
+public sealed partial record EventJob(
+    [property: JsonPropertyName("job"), JsonRequired] HomeJobState Job) : Event;
 public sealed partial record EventDelivery(
     [property: JsonPropertyName("ack"), JsonRequired] DeliveryAck Ack,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,

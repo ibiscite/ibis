@@ -1,5 +1,5 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
-//! that starts it. A later poll carries its progress or its final result.
+//! that starts it. Scoped job events carry progress and the final result.
 
 use super::change::EntryFields;
 use super::{ItemRef, Language, Place};

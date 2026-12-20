@@ -2530,8 +2530,12 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&overview)["result"]["bib"], true);
     window.extend(overview);
+    let mut window_engine = PrivateEngine::start(&home);
+    let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
+    let session = reply(&subscription)["result"]["session"].clone();
+    window.extend(subscription);
     let started = shell_turn(
-        engine,
+        &mut window_engine,
         "home/start",
         json!({
             "language":"en-US", "library_file":library, "work":{"action":"open-document","path":manuscript}
@@ -2539,23 +2543,27 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     let job = json!({"id":reply(&started)["result"]["id"]});
     window.extend(started);
-    let checked = wait_for("document check to finish", READINESS_TIMEOUT, || {
-        let turn = shell_turn(engine, "home/poll", job.clone());
-        match reply(&turn)["result"]["running"].as_bool() {
-            Some(false) => Ok(turn),
-            _ => Err("waiting for the job"),
+    let finished = loop {
+        let notice = read_response_frame(&mut window_engine.output).unwrap().unwrap();
+        assert_eq!(notice["method"], "ibis/changed");
+        let change = &notice["params"];
+        assert_eq!(change["session"], session);
+        assert_eq!(change["revision"], job["id"]);
+        assert_eq!(change["event"]["kind"], "job");
+        let state = &change["event"]["job"];
+        assert_eq!(state["id"], job["id"]);
+        if state["running"] == false {
+            break state.clone();
         }
-    })
-    .unwrap();
-    let finished = reply(&checked)["result"].clone();
+    };
     assert_eq!(finished["opened_document"]["path"], json!(manuscript));
     assert_eq!(finished["opened_document"]["name"], "invented.md");
     assert_eq!(finished["result"]["report"]["findings"][0]["place"]["line"], 1);
-    window.extend(checked);
-    let cancelled = shell_turn(engine, "home/cancel", job);
+    let cancelled = shell_turn(&mut window_engine, "home/cancel", job);
     assert_eq!(reply(&cancelled)["result"], finished);
     window.extend(cancelled);
-    window.extend(shell_turn(engine, "home/poll", json!({"id":0})));
+    window.extend(shell_turn(&mut window_engine, "home/cancel", json!({"id":0})));
+    window_engine.close();
     transcripts.push(("home-model.document", window));
 
     let search = shell_turn(
