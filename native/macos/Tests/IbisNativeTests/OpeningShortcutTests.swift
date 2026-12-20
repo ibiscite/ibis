@@ -27,7 +27,7 @@ final class OpeningShortcutTests: XCTestCase {
         var selected: [StatusItemMenu.Action] = []
         let presenter = StatusItemMenu(snapshot: {
             .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: false,
-                  library: .none, pasteEnabled: false, pasteGranted: false)
+                  library: nil, paste: nil, pasteGranted: false)
         }, perform: { selected.append($0) })
         let menu = presenter.menu
 

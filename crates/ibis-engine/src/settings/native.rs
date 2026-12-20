@@ -1270,8 +1270,23 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
     let feedback = |kind| crate::about::feedback(kind, None).url;
     let problem = feedback(ibis_core::contract::diagnostics::FeedbackKind::Problem);
     let idea = feedback(ibis_core::contract::diagnostics::FeedbackKind::Idea);
+    let libraries: Vec<_> = portable
+        .library
+        .iter()
+        .map(|library| library_row(library, opened))
+        .collect();
+    let source = libraries.first();
+    let language = catalogue::language();
     SettingsResult {
-        recent_picker_citations: Vec::new(),
+        tray_library: declaration::tray_library(
+            language,
+            source.map(|library| library.name.as_str()),
+            source.and_then(|library| library.file.as_deref()),
+            None,
+            source.and_then(|library| library.fix.as_ref()).map(|fix| fix.id),
+        ),
+        tray_paste: declaration::tray_paste(language, preferences.paste),
+        recent_copies: Vec::new(),
         preferences,
         changed_rows,
         default_format: portable.output.clone(),
@@ -1324,11 +1339,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             .unwrap_or_default(),
         shortcut: portable.shortcut.here().map(str::to_owned),
         keys,
-        libraries: portable
-            .library
-            .iter()
-            .map(|library| library_row(library, opened))
-            .collect(),
+        libraries,
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
         previous_nightly_zotero: None,

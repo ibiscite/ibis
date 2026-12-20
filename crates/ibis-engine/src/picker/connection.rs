@@ -318,15 +318,18 @@ impl History {
             .map(|recent| recent.draft.clone())
     }
 
-    fn citations(&self, path: &Path) -> Vec<PickerRecentCitation> {
+    fn recent_copies(&self, path: &Path) -> Vec<RecentCopy> {
         self.citation_history(path)
             .recent
             .iter()
-            .map(|recent| PickerRecentCitation {
-                id: recent.id.clone(),
-                label: recent.label.clone(),
-                text: recent.citation.text.clone(),
-                bibliography: recent.bibliography.as_ref().map(|entry| entry.text.clone()),
+            .flat_map(|recent| {
+                let entry =
+                    crate::catalogue::say(None, "picker-tray-recent-bibliography", &[("citation", &recent.label)]);
+                [(false, recent.label.clone()), (true, entry)].map(|(bibliography, label)| RecentCopy {
+                    id: recent.id.clone(),
+                    label,
+                    bibliography,
+                })
             })
             .collect()
     }
@@ -1110,8 +1113,8 @@ impl<'a> Connection<'a> {
                         self.session.set_paste_refusal(refusal);
                     }
                 }
-                saved.recent_picker_citations = history.citations(&self.settings);
-                self.session.has_last_citation = !saved.recent_picker_citations.is_empty();
+                saved.recent_copies = history.recent_copies(&self.settings);
+                self.session.has_last_citation = !saved.recent_copies.is_empty();
                 Ok(saved)
             }),
             ShellMethod::SettingsSearch => {
@@ -1131,6 +1134,11 @@ impl<'a> Connection<'a> {
                 } else {
                     crate::system_actions::perform(request, &self.settings, self.services.engine, &mut self.spotlight)
                 }
+            }),
+            ShellMethod::Integration => answer::<shell_methods::Integration>(params, |request| {
+                // Writer's extension is built in this turn, including its menu and messages.
+                let _speaking = self.speak_as(request.language)?;
+                crate::system_actions::integration(request)
             }),
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
@@ -1244,7 +1252,7 @@ impl<'a> Connection<'a> {
         request: ibis_core::contract::settings::SettingsReadRequest,
     ) -> Result<ibis_core::contract::settings::SettingsResult, EngineError> {
         let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
-        saved.recent_picker_citations = self.history().citations(&self.settings);
+        saved.recent_copies = self.history().recent_copies(&self.settings);
         if let Some(editors) = self.editors() {
             saved.editor_endpoint = editors.status();
         }

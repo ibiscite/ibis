@@ -482,6 +482,21 @@ impl Welcome {
                     }
                     content.append(&list);
                     teach.append(&dim(&text(onboarding.writing_footer)));
+                    let group = adw::PreferencesGroup::new();
+                    for row in &onboarding.integrations {
+                        if let Control::Integration { app } = row.control {
+                            group.add(&integration_row(app, row, words, &window));
+                        }
+                    }
+                    let title = text(onboarding.integrations_title);
+                    let dialog = integration_dialog(&title, &group);
+                    let open = gtk::Button::builder().label(title).halign(gtk::Align::Start).build();
+                    open.connect_clicked(glib::clone!(
+                        #[weak]
+                        window,
+                        move |_| dialog.present(Some(&window))
+                    ));
+                    teach.append(&open);
                     symbol("document-edit-symbolic")
                 }
                 OnboardingStepId::Settings => {

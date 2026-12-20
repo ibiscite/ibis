@@ -4,7 +4,7 @@
 //!
 //! Only these forms are read, so a plain search is never changed by guesswork:
 //! - a signal from a short fixed list, followed by at least one more word;
-//! - a locator as [`crate::locator::parse_trailing`] reads it.
+//! - a locator using the [`crate::locator`] grammar.
 //!
 //! The caller shows what was read so the person can undo it.
 
@@ -41,19 +41,9 @@ pub struct Shorthand {
     pub locator: Option<TrailingLocator>,
 }
 
-/// Read `query`, or `None` when it holds no signal and no locator.
-pub fn read(query: &str) -> Option<Shorthand> {
-    read_with_labels(query, &[])
-}
-
-/// The same grammar with the interface's local locator names.
-pub fn read_with_labels(query: &str, labels: &[(String, LocatorTerm)]) -> Option<Shorthand> {
-    read_with_labels_from(query, labels, 0, true)
-}
-
-/// The same, reading a locator only at byte `from` of `query` or later, and a
-/// signal only when `signal` is set: the next reading when the words before
-/// `from`, or the opening word, turn out to be a title's own.
+/// Read a locator only at byte `from` of `query` or later, and a signal only
+/// when `signal` is set. Callers can try again when the words before `from`
+/// or the opening word turn out to belong to a title.
 pub fn read_with_labels_from(
     query: &str,
     labels: &[(String, LocatorTerm)],
@@ -101,6 +91,10 @@ fn read_query(
 mod tests {
     use super::*;
     use crate::contract::LocatorTerm;
+
+    fn read(query: &str) -> Option<Shorthand> {
+        read_with_labels_from(query, &[], 0, true)
+    }
 
     type ShorthandParts = (String, Option<String>, Option<(LocatorTerm, String)>);
 

@@ -71,7 +71,7 @@ pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
 /// `%PDF-` must start within this many bytes.
 pub const MARK_WITHIN: usize = 1024;
 /// The most characters in a citable page label (decision 0036).
-pub const MAX_LABEL_CHARS: usize = 16;
+const MAX_LABEL_CHARS: usize = 16;
 // Text JSON-escaped, at most twice its size once control characters are gone,
 // and room for labels.
 const MAX_ANSWER_BYTES: u64 = 2 * MAX_TEXT_BYTES as u64 + 4 * 1024 * 1024;

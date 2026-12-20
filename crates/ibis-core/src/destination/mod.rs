@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::contract::citation::OutputSpec;
 
 pub use site::site;
-pub use table::{APPS, App};
+pub use table::{APPS, App, OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 
 /// Maximum age, in milliseconds, of a clipboard write when native paste is posted.
 pub const PASTE_DEADLINE_MS: u64 = 1_500;

@@ -44,7 +44,7 @@ use ibis_core::contract::picker::{
     PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
     PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
     PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction, PickerRowMenu, PickerSection, PickerSectionKind,
-    PickerShelf, PickerState, PickerStatusKind, PickerStayRule,
+    PickerShelf, PickerState, PickerStayRule, RecentCopy, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -328,22 +328,20 @@ impl PickerApplication {
                 };
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
-                    tray::Action::ChooseLibrary => {
-                        state.show(&app, None, None, false);
-                        if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.choose_library.emit_clicked();
-                        }
-                    }
                     tray::Action::Settings => app.activate_action("settings", None),
-                    tray::Action::LocateLibrary => {
-                        state.show(&app, None, None, false);
-                        if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.run_command(PickerActionId::LocateLibrary);
+                    tray::Action::Library(command, file) => {
+                        use TrayLibraryCommand::*;
+                        if matches!(command, Choose | Locate | AllowFileAccess) {
+                            state.show(&app, None, None, false);
                         }
-                    }
-                    tray::Action::OpenLibrary => {
                         if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.run_command(PickerActionId::OpenSource);
+                            let picker = &window.picker;
+                            match command {
+                                Choose => picker.open_chooser(false),
+                                Locate | AllowFileAccess => picker.open_file_chooser(file.as_deref()),
+                                Open => picker.open_source(file.as_deref()),
+                                Reload => picker.enqueue(Input::Reload),
+                            }
                         }
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
@@ -359,10 +357,8 @@ impl PickerApplication {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
                     tray::Action::OpenPreview => preview_window::choose_file(&app),
-                    tray::Action::OpenRecentPreview(index) => {
-                        if let Some((target, library)) = tray::recent_preview(index) {
-                            state.open_preview_target(&app, target, library, None, None);
-                        }
+                    tray::Action::OpenRecentPreview(target, library) => {
+                        state.open_preview_target(&app, target, library, None, None);
                     }
                     tray::Action::Quit => app.activate_action("quit", None),
                     tray::Action::AllowPaste => {
@@ -382,9 +378,7 @@ impl PickerApplication {
                             let request = append.clone();
                             let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
                                 Ok(result) => {
-                                    if result.undone {
-                                        tray::clear_append(&append);
-                                    }
+                                    tray::clear_append(&append);
                                     result.message
                                 }
                                 Err(message) => message,
@@ -399,9 +393,13 @@ impl PickerApplication {
                             window.picker.enqueue(Input::PauseAi(paused));
                         }
                     }
-                    tray::Action::CopyRecent(index) => {
-                        if let (Some(text), Some(display)) = (tray::recent(index), gdk::Display::default()) {
-                            display.clipboard().set_text(&text);
+                    tray::Action::CopyRecent(copy) => {
+                        // Wayland only grants clipboard ownership to a focused client.
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            if Compositor::current() != Compositor::X11 {
+                                window.present(None);
+                            }
+                            window.picker.enqueue(Input::CopyRecent(copy));
                         }
                     }
                 }
@@ -1207,6 +1205,7 @@ enum Input {
     LibraryChanged(Box<PickerOpenResult>),
     ReadSettings,
     ReadAiAdditions,
+    CopyRecent(RecentCopy),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
@@ -2722,8 +2721,7 @@ impl Picker {
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state);
-        tray::set_paused(state.pause_ai);
-        tray::set_recent(&state.recent_picker_citations);
+        tray::settings(state);
         let saved = &state.preferences;
         let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
         self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
@@ -2789,7 +2787,7 @@ impl Picker {
     fn update_paste_access(&self) {
         let enabled = self.delivery.enabled.get();
         let ready = self.delivery.ready();
-        tray::set_paste(enabled, ready);
+        tray::set_granted(self.delivery.available());
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
         }
@@ -3115,7 +3113,7 @@ impl Picker {
     fn drag_content(self: &Rc<Self>, item: Option<ItemRef>) -> Option<gdk::ContentProvider> {
         if self.practice.get()
             || self.palette.borrow().is_some()
-            || self.editor.get().is_some()
+            || self.editor.borrow().is_some()
             || !self.pending.borrow().is_empty()
             || (item.is_none() && self.ticket.borrow().is_none())
         {
@@ -3269,6 +3267,7 @@ impl Picker {
                     return;
                 }
                 Input::ReadSettings => Turn::ReadSettings,
+                Input::CopyRecent(copy) => Turn::CopyRecent(copy, self.file.borrow().clone()),
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
@@ -3531,7 +3530,10 @@ impl Picker {
         }
         picker.practice.set(false);
         picker.practice_status.set_visible(false);
-        picker.delivery.enabled.set(opened.paste_enabled);
+        picker
+            .delivery
+            .enabled
+            .set(opened.tray_paste.as_ref().is_some_and(|paste| paste.enabled));
         picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
         picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
         picker.show_item_type.set(opened.show_item_type);
@@ -3542,31 +3544,8 @@ impl Picker {
         picker.loading.set(loading.then_some(opened.revision));
         // The tray keeps what it showed until the library is read.
         if !loading {
-            tray::set_library(opened.libraries.first().map(|library| {
-                if library.condition == PickerLibraryCondition::Ready {
-                    tray::Library::Ready {
-                        name: library.name.clone(),
-                        opens: library.file.is_some(),
-                    }
-                } else {
-                    let missing = library.condition == PickerLibraryCondition::Missing;
-                    let fallback = if missing {
-                        catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
-                    } else {
-                        catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
-                    };
-                    tray::Library::Problem {
-                        text: opened
-                            .status
-                            .iter()
-                            .find(|status| status.kind == PickerStatusKind::Library)
-                            .map(|status| status.text.clone())
-                            .or(fallback)
-                            .unwrap_or_else(|| library.name.clone()),
-                        missing: missing.then(|| library.name.clone()),
-                    }
-                }
-            }));
+            tray::opened(opened.tray_library, opened.tray_paste);
+            picker.update_paste_access();
         }
         picker
             .library_file
@@ -3704,6 +3683,7 @@ impl Picker {
             );
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings);
+        let copying_recent = matches!(turn, Turn::CopyRecent(..));
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
         let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
         let clearing_history = matches!(turn, Turn::ClearHistory);
@@ -3981,6 +3961,14 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
+                Ok(Reply::Recent(citation)) => {
+                    let content = citation_content(&citation.text, citation.html.as_deref(), citation.rtf.as_deref());
+                    if picker.search.clipboard().set_content(Some(&content)).is_err() {
+                        picker.receipt.show(&word("picker-native-request-failed"), false);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
                 Ok(Reply::AiAdditions(state)) => {
                     tray::set_ai_additions(&state);
                     picker.stream.set(Some(stream));
@@ -4217,6 +4205,13 @@ impl Picker {
                         {
                             picker.open_editor(index, None);
                         }
+                    } else if copying_recent {
+                        if let Some(app) = gio::Application::default() {
+                            let notice = gio::Notification::new(&word("picker-native-app"));
+                            notice.set_body(Some(&error.to_string()));
+                            app.send_notification(Some("copy-recent"), &notice);
+                        }
+                        picker.enqueue(Input::ReadSettings);
                     } else if reading_ai_additions {
                         // A count Ibis cannot read leaves the tray as it was.
                     } else if reading_settings {
@@ -5303,10 +5298,10 @@ impl Picker {
             }
             Library | ChooseLibrary => self.open_chooser(false),
             // Choosing the file again grants access through the document portal.
-            AllowFileAccess => self.open_file_chooser(true),
+            AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),
             SearchFromScreen => self.search_from_screen(),
-            OpenSource => self.open_source(),
+            OpenSource => self.open_source(self.library_file.borrow().as_deref()),
             Reload => self.enqueue(Input::Reload),
             LargerText => self.step_text_size(1),
             SmallerText => self.step_text_size(-1),
@@ -5482,7 +5477,7 @@ impl Picker {
             self.enqueue(Input::Discover);
             return;
         }
-        self.open_file_chooser(true);
+        self.open_file_chooser(self.library_file.borrow().as_deref());
     }
 
     /// The engine's Choose Library sheet over the picker.
@@ -5498,7 +5493,7 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |source| match source {
-                    Id::File => picker.open_file_chooser(false),
+                    Id::File => picker.open_file_chooser(None),
                     Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
                     Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
                     Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
@@ -5507,14 +5502,12 @@ impl Picker {
         );
     }
 
-    fn open_file_chooser(self: &Rc<Self>, locate: bool) {
+    fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
-        let folder = locate
-            .then(|| self.library_file.borrow().clone())
-            .flatten()
-            .and_then(|file| std::path::Path::new(&file).parent().map(gio::File::for_path))
+        let folder = file
+            .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
         self.outside.set(self.outside.get() + 1);
         settings::choose_file(
@@ -5541,11 +5534,11 @@ impl Picker {
     }
 
     /// Open the library file in its own app, or Zotero when the library is Zotero's.
-    fn open_source(&self) {
+    fn open_source(&self, file: Option<&str>) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
-        if let Some(file) = self.library_file.borrow().as_ref() {
+        if let Some(file) = file {
             gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(
                 Some(&window),
                 gio::Cancellable::NONE,

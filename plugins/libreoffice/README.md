@@ -69,10 +69,7 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-$env:CARGO_BUILD_JOBS = '8'
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-cargo build --locked -p ibis --bin ibis
-node --test plugins/libreoffice/writer.test.mjs
+cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a

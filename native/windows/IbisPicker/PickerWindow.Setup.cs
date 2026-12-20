@@ -21,9 +21,6 @@ public sealed partial class PickerWindow
     private bool preferencesChanged;
     private bool choosingLibraryFile;
 
-    private SettingsLibrary? MissingLibrary => savedSettings?.Libraries.FirstOrDefault() is
-        { Fix.Id: PickerFix.LocateLibrary, File: not null } library ? library : null;
-
     internal void Summon(bool fromShortcut = false, bool forceForeground = false)
     {
         if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
@@ -336,7 +333,11 @@ public sealed partial class PickerWindow
         if (savedSettings is { } current &&
             current.Libraries.Select(library => (library.File, library.Name))
                 .SequenceEqual(discovery.Libraries.Select(library => (library.File, library.Name))))
-            savedSettings = current with { Libraries = discovery.Libraries };
+        {
+            savedSettings = current with { Libraries = discovery.Libraries, TrayLibrary = discovery.TrayLibrary };
+            if (notificationArea is { } tray)
+                tray.Library = discovery.TrayLibrary;
+        }
         UpdateSettingsRows(discovered: true);
         LibrarySettingsChanged();
     }
@@ -453,6 +454,14 @@ public sealed partial class PickerWindow
         if (!watched)
             settingsEdition++;
         bool firstSnapshot = savedSettings is null;
+        if (notificationArea is { } tray)
+        {
+            if (savedSettings is null || !savedSettings.Libraries.SequenceEqual(state.Libraries))
+                tray.Library = state.TrayLibrary;
+            tray.Paste = state.TrayPaste;
+            tray.AiPaused = state.PauseAi;
+            tray.Recent = state.RecentCopies ?? [];
+        }
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
@@ -489,16 +498,6 @@ public sealed partial class PickerWindow
     {
         bool canSave = engine is not null && settingsReadProblem is null;
         bool canEdit = canSave && !opening && !choosingLibraryFile;
-        if (notificationArea is { } area)
-            area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
-                ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
-        if (notificationArea is { } tray)
-        {
-            tray.PasteEnabled = savedSettings?.Preferences.Paste;
-            tray.AiPaused = savedSettings?.PauseAi == true;
-            tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
-            tray.RecentLabels = savedSettings?.RecentPickerCitations?.Select(citation => citation.Label).ToArray() ?? [];
-        }
         SettingsResult? rows = savedSettings;
         if (rows is { } current && libraryDiscovery is { } discovery)
         {

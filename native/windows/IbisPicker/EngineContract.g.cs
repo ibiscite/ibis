@@ -154,6 +154,9 @@ internal static class EngineMethods
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
         new("system/spotlight-change", false, 20000, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
+    /// <summary>Read or change a writing integration and return its localized controls.</summary>
+    internal static EngineMethod<IntegrationRequest, IntegrationResult> SystemIntegration { get; } =
+        new("system/integration", false, 1800000, EngineContractJson.Default.IntegrationRequest, EngineContractJson.Default.IntegrationResult);
     /// <summary>Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.</summary>
     internal static EngineMethod<MaintenanceRequest, MaintenanceResult> SystemMaintenance { get; } =
         new("system/maintenance", false, 1800000, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
@@ -206,7 +209,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -228,6 +231,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(HomeOverviewRequest))]
 [JsonSerializable(typeof(HomeReadRequest))]
 [JsonSerializable(typeof(HomeStartRequest))]
+[JsonSerializable(typeof(IntegrationRequest))]
+[JsonSerializable(typeof(IntegrationResult))]
 [JsonSerializable(typeof(LibraryWatchResult))]
 [JsonSerializable(typeof(MaintenanceRequest))]
 [JsonSerializable(typeof(MaintenanceResult))]
@@ -2174,6 +2179,57 @@ public sealed partial record HomeWorkUndoRename(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(IntegrationActionWordStatus), "word-status")]
+[JsonDerivedType(typeof(IntegrationActionSetUpWord), "set-up-word")]
+[JsonDerivedType(typeof(IntegrationActionRemoveWord), "remove-word")]
+[JsonDerivedType(typeof(IntegrationActionObsidianStatus), "obsidian-status")]
+[JsonDerivedType(typeof(IntegrationActionSetUpVault), "set-up-vault")]
+[JsonDerivedType(typeof(IntegrationActionRemoveVault), "remove-vault")]
+[JsonDerivedType(typeof(IntegrationActionUpdateVaults), "update-vaults")]
+[JsonDerivedType(typeof(IntegrationActionLibreOfficeStatus), "libre-office-status")]
+[JsonDerivedType(typeof(IntegrationActionAddToLibreOffice), "add-to-libre-office")]
+public abstract partial record IntegrationAction;
+public sealed partial record IntegrationActionWordStatus : IntegrationAction;
+public sealed partial record IntegrationActionSetUpWord : IntegrationAction;
+public sealed partial record IntegrationActionRemoveWord : IntegrationAction;
+public sealed partial record IntegrationActionObsidianStatus : IntegrationAction;
+public sealed partial record IntegrationActionSetUpVault(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
+public sealed partial record IntegrationActionRemoveVault(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
+public sealed partial record IntegrationActionUpdateVaults : IntegrationAction;
+public sealed partial record IntegrationActionLibreOfficeStatus : IntegrationAction;
+public sealed partial record IntegrationActionAddToLibreOffice : IntegrationAction;
+
+public sealed partial record IntegrationButton(
+    [property: JsonPropertyName("action"), JsonRequired] IntegrationAction Action,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("before")] WordEffect? Before = null,
+    [property: JsonPropertyName("progress")] string? Progress = null);
+
+public sealed partial record IntegrationRequest(
+    [property: JsonPropertyName("action"), JsonRequired] IntegrationAction Action,
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("placement_blocked")] bool? PlacementBlocked = null,
+    [property: JsonPropertyName("server_ready")] bool? ServerReady = null);
+
+public sealed partial record IntegrationResult(
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("vaults"), JsonRequired] IntegrationVault[] Vaults,
+    [property: JsonPropertyName("button")] IntegrationButton? Button = null,
+    [property: JsonPropertyName("copies")] WordCopies? Copies = null,
+    [property: JsonPropertyName("problem")] string? Problem = null,
+    [property: JsonPropertyName("word_server")] WordServerChange? WordServer = null);
+
+public sealed partial record IntegrationVault(
+    [property: JsonPropertyName("installed"), JsonRequired] bool Installed,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("toggle"), JsonRequired] IntegrationAction Toggle,
+    [property: JsonPropertyName("update")] IntegrationButton? Update = null);
+
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }
 
@@ -3672,7 +3728,9 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("show_item_type"), JsonRequired] bool ShowItemType,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
-    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize,
+    [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
+    [property: JsonPropertyName("tray_paste")] TrayPaste? TrayPaste = null);
 
 [JsonConverter(typeof(PickerOutputDecisionConverter))]
 public enum PickerOutputDecision { Review, Reject }
@@ -3881,12 +3939,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
     public override void Write(Utf8JsonWriter writer, PickerProblemKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record PickerRecentCitation(
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("label"), JsonRequired] string Label,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("bibliography")] string? Bibliography = null);
 
 public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
@@ -4700,6 +4752,11 @@ public sealed partial record ProjectUndoRequest(
 public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
+
+public sealed partial record RecentCopy(
+    [property: JsonPropertyName("bibliography"), JsonRequired] bool Bibliography,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(RecommendedStateConverter))]
 public enum RecommendedState { On, Customised, Off }
@@ -5688,6 +5745,8 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
     [property: JsonPropertyName("sample_selected"), JsonRequired] bool SampleSelected,
+    [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
+    [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
     [property: JsonPropertyName("version_label"), JsonRequired] string VersionLabel,
     [property: JsonPropertyName("zotero_better_bibtex"), JsonRequired] bool ZoteroBetterBibtex,
@@ -5704,7 +5763,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
-    [property: JsonPropertyName("recent_picker_citations")] PickerRecentCitation[]? RecentPickerCitations = null,
+    [property: JsonPropertyName("recent_copies")] RecentCopy[]? RecentCopies = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
     [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
@@ -6279,6 +6338,52 @@ internal sealed class TextSizeConverter : JsonConverter<TextSize>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record TrayLibrary(
+    [property: JsonPropertyName("actions"), JsonRequired] TrayLibraryAction[] Actions,
+    [property: JsonPropertyName("summary"), JsonRequired] string Summary,
+    [property: JsonPropertyName("file")] string? File = null);
+
+public sealed partial record TrayLibraryAction(
+    [property: JsonPropertyName("command"), JsonRequired] TrayLibraryCommand Command,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+[JsonConverter(typeof(TrayLibraryCommandConverter))]
+public enum TrayLibraryCommand { Open, Reload, Choose, Locate, AllowFileAccess }
+
+internal sealed class TrayLibraryCommandConverter : JsonConverter<TrayLibraryCommand>
+{
+    internal static TrayLibraryCommand? Parse(string? wire) => wire switch
+    {
+        "open" => TrayLibraryCommand.Open,
+        "reload" => TrayLibraryCommand.Reload,
+        "choose" => TrayLibraryCommand.Choose,
+        "locate" => TrayLibraryCommand.Locate,
+        "allow-file-access" => TrayLibraryCommand.AllowFileAccess,
+        _ => null,
+    };
+
+    internal static string Wire(TrayLibraryCommand value) => value switch
+    {
+        TrayLibraryCommand.Open => "open",
+        TrayLibraryCommand.Reload => "reload",
+        TrayLibraryCommand.Choose => "choose",
+        TrayLibraryCommand.Locate => "locate",
+        TrayLibraryCommand.AllowFileAccess => "allow-file-access",
+        _ => throw new JsonException($"Unknown TrayLibraryCommand {value}"),
+    };
+
+    public override TrayLibraryCommand Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown TrayLibraryCommand");
+
+    public override void Write(Utf8JsonWriter writer, TrayLibraryCommand value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record TrayPaste(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("allow")] string? Allow = null);
+
 [JsonConverter(typeof(UpdateChannelConverter))]
 public enum UpdateChannel { Stable, Nightly }
 
@@ -6396,6 +6501,64 @@ public sealed partial record WelcomeLookupRequest(
 
 public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
+
+public sealed partial record WordCopies(
+    [property: JsonPropertyName("add_in_files"), JsonRequired] string[] AddInFiles,
+    [property: JsonPropertyName("manifest"), JsonRequired] string Manifest);
+
+[JsonConverter(typeof(WordEffectConverter))]
+public enum WordEffect { StopServer, RestartServer, RevealFiles }
+
+internal sealed class WordEffectConverter : JsonConverter<WordEffect>
+{
+    internal static WordEffect? Parse(string? wire) => wire switch
+    {
+        "stop-server" => WordEffect.StopServer,
+        "restart-server" => WordEffect.RestartServer,
+        "reveal-files" => WordEffect.RevealFiles,
+        _ => null,
+    };
+
+    internal static string Wire(WordEffect value) => value switch
+    {
+        WordEffect.StopServer => "stop-server",
+        WordEffect.RestartServer => "restart-server",
+        WordEffect.RevealFiles => "reveal-files",
+        _ => throw new JsonException($"Unknown WordEffect {value}"),
+    };
+
+    public override WordEffect Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WordEffect");
+
+    public override void Write(Utf8JsonWriter writer, WordEffect value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(WordServerChangeConverter))]
+public enum WordServerChange { Start, Stop }
+
+internal sealed class WordServerChangeConverter : JsonConverter<WordServerChange>
+{
+    internal static WordServerChange? Parse(string? wire) => wire switch
+    {
+        "start" => WordServerChange.Start,
+        "stop" => WordServerChange.Stop,
+        _ => null,
+    };
+
+    internal static string Wire(WordServerChange value) => value switch
+    {
+        WordServerChange.Start => "start",
+        WordServerChange.Stop => "stop",
+        _ => throw new JsonException($"Unknown WordServerChange {value}"),
+    };
+
+    public override WordServerChange Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WordServerChange");
+
+    public override void Write(Utf8JsonWriter writer, WordServerChange value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(WriteProblemConverter))]
 public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }

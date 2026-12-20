@@ -3,7 +3,7 @@ use std::sync::Arc;
 use ibis_core::{
     contract::*,
     identifier::Identifier,
-    search::{MatchField, SnapshotIndex},
+    search::{MatchField, SearchScope, SnapshotIndex},
 };
 use serde_json::json;
 
@@ -80,7 +80,10 @@ fn incremental_index_matches_a_rebuild_after_insert_edit_and_delete() {
         ("@b @h", vec![], vec!["b", "h"]),
     ] {
         for index in [&updated, &rebuilt] {
-            let list = index.pasted_list(query, None, &|| false).unwrap().unwrap();
+            let list = index
+                .pasted_list_within(query, SearchScope::default(), &|| false)
+                .unwrap()
+                .unwrap();
             assert_eq!(
                 list.hits
                     .iter()

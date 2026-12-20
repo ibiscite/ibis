@@ -312,11 +312,21 @@ fn open_result(
             presentation: PickerPresentation::default(),
         },
     );
-    let status = problem.into_iter().collect();
     PickerOpenResult {
+        tray_library: settings::declaration::tray_library(
+            language,
+            library.as_ref().map(|source| source.name.as_str()),
+            library.as_ref().and_then(|source| source.file.as_deref()),
+            problem.as_ref().map(|status| status.text.as_str()),
+            problem.as_ref().and_then(|status| status.fix),
+        ),
+        tray_paste: loaded
+            .cites()
+            .ok()
+            .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
         revision: state.revision,
         libraries: library.into_iter().collect(),
-        status,
+        status: problem.into_iter().collect(),
         format_scope,
         state,
         formats: picker_formats(language),

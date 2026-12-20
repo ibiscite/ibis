@@ -855,6 +855,8 @@ rows! {
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.
         SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { turn: Change, deadline: Change }
+        /// Read or change a writing integration and return its localized controls.
+        Integration "system/integration": IntegrationRequest => IntegrationResult { turn: Change, deadline: Install }
         /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
         Maintenance "system/maintenance": MaintenanceRequest => MaintenanceResult { turn: Change, deadline: Install }
         /// Settings rows matching typed words, ranked the same on every system.

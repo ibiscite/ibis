@@ -580,7 +580,7 @@ final class SettingsModel: ObservableObject {
         if let message = reply.notice { notice = message }
         refreshDetails()
         file = reply.file
-        libraries.read(reply.libraries.first)
+        libraries.read(reply)
         applied(reply)
     }
 

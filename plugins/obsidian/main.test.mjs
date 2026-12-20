@@ -1,11 +1,10 @@
-// Runs the plugin against the real `ibis` command, with a stand-in for the
-// Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
-// crates/ibis-cli/tests/obsidian.rs runs it with the built command.
+// The Obsidian API stand-in. crates/ibis-cli/tests/plugins.rs supplies the
+// built command.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -80,6 +79,8 @@ globalThis.createFragment ??= (fill) => {
 };
 const load = Module._load;
 let onServer;
+const direct = (file, args) => [file, args];
+let resolveCommand = direct;
 // Obsidian on a phone or tablet has none of Node's own modules.
 let phone = false;
 Module._load = function (request, ...rest) {
@@ -89,8 +90,11 @@ Module._load = function (request, ...rest) {
   if (request !== "child_process") return loaded;
   return {
     ...loaded,
-    spawn(...args) {
-      const server = loaded.spawn(...args);
+    execFile(file, args, ...options) {
+      return loaded.execFile(...resolveCommand(file, args), ...options);
+    },
+    spawn(file, args, ...options) {
+      const server = loaded.spawn(...resolveCommand(file, args), ...options);
       onServer?.(server);
       return server;
     },
@@ -102,8 +106,8 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 const plugins = [];
 after(() => plugins.forEach((plugin) => plugin.onunload()));
 
-async function modal(data) {
-  const plugin = new IbisPlugin();
+async function modal(data, Plugin = IbisPlugin) {
+  const plugin = new Plugin();
   plugins.push(plugin);
   const { command = process.env.IBIS, ...synced } = data;
   plugin.app.local["ibis-command"] = command;
@@ -140,6 +144,74 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
   assert.deepEqual(rendered, ["Synthetic signals", "\u2068Taylor\u2069 and \u2068Dale\u2069, 2026", "Imaginary Press", "taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
+});
+
+test("citations use the desktop app format or the Flatpak's writing", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const config = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  const previousConfig = process.env.IBIS_CONFIG_DIR;
+  process.env.IBIS_CONFIG_DIR = config;
+  t.after(async () => {
+    if (previousConfig === undefined) delete process.env.IBIS_CONFIG_DIR;
+    else process.env.IBIS_CONFIG_DIR = previousConfig;
+    resolveCommand = direct;
+    await rm(config, { recursive: true, force: true });
+  });
+  const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  await mkdir(profile);
+  await writeFile(join(profile, "settings.json"), JSON.stringify({
+    schema_version: 2,
+    app_outputs: [
+      { app: { system: "macos", id: "md.obsidian" }, output: process.platform === "linux" ? "pandoc" : "apa" },
+      { app: { system: "windows", id: "obsidian.exe" }, output: "apa" },
+      { app: { system: "linux", id: "obsidian" }, output: "apa" },
+      { app: { system: "linux", id: "md.obsidian.obsidian" }, output: "pandoc" },
+    ],
+    writings: [{ name: "Examples", format: "modern-language-association" }],
+    writing_apps: { "linux:md.obsidian.obsidian": "Examples" },
+  }));
+  const native = await modal({ file: references });
+  const [item] = await native.opened.getSuggestions("synthetic signals");
+  await native.opened.onChooseSuggestion(item);
+  assert.equal(native.editor.value, "See (Taylor & Dale, 2026).");
+  native.plugin.onunload();
+  if (process.platform !== "linux") return;
+
+  // Reload as Obsidian from Flathub. Only the host bridge is stood in for:
+  // PATH fails with exit 1, then Ibis answers from the host's .deb install.
+  const require = createRequire(import.meta.url);
+  const main = require.resolve("./main.js");
+  const desktop = Module._cache[main];
+  const previousFlatpak = process.env.FLATPAK_ID;
+  let FlatpakPlugin;
+  try {
+    delete Module._cache[main];
+    process.env.FLATPAK_ID = "md.obsidian.Obsidian";
+    FlatpakPlugin = require(main);
+  } finally {
+    Module._cache[main] = desktop;
+    if (previousFlatpak === undefined) delete process.env.FLATPAK_ID;
+    else process.env.FLATPAK_ID = previousFlatpak;
+  }
+  const hostIbis = "/usr/lib/ibis-nightly/ibis";
+  const launches = [];
+  resolveCommand = (file, [where, command, ...args]) => {
+    launches.push([file, where, command, args[0]]);
+    return command === hostIbis ? [process.env.IBIS, args] : [process.execPath, ["-e", "process.exit(1)"]];
+  };
+  const flatpak = await modal({ file: references, command: "" }, FlatpakPlugin);
+  const [selected] = await flatpak.opened.getSuggestions("synthetic signals");
+  await flatpak.opened.onChooseSuggestion(selected);
+  assert.equal(flatpak.editor.value, "See (Taylor and Dale).");
+  assert.deepEqual(launches, [
+    ["flatpak-spawn", "--host", "ibis", "--version"],
+    ["flatpak-spawn", "--host", join(homedir(), ".local", "bin", "ibis"), "--version"],
+    ["flatpak-spawn", "--host", "/usr/local/bin/ibis", "--version"],
+    ["flatpak-spawn", "--host", "/usr/bin/ibis", "--version"],
+    ["flatpak-spawn", "--host", hostIbis, "--version"],
+    ["flatpak-spawn", "--host", hostIbis, "serve"],
+    ["flatpak-spawn", "--host", hostIbis, "cite"],
+  ]);
+  flatpak.plugin.onunload();
 });
 
 test("a DOI, arXiv ID or ISBN typed whole is offered for looking up", () => {
@@ -352,28 +424,27 @@ test("searches are answered by one running ibis, stopped on unload", { skip: !pr
 
 test("searches fired together while the command is still being found start one ibis", { timeout: 15_000, skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
-  const path = process.env.PATH;
   const servers = new Map();
   onServer = (server) => servers.set(server, new Promise((resolve) => server.once("close", resolve)));
+  // On Windows, the ZIP is found without a PATH entry. Elsewhere use PATH.
+  const discovered = process.platform === "win32" ? join(process.env.LOCALAPPDATA, "Programs", "Ibis", "ibis.exe") : "ibis";
+  resolveCommand = (file, args) => [file === discovered ? process.env.IBIS : join(temp, "missing-ibis"), args];
   t.after(async () => {
     onServer = undefined;
-    if (path === undefined) delete process.env.PATH;
-    else process.env.PATH = path;
+    resolveCommand = direct;
     for (const [server, closed] of servers) {
       if (server.exitCode === null && server.signalCode === null) server.kill();
       await closed;
     }
     await rm(temp, { recursive: true, force: true });
   });
-  if (process.platform === "win32") await copyFile(process.env.IBIS, join(temp, "ibis.exe"));
-  else await symlink(process.env.IBIS, join(temp, "ibis"));
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
-  process.env.PATH = path ? `${temp}${delimiter}${path}` : temp;
   const { opened, plugin } = await modal({ command: "", file });
   const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
+  assert.equal(plugin.found, discovered);
   assert.equal(servers.size, 1);
   const closed = servers.get(plugin.engine.child);
   assert.ok(closed);

@@ -145,20 +145,18 @@ impl PdfIndex {
             return Ok(None);
         }
         let stamp = LocalPdf::open(path, cancelled)?.stamp();
-        Ok(self.cached_at(path, stamp))
-    }
-
-    pub(super) fn cached_at(&self, path: &Path, stamp: PdfStamp) -> Option<Result<PdfDocument, Refusal>> {
         let entry = self.0.entry(path, stamp);
-        let job: Job = read(&entry, MAX_JOB_BYTES)?;
+        let Some(job): Option<Job> = read(&entry, MAX_JOB_BYTES) else {
+            return Ok(None);
+        };
         if job.file != path || job.stamp != stamp {
-            return None;
+            return Ok(None);
         }
-        match job.state {
+        Ok(match job.state {
             State::Ready => self.0.document(&entry).filter(valid).map(Ok),
             State::Failed(reason) => Some(Err(reason)),
             State::Waiting | State::Ocr { .. } => Some(Err(Refusal::Indexing)),
-        }
+        })
     }
 
     fn wake(&self) {

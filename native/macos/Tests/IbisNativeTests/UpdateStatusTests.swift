@@ -225,7 +225,7 @@ final class UpdateStatusTests: XCTestCase {
         let status = driver.status(.ready(version: "0.5"))
         var performed: [StatusItemMenu.Action] = []
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none, pasteEnabled: false, pasteGranted: false)
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil, paste: nil, pasteGranted: false)
         }, updateEntry: { status.menuEntry }, perform: { performed.append($0) })
         presenter.update()
         let titles = presenter.menu.items.map(\.title)

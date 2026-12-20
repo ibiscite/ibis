@@ -4,12 +4,14 @@
 //! libraries (`recentDatabases`) in Java's preference store under
 //! `/org/jabref`: an XML file on Linux, a property list on macOS and the
 //! registry on Windows. Ibis only reads them, and never changes JabRef.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use quick_xml::Reader;
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use quick_xml::events::Event;
 use std::path::{Path, PathBuf};
 
 /// The most files one manager may suggest.
-pub const MAX_FOUND: usize = 5;
+const MAX_FOUND: usize = 5;
 
 /// A reference manager whose libraries Ibis can find.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +41,7 @@ pub struct FoundFile {
 }
 
 /// JabRef's two path lists, open libraries first.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 const JABREF_KEYS: [&str; 2] = ["lastEdited", "recentDatabases"];
 
 /// Look only during setup. Discovery never opens an export or changes
@@ -222,7 +225,7 @@ fn java_list(value: &str) -> Vec<String> {
 }
 
 /// The values of `keys` in Java's XML preference file, in `keys` order.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut values: Vec<(usize, String)> = Vec::new();
@@ -248,7 +251,7 @@ fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
 
 /// The string values of `keys` in the dictionary at `path` of an XML
 /// property list, in `keys` order.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut buffer = Vec::new();
@@ -305,7 +308,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
 }
 
 /// The value of attribute `name` on an element, unescaped.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<String> {
     element
         .attributes()
@@ -318,6 +321,7 @@ fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option
 
 /// The character an entity reference stands for: XML's own five and
 /// character references.
+#[cfg(any(target_os = "macos", test))]
 fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
     if reference.is_char_ref() {
         return reference.resolve_char_ref().ok().flatten().ok_or(());
@@ -334,7 +338,7 @@ fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
 
 /// Java's registry spelling of a name: `/` before capitals, `//` for `\`,
 /// `\` for `/`, and `/u` with four hex digits outside printable ASCII.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn windows_java_string(value: &str) -> String {
     let mut encoded = String::new();
     for c in value.chars() {
@@ -358,7 +362,7 @@ fn windows_java_string(value: &str) -> String {
 }
 
 /// The reverse of [`windows_java_string`].
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn java_from_windows(value: &str) -> String {
     let mut units: Vec<u16> = Vec::new();
     let mut chars = value.chars();
@@ -383,7 +387,7 @@ fn java_from_windows(value: &str) -> String {
 }
 
 /// The data of the one value `reg query /v` printed.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn reg_value(output: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let (_, data) = line.split_once("REG_SZ")?;
