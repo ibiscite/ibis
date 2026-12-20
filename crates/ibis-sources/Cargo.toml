@@ -18,6 +18,8 @@ documents = ["ibis-core/documents", "dep:flate2", "dep:zip"]
 pdf-reader = ["dep:lopdf"]
 
 [dependencies]
+base64 = "0.23.1"
+encoding_rs = "0.8.44"
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }

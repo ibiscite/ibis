@@ -11,11 +11,21 @@ pub(crate) const MAX_FILES: usize = 64;
 
 /// The file a `bdsk-file-N` value names, as a path from the library's folder.
 pub(crate) fn relative_path(value: &str) -> Option<String> {
-    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
-    if compact.len() > MAX_FIELD {
+    use base64::{
+        Engine as _,
+        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    };
+    if value.len() > MAX_FIELD {
         return None;
     }
-    let list = Plist::read(base64(&compact)?)?;
+    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+    // Indifferent padding also permits partial padding. Require either complete form.
+    let decoder = if compact.ends_with('=') {
+        STANDARD
+    } else {
+        STANDARD_NO_PAD
+    };
+    let list = Plist::read(decoder.decode(compact).ok()?)?;
     let path = list.relative_path()?;
     (!path.is_empty() && !path.starts_with('/') && !path.chars().any(char::is_control)).then_some(path)
 }
@@ -75,7 +85,7 @@ impl Plist {
     fn relative_path(&self) -> Option<String> {
         let archived = match self.objects.get(self.top)? {
             Object::Dict(top) => match self.value(top, "$objects").and_then(|index| self.objects.get(index)) {
-                Some(Object::Array(items)) => Some(items.clone()),
+                Some(Object::Array(items)) => Some(items),
                 _ => None,
             },
             _ => None,
@@ -85,7 +95,7 @@ impl Plist {
             let value = self.value(dict, "relativePath")?;
             match self.objects.get(value)? {
                 Object::Text(path) => Some(path.clone()),
-                Object::Uid(uid) => self.text(*archived.as_ref()?.get(*uid)?).map(str::to_owned),
+                Object::Uid(uid) => self.text(*archived?.get(*uid)?).map(str::to_owned),
                 _ => None,
             }
         })
@@ -157,30 +167,6 @@ fn refs(bytes: &[u8], at: usize, count: usize, ref_size: usize) -> Option<Vec<us
         .collect()
 }
 
-fn base64(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32)
-    };
-    let text = text.trim_end_matches('=').as_bytes();
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    for chunk in text.chunks(4) {
-        let mut bits = 0u32;
-        for (index, c) in chunk.iter().enumerate() {
-            bits |= value(*c)? << (18 - 6 * index);
-        }
-        let bytes = bits.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +209,34 @@ mod tests {
             out.push('=');
         }
         out
+    }
+
+    #[test]
+    fn folded_fields_require_complete_base64_and_a_bounded_plist() {
+        for path in ["a.pdf", "ab.pdf", "abc.pdf"] {
+            let bytes = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii(path)]);
+            let field = encode(&bytes);
+            let bare = field.trim_end_matches('=');
+            for valid in [&field, bare] {
+                let folded = format!("{}\r\n\t {}", &valid[..5], &valid[5..]);
+                assert_eq!(relative_path(&folded).as_deref(), Some(path));
+            }
+            for bad in [
+                format!("{field}="),
+                format!("{bare}!"),
+                format!("{field}A"),
+                format!("{}{field}", " ".repeat(MAX_FIELD)),
+            ] {
+                assert_eq!(relative_path(&bad), None);
+            }
+            if field.ends_with("==") {
+                assert_eq!(relative_path(&format!("{bare}=")), None);
+            }
+            let mut corrupt = bytes;
+            let trailer = corrupt.len() - 32;
+            corrupt[trailer + 8..trailer + 16].copy_from_slice(&4097u64.to_be_bytes());
+            assert_eq!(relative_path(&encode(&corrupt)), None);
+        }
     }
 
     #[test]
