@@ -261,9 +261,6 @@ impl Stream {
                 paste_ready,
                 app,
             } => {
-                if !self.subscribed {
-                    self.subscribe()?;
-                }
                 self.app = app;
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
@@ -420,7 +417,10 @@ impl Stream {
             has_previous_zotero: self.previous_zotero,
             word_pane: false,
         });
-        self.subscribe()?;
+        // When leaving practice, the existing subscription is already active.
+        if !self.subscribed {
+            self.subscribe()?;
+        }
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
