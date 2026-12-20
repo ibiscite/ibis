@@ -43,17 +43,17 @@ try
         try
         {
             using var picker = new PickerEngine(binary, useDaemon: true);
-            using var editor = new PickerEngine(binary, useDaemon: true);
+            using var watcher = new PickerEngine(binary, useDaemon: true);
             await picker.SubscribeAsync(null, token);
-            var initial = await editor.WaitForEditorAsync(0, token);
+            var initial = await watcher.WatchLibrariesAsync(0, token);
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = editor.WaitForEditorAsync(initial.Generation, cancel.Token);
+            var wait = watcher.WatchLibrariesAsync(initial.Generation, cancel.Token);
             var settings = picker.ReadSettingsAsync(token);
             cancel.Cancel();
-            try { await wait; throw new Exception("The editor wait survived cancellation."); }
+            try { await wait; throw new Exception("The library watch survived cancellation."); }
             catch (OperationCanceledException) { }
             await settings;
-            if (!picker.Running || editor.Running) throw new Exception("Cancellation crossed channels.");
+            if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
         }
         finally
         {
@@ -183,9 +183,10 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
-    var reply = PickerEngine.Reply(EngineMethods.PreviewOpen, 7, """
+    using var opened = JsonDocument.Parse("""
         {"jsonrpc":"2.0","id":7,"result":{"job":42,"kind":"started"}}
-        """u8.ToArray());
+        """);
+    var reply = PickerEngine.ReplyResult(opened.RootElement, 7).Deserialize(EngineMethods.PreviewOpen.Reply);
     if (reply is not PreviewWireReplyStarted { Job: 42 })
         throw new Exception("Expected the preview job from an unordered reply.");
 
@@ -212,9 +213,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected the explicit empty preview success.");
     try
     {
-        PickerEngine.Reply(EngineMethods.PreviewClose, 7, """
+        using var denied = JsonDocument.Parse("""
             {"jsonrpc":"2.0","id":7,"error":{"code":-32602,"data":{"code":"bad-input","text":"Refused"}}}
-            """u8.ToArray());
+            """);
+        PickerEngine.ReplyResult(denied.RootElement, 7).Deserialize(EngineMethods.PreviewClose.Reply);
         throw new Exception("A preview RPC refusal was accepted as an empty success.");
     }
     catch (PickerRequestException refusal) when (refusal.Code == -32602) { }

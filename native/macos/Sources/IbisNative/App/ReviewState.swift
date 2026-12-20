@@ -844,7 +844,7 @@ enum ReviewState: String, CaseIterable {
                 full.showFind = true
                 full.query = "harbour"
                 full.find("harbour", moveToFirst: true)
-                await waitFor("Reader search matches") { full.currentMatch != nil }
+                await waitFor(full.word("matches")) { full.currentMatch != nil }
                 let windows = await readyWindows {
                     NSApp.windows.filter { $0.isVisible && ($0 as? PreviewNativeWindow)?.reader === full }
                 }

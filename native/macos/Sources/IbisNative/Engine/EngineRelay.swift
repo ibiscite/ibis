@@ -105,7 +105,7 @@ final class EngineRelay: @unchecked Sendable {
     private let binary: URL
     private let configuration: URL?
     private let lock = NSLock()
-    private let writer = DispatchQueue(label: "Ibis relay writer", qos: .userInitiated)
+    private let writer = DispatchQueue(label: "org.ibiscite.relay.writer", qos: .userInitiated)
     private var process: EngineProcess?
     private var generation: UInt64 = 0
     private var nextChannel: UInt64 = 0

@@ -710,7 +710,7 @@ internal sealed class PickerEngine : IDisposable
         return body.WrittenSpan.ToArray();
     }
 
-    private static JsonElement ReplyResult(JsonElement response, long id)
+    internal static JsonElement ReplyResult(JsonElement response, long id)
     {
         if (response.ValueKind != JsonValueKind.Object || !response.TryGetProperty("jsonrpc", out var version) ||
             version.ValueKind != JsonValueKind.String || version.GetString() != "2.0" ||

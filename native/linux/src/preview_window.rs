@@ -968,7 +968,7 @@ impl Reader {
             .title(word(error))
             .icon_name("document-open-symbolic")
             .build();
-        let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let actions = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         state.set_child(Some(&actions));
         if can_retry {
             let button = gtk::Button::with_label(&word("preview-try-again"));

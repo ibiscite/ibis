@@ -534,7 +534,7 @@ private struct PreviewRoot: View {
             VStack(spacing: 0) {
                 if reader.showFind { findBar }
                 if let quote = reader.document?.anchor.quote, !quote.isEmpty {
-                    Text(quote).font(.callout).textSelection(.enabled).padding(8)
+                    Text(quote).font(.callout).textSelection(.enabled).padding(DesignTokens.gapRelated)
                 }
                 detail
                 if reader.isReady { footer }
@@ -784,7 +784,7 @@ struct PreviewOpenFailureView: View {
 
     var body: some View {
         if let error = reader.error {
-            VStack(spacing: 12) {
+            VStack(spacing: DesignTokens.gapGroup) {
                 Text(reader.openFailure == nil ? reader.status ?? reader.word("error-unavailable")
                                                : reader.word(String(error.dropFirst("preview-".count))))
                     .multilineTextAlignment(.center)
