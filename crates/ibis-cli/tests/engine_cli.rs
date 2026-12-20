@@ -42,27 +42,24 @@ fn file_flags_accumulate_across_positions_and_ignore_duplicates() -> Result<(), 
 }
 
 #[test]
-fn every_method_is_listed_and_json_usage_errors_are_envelopes() {
-    // Records, fields and clues are accessed through `ibis call`; the exports and online checks
-    // are `bib export` and `check --online`.
-    use ibis_engine::Method::*;
-    for method in ibis_engine::Method::ALL.into_iter().filter(|method| {
-        !matches!(
-            method,
-            Records
-                | Fields
-                | Clues
-                | ExportBib
-                | RetractionCheck
-                | DeadLinkCheck
-                | OpenAccess
-                | CheckIdentifiers
-                | SuggestNames
-        )
-    }) {
-        let help = ibis(&[method.as_str(), "--help"]);
-        assert!(help.status.success(), "{}", method.as_str());
+fn call_offers_only_public_actions_including_those_without_a_top_level_command() {
+    use ibis_engine::actions::{ActionId, Route};
+    let mut root = ibis::command();
+    root.build();
+    let call = root.find_subcommand("call").unwrap();
+    let targets = call.get_positionals().next().unwrap().get_possible_values();
+    let expected = ActionId::ALL.iter().filter_map(|id| match id.spec().route {
+        Route::Public(method) => Some(method.as_str()),
+        Route::Shell(_) => None,
+    });
+    assert!(targets.iter().map(|value| value.get_name()).eq(expected));
+    for name in ["picker/hello", "home/open", "call", "schema"] {
+        assert!(root.clone().try_get_matches_from(["ibis", "call", name]).is_err());
     }
+}
+
+#[test]
+fn json_usage_errors_are_envelopes() {
     for args in [
         vec!["search", "--json"],
         vec!["--json", "unknown"],

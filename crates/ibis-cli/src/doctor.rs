@@ -12,7 +12,7 @@ use clap::ArgMatches;
 use ibis_core::contract::diagnostics::{AnsweringEngine, CheckName, CheckStatus, code_name};
 use ibis_core::contract::*;
 use ibis_engine::settings;
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, diagnostics, health};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, diagnostics, health};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -74,7 +74,7 @@ pub(super) fn run(
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
         "stdout_tty": mode.stdout_terminal(),
-        "capabilities": {"methods":Method::ALL.as_slice(), "key_outputs":key_outputs, "csl_styles":{
+        "capabilities": {"actions":super::public_actions().collect::<Vec<_>>(), "key_outputs":key_outputs, "csl_styles":{
             "count":styles.total, "locales":styles.locales.len(),
             "styles_release":styles.styles_release, "locales_release":styles.locales_release,
         }},
