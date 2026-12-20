@@ -6970,6 +6970,18 @@ enum ZoteroRead: String, Codable, Hashable, Sendable {
 }
 
 extension PickerIntent {
+    var isPassive: Bool {
+        switch self {
+        case .preview: true
+        case .noticeContext: true
+        case .presentation: true
+        case .inputUsed: true
+        case .noticeInteraction: true
+        case .refreshNotice: true
+        case .noticeFeedback(.shown, _, _): true
+        default: false
+        }
+    }
     func replacesAdjacent(_ earlier: PickerIntent) -> Bool {
         switch (self, earlier) {
         case (.type, .type): true

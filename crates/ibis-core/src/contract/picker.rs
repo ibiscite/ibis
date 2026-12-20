@@ -1506,24 +1506,30 @@ adjacent_picker_inputs! {
     Presentation as "presentation" [],
 }
 
-impl PickerIntent {
-    /// Background projections can run between a press and its citation.
-    /// Any user edit, even a refused one, invalidates the press.
-    pub fn is_passive(&self) -> bool {
-        matches!(
-            self,
-            Self::Preview
-                | Self::NoticeContext { .. }
-                | Self::Presentation { .. }
-                | Self::InputUsed { .. }
-                | Self::NoticeInteraction { .. }
-                | Self::RefreshNotice {}
-                | Self::NoticeFeedback {
-                    feedback: NoticeFeedback::Shown,
-                    ..
-                }
-        )
-    }
+// Native queues must also distinguish edits from background replies while
+// a Return is in flight. Generate their match from the same Rust patterns.
+macro_rules! passive_picker_inputs {
+    ($($variant:ident $( { $field:ident : $kind:ident :: $value:ident } )?),+ $(,)?) => {
+        impl PickerIntent {
+            pub const PASSIVE_INPUTS: &[(&str, &[(&str, &str)])] = &[
+                $((stringify!($variant), &[$((stringify!($field), stringify!($value)))?])),+
+            ];
+
+            pub fn is_passive(&self) -> bool {
+                matches!(self, $(Self::$variant { $($field: $kind::$value,)? .. })|+)
+            }
+        }
+    };
+}
+
+passive_picker_inputs! {
+    Preview,
+    NoticeContext,
+    Presentation,
+    InputUsed,
+    NoticeInteraction,
+    RefreshNotice,
+    NoticeFeedback { feedback: NoticeFeedback::Shown },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

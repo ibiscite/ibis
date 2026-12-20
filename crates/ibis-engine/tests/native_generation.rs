@@ -1,5 +1,6 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
+use ibis_core::contract::picker::PickerIntent;
 use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
@@ -34,8 +35,11 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
     fs::write(
-        directory.join("picker-adjacent-inputs.json"),
-        serde_json::to_vec(ibis_core::contract::picker::PickerIntent::ADJACENT_REPLACEMENTS)?,
+        directory.join("picker-inputs.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "adjacent": PickerIntent::ADJACENT_REPLACEMENTS,
+            "passive": PickerIntent::PASSIVE_INPUTS,
+        }))?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
     fs::write(directory.join("action-ids.json"), serde_json::to_vec(ActionId::ALL)?)?;
