@@ -12,7 +12,7 @@ use ibis_core::contract::picker::{
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
     PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, RecentCopy, ShellError,
+    PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
@@ -21,8 +21,8 @@ use ibis_core::contract::settings::{
 };
 use ibis_core::contract::system_actions::{
     AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
-    MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
-    SystemReferenceChanged,
+    MaintenanceResult, RecentAction, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation,
+    SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
@@ -162,7 +162,7 @@ pub enum Turn {
     },
     ReadSettings,
     ReadAiAdditions,
-    CopyRecent(RecentCopy, Option<String>),
+    CopyRecent(RecentAction, Option<String>),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
@@ -303,10 +303,7 @@ impl Stream {
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
             Turn::CopyRecent(copy, file) => {
-                let action = SystemAction::Recent {
-                    id: copy.id,
-                    bibliography: copy.bibliography,
-                };
+                let action = SystemAction::Recent { copy };
                 match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
                     file,
                     action,

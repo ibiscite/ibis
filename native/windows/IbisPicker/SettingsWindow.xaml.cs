@@ -183,7 +183,7 @@ public sealed partial class SettingsWindow : Window
                     // A row that only works while the switch above it is on sits indented under it.
                     bool follows = row.EnabledWhen is SettingsCondition.On condition && previous == condition.Key;
                     previous = row.Binding is SettingsBinding.Preference bound ? bound.Key : null;
-                    if (row.Control is SettingsControl.Detail { Button: null } detail)
+                    if (row.Binding is not SettingsBinding.DetailLink && row.Control is SettingsControl.Detail { Button: null } detail)
                     {
                         var view = DetailContent(detail.Target, inline: true);
                         target.Children.Add(view);

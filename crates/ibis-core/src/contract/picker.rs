@@ -1052,9 +1052,8 @@ pub enum PickerEffect {
 /// One copy command. Only the engine retains and revalidates the rich content.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecentCopy {
-    pub id: Fingerprint,
     pub label: String,
-    pub bibliography: bool,
+    pub action: super::system_actions::RecentAction,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

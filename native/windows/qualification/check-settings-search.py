@@ -100,9 +100,9 @@ def exercise(app, env, module, driver, pictures):
 
         def picker_switch(label, current):
             find_hit(label)
-            wait(process, lambda: (s := state(target=label)).get("page") == "Picker"
+            wait(process, lambda: (s := state(target=label)).get("page") == "Citing"
                  and s.get("targetFocused") and s.get("toggle") == current,
-                 f"Picker with {label} focused and {current}")
+                 f"Citing with {label} focused and {current}")
 
         def change_switch(key, on):
             press(SPACE)
@@ -154,6 +154,15 @@ def exercise(app, env, module, driver, pictures):
                 if not state(page="Libraries").get("selected"):
                     raise AssertionError("WinUI did not select Libraries")
                 stays_on_page("Libraries", LANGUAGE)
+
+                phase = "saving the Unpaywall email"
+                find_hit("Email for Unpaywall")
+                wait(process, lambda: state().get("focus") == "Email for Unpaywall", "email editor focus")
+                press(check.CTRL, 0x41)
+                driver.text("reader@example.org")
+                press(check.ENTER)
+                wait(process, lambda: setting(cli, env, "get", "unpaywall_email") == "reader@example.org",
+                     "email submitted to Settings")
 
                 phase = "searching for Editable citations in Word"
                 find_hit(WORD_FIELDS)
@@ -253,7 +262,7 @@ def main():
             with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
                 env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
-                                   ("paste", "false"), ("row_authors", "true")):
+                                   ("paste", "false"), ("row_authors", "true"), ("online_actions", "true")):
                     setting(cli, env, "set", key, value)
                 check.save_fixture(cli, check.ROOT / REVIEW["fixture"], env)
                 show_window(driver, document, DOCUMENT_TITLE)

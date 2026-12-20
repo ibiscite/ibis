@@ -44,11 +44,12 @@ use ibis_core::contract::picker::{
     PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
     PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
     PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
-    PickerState, PickerStayRule, RecentCopy, TrayLibraryCommand,
+    PickerState, PickerStayRule, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
+use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
@@ -358,7 +359,7 @@ impl PickerApplication {
                             }
                         }
                     }
-                    tray::Action::Help(command, link) => state.run_help(&app, command, link),
+                    tray::Action::Help(command) => state.run_help(&app, command),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
                     tray::Action::AddReference => app.activate_action("add-reference", None),
                     tray::Action::SearchFromScreen => {
@@ -832,7 +833,7 @@ impl PickerApplication {
     }
 
     /// One Help item, as the engine declares Help for every system.
-    fn run_help(self: &Rc<Self>, app: &adw::Application, command: declaration::HelpCommand, link: Option<&str>) {
+    fn run_help(self: &Rc<Self>, app: &adw::Application, command: declaration::HelpCommand) {
         use declaration::HelpCommand::*;
         let open = |uri: &str| {
             let parent = self
@@ -842,20 +843,18 @@ impl PickerApplication {
                 .map(|window| window.window.clone().upcast::<gtk::Window>());
             gtk::UriLauncher::new(uri).launch(parent.as_ref(), gio::Cancellable::NONE, |_| {});
         };
-        let feedback = |kind| about::feedback(kind);
         match command {
             Welcome => app.activate_action("welcome", None),
             KeyboardShortcuts => {
                 self.show(app, None, None, false);
                 app.activate_action("shortcuts", None);
             }
-            WhatsNew => open(link.unwrap_or(ibis_engine::about::RELEASES)),
-            ReportProblem => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Problem)),
-            SuggestIdea => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Idea)),
+            WhatsNew { url } => open(url),
+            Feedback { form, .. } => open(&about::feedback(form)),
             CopyDiagnostics => app.activate_action("copy-diagnostics", None),
             About => app.activate_action("about", None),
             // The Demo window is the Mac's; GNOME's Help does not list it.
-            Demo => {}
+            Demo => unreachable!("macOS only"),
         }
     }
 
@@ -1215,7 +1214,7 @@ enum Input {
     LibraryChanged(Box<PickerOpenResult>),
     ReadSettings,
     ReadAiAdditions,
-    CopyRecent(RecentCopy),
+    CopyRecent(RecentAction),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),

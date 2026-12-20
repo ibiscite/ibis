@@ -632,7 +632,7 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Recent when selection.Copy is { } copy:
                 RunTrayChange(async client =>
                 {
-                    var request = new SystemActionRecent(copy.Bibliography, copy.Id);
+                    var request = new SystemActionRecent(copy);
                     if (await client.SystemActionAsync(request, closing.Token)
                         is not SystemActionResultCitation result)
                         return SettingsDeclaration.Text("requestFailed");

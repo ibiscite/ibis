@@ -1,6 +1,6 @@
 mod detail;
-mod login;
 mod libreoffice;
+mod login;
 mod obsidian;
 mod search;
 pub mod updates;
@@ -24,8 +24,8 @@ use ibis_core::contract::system_actions::{
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
-    Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, LINK_ROWS, Native, Onboarding, PageId, Row,
-    RowId, WritingApp,
+    Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, Native, Onboarding, PageId, Row, RowId,
+    WritingApp,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -93,13 +93,6 @@ fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
     dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
     dialog.connect_response(Some("reset"), move |_, _| settings_act(SettingsAct::Reset));
     dialog.present(Some(window));
-}
-
-/// What an action row's button does on GNOME.
-enum Press {
-    Act(SettingsAct),
-    Maintain(MaintenanceAction),
-    Go(PageId),
 }
 
 async fn integration(action: IntegrationAction) -> IntegrationResult {
@@ -314,20 +307,11 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
-                        Control::Detail { target: SettingsDetailTarget::ClearHistory {}, .. } => {
-                            // Clear history is a single action, so its button belongs on this row.
-                            let shown = action_row(row, &declaration.words);
-                            let press = gtk::Button::with_label(&word("settings-clear-button"));
-                            press.set_valign(gtk::Align::Center);
-                            press.update_property(&[gtk::accessible::Property::Label(text(row.label))]);
-                            shown.add_suffix(&press);
-                            shown.set_activatable_widget(Some(&press));
-                            let settings_act = Rc::clone(&settings_act);
-                            press.connect_clicked(move |_| settings_act(SettingsAct::ClearHistory));
-                            shown
-                        }
                         // A row that sums up a page of its own: its state, dimmed, and a chevron, as GNOME Settings does.
-                        Control::Detail { button: None, ref target } if LINK_ROWS.contains(&row.id) => {
+                        Control::Detail {
+                            button: None,
+                            ref target,
+                        } if matches!(row.binding, Binding::DetailLink) => {
                             let shown = action_row(row, &declaration.words);
                             let state = link_suffix(&shown);
                             states.push((row.id, state));
@@ -442,93 +426,9 @@ impl Settings {
                             shown.set_activatable_widget(Some(&link));
                             shown
                         }
-                        // About's actions open native GNOME pieces; they need nothing from the engine.
-                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
-                        {
-                            let shown = action_row(row, &declaration.words);
-                            if matches!(key, AboutAct::CopyVersion) {
-                                shown.add_prefix(&crate::icons::welcome_mark());
-                                shown.set_subtitle(&format!(
-                                    "{}\n{}",
-                                    text(row.help_line),
-                                    crate::about::version_line()
-                                ));
-                            }
-                            let press = gtk::Button::builder()
-                                .label(text(button))
-                                .valign(gtk::Align::Center)
-                                .build();
-                            match key {
-                                AboutAct::Links => press.set_action_name(Some("app.about")),
-                                AboutAct::Diagnostics => press.set_action_name(Some("app.copy-diagnostics")),
-                                _ => {}
-                            }
-                            press.connect_clicked(glib::clone!(
-                                #[weak]
-                                window,
-                                move |press| match key {
-                                    AboutAct::CopyVersion => {
-                                        press.clipboard().set_text(&crate::about::version_line());
-                                        if let Some(toast) = window.content().and_downcast::<adw::ToastOverlay>() {
-                                            toast.add_toast(adw::Toast::new(&word("about-version-copied")));
-                                        }
-                                    }
-                                    AboutAct::Licence => crate::about::licence(&window),
-                                    AboutAct::OpenSource => crate::about::open_source(&window),
-                                    _ => {}
-                                }
-                            ));
-                            shown.add_suffix(&press);
-                            shown.set_activatable_widget(Some(&press));
-                            shown
-                        }
                         Control::Action { button } => {
-                            let Binding::Action { ref key } = row.binding else { continue };
-                            // Every action says what GNOME does with it, so a new one fails to build until
-                            // it is handled.
-                            let press = match *key {
-                                Action::OpenSettingsFile => Press::Act(SettingsAct::OpenFile),
-                                Action::ResetSettings => Press::Act(SettingsAct::Reset),
-                                Action::ReloadLibrary => Press::Act(SettingsAct::ReloadLibrary),
-                                Action::RepairIbis => Press::Maintain(MaintenanceAction::Repair),
-                                Action::RemoveIbis => Press::Maintain(MaintenanceAction::Uninstall),
-                                Action::OpenCiting => Press::Go(PageId::Citing),
-                                Action::OpenOnline => Press::Go(PageId::Libraries),
-                                Action::OpenShortcuts => Press::Go(PageId::Shortcuts),
-                                Action::OpenIntegrations => Press::Go(PageId::Ai),
-                                // A page link, About's GNOME pieces and the email field are drawn above.
-                                Action::OpenPage
-                                | Action::CopyVersion
-                                | Action::ViewLicence
-                                | Action::OpenSourceLicences
-                                | Action::OpenAboutLinks
-                                | Action::CopyDiagnostics
-                                | Action::SetUnpaywallEmail
-                                | Action::SetEditorEndpoint => continue,
-                                // The engine declares no such action row for GNOME.
-                                Action::ChooseLibrary
-                                | Action::ChooseZoteroProfile
-                                | Action::ChooseDefaultFormat
-                                | Action::ChooseDefaultKeyFormat
-                                | Action::EditAppFormats
-                                | Action::ChooseCitationLocale
-                                | Action::ShowScreenAccess
-                                | Action::OpenLanguageSettings
-                                | Action::PauseAi
-                                | Action::ClearHistory
-                                | Action::ClearSearchHistory
-                                | Action::InstallCli
-                                | Action::ManagePinnedStyles
-                                | Action::ManageCustomStyles
-                                | Action::ManageProjects
-                                | Action::ResetPickerKeys
-                                | Action::ImportSettings
-                                | Action::ExportSettings
-                                | Action::AllowPaste
-                                | Action::CheckForUpdates
-                                | Action::InstallUpdate
-                                | Action::RestartToUpdate
-                                | Action::OpenPicker => continue,
+                            let Binding::Action { key } = row.binding else {
+                                unreachable!("a button needs a command")
                             };
                             let shown = action_row(row, &declaration.words);
                             let button = gtk::Button::builder()
@@ -537,31 +437,24 @@ impl Settings {
                                 .build();
                             shown.add_suffix(&button);
                             shown.set_activatable_widget(Some(&button));
+                            if matches!(key, Action::OpenSettingsFile) {
+                                file = Some((shown.clone(), text(row.help_line).to_owned()));
+                            }
                             let settings_act = Rc::clone(&settings_act);
-                            let opens_file = matches!(press, Press::Act(SettingsAct::OpenFile));
-                            let page_name = match press {
-                                Press::Go(target) => declaration.pages.iter().find(|page| page.id == target).map(|page| page.title),
-                                _ => None,
-                            };
                             button.connect_clicked(glib::clone!(
                                 #[weak]
                                 window,
-                                #[weak]
-                                pages,
-                                move |_| match &press {
-                                    Press::Maintain(action) => maintain(&window, *action),
-                                    Press::Act(SettingsAct::Reset) => confirm_reset(&window, Rc::clone(&settings_act)),
-                                    Press::Act(act) => settings_act(act.clone()),
-                                    Press::Go(_) => {
-                                        if let Some(name) = page_name {
-                                            pages.set_visible_child_name(name);
-                                        }
-                                    }
+                                move |_| match key {
+                                    Action::OpenSettingsFile => settings_act(SettingsAct::OpenFile),
+                                    Action::ResetSettings => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    Action::ReloadLibrary => settings_act(SettingsAct::ReloadLibrary),
+                                    Action::RepairIbis => maintain(&window, MaintenanceAction::Repair),
+                                    Action::RemoveIbis => maintain(&window, MaintenanceAction::Uninstall),
+                                    Action::CopyDiagnostics => settings_act(SettingsAct::Diagnostics),
+                                    Action::OpenPage => unreachable!("page links are drawn above"),
+                                    Action::OpenLanguageSettings => unreachable!("macOS only"),
                                 }
                             ));
-                            if opens_file {
-                                file = Some((shown.clone(), text(row.help_line).to_owned()));
-                            }
                             shown
                         }
                         Control::EditorEndpoint => {
@@ -583,11 +476,20 @@ impl Settings {
                         Control::Status { .. } => {
                             let shown = action_row(row, &declaration.words);
                             if let Some(target) = row.target
-                                && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
+                                && let Some(target) = declaration
+                                    .pages
+                                    .iter()
+                                    .find(|page| page.id == target)
+                                    .map(|page| page.title)
                             {
                                 let state = link_suffix(&shown);
                                 // The desktop's approval is the opening shortcut; the row shows it.
-                                if matches!(row.binding, Binding::Native { key: Native::ShortcutPortal }) {
+                                if matches!(
+                                    row.binding,
+                                    Binding::Native {
+                                        key: Native::ShortcutPortal
+                                    }
+                                ) {
                                     portal = Some(state);
                                 }
                                 shown.connect_activated(glib::clone!(
@@ -598,15 +500,13 @@ impl Settings {
                             }
                             shown
                         }
-                        Control::Text { placeholder }
-                            if matches!(row.binding, Binding::Action { key: Action::SetUnpaywallEmail }) =>
-                        {
-                            let email = UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
+                        Control::Text { placeholder } => {
+                            let email =
+                                UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
                             let shown = email.row.clone();
                             unpaywall_email = Some(email);
                             shown
                         }
-                        Control::Text { .. } => continue,
                     };
                     place(rendered.upcast_ref());
                     drawn = true;
@@ -713,7 +613,8 @@ impl Settings {
 
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
-        self.toast.add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
+        self.toast
+            .add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
     }
 
     pub fn set_shortcut(&self, status: Option<&str>) {
@@ -988,7 +889,8 @@ impl PasteAccess {
     }
 
     fn update(&self, enabled: bool, ready: bool) {
-        self.row.set_visible(Compositor::current().uses_keyboard_portal() && enabled);
+        self.row
+            .set_visible(Compositor::current().uses_keyboard_portal() && enabled);
         self.row.set_subtitle(&word(if ready {
             "picker-native-settings-paste-ready"
         } else {
@@ -1457,7 +1359,9 @@ impl LibraryRow {
             && let Some(sheet) = self.sources.borrow_mut().as_mut()
         {
             // The previous Nightly's Zotero is offered only until a library is chosen.
-            sheet.sources.retain(|source| source.id != SettingsLibrarySourceId::PreviousZotero);
+            sheet
+                .sources
+                .retain(|source| source.id != SettingsLibrarySourceId::PreviousZotero);
         }
         self.row.set_subtitle(&name);
         self.row.set_tooltip_text(file);
@@ -1835,7 +1739,9 @@ impl PreferenceRow {
                     };
                     group.add(adw::Toggle::builder().name(option.id).child(&child).build());
                 }
-                group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(label)]);
+                group
+                    .upcast_ref::<gtk::Widget>()
+                    .update_property(&[gtk::accessible::Property::Label(label)]);
                 shown.add_suffix(&group);
                 PreferenceControl::Segmented(group)
             }
@@ -2233,32 +2139,6 @@ pub fn create_file(parent: &impl IsA<gtk::Window>, selected: impl FnOnce(FileCho
     });
 }
 
-/// About's actions, which open native GNOME pieces.
-#[derive(Clone, Copy)]
-enum AboutAct {
-    CopyVersion,
-    Licence,
-    OpenSource,
-    Links,
-    Diagnostics,
-}
-
-impl AboutAct {
-    fn of(binding: &Binding) -> Option<Self> {
-        let Binding::Action { key } = binding else {
-            return None;
-        };
-        Some(match key {
-            Action::CopyVersion => Self::CopyVersion,
-            Action::ViewLicence => Self::Licence,
-            Action::OpenSourceLicences => Self::OpenSource,
-            Action::OpenAboutLinks => Self::Links,
-            Action::CopyDiagnostics => Self::Diagnostics,
-            _ => return None,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2286,6 +2166,8 @@ mod tests {
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
         let changes = Rc::new(RefCell::new(Vec::new()));
         let recorded = changes.clone();
+        let diagnostics = Rc::new(Cell::new(0));
+        let copied = diagnostics.clone();
         let settings = Settings::new(
             &parent,
             declaration,
@@ -2293,6 +2175,7 @@ mod tests {
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
             move |action| match action {
+                SettingsAct::Diagnostics => copied.set(copied.get() + 1),
                 SettingsAct::SetUnpaywallEmail(value) => recorded.borrow_mut().push(value),
                 _ => panic!("opening Settings acted on the settings file"),
             },
@@ -2310,7 +2193,10 @@ mod tests {
         assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
         settings.unpaywall_email_finished(false);
         assert!(email.entry.is_sensitive());
-        assert_eq!(email.row.subtitle().as_deref(), Some(word("settings-choice-failed").as_str()));
+        assert_eq!(
+            email.row.subtitle().as_deref(),
+            Some(word("settings-choice-failed").as_str())
+        );
 
         fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
             if let Some(label) = widget.downcast_ref::<gtk::Label>() {
@@ -2338,6 +2224,21 @@ mod tests {
                 .title(),
             "Redo"
         );
+        // Both Settings and About send the same native clipboard effect.
+        for label in found
+            .iter()
+            .filter(|label| label.text() == word("settings-diagnostics"))
+        {
+            let row = label
+                .ancestor(adw::ActionRow::static_type())
+                .and_downcast::<adw::ActionRow>()
+                .unwrap();
+            row.activatable_widget()
+                .and_downcast::<gtk::Button>()
+                .unwrap()
+                .emit_clicked();
+        }
+        assert_eq!(diagnostics.get(), 2);
 
         let split = settings
             .toast
@@ -2475,13 +2376,25 @@ mod tests {
         assert!(control.activate_action("navigation.pop", None).is_ok());
         assert!(!split.shows_content());
         assert_eq!(search.text(), "text size");
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(false);
         assert_eq!(side_body.visible_child(), Some(categories));
-        assert_eq!(descendant::<gtk::ListBox>(&content.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&content.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(true);
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results));
-        assert_eq!(descendant::<adw::ViewStack>(&content.visible_child().unwrap()), Some(pages));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results)
+        );
+        assert_eq!(
+            descendant::<adw::ViewStack>(&content.visible_child().unwrap()),
+            Some(pages)
+        );
 
         settings.window.close();
         parent.close();

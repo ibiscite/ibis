@@ -4,6 +4,7 @@
 use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
+use ibis_core::contract::diagnostics::FeedbackKind;
 use ibis_core::contract::picker::{
     PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
 };
@@ -144,7 +145,7 @@ pub struct StatusState {
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsStatusAction")]
 pub struct StatusAction {
-    pub id: Action,
+    pub id: StatusEffect,
     pub label: &'static str,
 }
 
@@ -181,8 +182,10 @@ pub enum Binding {
     OpenLink {
         url: &'static str,
     },
-    AiApps,
-    Integration,
+    /// The control carries its own operation (detail, library, integration or field).
+    Control,
+    /// Open the declared detail with a summary of its current state.
+    DetailLink,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
         command: PickerActionId,
@@ -237,9 +240,6 @@ pub enum Native {
     PasteAccess,
     ShortcutPortal,
     ScreenReading,
-    AiPermission,
-    OnlinePermission,
-    EditorPermission,
     LoginItem,
     // The updater's phase; its action checks now, installs a found update or restarts into a staged one.
     Updates,
@@ -252,55 +252,27 @@ pub enum Native {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
-pub enum Action {
-    ChooseLibrary,
-    ReloadLibrary,
-    ChooseZoteroProfile,
-    ChooseDefaultFormat,
-    ChooseDefaultKeyFormat,
-    EditAppFormats,
-    ChooseCitationLocale,
-    OpenIntegrations,
-    OpenPage,
+pub enum StatusEffect {
     ShowScreenAccess,
-    // Opens Language & Region in System Settings, where the Mac sets Ibis's language.
-    OpenLanguageSettings,
-    PauseAi,
-    ClearHistory,
-    ClearSearchHistory,
-    InstallCli,
-    ManagePinnedStyles,
-    ManageCustomStyles,
-    ManageProjects,
-    OpenOnline,
-    OpenCiting,
     OpenShortcuts,
-    ResetPickerKeys,
-    ImportSettings,
-    ExportSettings,
-    CopyDiagnostics,
-    CopyVersion,
-    ViewLicence,
-    OpenSourceLicences,
-    OpenAboutLinks,
     AllowPaste,
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
-    // Open the settings file in its editor, named by `settings/file`.
+}
+
+#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "SettingsButtonCommand")]
+pub enum Action {
+    ReloadLibrary,
+    OpenPage,
+    OpenLanguageSettings,
+    CopyDiagnostics,
     OpenSettingsFile,
-    // Call `reset-all` and show the returned Undo action.
     ResetSettings,
-    // Call `system/maintenance` for repair: show the plan, confirm, carry it out.
     RepairIbis,
-    // The same for uninstall, then turn off Open at Login and hand over to the
-    // system's own way to remove the app.
     RemoveIbis,
-    // Opens the picker, as the shortcut does.
-    OpenPicker,
-    SetEditorEndpoint,
-    // Saves the text the person typed as the Unpaywall email.
-    SetUnpaywallEmail,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -314,22 +286,20 @@ const PASTE_ACCESS: &[StatusState] = &[
         id: "needed",
         text: "picker-native-settings-paste-access-needed",
         action: Some(StatusAction {
-            id: Action::AllowPaste,
+            id: StatusEffect::AllowPaste,
             label: "general-paste-open",
         }),
     },
     StatusState {
         id: "copying",
         text: "picker-native-paste-copy-mode",
-        action: Some(StatusAction {
-            id: Action::OpenCiting,
-            label: "settings-permission-citing",
-        }),
+        // The paste switch is immediately above this status on Citing.
+        action: None,
     },
 ];
 
 const CHECK_NOW: StatusAction = StatusAction {
-    id: Action::CheckForUpdates,
+    id: StatusEffect::CheckForUpdates,
     label: "settings-updates-check-now",
 };
 
@@ -354,7 +324,7 @@ const UPDATES: &[StatusState] = &[
         id: "available",
         text: "settings-updates-available",
         action: Some(StatusAction {
-            id: Action::InstallUpdate,
+            id: StatusEffect::InstallUpdate,
             label: "settings-updates-install",
         }),
     },
@@ -372,7 +342,7 @@ const UPDATES: &[StatusState] = &[
         id: "ready",
         text: "settings-updates-ready",
         action: Some(StatusAction {
-            id: Action::RestartToUpdate,
+            id: StatusEffect::RestartToUpdate,
             label: "settings-updates-restart",
         }),
     },
@@ -889,9 +859,7 @@ fn library_row() -> Row {
             "palette-words-choose-source",
         ],
         control: Control::Library,
-        binding: Binding::Action {
-            key: Action::ChooseLibrary,
-        },
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -1019,38 +987,38 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-library-source",
                 vec![
                     library_row(),
-                    action(
+                    detail(
                         R::LibraryDetails,
                         "settings-library-details",
                         "settings-library-details-description",
-                        "settings-connection-open",
-                        A::OpenPage,
+                        Some("settings-connection-open"),
+                        Detail::Library {},
                     ),
                     // Found here, not under Library details: people without the Zotero app look for it first.
-                    action(
+                    detail(
                         R::ZoteroWeb,
                         "settings-zotero-web",
                         "settings-zotero-web-row-line",
-                        "settings-zotero-web-set-up",
-                        A::OpenPage,
+                        Some("settings-zotero-web-set-up"),
+                        Detail::ZoteroWeb {},
                     ),
                     row(Preference::SearchLibrary),
                 ],
             ),
             more(vec![
-                action(
+                detail(
                     R::KeptBib,
                     "settings-kept-bib",
                     "settings-kept-bib-line",
-                    "settings-connection-open",
-                    A::OpenPage,
+                    Some("settings-connection-open"),
+                    Detail::KeptBib {},
                 ),
-                action(
+                detail(
                     R::ImportPreflight,
                     "import-preflight-title",
                     "import-preflight-help",
-                    "import-preflight-choose",
-                    A::OpenPage,
+                    Some("import-preflight-choose"),
+                    Detail::ImportPreflight { file: None },
                 ),
                 action(
                     R::ReloadLibrary,
@@ -1060,12 +1028,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     "settings-reload",
                     A::ReloadLibrary,
                 ),
-                action(
+                detail(
                     R::ZoteroProfile,
                     "settings-zotero-profile",
                     "settings-zotero-profile-line",
-                    "settings-choose",
-                    A::ChooseZoteroProfile,
+                    Some("settings-choose"),
+                    Detail::ZoteroProfile {},
                 ),
             ]),
         ],
@@ -1079,19 +1047,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "formats",
                 "settings-citing-formats",
                 vec![
-                    action(
+                    detail(
                         R::DefaultFormat,
                         "settings-default-format",
                         "settings-default-format-line",
-                        "settings-choose",
-                        A::ChooseDefaultFormat,
+                        Some("settings-choose"),
+                        Detail::DefaultFormat {},
                     ),
-                    action(
+                    detail(
                         R::DefaultKeyFormat,
                         "settings-default-key-format",
                         "settings-default-key-format-line",
-                        "settings-choose",
-                        A::ChooseDefaultKeyFormat,
+                        Some("settings-choose"),
+                        Detail::DefaultKeyFormat {},
                     ),
                     Row {
                         search_words: &[
@@ -1099,46 +1067,46 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                             "settings-app-formats-line",
                             "settings-app-delivery-line",
                         ],
-                        ..action(
+                        ..detail(
                             R::AppFormats,
                             "settings-remembered",
                             "settings-remembered-line",
-                            "settings-connection-open",
-                            A::EditAppFormats,
+                            Some("settings-connection-open"),
+                            Detail::Remembered {},
                         )
                     },
-                    action(
+                    detail(
                         R::Projects,
                         "settings-projects",
                         "settings-projects-line",
-                        "settings-choose",
-                        A::ManageProjects,
+                        Some("settings-choose"),
+                        Detail::Projects {},
                     ),
                 ],
             ),
             more(vec![
                 row(Preference::GiveBackClipboard),
                 row(Preference::BibliographyFormat),
-                action(
+                detail(
                     R::PinnedStyles,
                     "settings-pinned-styles",
                     "settings-pinned-styles-line",
-                    "settings-choose",
-                    A::ManagePinnedStyles,
+                    Some("settings-choose"),
+                    Detail::PinnedStyles {},
                 ),
-                action(
+                detail(
                     R::CustomStyles,
                     "settings-custom-styles",
                     "settings-custom-styles-line",
-                    "settings-choose",
-                    A::ManageCustomStyles,
+                    Some("settings-choose"),
+                    Detail::CustomStyles {},
                 ),
-                action(
+                detail(
                     R::CitationLocale,
                     "settings-citation-locale",
                     "settings-citation-locale-line",
-                    "settings-choose",
-                    A::ChooseCitationLocale,
+                    Some("settings-choose"),
+                    Detail::CitationLocale {},
                 ),
             ]),
         ],
@@ -1200,18 +1168,17 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     },
                     integration_row(WritingApp::Obsidian),
                     integration_row(WritingApp::LibreOffice),
-                    Row {
-                        binding: Binding::OpenLink {
+                    command_row(
+                        R::ConnectionGoogleDocs,
+                        "settings-google-docs",
+                        "settings-google-docs-line",
+                        Control::Action {
+                            button: "settings-google-docs-add",
+                        },
+                        Binding::OpenLink {
                             url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install",
                         },
-                        ..action(
-                            R::ConnectionGoogleDocs,
-                            "settings-google-docs",
-                            "settings-google-docs-line",
-                            "settings-google-docs-add",
-                            A::OpenPage,
-                        )
-                    },
+                    ),
                     link(R::ConnectionEditors, PageId::Editors, "citations-editor-line"),
                 ],
             ),
@@ -1264,10 +1231,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-permissions-access",
                 vec![
                     Row {
-                        target: Some(PageId::Citing),
-                        ..paste_access_row(platform)
-                    },
-                    Row {
                         target: Some(PageId::Shortcuts),
                         ..access_row(
                             R::ScreenAccess,
@@ -1289,43 +1252,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                             Capability::ShortcutPortal,
                         )
                     },
-                    access_row(
-                        R::AiPermission,
-                        "settings-permissions-access",
-                        "settings-permission-ai-line",
-                        Native::AiPermission,
-                        AI_ACCESS,
-                        Capability::Always,
-                    ),
-                    Row {
-                        target: Some(PageId::Online),
-                        ..access_row(
-                            R::OnlinePermission,
-                            "settings-online-actions",
-                            "settings-permission-online-line",
-                            Native::OnlinePermission,
-                            ONLINE_ACCESS,
-                            Capability::Always,
-                        )
-                    },
-                    Row {
-                        target: Some(PageId::Editors),
-                        ..access_row(
-                            R::EditorPermission,
-                            "settings-editor-title",
-                            "settings-permission-editor-line",
-                            Native::EditorPermission,
-                            EDITOR_ACCESS,
-                            Capability::Always,
-                        )
-                    },
-                    action(
-                        R::PauseAi,
-                        "settings-pause-ai",
-                        "settings-pause-ai-line",
-                        "settings-pause-ai",
-                        A::PauseAi,
-                    ),
                 ],
             ),
             section(
@@ -1333,20 +1259,20 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-permissions-history",
                 vec![
                     row(Preference::RecentCitations),
-                    action(
+                    detail(
                         R::ClearHistory,
                         "settings-clear-history",
                         "settings-clear-history-line",
-                        "settings-clear-button",
-                        A::ClearHistory,
+                        None,
+                        Detail::ClearHistory {},
                     ),
                     row(Preference::LearnSearch),
-                    action(
+                    detail(
                         R::ClearSearchHistory,
                         "settings-clear-search-history",
                         "settings-clear-search-history-line",
-                        "settings-clear-button",
-                        A::ClearSearchHistory,
+                        None,
+                        Detail::ClearSearchHistory {},
                     ),
                 ],
             ),
@@ -1363,12 +1289,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-file-open",
                         A::OpenSettingsFile,
                     ),
-                    action(
+                    detail(
                         R::InstallCli,
                         "settings-install-cli",
                         "settings-install-cli-line",
-                        "settings-install-cli-button",
-                        A::InstallCli,
+                        Some("settings-install-cli-button"),
+                        Detail::InstallCli {},
                     ),
                 ],
             ),
@@ -1379,27 +1305,27 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     Row {
                         help: "settings-backup-folder-line",
                         search_words: &["settings-backup-folder-words"],
-                        ..action(
+                        ..detail(
                             R::BackupFolder,
                             "settings-backup-folder",
                             "settings-backup-folder-short",
-                            "settings-backup-folder-button",
-                            A::OpenPage,
+                            None,
+                            Detail::BackupFolder {},
                         )
                     },
-                    action(
+                    detail(
                         R::ImportSettings,
                         "settings-import",
                         "settings-import-line",
-                        "settings-import-button",
-                        A::ImportSettings,
+                        Some("settings-import-button"),
+                        Detail::Import {},
                     ),
-                    action(
+                    detail(
                         R::ExportSettings,
                         "settings-export",
                         "settings-export-line",
-                        "settings-export-button",
-                        A::ExportSettings,
+                        Some("settings-export-button"),
+                        Detail::Export {},
                     ),
                 ],
             ),
@@ -1443,12 +1369,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "application",
                 None,
                 vec![
-                    action(
+                    detail(
                         R::AboutVersion,
                         "settings-about-app-name",
                         "about-mission",
-                        "settings-about-copy-version",
-                        A::CopyVersion,
+                        None,
+                        Detail::AboutVersion {},
                     ),
                     Row {
                         id: R::AboutUpdates,
@@ -1460,19 +1386,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "licences",
                 "about-licences",
                 vec![
-                    action(
+                    detail(
                         R::AboutLicence,
                         "settings-about-licence",
                         "settings-about-licence-line",
-                        "settings-view-licence",
-                        A::ViewLicence,
+                        Some("settings-view-licence"),
+                        Detail::ProjectLicence {},
                     ),
-                    action(
+                    detail(
                         R::OpenSourceLicences,
                         "settings-about-open-source",
                         "settings-about-open-source-line",
-                        "settings-view-licences",
-                        A::OpenSourceLicences,
+                        Some("settings-view-licences"),
+                        Detail::Licences {},
                     ),
                 ],
             ),
@@ -1480,12 +1406,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "links",
                 "settings-about-links",
                 vec![
-                    action(
+                    detail(
                         R::AboutLinks,
                         "settings-about-links",
                         "settings-about-links-line",
-                        "settings-about-links-button",
-                        A::OpenAboutLinks,
+                        Some("settings-about-links-button"),
+                        Detail::AboutLinks {},
                     ),
                     Row {
                         id: R::AboutDiagnostics,
@@ -1625,12 +1551,12 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
             groups.push(group(id, Some(title), rows));
         }
     }
-    unkeyed.push(action(
+    unkeyed.push(detail(
         RowId::ResetPickerKeys,
         "settings-reset-picker-keys",
         "settings-reset-picker-keys-line",
-        "settings-reset-keys-button",
-        Action::ResetPickerKeys,
+        None,
+        Detail::ResetPickerKeys {},
     ));
     groups.push(Group {
         footer: Some("settings-keys-more-footer"),
@@ -1655,14 +1581,27 @@ fn language_row(platform: Platform) -> Row {
 }
 
 fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
+    command_row(id, label, line, Control::Action { button }, Binding::Action { key })
+}
+
+fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'static str>, target: Detail) -> Row {
+    let binding = if LINK_ROWS.contains(&id) {
+        Binding::DetailLink
+    } else {
+        Binding::Control
+    };
+    command_row(id, label, line, Control::Detail { button, target }, binding)
+}
+
+fn command_row(id: RowId, label: &'static str, line: &'static str, control: Control, binding: Binding) -> Row {
     Row {
         id,
         label,
         help_line: line,
         help: line,
         search_words: &[],
-        control: Control::Action { button },
-        binding: Binding::Action { key },
+        control,
+        binding,
         enabled_when: None,
         capability: Capability::Always,
         settings_key: None,
@@ -1696,7 +1635,7 @@ pub(super) fn key_label(key: &str) -> Option<&'static str> {
 /// Keys reflect the settings file as written. Some rows are actions or facts
 /// owned by the OS, and have no key in that file.
 fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
-    use Action as A;
+    use RowId as R;
     let system = platform.id();
     let key = match row.binding {
         Binding::Preference { key } => key.file_key(),
@@ -1709,39 +1648,21 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
         Binding::Native {
             key: Native::AutomaticUpdates | Native::Updates,
         } => "update_checks",
-        Binding::Action {
-            key: A::ChooseDefaultFormat,
-        } => "output",
-        Binding::Action {
-            key: A::ChooseDefaultKeyFormat,
-        } => "key_output",
-        Binding::Action {
-            key: A::ChooseCitationLocale,
-        } => "citation_locale",
-        Binding::Action {
-            key: A::ChooseZoteroProfile,
-        } => "zotero_profile",
-        Binding::Action { key: A::EditAppFormats } => "app_outputs",
-        Binding::Action {
-            key: A::SetEditorEndpoint,
-        }
-        | Binding::Native {
-            key: Native::EditorPermission,
-        } => "editor_endpoint",
-        Binding::Action {
-            key: A::ManagePinnedStyles,
-        } => "pinned_styles",
-        Binding::Action { key: A::PauseAi } => "pause_ai",
-        Binding::Native {
-            key: Native::OnlinePermission,
-        } => "online_actions",
-        Binding::Action {
-            key: A::SetUnpaywallEmail,
-        } => "unpaywall_email",
-        _ if row.id == RowId::OnlineServices => "online_services",
-        _ if row.id == RowId::BackupFolder => "backup_folder",
-        _ if matches!(row.id, RowId::Library | RowId::ReloadLibrary | RowId::LibraryDetails) => "library",
-        _ => return None,
+        _ => match row.id {
+            R::DefaultFormat => "output",
+            R::DefaultKeyFormat => "key_output",
+            R::CitationLocale => "citation_locale",
+            R::ZoteroProfile => "zotero_profile",
+            R::AppFormats => "app_outputs",
+            R::EditorEndpoint => "editor_endpoint",
+            R::PinnedStyles => "pinned_styles",
+            R::PauseAi => "pause_ai",
+            R::UnpaywallEmail => "unpaywall_email",
+            R::OnlineServices => "online_services",
+            R::BackupFolder => "backup_folder",
+            R::Library | R::ReloadLibrary | R::LibraryDetails => "library",
+            _ => return None,
+        },
     };
     Some(key.into())
 }
@@ -1777,7 +1698,7 @@ fn access_row(
     .into()
 }
 
-const fn status(id: &'static str, text: &'static str, action: Action, label: &'static str) -> StatusState {
+const fn status(id: &'static str, text: &'static str, action: StatusEffect, label: &'static str) -> StatusState {
     StatusState {
         id,
         text,
@@ -1789,13 +1710,13 @@ const SCREEN_ACCESS: &[StatusState] = &[
     status(
         "allowed",
         "settings-permission-on",
-        Action::ShowScreenAccess,
+        StatusEffect::ShowScreenAccess,
         "settings-permission-review",
     ),
     status(
         "needed",
         "settings-permission-off",
-        Action::ShowScreenAccess,
+        StatusEffect::ShowScreenAccess,
         "settings-permission-review",
     ),
 ];
@@ -1803,77 +1724,16 @@ const PORTAL_ACCESS: &[StatusState] = &[
     status(
         "allowed",
         "settings-permission-portal-ready",
-        Action::OpenShortcuts,
+        StatusEffect::OpenShortcuts,
         "settings-permission-shortcuts",
     ),
     status(
         "needed",
         "settings-permission-portal-needed",
-        Action::OpenShortcuts,
+        StatusEffect::OpenShortcuts,
         "settings-permission-shortcuts",
     ),
 ];
-const AI_ACCESS: &[StatusState] = &[
-    status(
-        "unknown",
-        "ai-apps-checking",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "allowed",
-        "settings-permission-ai-ready",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "needed",
-        "settings-permission-ai-needed",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "unavailable",
-        "ai-apps-read-failed",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-];
-const ONLINE_ACCESS: &[StatusState] = &[
-    status(
-        "allowed",
-        "settings-permission-on",
-        Action::OpenOnline,
-        "settings-permission-online",
-    ),
-    status(
-        "needed",
-        "settings-permission-off",
-        Action::OpenOnline,
-        "settings-permission-online",
-    ),
-];
-const EDITOR_ACCESS: &[StatusState] = &[
-    status(
-        "allowed",
-        "settings-permission-editor-ready",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "needed",
-        "settings-permission-off",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "unavailable",
-        "citations-editor-unavailable",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-];
-
 fn login_row() -> Row {
     Fact {
         id: RowId::LoginItem,
@@ -1922,9 +1782,7 @@ fn editor_row() -> Row {
         help: "citations-editor-description",
         search_words: &["citations-editor-words"],
         control: Control::EditorEndpoint,
-        binding: Binding::Action {
-            key: Action::SetEditorEndpoint,
-        },
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -1945,9 +1803,7 @@ fn online_services_row() -> Row {
             button: None,
             target: Detail::OnlineServices {},
         },
-        binding: Binding::Action {
-            key: Action::OpenOnline,
-        },
+        binding: Binding::Control,
         enabled_when: Some(Condition::On {
             key: Preference::OnlineActions,
         }),
@@ -1969,9 +1825,7 @@ fn unpaywall_email_row() -> Row {
         control: Control::Text {
             placeholder: Some("settings-unpaywall-email-placeholder"),
         },
-        binding: Binding::Action {
-            key: Action::SetUnpaywallEmail,
-        },
+        binding: Binding::Control,
         enabled_when: Some(Condition::On {
             key: Preference::OnlineActions,
         }),
@@ -1993,7 +1847,7 @@ fn ai_row() -> Row {
             button: None,
             target: Detail::Assistants {},
         },
-        binding: Binding::AiApps,
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -2034,7 +1888,7 @@ fn integration_row(app: WritingApp) -> Row {
         help,
         search_words: search,
         control: Control::Integration { app },
-        binding: Binding::Integration,
+        binding: Binding::Control,
         enabled_when: None,
         capability: if app == WritingApp::Word {
             Capability::WordPane
@@ -2063,15 +1917,12 @@ pub struct HelpItem {
     pub label: &'static str,
     /// A separator goes before this item.
     pub group_start: bool,
-    /// The page a link item opens in the browser. For a problem or an idea
-    /// it is the empty form, opened when `app/feedback` cannot fill it.
-    pub link: Option<&'static str>,
 }
 
 /// What a Help item does. Each shell handles every case, so a new one fails
 /// to build until all three show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum HelpCommand {
     /// The Welcome window, to learn the basics again.
     Welcome,
@@ -2080,12 +1931,14 @@ pub enum HelpCommand {
     /// Every key: GNOME's shortcuts window (Ctrl+?), Settings > Shortcuts on
     /// the Mac and Windows, where each key can also be changed.
     KeyboardShortcuts,
-    /// The release notes page.
-    WhatsNew,
-    /// The prefilled new-issue page from `app/feedback`.
-    ReportProblem,
-    /// The prefilled idea page from `app/feedback`.
-    SuggestIdea,
+    WhatsNew {
+        url: &'static str,
+    },
+    /// Use the empty form only if the engine cannot fill it.
+    Feedback {
+        form: FeedbackKind,
+        fallback: &'static str,
+    },
     /// The offline diagnostics report, on the clipboard.
     CopyDiagnostics,
     /// About Ibis, where the system has no About item of its own.
@@ -2100,12 +1953,6 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
         command,
         label,
         group_start,
-        link: match command {
-            WhatsNew => Some(crate::about::RELEASES),
-            ReportProblem => Some(crate::about::PROBLEM_FORM),
-            SuggestIdea => Some(crate::about::IDEA_FORM),
-            _ => None,
-        },
     };
     let mut items = vec![item(Welcome, "onboarding-title", false)];
     if matches!(platform, Platform::MacOS) {
@@ -2113,9 +1960,29 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     }
     items.extend([
         item(KeyboardShortcuts, "app-tray-shortcuts", false),
-        item(WhatsNew, "app-tray-whats-new", false),
-        item(ReportProblem, "app-tray-problem", true),
-        item(SuggestIdea, "app-tray-idea", false),
+        item(
+            WhatsNew {
+                url: crate::about::RELEASES,
+            },
+            "app-tray-whats-new",
+            false,
+        ),
+        item(
+            Feedback {
+                form: FeedbackKind::Problem,
+                fallback: crate::about::PROBLEM_FORM,
+            },
+            "app-tray-problem",
+            true,
+        ),
+        item(
+            Feedback {
+                form: FeedbackKind::Idea,
+                fallback: crate::about::IDEA_FORM,
+            },
+            "app-tray-idea",
+            false,
+        ),
         item(CopyDiagnostics, "picker-native-copy-diagnostics", false),
     ]);
     // The Mac keeps About in the app menu.
@@ -3098,52 +2965,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                                 _ => ChoiceStyle::Menu,
                             };
                         }
-                        let target = match row.id {
-                            RowId::LibraryDetails => Detail::Library {},
-                            RowId::ZoteroWeb => Detail::ZoteroWeb {},
-                            RowId::ImportPreflight => Detail::ImportPreflight { file: None },
-                            RowId::KeptBib => Detail::KeptBib {},
-                            RowId::ZoteroProfile => Detail::ZoteroProfile {},
-                            RowId::DefaultFormat => Detail::DefaultFormat {},
-                            RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
-                            RowId::CitationLocale => Detail::CitationLocale {},
-                            RowId::PinnedStyles => Detail::PinnedStyles {},
-                            RowId::CustomStyles => Detail::CustomStyles {},
-                            RowId::Projects => Detail::Projects {},
-                            RowId::AppFormats => Detail::Remembered {},
-                            RowId::AiPermission => Detail::AssistantGrants {},
-                            RowId::ImportSettings => Detail::Import {},
-                            RowId::ExportSettings => Detail::Export {},
-                            RowId::BackupFolder => Detail::BackupFolder {},
-                            RowId::InstallCli => Detail::InstallCli {},
-                            RowId::AboutLicence => Detail::ProjectLicence {},
-                            RowId::OpenSourceLicences => Detail::Licences {},
-                            RowId::AboutLinks => Detail::AboutLinks {},
-                            RowId::AboutVersion => Detail::AboutVersion {},
-                            RowId::PauseAi => Detail::PauseAi {},
-                            RowId::ClearHistory => Detail::ClearHistory {},
-                            RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
-                            RowId::ResetPickerKeys => Detail::ResetPickerKeys {},
-                            RowId::OnlinePermission => Detail::OnlineGrant {},
-                            RowId::EditorPermission if matches!(id, PageId::Permissions | PageId::Editors) => {
-                                Detail::EditorGrant {}
-                            }
-                            _ => continue,
-                        };
-                        let button = match (row.id, &row.control) {
-                            (
-                                RowId::AboutVersion
-                                | RowId::PauseAi
-                                | RowId::BackupFolder
-                                | RowId::ClearHistory
-                                | RowId::ClearSearchHistory
-                                | RowId::ResetPickerKeys,
-                                _,
-                            ) => None,
-                            (_, Control::Action { button }) => Some(*button),
-                            _ => None,
-                        };
-                        row.control = Control::Detail { button, target };
                     }
                     (!group.rows.is_empty()).then_some(group)
                 })
@@ -3267,16 +3088,25 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     0,
                     Row {
                         help: "settings-pause-ai-line",
-                        ..action(
+                        ..detail(
                             R::PauseAi,
                             "settings-pause-ai",
                             "settings-permission-ai-line",
-                            "settings-pause-ai",
-                            Action::PauseAi,
+                            None,
+                            Detail::PauseAi {},
                         )
                     },
                 );
-                apps.rows.extend(permission(R::AiPermission));
+                apps.rows.push(Row {
+                    search_words: &["settings-permission-words"],
+                    ..detail(
+                        R::AiPermission,
+                        "settings-permissions-access",
+                        "settings-permission-ai-line",
+                        None,
+                        Detail::AssistantGrants {},
+                    )
+                });
             }
         }
         About => {
@@ -3520,6 +3350,7 @@ mod tests {
             paste_controls(platform, &declaration);
             shortcut_control(platform, &declaration);
             row_help(&declaration);
+            action_destinations(platform, &declaration);
             search_ranking(platform, &declaration);
             settings_and_welcome(platform, &declaration);
             for item in &declaration.help {
@@ -3537,6 +3368,36 @@ mod tests {
         assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
     }
 
+    fn action_destinations(platform: Platform, declaration: &Declaration) {
+        let welcome = &declaration.onboarding;
+        for row in rows(declaration)
+            .chain([&welcome.library, &welcome.shortcut])
+            .chain(&welcome.integrations)
+            .chain(&welcome.recommended.rows)
+            .chain(&welcome.recommended.extras)
+        {
+            assert_eq!(
+                matches!(row.binding, Binding::Action { .. } | Binding::OpenLink { .. }),
+                matches!(row.control, Control::Action { .. }),
+                "{platform:?} {:?}",
+                row.id
+            );
+            if let Binding::Action { key } = row.binding {
+                assert_eq!(matches!(key, Action::OpenPage), row.target.is_some());
+                if matches!(key, Action::OpenLanguageSettings) {
+                    assert!(matches!(platform, Platform::MacOS));
+                }
+            }
+            if let Some(target) = row.target {
+                assert!(
+                    declaration.pages.iter().any(|page| page.id == target),
+                    "{platform:?} {:?}",
+                    row.id
+                );
+            }
+        }
+    }
+
     fn paste_controls(platform: Platform, declaration: &Declaration) {
         let paste = [
             Capability::NativePaste,
@@ -3546,6 +3407,17 @@ mod tests {
         let paste_rows: Vec<_> = rows(declaration)
             .filter_map(|row| (row.target.is_none() && paste.contains(&row.capability)).then_some(row.id))
             .collect();
+        if let Some(row) = rows(declaration).find(|row| row.id == RowId::PasteAccess) {
+            let Control::Status { states } = row.control else {
+                panic!("paste access has a status control")
+            };
+            let buttons: Vec<_> = states
+                .iter()
+                .filter(|state| state.action.is_some())
+                .map(|state| state.id)
+                .collect();
+            assert_eq!(buttons, ["needed"]);
+        }
         match platform {
             Platform::MacOS => {
                 assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
@@ -3798,8 +3670,8 @@ mod tests {
                     | Binding::OpenLink { .. }
                     | Binding::Action { .. }
                     | Binding::PickerKey { .. }
-                    | Binding::AiApps
-                    | Binding::Integration => None,
+                    | Binding::Control
+                    | Binding::DetailLink => None,
                 })
                 .collect();
             declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -3948,9 +3820,17 @@ mod tests {
         let everywhere = [
             HelpCommand::Welcome,
             HelpCommand::KeyboardShortcuts,
-            HelpCommand::WhatsNew,
-            HelpCommand::ReportProblem,
-            HelpCommand::SuggestIdea,
+            HelpCommand::WhatsNew {
+                url: crate::about::RELEASES,
+            },
+            HelpCommand::Feedback {
+                form: FeedbackKind::Problem,
+                fallback: crate::about::PROBLEM_FORM,
+            },
+            HelpCommand::Feedback {
+                form: FeedbackKind::Idea,
+                fallback: crate::about::IDEA_FORM,
+            },
             HelpCommand::CopyDiagnostics,
         ];
         for platform in Platform::ALL {

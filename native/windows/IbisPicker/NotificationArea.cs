@@ -15,7 +15,7 @@ internal sealed partial class NotificationArea : IDisposable
 
     internal sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile);
     internal sealed record Selection(Command Command, ProjectAppendUndo? Append = null,
-        RecentCopy? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null);
+        RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null);
 
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
@@ -155,7 +155,7 @@ internal sealed partial class NotificationArea : IDisposable
         // The menu as the engine declares it for every system: each place in its order, with a
         // separator before each group that shows anything.
         bool any = false, separated = false;
-        void Item(Command id, string label, RecentCopy? copy = null, TrayLibrary? library = null)
+        void Item(Command id, string label, RecentAction? copy = null, TrayLibrary? library = null)
         {
             var selection = new Selection(id, id == Command.UndoProjectAppend ? ProjectAppend : null, copy, library);
             AppendMenu(menu, 0, Bind(selection), label.Replace("&", "&&"));
@@ -212,7 +212,7 @@ internal sealed partial class NotificationArea : IDisposable
                 case StatusCommand.RecentCitations:
                     Summary(Text("recentPickerCitations"));
                     foreach (var copy in Recent)
-                        Item(Command.Recent, copy.Label, copy);
+                        Item(Command.Recent, copy.Label, copy.Action);
                     break;
                 case StatusCommand.Library:
                     var library = Library!;

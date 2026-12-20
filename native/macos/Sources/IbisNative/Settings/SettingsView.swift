@@ -246,7 +246,7 @@ private struct SettingsPaneView: View {
         group.rows.filter {
             // The settings file opens for repair, and Language & Region for the language, even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings), .aiApps].contains($0.binding))
+                && (model.saved != nil || $0.id == .aiApps || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings)].contains($0.binding))
         }
     }
 
@@ -574,8 +574,7 @@ struct SettingsRowView: View {
                     Button(SettingsDeclaration.text(button), action: pick)
                         .modifier(revealFocus(activate: pick))
                 } label: { label }
-            } else if button != nil || row.binding == .native(key: .aiPermission)
-                || row.id == .backupFolder {
+            } else if button != nil || row.binding == .detailLink {
                 let open = { model.details.append(target) }
                 // A row that sums up a page shows the engine's state word, as Windows and GNOME do.
                 let state = model.saved?.rowStates?.first { $0.row == row.id }?.text
@@ -618,7 +617,7 @@ struct SettingsRowView: View {
         }
     }
 
-    @ViewBuilder private func actionRow(_ key: SettingsAction, button: String) -> some View {
+    @ViewBuilder private func actionRow(_ key: SettingsButtonCommand, button: String) -> some View {
         let activate = { perform(key) }
         if row.target != nil {
             SettingsDisclosure(action: activate, value: nil) {
@@ -669,7 +668,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .openLink, .pickerKey, .aiApps, .integration:
+        case .native, .action, .openLink, .pickerKey, .control, .detailLink:
             nil
         }
     }
@@ -755,35 +754,30 @@ struct SettingsRowView: View {
     private func perform(_ action: SettingsAction) {
         switch action {
         case .allowPaste: model.openPasteAccess()
-        case .chooseLibrary: fixLibrary(.chooseLibrary)
+        case .openShortcuts: model.choose(.shortcuts)
+        case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
+        case .showScreenAccess:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
+    private func perform(_ action: SettingsButtonCommand) {
+        switch action {
         case .openSettingsFile: model.openSettingsFile()
         case .copyDiagnostics:
             model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
         case .resetSettings: confirmingReset = true
         case .repairIbis: model.maintain(.repair)
         case .removeIbis: model.maintain(.uninstall)
-        case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .reloadLibrary: fixLibrary(.reloadLibrary)
         case .openPage: if let target = row.target { model.choose(target) }
-        case .openIntegrations: model.choose(row.target ?? .ai)
-        case .openOnline: model.choose(.libraries)
-        case .openShortcuts: model.choose(.shortcuts)
-        case .openCiting: model.choose(.citing)
-        case .showScreenAccess:
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(url)
-            }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.
             if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
                NSWorkspace.shared.open(url) { break }
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
-        case .chooseDefaultFormat, .chooseDefaultKeyFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
-             .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
-             .importSettings, .exportSettings, .installCli, .copyVersion, .pauseAi,
-             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
-             .openPicker: break
         }
     }
     private func copy(_ text: String) {

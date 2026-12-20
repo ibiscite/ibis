@@ -4869,9 +4869,13 @@ struct ProjectUndoResult: Codable, Hashable, Sendable {
     let undone: Bool
 }
 
-struct RecentCopy: Codable, Hashable, Sendable {
+struct RecentAction: Codable, Hashable, Sendable {
     let bibliography: Bool
     let id: Fingerprint
+}
+
+struct RecentCopy: Codable, Hashable, Sendable {
+    let action: RecentAction
     let label: String
 }
 
@@ -6476,7 +6480,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case doiQuery(selection: String)
     case verifyCitations(text: String)
     case fixCitation(index: UInt64, review: CitationReview, text: String)
-    case recent(bibliography: Bool, id: Fingerprint)
+    case recent(copy: RecentAction)
     case aiStatus
     case aiAdditions(offset: UInt64?)
     case mcpClients
@@ -6498,10 +6502,11 @@ enum SystemAction: Codable, Hashable, Sendable {
         case text = "text"
         case index = "index"
         case review = "review"
-        case id = "id"
+        case copy = "copy"
         case offset = "offset"
         case client = "client"
         case revision = "revision"
+        case id = "id"
     }
 
     init(from decoder: Decoder) throws {
@@ -6515,7 +6520,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "doi-query": self = .doiQuery(selection: try container.decode(String.self, forKey: .selection))
         case "verify-citations": self = .verifyCitations(text: try container.decode(String.self, forKey: .text))
         case "fix-citation": self = .fixCitation(index: try container.decode(UInt64.self, forKey: .index), review: try container.decode(CitationReview.self, forKey: .review), text: try container.decode(String.self, forKey: .text))
-        case "recent": self = .recent(bibliography: try container.decode(Bool.self, forKey: .bibliography), id: try container.decode(Fingerprint.self, forKey: .id))
+        case "recent": self = .recent(copy: try container.decode(RecentAction.self, forKey: .copy))
         case "ai-status": self = .aiStatus
         case "ai-additions": self = .aiAdditions(offset: try container.decodeIfPresent(UInt64.self, forKey: .offset))
         case "mcp-clients": self = .mcpClients
@@ -6559,10 +6564,9 @@ enum SystemAction: Codable, Hashable, Sendable {
             try container.encode(index, forKey: .index)
             try container.encode(review, forKey: .review)
             try container.encode(text, forKey: .text)
-        case let .recent(bibliography, id):
+        case let .recent(copy):
             try container.encode("recent", forKey: .action)
-            try container.encode(bibliography, forKey: .bibliography)
-            try container.encode(id, forKey: .id)
+            try container.encode(copy, forKey: .copy)
         case .aiStatus:
             try container.encode("ai-status", forKey: .action)
         case let .aiAdditions(offset):

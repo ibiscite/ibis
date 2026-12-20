@@ -902,11 +902,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 if let file = library.file { chooseLibrary(missing: URL(fileURLWithPath: file)) }
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
-        case let .copyRecent(id, bibliography):
+        case let .copyRecent(copy):
             let token = ibis_native_begin()
             Task {
                 do {
-                    let content = try await systemActions.citation(.recent(bibliography: bibliography, id: id))
+                    let content = try await systemActions.citation(.recent(copy: copy))
                     if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
@@ -969,11 +969,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case .keyboardShortcuts:
             activateAppWindow()
             settings.show(.shortcuts)
-        case .whatsNew: open(help.link)
-        case .reportProblem, .suggestIdea:
-            // The form filled with the version and system; the empty form when no engine answers.
-            let kind: FeedbackKind = help.command == .reportProblem ? .problem : .idea
-            Task { [engine] in open(await engine.feedback(kind) ?? help.link) }
+        case let .whatsNew(url): open(url)
+        case let .feedback(fallback, form):
+            Task { [engine] in open(await engine.feedback(form) ?? fallback) }
         case .copyDiagnostics: copyDiagnostics()
         case .about: showAbout()
         }

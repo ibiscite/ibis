@@ -1,7 +1,7 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
 use ibis_core::contract::picker::{ProjectAppendUndo, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste};
 use ibis_core::contract::settings::SettingsResult;
-use ibis_core::contract::system_actions::AiAdditionState;
+use ibis_core::contract::system_actions::{AiAdditionState, RecentAction};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
@@ -31,14 +31,14 @@ pub enum Action {
     SearchFromScreen,
     Settings,
     /// An item of the Help submenu, declared once for every system, with its link.
-    Help(HelpCommand, Option<&'static str>),
+    Help(HelpCommand),
     /// Pause or resume every AI app's access.
     PauseAi(bool),
     AllowPaste,
     PausePaste(bool),
     UndoProjectAppend(ProjectAppendUndo),
     /// Copy one of the recent citations again.
-    CopyRecent(RecentCopy),
+    CopyRecent(RecentAction),
     OpenPreview,
     OpenRecentPreview(serde_json::Value, Option<String>),
     ReviewAiAdditions,
@@ -50,7 +50,9 @@ pub enum Action {
 /// What the menu shows that changes while Ibis runs.
 #[derive(Clone, Default, PartialEq, Eq)]
 struct State {
-    // D-Bus click events carry only an id. Never reuse the previous layout's ids.
+    // D-Bus sends only an integer. Carry an id across layouts only for the
+    // same delivery and rendering. Cleared items never regain their old ids.
+    recent_ids: Vec<(RecentAction, i32)>,
     offset: i32,
     /// The live opening shortcut, as the desktop names it.
     shortcut: Option<String>,
@@ -85,10 +87,7 @@ fn help_entries() -> Vec<Entry> {
         if item.group_start && !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        entries.push(Entry::Run(
-            Action::Help(item.command, item.link),
-            crate::word(item.label),
-        ));
+        entries.push(Entry::Run(Action::Help(item.command), crate::word(item.label)));
     }
     entries
 }
@@ -100,7 +99,22 @@ impl State {
         if *self == before {
             return None;
         }
-        self.offset += before.entries().len() as i32;
+        let old = before.rows();
+        self.offset += old.entries.len() as i32;
+        self.recent_ids = old
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let Entry::Run(Action::CopyRecent(action), _) = entry else {
+                    return None;
+                };
+                self.recent
+                    .iter()
+                    .any(|copy| &copy.action == action)
+                    .then(|| (action.clone(), old.ids[index]))
+            })
+            .collect();
         Some(self.offset as u32)
     }
 
@@ -159,7 +173,7 @@ impl State {
                 entries.extend(
                     self.recent
                         .iter()
-                        .map(|copy| Entry::Run(Action::CopyRecent(copy.clone()), copy.label.clone())),
+                        .map(|copy| Entry::Run(Action::CopyRecent(copy.action.clone()), copy.label.clone())),
                 );
                 entries
             }
@@ -394,15 +408,38 @@ type Layout = (i32, Properties, Vec<OwnedValue>);
 struct Rows {
     offset: i32,
     entries: Vec<Entry>,
+    ids: Vec<i32>,
+}
+
+impl State {
+    fn rows(&self) -> Rows {
+        let entries = self.entries();
+        let ids = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                if let Entry::Run(Action::CopyRecent(action), _) = entry
+                    && let Some((_, id)) = self.recent_ids.iter().find(|(copy, _)| copy == action)
+                {
+                    return *id;
+                }
+                self.offset + index as i32 + 1
+            })
+            .collect();
+        Rows {
+            offset: self.offset,
+            entries,
+            ids,
+        }
+    }
 }
 
 impl Menu {
     fn rows(&self) -> Rows {
-        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        Rows {
-            offset: state.offset,
-            entries: state.entries(),
-        }
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .rows()
     }
 
     fn action(&self, id: i32) -> Option<Action> {
@@ -415,16 +452,15 @@ impl Menu {
 
 impl Rows {
     fn entry(&self, id: i32) -> Option<&Entry> {
-        let (entries, index) = if id >= HELP_IDS {
+        if id >= HELP_IDS {
             let help = self.entries.iter().find_map(|entry| match entry {
                 Entry::Submenu(_, items) => Some(items.as_slice()),
                 _ => None,
             })?;
-            (help, id - HELP_IDS)
-        } else {
-            (self.entries.as_slice(), id.checked_sub(self.offset + 1)?)
-        };
-        entries.get(usize::try_from(index).ok()?)
+            return help.get((id - HELP_IDS) as usize);
+        }
+        self.entries
+            .get(self.ids.iter().position(|&candidate| candidate == id)?)
     }
 
     /// The Help submenu's item ids.
@@ -514,7 +550,7 @@ impl Menu {
                         Entry::Submenu(..) if recursion_depth != 1 => help(),
                         _ => Vec::new(),
                     };
-                    children.extend(layout(rows.offset + index as i32 + 1, grandchildren));
+                    children.extend(layout(rows.ids[index], grandchildren));
                 }
             }
         } else if recursion_depth != 0 && matches!(rows.entry(parent_id), Some(Entry::Submenu(..))) {
@@ -600,17 +636,20 @@ mod tests {
     use super::*;
     use TrayLibraryCommand::{Choose, Locate};
     use ibis_core::contract::Language::English;
+    use ibis_core::contract::diagnostics::FeedbackKind;
 
     fn recent(bibliography: bool) -> RecentCopy {
         RecentCopy {
-            id: ibis_core::contract::Fingerprint::of_bytes(b"Vale"),
+            action: RecentAction {
+                id: ibis_core::contract::Fingerprint::of_bytes(b"Vale"),
+                bibliography,
+            },
             label: if bibliography {
                 "Bibliography entry"
             } else {
                 "Invented citation"
             }
             .into(),
-            bibliography,
         }
     }
 
@@ -646,6 +685,40 @@ mod tests {
             actions(&state),
             [Action::UndoProjectAppend(append), Action::PausePaste(true)]
         );
+    }
+
+    #[test]
+    fn recent_menu_clicks_follow_the_same_delivery_until_cleared() {
+        let copies = vec![recent(false), recent(true)];
+        let menu = Menu {
+            actions: mpsc::unbounded_channel().0,
+            state: Arc::new(Mutex::new(State {
+                recent: copies.clone(),
+                ..State::default()
+            })),
+        };
+        let clicks: Vec<_> = copies
+            .iter()
+            .map(|copy| {
+                let action = Action::CopyRecent(copy.action.clone());
+                let id = (1..30).find(|&id| menu.action(id).as_ref() == Some(&action)).unwrap();
+                (id, action)
+            })
+            .collect();
+        menu.state.lock().unwrap().change(|state| {
+            let mut newer = copies.clone();
+            for copy in &mut newer {
+                copy.action.id = ibis_core::contract::Fingerprint::of_bytes(b"Bridge");
+            }
+            state.recent.splice(..0, newer);
+        });
+        for (id, action) in &clicks {
+            assert_eq!(menu.action(*id).as_ref(), Some(action));
+        }
+        menu.state.lock().unwrap().change(|state| state.recent.clear());
+        for (id, _) in clicks {
+            assert_eq!(menu.action(id), None);
+        }
     }
 
     #[test]
@@ -725,7 +798,7 @@ mod tests {
                             .iter()
                             .find(|(_, props, _)| label(props) == Some(copy.label.as_str()))
                             .unwrap();
-                        assert_eq!(menu.action(*id), Some(Action::CopyRecent(copy)));
+                        assert_eq!(menu.action(*id), Some(Action::CopyRecent(copy.action)));
                     }
                 }
 
@@ -734,7 +807,13 @@ mod tests {
                 let mut found_report = false;
                 for child in children {
                     let (id, props, _) = Layout::try_from(child.try_clone().unwrap()).unwrap();
-                    if matches!(menu.action(id), Some(Action::Help(HelpCommand::ReportProblem, _))) {
+                    if matches!(
+                        menu.action(id),
+                        Some(Action::Help(HelpCommand::Feedback {
+                            form: FeedbackKind::Problem,
+                            ..
+                        }))
+                    ) {
                         assert!(previous_was_separator, "{language:?}: missing Help group separator");
                         assert_eq!(label(&props), Some(report));
                         found_report = true;
@@ -832,7 +911,18 @@ mod tests {
             assert_eq!(help.len(), help_entries().len());
             let report = help_entries()
                 .iter()
-                .position(|entry| matches!(entry, Entry::Run(Action::Help(HelpCommand::ReportProblem, _), _)))
+                .position(|entry| {
+                    matches!(
+                        entry,
+                        Entry::Run(
+                            Action::Help(HelpCommand::Feedback {
+                                form: FeedbackKind::Problem,
+                                ..
+                            }),
+                            _
+                        )
+                    )
+                })
                 .unwrap() as i32;
             menu_proxy
                 .call::<_, _, ()>("Event", &(HELP_IDS + report, "clicked", Value::new(0i32), 0u32))
@@ -840,7 +930,10 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 actions.try_recv(),
-                Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))
+                Ok(Action::Help(HelpCommand::Feedback {
+                    form: FeedbackKind::Problem,
+                    ..
+                }))
             ));
             let label = |id: i32| {
                 let menu_proxy = menu_proxy.clone();

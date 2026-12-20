@@ -24,8 +24,8 @@ internal sealed partial class NotificationArea
             {
                 var id = new string('a', 64);
                 var undo = new ProjectAppendUndo("Atlas", "Undo Atlas", id);
-                var citation = new RecentCopy(false, id, "Invented citation");
-                var entry = new RecentCopy(true, id, "Invented bibliography");
+                var citation = new RecentCopy(new(false, id), "Invented citation");
+                var entry = new RecentCopy(new(true, id), "Invented bibliography");
                 var preview = new RecentPreview(WinPreviewTarget.Argument("atlas"), "Invented PDF", "atlas.bib");
                 using var tray = new NotificationArea(0, () => null, (_, _) => { }, register: false)
                 {
@@ -53,7 +53,7 @@ internal sealed partial class NotificationArea
                     if (populated && (choices.Values.Single(item => item.Command == Command.UndoProjectAppend).Append != undo ||
                         choices.Values.Single(item => item.Command == Command.Preview).Preview != preview ||
                         !choices.Values.Where(item => item.Command == Command.Recent).Select(item => item.Copy)
-                            .SequenceEqual(new[] { citation, entry })))
+                            .SequenceEqual(new[] { citation.Action, entry.Action })))
                         throw new InvalidOperationException("A tray action lost the identity shown on its menu.");
                     Command[] expected = populated
                         ? [Command.Open, Command.ScreenSearch, Command.IbisWindow, Command.Preview, Command.AddReference,
@@ -85,12 +85,12 @@ internal sealed partial class NotificationArea
                         AssertMenuLabel(menu, Array.IndexOf(expected, Command.Recent), "Invented citation", context);
                     AssertMenuLabel(menu, helpPosition, help, context);
                     nint submenu = GetSubMenu(menu, helpPosition);
-                    int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command == HelpCommand.ReportProblem);
+                    int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command is HelpCommand.Feedback { Form: FeedbackKind.Problem });
                     if (reportCommand < 0)
                         throw new InvalidOperationException($"{context}: Report a Problem is missing from Help.");
                     for (int position = 0; position < GetMenuItemCount(submenu); position++)
                     {
-                        if (choices.GetValueOrDefault(GetMenuItemID(submenu, position))?.Help?.Command != HelpCommand.ReportProblem)
+                        if (choices.GetValueOrDefault(GetMenuItemID(submenu, position))?.Help?.Command is not HelpCommand.Feedback { Form: FeedbackKind.Problem })
                             continue;
                         AssertMenuLabel(submenu, position, report, context);
                         if (position == 0 || (GetMenuState(submenu, (uint)(position - 1), 0x0400) & 0x0800) == 0)

@@ -708,7 +708,6 @@ enum PickerWord {
     case settingsPauseAiLine
     case settingsPausePaste
     case settingsPermissionAiLine
-    case settingsPermissionCiting
     case settingsPermissionEditorLine
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
@@ -1761,7 +1760,6 @@ enum PickerWords {
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
             .settingsPermissionAiLine: "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
-            .settingsPermissionCiting: "راجع اللصق",
             .settingsPermissionEditorLine: "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
@@ -2746,7 +2744,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Stop all assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
             .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
-            .settingsPermissionCiting: "Review Pasting",
             .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
@@ -3731,7 +3728,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
             .settingsPermissionAiLine: "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
-            .settingsPermissionCiting: "Revisar permisos para pegar",
             .settingsPermissionEditorLine: "Permite a los editores locales solicitar una cita a través de Ibis.",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
@@ -4716,7 +4712,6 @@ enum PickerWords {
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
             .settingsPermissionAiLine: "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
-            .settingsPermissionCiting: "ペーストの許可を確認",
             .settingsPermissionEditorLine: "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
@@ -5701,7 +5696,6 @@ enum PickerWords {
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
             .settingsPermissionAiLine: "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
-            .settingsPermissionCiting: "检查粘贴设置",
             .settingsPermissionEditorLine: "允许本地编辑器通过 Ibis 请求引用。",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",

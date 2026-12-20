@@ -8,8 +8,8 @@ private func trayPaste(_ enabled: Bool) -> TrayPaste {
 }
 
 private func copies(_ id: String) -> [RecentCopy] {
-    [RecentCopy(bibliography: false, id: id, label: "Invented citation"),
-     RecentCopy(bibliography: true, id: id, label: "Invented bibliography")]
+    [RecentCopy(action: .init(bibliography: false, id: id), label: "Invented citation"),
+     RecentCopy(action: .init(bibliography: true, id: id), label: "Invented bibliography")]
 }
 
 final class StatusItemMenuTests: XCTestCase {
@@ -51,7 +51,8 @@ final class StatusItemMenuTests: XCTestCase {
                 let submenu = try XCTUnwrap(helpItem.submenu, context)
                 let reportIndex = try XCTUnwrap(submenu.items.firstIndex {
                     guard case let .help(item)? = $0.representedObject as? StatusItemMenu.Action else { return false }
-                    return item.command == .reportProblem
+                    if case .feedback(_, .problem) = item.command { return true }
+                    return false
                 }, context)
                 XCTAssertEqual(submenu.items[reportIndex].title, report, context)
                 XCTAssertTrue(reportIndex > 0 && submenu.items[reportIndex - 1].isSeparatorItem, context)
@@ -89,9 +90,9 @@ final class StatusItemMenuTests: XCTestCase {
         let menu = presenter.menu
         presenter.menuWillOpen(menu)
         let primary = try XCTUnwrap(menu.item(withTitle: "Invented citation"))
-        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: false))
+        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: false, id: id)))
         let alternate = try XCTUnwrap(menu.items.first { $0.isAlternate })
-        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: true))
+        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: true, id: id)))
         XCTAssertEqual(alternate.keyEquivalentModifierMask, .option)
         XCTAssertTrue(menu.items.contains { ($0.representedObject as? StatusItemMenu.Action) == .pauseAi(true) })
         XCTAssertTrue(menu.items.contains { !$0.isEnabled && $0.title.hasPrefix("Last AI request") })

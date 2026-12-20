@@ -8,6 +8,7 @@ mod shell_replies;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_core::contract::Language;
+use ibis_engine::actions::{ActionId, Route};
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::{Cancellation, Engine, Method};
 use readiness::{READINESS_TIMEOUT, wait_for};
@@ -1636,6 +1637,16 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
     picker.close();
 }
 
+/// Drive the same registered action as the native method bindings.
+fn shell_action(id: ActionId) -> &'static str {
+    let spec = id.spec();
+    spec.eligible(ibis_core::contract::actions::Surface::Shell).unwrap();
+    let Route::Shell(method) = spec.route else {
+        panic!("{id:?} requires a shell handler")
+    };
+    method.as_str()
+}
+
 /// One request and its reply, as transcript entries.
 fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
     let id = engine.next;
@@ -1812,15 +1823,15 @@ fn project_transcript() -> Vec<Value> {
     let stale = &declined["project_append"];
     assert_ne!(undo["token"], stale["token"]);
     let refused = picker.call(
-        "picker/project-undo",
+        shell_action(ActionId::ProjectUndo),
         json!({"project":stale["project"],"token":stale["token"],"language":"en-US"}),
     );
     assert_eq!(refused["undone"], false);
     assert_eq!(std::fs::read(&project).unwrap(), appended);
-    let undone = shell_turn(&mut picker, "picker/project-undo", request.clone());
+    let undone = shell_turn(&mut picker, shell_action(ActionId::ProjectUndo), request.clone());
     assert_eq!(undone[1]["engine"]["result"]["undone"], true);
     assert_eq!(std::fs::read(&project).unwrap(), before);
-    let spent = shell_turn(&mut picker, "picker/project-undo", request);
+    let spent = shell_turn(&mut picker, shell_action(ActionId::ProjectUndo), request);
     assert_eq!(spent[1]["engine"]["result"]["undone"], false);
     picker.close();
     turns.extend(typed);
@@ -2152,11 +2163,14 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-hello",
         shell_turn(engine, "picker/hello", json!({"language":"en-US"})),
     ));
-    transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
+    transcripts.push((
+        "settings-file",
+        shell_turn(engine, shell_action(ActionId::SettingsFile), json!({})),
+    ));
     // Reading the updater never goes online; a local build is never offered one.
     transcripts.push((
         "app-updates",
-        shell_turn(engine, "app/updates", json!({"kind": "read"})),
+        shell_turn(engine, shell_action(ActionId::Updates), json!({"kind": "read"})),
     ));
     // A sorting preview: one change set for the Review Changes view, nothing written.
     let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
@@ -2178,7 +2192,7 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("settings-catalogue", formats));
     let detail = shell_turn(
         engine,
-        "settings/detail",
+        shell_action(ActionId::SettingsDetail),
         json!({"target":{"kind":"pinned-styles"},"query":"apa"}),
     );
     let detail_reply = reply(&detail);
@@ -2192,7 +2206,7 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("settings-detail", detail));
     let key_format = shell_turn(
         engine,
-        "settings/detail",
+        shell_action(ActionId::SettingsDetail),
         json!({"target":{"kind":"default-key-format"},"query":"typst"}),
     );
     assert_eq!(
@@ -2200,7 +2214,11 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"operation":"set-default-key-format","format":"typst"})
     );
     transcripts.push(("settings-detail.key-format", key_format));
-    let licences = shell_turn(engine, "settings/licences", json!({"operation":"list"}));
+    let licences = shell_turn(
+        engine,
+        shell_action(ActionId::SettingsLicences),
+        json!({"operation":"list"}),
+    );
     assert!(
         reply(&licences)["result"]["components"]
             .as_array()
@@ -2210,29 +2228,45 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     transcripts.push(("settings-licences", licences));
     let backup_file = home.0.path().join("invented-backup.json");
-    let export = shell_turn(engine, "settings/export", json!({"file":backup_file}));
+    let export = shell_turn(
+        engine,
+        shell_action(ActionId::SettingsExport),
+        json!({"file":backup_file}),
+    );
     assert!(backup_file.is_file());
     transcripts.push(("settings-export", export));
     transcripts.push((
         "settings-import",
-        shell_turn(engine, "settings/import", json!({"file":backup_file})),
+        shell_turn(
+            engine,
+            shell_action(ActionId::SettingsImport),
+            json!({"file":backup_file}),
+        ),
     ));
-    let lookup = shell_turn(engine, "welcome/lookup", json!({"doi":"10.9999/invented"}));
+    let lookup = shell_turn(
+        engine,
+        shell_action(ActionId::WelcomeLookup),
+        json!({"doi":"10.9999/invented"}),
+    );
     assert_eq!(reply(&lookup)["error"]["data"]["reason"], "online-actions-off");
     transcripts.push(("welcome-lookup", lookup));
-    // Help's feedback page carries the version and the system, nothing else.
-    let feedback = shell_turn(
-        engine,
-        "app/feedback",
-        json!({"kind":"problem","os_version":"10.0.26100.0"}),
-    );
-    let url = reply(&feedback)["result"]["url"].as_str().unwrap().to_owned();
-    assert!(
-        url.contains("/issues/new?template=bug_report.yml&version=Ibis+"),
-        "{url}"
-    );
-    assert!(!url.contains(&*home.0.path().to_string_lossy()), "{url}");
-    transcripts.push(("app-feedback", feedback));
+    // Each form from the declared menu opens the same template offline and online.
+    use ibis_engine::settings::declaration::{HelpCommand, Platform, help};
+    for item in help(Platform::HERE) {
+        if let HelpCommand::Feedback { form, fallback } = item.command {
+            let feedback = shell_turn(
+                engine,
+                shell_action(ActionId::Feedback),
+                json!({"kind":form,"os_version":"10.0.26100.0"}),
+            );
+            let url = feedback[1]["engine"]["result"]["url"].as_str().unwrap();
+            assert!(url.starts_with(&format!("{fallback}&version=Ibis+")), "{url}");
+            assert!(!url.contains(&*home.0.path().to_string_lossy()), "{url}");
+            if form == ibis_core::contract::diagnostics::FeedbackKind::Problem {
+                transcripts.push(("app-feedback", feedback));
+            }
+        }
+    }
     let reset = json!({"operation":"reset-all"});
     let turn = shell_turn(engine, "settings/change", reset);
     assert_eq!(
@@ -2473,9 +2507,9 @@ fn shell_replies_are_captured_for_the_shells() {
     let copied = engine.call("settings/read", json!({"operation":"read"}));
     let copies = copied["recent_copies"].as_array().unwrap();
     assert_eq!(copies.len(), 2);
-    assert_eq!(copies[0]["bibliography"], false);
-    assert_eq!(copies[1]["bibliography"], true);
-    assert_eq!(copies[0]["id"], copies[1]["id"]);
+    assert_eq!(copies[0]["action"]["bibliography"], false);
+    assert_eq!(copies[1]["action"]["bibliography"], true);
+    assert_eq!(copies[0]["action"]["id"], copies[1]["action"]["id"]);
     assert!(copies[0].get("text").is_none());
     assert!(
         copies[1]["label"]
@@ -2483,16 +2517,15 @@ fn shell_replies_are_captured_for_the_shells() {
             .unwrap()
             .contains(copies[0]["label"].as_str().unwrap())
     );
-    let recent = &copies[0]["id"];
     let recopy = engine.call(
-        "system/action",
-        system_action(json!({"action":"recent","id":recent,"bibliography":false})),
+        shell_action(ActionId::SystemAction),
+        system_action(json!({"action":"recent","copy":copies[0]["action"]})),
     );
     assert_eq!(recopy["citation"]["rtf"], reply(&held)["result"]["rtf"]);
     assert_eq!(recopy["citation"]["text"], reply(&held)["result"]["text"]);
     let bibliography = engine.call(
-        "system/action",
-        system_action(json!({"action":"recent","id":recent,"bibliography":true})),
+        shell_action(ActionId::SystemAction),
+        system_action(json!({"action":"recent","copy":copies[1]["action"]})),
     );
     let bibliography = bibliography["citation"]["text"].as_str().unwrap();
     assert!(bibliography.contains("Invented Lantern") && bibliography.contains("Invented Bridge"));
@@ -2552,19 +2585,23 @@ fn shell_replies_are_captured_for_the_shells() {
 
     let search = shell_turn(
         engine,
-        "system/action",
+        shell_action(ActionId::SystemAction),
         system_action(json!({"action":"search","query":"lantern"})),
     );
     assert_eq!(reply(&search)["result"]["references"][0]["title"], "Invented Lantern");
     transcripts.push(("system-action", search));
     let checked = shell_turn(
         engine,
-        "system/action",
+        shell_action(ActionId::SystemAction),
         system_action(json!({"action":"verify-citations", "text":"Read [@lantern] and [@missing]."})),
     );
     assert_eq!(reply(&checked)["result"]["review"]["rows"][0]["status"], "in-library");
     transcripts.push(("system-action.verify-citations", checked));
-    let additions = shell_turn(engine, "system/action", system_action(json!({"action":"ai-additions"})));
+    let additions = shell_turn(
+        engine,
+        shell_action(ActionId::SystemAction),
+        system_action(json!({"action":"ai-additions"})),
+    );
     assert_eq!(reply(&additions)["result"]["state"]["unreviewed"], json!([]));
     transcripts.push(("system-action.ai-additions", additions));
     let keep = shell_turn(
@@ -2574,7 +2611,10 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&keep)["result"]["completed"], true);
     transcripts.push(("system-reference-change", keep));
-    let libraries = engine.call("system/action", system_action(json!({"action":"spotlight-libraries"})));
+    let libraries = engine.call(
+        shell_action(ActionId::SystemAction),
+        system_action(json!({"action":"spotlight-libraries"})),
+    );
     assert_eq!(libraries["libraries"][0]["enabled"], false);
     let library_id = &libraries["libraries"][0]["id"];
     let grant = shell_turn(
@@ -2586,12 +2626,12 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("system-spotlight-change", grant));
     let integrations = shell_turn(
         engine,
-        "system/integration",
+        shell_action(ActionId::Integration),
         json!({"language":"en-US","action":{"action":"obsidian-status"}}),
     );
     assert_eq!(reply(&integrations)["result"]["vaults"], json!([]));
     transcripts.push(("system-integration", integrations));
-    let repair = shell_turn(engine, "system/maintenance", json!({"action":"repair"}));
+    let repair = shell_turn(engine, shell_action(ActionId::Maintenance), json!({"action":"repair"}));
     assert_eq!(reply(&repair)["result"]["applied"], false);
     transcripts.push(("system-maintenance", repair));
 
@@ -2691,7 +2731,11 @@ fn shell_replies_are_captured_for_the_shells() {
     });
     transcripts.push((
         "diagnostics-report",
-        shell_turn(&mut reporting, "diagnostics/report", json!({"shell":shell})),
+        shell_turn(
+            &mut reporting,
+            shell_action(ActionId::Diagnostics),
+            json!({"shell":shell}),
+        ),
     ));
     reporting.close();
 
@@ -3034,23 +3078,26 @@ fn tray_copies_follow_the_delivered_citation_across_reordering_and_expire_on_cle
         grant
     };
     let lantern = deliver(&mut engine, "lantern", &"a".repeat(32));
-    let settings = engine.call("settings/read", json!({"operation":"read"}));
+    let settings = engine.call(shell_action(ActionId::SettingsRead), json!({"operation":"read"}));
     let copies = settings["recent_copies"].as_array().unwrap();
     assert_eq!(copies.len(), 2);
     deliver(&mut engine, "bridge", &"b".repeat(32));
-    let newer = engine.call("settings/read", json!({"operation":"read"}));
+    let newer = engine.call(shell_action(ActionId::SettingsRead), json!({"operation":"read"}));
     assert_eq!(&newer["recent_copies"].as_array().unwrap()[2..], copies);
     let request = |copy: &Value| {
         json!({"file":library,"language":"en-US",
-        "action":{"action":"recent", "id":copy["id"], "bibliography":copy["bibliography"]}})
+        "action":{"action":"recent", "copy":copy["action"]}})
     };
-    let citation = engine.call("system/action", request(&copies[0]));
+    let citation = engine.call(shell_action(ActionId::SystemAction), request(&copies[0]));
     assert_eq!(citation["citation"]["text"], lantern["text"]);
-    let entry = engine.call("system/action", request(&copies[1]));
+    let entry = engine.call(shell_action(ActionId::SystemAction), request(&copies[1]));
     assert!(entry["citation"]["text"].as_str().unwrap().contains("Invented Lantern"));
-    engine.call("settings/change", json!({"operation":"clear-history"}));
+    engine.call(
+        shell_action(ActionId::SettingsChange),
+        json!({"operation":"clear-history"}),
+    );
     for copy in copies {
-        let reply = engine.reply("system/action", request(copy));
+        let reply = engine.reply(shell_action(ActionId::SystemAction), request(copy));
         assert!(reply["error"].is_object(), "{reply}");
     }
     engine.close();
