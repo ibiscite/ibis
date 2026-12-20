@@ -332,12 +332,28 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         "/alive" => ("204 No Content", "", ""),
         "/get-only" => ("405 Method Not Allowed", "", ""),
         "/denied" => ("403 Forbidden", "", ""),
-        "/wayback/available" if target.contains("existing") || target.contains("missing") => (
+        "/wayback/available" if target.contains("missing") => (
             "200 OK",
             "",
-            r#"{"archived_snapshots":{"closest":{"available":true,"url":"http://web.archive.org/web/20250102030405/https://example.invalid/existing"}}}"#,
+            r#"{"archived_snapshots":{"closest":{"available":true,"url":"http://web.archive.org/web/20250102030405/https://example.invalid/missing"}}}"#,
+        ),
+        "/wayback/available" if target.contains("invalid-day") => (
+            "200 OK",
+            "",
+            r#"{"archived_snapshots":{"closest":{"available":true,"url":"https://web.archive.org/web/20250229030405/https://example.invalid/invalid-day"}}}"#,
+        ),
+        "/wayback/available" if target.contains("existing") => (
+            "200 OK",
+            "",
+            r#"{"archived_snapshots":{"closest":{"available":true,"status":"200","timestamp":"20250102030405","url":"http://web.archive.org/web/20250102030405/https://example.invalid/existing"}}}"#,
         ),
         "/wayback/available" => ("200 OK", "", r#"{"archived_snapshots":{}}"#),
+        "/save/https://example.invalid/unsafe" => (
+            "302 Found",
+            "Location: https://invented@web.archive.org/web/20250102030405/https://example.invalid/unsafe\r\n",
+            "",
+        ),
+        "/save/https://example.invalid/pending" => ("202 Accepted", "", ""),
         path if path.starts_with("/save/") => (
             "302 Found",
             "Content-Location: https://web.archive.org/web/20250102030405/https://example.invalid/new\r\n",
@@ -577,7 +593,10 @@ fn every_online_action_refuses_before_contacting_a_server_when_online_actions_ar
             Method::DeadLinkCheck,
             json!({"target":{"scope":"one","value":server.url("alive")}}),
         ),
-        (Method::ArchiveLink, json!({"url":server.url("new"),"save":true})),
+        (
+            Method::ArchiveLink,
+            json!({"url":"https://example.invalid/new","save":true}),
+        ),
         (
             Method::OpenAccess,
             json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
@@ -631,7 +650,11 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
             Method::DeadLinkCheck,
             json!({"target":{"scope":"one","value":server.url("alive")}}),
         ),
-        (Method::ArchiveLink, json!({"url":server.url("new")})),
+        (Method::ArchiveLink, json!({"url":"https://example.invalid/new"})),
+        (
+            Method::Lookup,
+            json!({"identifier":"https://web.archive.org/web/20240229010203/https://atlas.example/10.5555/a+b"}),
+        ),
         (Method::SuggestNames, json!({"target":{"scope":"library"}})),
     ] {
         let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
@@ -923,9 +946,8 @@ fn checks_local_batches_and_archives_only_on_request() {
     std::fs::write(
         &document,
         format!(
-            "(doi:10.5555/lanterns) 10.5555/notice. [Lamp]({}) {} {} <{}>",
+            "(doi:10.5555/lanterns) 10.5555/notice. [Lamp]({}) https://example.invalid/missing {} <{}>",
             server.url("redirect"),
-            server.url("missing"),
             server.url("get-only"),
             server.url("denied")
         ),
@@ -941,18 +963,11 @@ fn checks_local_batches_and_archives_only_on_request() {
 
     let checks = dispatch(&engine, Method::DeadLinkCheck, params);
     let checks = checks["checks"].as_array().unwrap();
-    assert_eq!(checks[2]["status"], "dead");
-    // Search flags a reference whose link was found dead. Libraries keep only
-    // public links, so the kept status stands in for a check of one.
-    super::status::update(&folder.path().join("settings.json"), |kept| {
-        let entry = kept.links.entry("https://example.org/gone".into()).or_default();
-        entry.checked = Some(super::status::now());
-        entry.status = Some(LinkStatus::Dead);
-    });
+    // Search uses the check just made, including the verified capture.
     let library = folder.path().join("invented.bib");
     std::fs::write(
         &library,
-        "@misc{gone, title={Invented gone page}, url={https://example.org/gone}}\n",
+        "@misc{gone, title={Invented gone page}, url={https://example.invalid/missing}}\n",
     )
     .unwrap();
     engine.open_file_observed(&library, &Cancellation::default()).unwrap();
@@ -960,23 +975,27 @@ fn checks_local_batches_and_archives_only_on_request() {
     assert_eq!(hits["hits"][0]["dead_link"], true);
     assert_eq!(checks[0]["status"], "could-not-check");
     assert_eq!(checks[1]["status"], "alive");
-    assert_eq!(checks[2]["status"], "dead");
-    assert_eq!(checks[2]["snapshot_date"], "2025-01-02");
+    assert_eq!(checks[2]["status"], "redirected");
+    assert_eq!(checks[2]["final_url"], server.url("alive"));
+    assert_eq!(checks[3]["status"], "dead");
+    assert_eq!(checks[3]["snapshot_date"], "2025-01-02");
     assert!(checks[1].get("snapshot_url").is_none());
-    assert_eq!(checks[3]["status"], "redirected");
-    assert_eq!(checks[3]["final_url"], server.url("alive"));
 
     let existing = dispatch(
         &engine,
         Method::ArchiveLink,
-        json!({"url":server.url("existing"), "save":true}),
+        json!({"url":"https://example.invalid/existing", "save":true}),
     );
     assert_eq!(
         existing["snapshot_url"],
         "https://web.archive.org/web/20250102030405/https://example.invalid/existing"
     );
     assert_eq!(existing["snapshot_date"], "2025-01-02");
-    let missing = dispatch(&engine, Method::ArchiveLink, json!({"url":server.url("new")}));
+    let missing = dispatch(
+        &engine,
+        Method::ArchiveLink,
+        json!({"url":"https://example.invalid/new"}),
+    );
     assert_eq!(missing["status"], "no-snapshot");
     assert!(
         !server
@@ -990,7 +1009,7 @@ fn checks_local_batches_and_archives_only_on_request() {
     let saved = dispatch(
         &engine,
         Method::ArchiveLink,
-        json!({"url":server.url("new"), "save":true}),
+        json!({"url":"https://example.invalid/new", "save":true}),
     );
     assert_eq!(saved["status"], "saved");
     assert_eq!(
@@ -1005,6 +1024,32 @@ fn checks_local_batches_and_archives_only_on_request() {
             .count(),
         1
     );
+}
+
+#[test]
+fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for path in ["existing?edition=2", "invalid-day", "wrong-save", "unsafe"] {
+        let url = format!("https://example.invalid/{path}");
+        let result = engine.dispatch(
+            Method::ArchiveLink,
+            &json!({"url":url,"save":true}),
+            &Cancellation::default(),
+        );
+        assert!(result.is_err(), "{url}");
+        assert!(engine.online_status().unwrap().links.is_empty());
+    }
+    let pending = dispatch(
+        &engine,
+        Method::ArchiveLink,
+        json!({"url":"https://example.invalid/pending","save":true}),
+    );
+    assert_eq!(pending["status"], "requested");
+    assert!(engine.online_status().unwrap().links.is_empty());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.iter().filter(|r| r.line.contains("/save/")).count(), 3);
 }
 
 #[test]

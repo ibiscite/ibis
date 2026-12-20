@@ -2538,6 +2538,7 @@ home-share-pack = Share Pack
 home-archive-snapshot = Find Archived Snapshot
 home-finding-snapshot = Looking for an archived snapshot…
 home-no-snapshot = Wayback has no snapshot for this link.
+online-archive-requested = Wayback accepted the request. A snapshot URL is not available yet.
 home-open-document = Open Document
 home-reveal-file = Reveal File
 home-copy-file = Copy File

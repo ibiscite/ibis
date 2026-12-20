@@ -605,10 +605,10 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
         for check in checks.iter_mut().filter(|check| check.status == LinkStatus::Dead) {
             cancel.check()?;
             if let Ok(url) = http.link(&check.url)
-                && let Ok(Some(snapshot)) = lookup_wayback::closest(http, &url)
+                && let Ok(Some(capture)) = lookup_wayback::closest(http, &url)
             {
-                check.snapshot_date = lookup_wayback::snapshot_date(&snapshot);
-                check.snapshot_url = Some(snapshot);
+                check.snapshot_date = Some(capture.date.to_string());
+                check.snapshot_url = Some(capture.snapshot.into());
             }
         }
     }
