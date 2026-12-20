@@ -386,10 +386,7 @@ pub fn choose_file(app: &adw::Application) {
                 Client::standalone(),
                 json!({ "kind": "file", "path": path }),
                 None,
-                None,
-                None,
-                None,
-                None,
+                Location::default(),
                 || {},
             );
         }
@@ -412,17 +409,25 @@ fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
     })
 }
 
+#[derive(Default)]
+pub struct Location {
+    pub printed: Option<String>,
+    pub query: Option<String>,
+    pub anchor: Option<(u64, PreviewAnchor)>,
+}
+
 pub fn open(
     app: &adw::Application,
     client: Client,
     target: Value,
     library_file: Option<String>,
-    printed: Option<String>,
-    query: Option<String>,
-    fallback: Option<String>,
-    anchor: Option<(u64, PreviewAnchor)>,
+    Location { printed, query, anchor }: Location,
     picker_updated: impl Fn() + 'static,
 ) {
+    let fallback = target
+        .get("path")
+        .and_then(Value::as_str)
+        .map(|path| gio::File::for_path(path).uri().to_string());
     if anchor.is_none()
         && let Some(opened) = find_reader(|reader| {
             reader

@@ -213,8 +213,8 @@ fn main() -> ExitCode {
                 };
                 let mut page = None;
                 let mut find = None;
-                let mut switches = args[2..].chunks_exact(2);
-                for pair in &mut switches {
+                let (switches, remainder) = args[2..].as_chunks::<2>();
+                for pair in switches {
                     let (Some(flag), Some(value)) = (pair[0].to_str(), pair[1].to_str()) else {
                         return glib::ExitCode::FAILURE;
                     };
@@ -224,7 +224,7 @@ fn main() -> ExitCode {
                         _ => return glib::ExitCode::FAILURE,
                     }
                 }
-                if !switches.remainder().is_empty() {
+                if !remainder.is_empty() {
                     return glib::ExitCode::FAILURE;
                 }
                 let path = std::path::Path::new(target);
@@ -880,10 +880,6 @@ impl PickerApplication {
         printed: Option<String>,
         find: Option<String>,
     ) {
-        let fallback = target
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .map(|path| gio::File::for_path(path).uri().to_string());
         let picker = self
             .window
             .borrow()
@@ -894,7 +890,12 @@ impl PickerApplication {
             .as_ref()
             .map_or_else(preview_client::Client::standalone, Picker::preview_client);
         let picker = picker.as_ref().map(Rc::downgrade);
-        preview_window::open(app, client, target, library, printed, find, fallback, None, move || {
+        let location = preview_window::Location {
+            printed,
+            query: find,
+            ..Default::default()
+        };
+        preview_window::open(app, client, target, library, location, move || {
             if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
                 picker.enqueue(Input::Edit(PickerIntent::Preview));
             }
@@ -5719,10 +5720,11 @@ impl Picker {
             self.preview_client(),
             preview_client::item_target(item),
             self.library_file.borrow().clone(),
-            page,
-            None,
-            None,
-            anchor,
+            preview_window::Location {
+                printed: page,
+                anchor,
+                ..Default::default()
+            },
             move || {
                 if let Some(picker) = picker.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
