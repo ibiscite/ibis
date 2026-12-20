@@ -135,3 +135,101 @@ impl WriteProblem {
             .unwrap_or_default()
     }
 }
+
+/// Read-only recovery. Use the operation sent before the write and, for a
+/// subscribed writer, the original snapshot capability even after a restart.
+/// A missing receipt never authorizes another write.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WriteLookup {
+    pub operation: String,
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WriteTarget {
+    Bibtex,
+    Zotero,
+    Project,
+    Document,
+    Clipboard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WriteStatus {
+    Committed,
+    Undone,
+    Refused,
+    /// A missing reply or a send with no proof of insertion. Never replay.
+    Unknown,
+}
+
+/// No content or paths. Operation is the delivery ID, proposal ID, review
+/// fingerprint or Undo token known to the caller before dispatch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WriteOutcome {
+    pub operation: String,
+    pub target: WriteTarget,
+    pub status: WriteStatus,
+    pub effect: Option<super::picker::DeliveryEffect>,
+    /// Only an exact, revision-checked Undo. A delivery can append to the
+    /// project even if its independent native effect cannot be confirmed.
+    pub undo: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WriteResolution {
+    pub outcome: WriteOutcome,
+    /// Redrawn in the current language, without a stored citation or app name.
+    pub receipt: Option<super::picker::DeliveryReceipt>,
+}
+
+/// A provider that misses the capture budget leaves no saved contents.
+/// A late completion cannot regain ownership, even for byte-identical copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardSettlement {
+    Leave,
+    Forget,
+    GiveBack,
+    KeepCitation,
+}
+
+impl ClipboardSettlement {
+    pub fn decide((owner, written): (u32, isize), receipt: u32, current: isize, pasted: bool, captured: bool) -> Self {
+        if owner != receipt {
+            Self::Leave
+        } else if written != current {
+            Self::Forget
+        } else if !pasted {
+            Self::KeepCitation
+        } else if captured {
+            Self::GiveBack
+        } else {
+            Self::Forget
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ClipboardSettlement;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn restore_requires_the_same_paste_and_complete_capture(
+            owner in 1u32..=u32::MAX, written in any::<isize>(),
+            replaced in any::<bool>(), late in any::<bool>(), pasted in any::<bool>(), captured in any::<bool>(),
+        ) {
+            let receipt = if late { owner - 1 } else { owner };
+            let current = written.wrapping_add(isize::from(replaced));
+            let action = ClipboardSettlement::decide((owner, written), receipt, current, pasted, captured);
+            prop_assert_eq!(action == ClipboardSettlement::Leave, late);
+            prop_assert_eq!(action == ClipboardSettlement::GiveBack, !late && !replaced && pasted && captured);
+            prop_assert_eq!(action == ClipboardSettlement::KeepCitation, !late && !replaced && !pasted);
+        }
+    }
+}

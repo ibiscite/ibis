@@ -65,7 +65,7 @@ pub(super) struct Made {
     /// The new item's version.
     pub version: u64,
     /// Whether the PDF was stored, when there was one.
-    pub attachment_saved: Option<bool>,
+    pub attachment_version: Option<u64>,
 }
 
 impl Plan {
@@ -112,6 +112,7 @@ impl Plan {
             key: self.key.clone(),
             version,
             attachment: self.pdf.as_ref().map(|(_, key)| key.clone()),
+            attachment_version: None,
         })
     }
 }
@@ -237,6 +238,19 @@ pub(super) fn existing(root: &str, server: &str, library: Library, key: &str) ->
     .item_version(library, key)
 }
 
+fn checked_child<'a>(
+    children: &[Value],
+    attachment: Option<(&'a str, u64)>,
+) -> Result<Option<(&'a str, u64)>, WriteError> {
+    match (children, attachment) {
+        ([], _) => Ok(None),
+        ([child], Some((key, version))) if valid_key(key) && child["key"] == key && child["version"] == version => {
+            Ok(attachment)
+        }
+        _ => Err(WriteProblem::Changed.into()),
+    }
+}
+
 impl Client {
     pub(super) fn library_version(&self, library: Library) -> Result<u64, WriteError> {
         let response = self.get(&format!("{}/items?format=versions&limit=1", prefix(library)))?;
@@ -342,32 +356,28 @@ impl Client {
         }
         // The item exists from here on: a PDF that does not follow is
         // reported with it, so a retry cannot add the item twice.
-        let Some((pdf, attachment)) = plan.pdf else {
-            return Ok(Made {
-                version,
-                attachment_saved: None,
-            });
-        };
-        let attachment_saved = self.attach(&library, &key, &attachment, version, &pdf).is_ok();
-        // Undo trashes the item only at the version it now has.
-        let version = self.item_version(plan.library, &key).ok().flatten().unwrap_or(version);
+        // Never adopt versions read back after the write. They might
+        // already include another editor's changes.
+        let attachment_version = plan
+            .pdf
+            .and_then(|(pdf, attachment)| self.attach(&library, &key, &attachment, version, &pdf).ok());
         Ok(Made {
             version,
-            attachment_saved: Some(attachment_saved),
+            attachment_version,
         })
     }
 
     /// Store `pdf` as the item `parent`'s attachment `key`: create the
     /// attachment, then upload its bytes to this same server and register
     /// them, as Zotero's file upload asks.
-    fn attach(&self, library: &str, parent: &str, key: &str, version: u64, pdf: &Pdf) -> Result<(), WriteError> {
+    fn attach(&self, library: &str, parent: &str, key: &str, version: u64, pdf: &Pdf) -> Result<u64, WriteError> {
         use md5::{Digest, Md5};
         let item = json!({
             "key": key, "version": 0, "itemType": "attachment", "parentItem": parent,
             "linkMode": "imported_file", "title": pdf.title, "filename": pdf.title,
             "contentType": "application/pdf", "tags": [], "relations": {},
         });
-        let (created, _) = self.create(&format!("{library}/items"), version, item)?;
+        let (created, created_version) = self.create(&format!("{library}/items"), version, item)?;
         if created != key {
             return Err(WriteProblem::ZoteroWrite.into());
         }
@@ -391,7 +401,7 @@ impl Client {
         }
         let upload: Value = read_json(response)?;
         if upload["exists"] == 1 {
-            return Ok(());
+            return Ok(created_version);
         }
         let text = |name: &str| upload[name].as_str().ok_or(WriteProblem::ZoteroWrite);
         let (url, upload_key) = (text("url")?, text("uploadKey")?);
@@ -422,10 +432,12 @@ impl Client {
             .append_pair("upload", upload_key)
             .finish();
         let registered = self.post_form(&file, &form)?;
-        if registered.status().as_u16() != 204 {
+        if registered.status().as_u16() != 204 || header(&registered, SERVER) != Some(self.server.as_str()) {
             return Err(self.status(&registered).into());
         }
-        Ok(())
+        header(&registered, LAST_VERSION)
+            .and_then(|version| version.parse().ok())
+            .ok_or_else(|| WriteProblem::ZoteroWrite.into())
     }
 
     fn post_form(&self, path: &str, form: &str) -> Result<Response<Body>, WriteError> {
@@ -449,7 +461,7 @@ impl Client {
         library: Library,
         key: &str,
         version: u64,
-        attachment: Option<&str>,
+        attachment: Option<(&str, u64)>,
     ) -> Result<(), WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
@@ -467,14 +479,8 @@ impl Client {
         if item["version"].as_u64() != Some(version) {
             return Err(WriteProblem::Changed.into());
         }
-        match &children[..] {
-            [] => {}
-            [child] if attachment.is_some_and(|attachment| child["key"] == attachment) => {
-                let child_key = child["key"].as_str().ok_or(WriteProblem::ZoteroWrite)?;
-                let child_version = child["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
-                self.trash(&format!("{}/items/{child_key}", prefix(library)), child_version)?;
-            }
-            _ => return Err(WriteProblem::Changed.into()),
+        if let Some((child_key, child_version)) = checked_child(&children, attachment)? {
+            self.trash(&format!("{}/items/{child_key}", prefix(library)), child_version)?;
         }
         self.trash(&path, version)
     }
@@ -820,14 +826,28 @@ mod tests {
             key,
             version,
             attachment: None,
+            attachment_version: None,
         } = plan.receipt().unwrap()
         else {
             panic!("Zotero receipt")
         };
         let made = client.add(plan).unwrap();
-        assert_eq!((made.version, made.attachment_saved), (version, None));
+        assert_eq!((made.version, made.attachment_version), (version, None));
         client.remove(library, &key, version, None).unwrap();
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn undo_never_adopts_the_current_version_of_an_edited_attachment() {
+        let child = [json!({"key":"EFGH5678","version":9})];
+        for expected in [None, Some(("EFGH5678", 6)), Some(("OTHER567", 9))] {
+            assert_eq!(
+                checked_child(&child, expected).unwrap_err().kind(),
+                WriteProblem::Changed
+            );
+        }
+        let expected = Some(("EFGH5678", 9));
+        assert_eq!(checked_child(&child, expected).unwrap(), expected);
     }
 
     #[test]
@@ -839,7 +859,7 @@ mod tests {
         };
         let sent = bytes.clone();
         let (mut item_key, mut attachment_key) = (String::new(), String::new());
-        let (client, worker) = zotero(15, move |step, request, root| {
+        let (client, worker) = zotero(14, move |step, request, root| {
             let payload = request.json();
             let form: std::collections::BTreeMap<String, String> =
                 url::form_urlencoded::parse(&request.body).into_owned().collect();
@@ -938,18 +958,12 @@ mod tests {
                     json!({"version":4}),
                 ),
                 11 => (
-                    format!("GET /api/users/0/items/{item_key}"),
-                    "200 OK",
-                    6,
-                    json!({"version":4}),
-                ),
-                12 => (
                     format!("GET /api/users/0/items/{item_key}/children?limit=2"),
                     "200 OK",
                     6,
                     json!([{"key":attachment_key, "version":6}]),
                 ),
-                13 => {
+                12 => {
                     assert_eq!(request.headers["if-unmodified-since-version"], "6");
                     (
                         format!("PATCH /api/users/0/items/{attachment_key}"),
@@ -988,8 +1002,15 @@ mod tests {
             panic!("the receipt names the attachment")
         };
         let made = client.add(plan).unwrap();
-        assert_eq!((made.version, made.attachment_saved), (4, Some(true)));
-        client.remove(library, &key, made.version, Some(&attachment)).unwrap();
+        assert_eq!((made.version, made.attachment_version), (4, Some(6)));
+        client
+            .remove(
+                library,
+                &key,
+                made.version,
+                Some((&attachment, made.attachment_version.unwrap())),
+            )
+            .unwrap();
         worker.join().unwrap();
     }
 }

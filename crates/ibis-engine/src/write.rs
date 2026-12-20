@@ -19,7 +19,9 @@ pub(crate) use zotero::Pdf;
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
-pub use ibis_core::contract::write::{MAX_PENDING, MAX_PROPOSAL_BYTES, WriteProblem};
+pub use ibis_core::contract::write::{
+    MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
+};
 pub(crate) use key::KeyStyle;
 pub use key::citation_key;
 pub(crate) use review::{authorize_zotero, state as review_state};
@@ -37,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const MARKER: &str = "Added by AI";
 
 /// A connection's configured app ID determines authority. A manual client's
@@ -152,6 +154,7 @@ pub enum Receipt {
         version: u64,
         /// The key of the PDF attachment added with it.
         attachment: Option<String>,
+        attachment_version: Option<u64>,
     },
 }
 
@@ -198,6 +201,30 @@ impl Proposal {
             receipt: None,
             notified: true,
         }
+    }
+
+    /// The proposal journal remains the authority for additions. Reading
+    /// this does not attempt a write or contact an external provider.
+    pub fn outcome(&self) -> Option<WriteOutcome> {
+        let target = match &self.target {
+            Destination::Bibtex { project: Some(_), .. } => WriteTarget::Project,
+            Destination::Bibtex { .. } => WriteTarget::Bibtex,
+            Destination::Zotero { .. } => WriteTarget::Zotero,
+        };
+        let status = match self.status {
+            Status::Pending => return None,
+            Status::Writing => WriteStatus::Unknown,
+            Status::Applied | Status::Kept => WriteStatus::Committed,
+            Status::Rejected => WriteStatus::Refused,
+            Status::Undone => WriteStatus::Undone,
+        };
+        Some(WriteOutcome {
+            operation: self.id.clone(),
+            target,
+            status,
+            effect: None,
+            undo: (status == WriteStatus::Committed).then(|| self.id.clone()),
+        })
     }
 
     pub fn title(&self) -> &str {
@@ -682,10 +709,17 @@ impl Engine {
         let mut attachment_saved = None;
         match published {
             Ok(Some(made)) => {
-                if let Some(Receipt::Zotero { version, .. }) = &mut proposal.receipt {
+                if let Some(Receipt::Zotero {
+                    version,
+                    attachment,
+                    attachment_version,
+                    ..
+                }) = &mut proposal.receipt
+                {
                     *version = made.version;
+                    *attachment_version = made.attachment_version;
+                    attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
                 }
-                attachment_saved = made.attachment_saved;
             }
             Ok(None) => {}
             Err(error) => {
