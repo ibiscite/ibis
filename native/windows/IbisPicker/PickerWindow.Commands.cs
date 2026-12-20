@@ -175,6 +175,8 @@ public sealed partial class PickerWindow
     {
         if (Action(id) is { Enabled: true, Intent: { } intent } && !Practicing)
         {
+            if (intent is PickerIntentToggle && palette is not null)
+                return;
             SubmitAct(intent, clearSearch: intent is PickerIntentStartOver or PickerIntentClearSearch);
             if (intent is PickerIntentStartOver or PickerIntentClearSearch)
                 Search.Focus(FocusState.Programmatic);
