@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
@@ -249,7 +250,7 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
             call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
-                 intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
+                 intent={"action": "copy"}, delivery=uuid.uuid4().hex)
             write("written")
             call(4, "settings/read", operation="read")
             engine.stdin.close()
@@ -285,8 +286,11 @@ def check_cited_actions(frame, binary, environment, library):
     os.kill(daemon, signal.SIGSTOP)
     try:
         check.click(frame, check.say("home-recopy"))
-        check.wait(lambda: (cancel := check.named(frame, check.say("home-cancel")))
-                   and cancel.getState().contains(pyatspi.STATE_SHOWING), "Cited did not start the copy job")
+        # The spinner appears immediately. Cancel needs the job ID from
+        # the daemon, which cannot reply until we resume it below.
+        check.wait(lambda: any(node.getRole() == pyatspi.ROLE_PROGRESS_BAR
+                               and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame)),
+                   "Cited did not start the copy job")
         history.unlink()
         app_id = check.output(binary, "--application-id")
         check.output("gapplication", "action", app_id, "cited-changed", env=environment)
