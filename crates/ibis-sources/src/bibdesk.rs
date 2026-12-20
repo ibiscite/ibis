@@ -240,6 +240,32 @@ mod tests {
     }
 
     #[test]
+    fn keyed_archives_stop_at_one_uid_and_ignore_unrelated_objects() {
+        // The dictionary is outside the root walk. The array refers to itself,
+        // an unsupported object, the UID itself and the same string twice.
+        for (uid, expected) in [
+            (0, None),
+            (1, None),
+            (2, None),
+            (3, Some("a.pdf")),
+            (4, Some("a.pdf")),
+            (5, None),
+        ] {
+            let bytes = plist(&[
+                vec![0xd1, 1, 2],
+                ascii("$objects"),
+                vec![0xa5, 2, 3, 4, 5, 5],
+                vec![0x00],
+                vec![0x80, uid],
+                ascii("a.pdf"),
+                vec![0xd1, 7, 4],
+                ascii("relativePath"),
+            ]);
+            assert_eq!(relative_path(&encode(&bytes)).as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn bibdesk_names_the_file_plainly_or_through_its_keyed_archive() {
         // BibDesk 1.6 and later: {relativePath: "papers/x.pdf"}.
         let plain = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii("papers/x.pdf")]);
