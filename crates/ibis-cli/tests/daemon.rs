@@ -1884,7 +1884,8 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
 
 /// Capture desktop changes while driving the actual HTTP listener and held
 /// picker turn. The editor cannot see a response before the shell's copy.
-fn editor_transcript() -> Vec<Value> {
+#[test]
+fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     let home = Home::new();
     let port = std::net::TcpListener::bind(("127.0.0.1", 0))
         .unwrap()
@@ -1895,14 +1896,13 @@ fn editor_transcript() -> Vec<Value> {
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
     let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let waiting = shell_turn(&mut wait, "changes/subscribe", json!({"desktop": true}));
-    let initial = waiting[1]["engine"]["result"]["changes"].as_array().unwrap();
+    let snapshot = wait.call("changes/subscribe", json!({"desktop":true}));
+    let initial = snapshot["changes"].as_array().unwrap();
     assert!(
         initial
             .iter()
             .any(|c| c["event"]["kind"] == "editor" && c["event"]["request"].is_null())
     );
-    assert!(initial.iter().any(|c| c["event"]["kind"] == "ai-additions"));
     let state = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(state["editor_endpoint"]["on"], true);
     assert_eq!(
@@ -2037,7 +2037,6 @@ fn editor_transcript() -> Vec<Value> {
     assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
     wait.close();
     picker.close();
-    waiting
 }
 
 #[test]
@@ -2181,6 +2180,28 @@ fn shell_replies_are_captured_for_the_shells() {
         "app-updates",
         shell_turn(engine, "app/updates", json!({"kind": "read"})),
     ));
+    // A blocked settings path must refuse policy reads and writes. After
+    // repair, the same connection can reconcile without starting a check.
+    {
+        let failed = Home::new();
+        let path = failed.config().join(PICKER_PROFILE).join("settings.json");
+        std::fs::create_dir_all(&path).unwrap();
+        let mut updater = PrivateEngine::start(&failed);
+        for (name, request) in [
+            ("app-updates.read-failed", json!({"kind":"read"})),
+            ("app-updates.write-failed", json!({"kind":"set-checks","on":true})),
+        ] {
+            let turn = shell_turn(&mut updater, "app/updates", request);
+            assert!(reply(&turn)["error"]["data"]["text"].is_string(), "{turn:?}");
+            transcripts.push((name, turn));
+        }
+        std::fs::remove_dir(path).unwrap();
+        updater.call("app/updates", json!({"kind":"set-checks","on":true}));
+        let recovered = shell_turn(&mut updater, "app/updates", json!({"kind":"read"}));
+        assert_eq!(reply(&recovered)["result"]["checks"], true);
+        transcripts.push(("app-updates.recovered", recovered));
+        updater.close();
+    }
     // A sorting preview: one change set for the Review Changes view, nothing written.
     let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
     assert_eq!(reply(&sorting)["result"]["outcome"], "preview");
@@ -2748,7 +2769,12 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
     tips.close();
 
-    transcripts.push(("changes-subscribe.desktop", editor_transcript()));
+    let mut desktop = PrivateEngine::start(&home);
+    let waiting = shell_turn(&mut desktop, "changes/subscribe", json!({"desktop": true}));
+    let initial = waiting[1]["engine"]["result"]["changes"].as_array().unwrap();
+    assert!(initial.iter().any(|c| c["event"]["kind"] == "ai-additions"));
+    desktop.close();
+    transcripts.push(("changes-subscribe.desktop", waiting));
     transcripts.push(("library-open.project-append", project_transcript()));
     transcripts.push(("settings-ai.connections", ai_settings_turns()));
     let mut subscriber = PrivateEngine::start(&home);
