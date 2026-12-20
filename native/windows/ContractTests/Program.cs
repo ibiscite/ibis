@@ -32,6 +32,7 @@ try
         throw new Exception("Open Reference did not return the highlighted work's link.");
     var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
     var events = new List<string>();
+    string? operation = null;
     var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
@@ -43,16 +44,18 @@ try
         await engine.ReadSettingsAsync(cancellation);
         string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
         using var pending = JsonDocument.Parse(File.ReadAllText(path));
-        if (pending.RootElement.GetProperty("entries")[0].GetProperty("effect").GetProperty("outcome").GetString() != "unknown")
+        var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
+        operation = outcome.GetProperty("operation").GetString();
+        if (outcome.GetProperty("status").GetString() != "unknown")
             throw new Exception("Word was reported written before insertion");
         events.Add("insert");
         return new DeliveryEffectWordInserted();
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
-    string ledger = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
-    using var log = JsonDocument.Parse(File.ReadAllText(ledger));
-    if (log.RootElement.GetProperty("entries")[0].GetProperty("effect").GetProperty("outcome").GetString() != "word-inserted"
+    using var reader = new PickerEngine(binary, useDaemon: false);
+    var recovered = await reader.CallAsync(EngineMethods.WriteLookup, new WriteLookup(operation!), token);
+    if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
 

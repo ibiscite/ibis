@@ -658,6 +658,14 @@ final class EngineClient: @unchecked Sendable {
                     return receipt
                 } catch {
                     self.socket = nil
+                    // Only read the durable result. Never resend the grant or receipt.
+                    let recovery = self.separateConnection()
+                    let lookup = WriteLookup(operation: request.delivery, session: nil)
+                    if let link = try? recovery.connect(restoring: false),
+                       let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link),
+                       let receipt = reply.receipt {
+                        return receipt
+                    }
                     let word: PickerWord
                     switch (facts.wordRefused == true, facts.effect) {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged

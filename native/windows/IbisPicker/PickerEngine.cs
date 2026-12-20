@@ -45,6 +45,7 @@ internal sealed class PickerEngine : IDisposable
     internal const uint WordHeld = uint.MaxValue;
 
     private readonly Process process;
+    private readonly bool useDaemon;
 
     /// <summary>The engine process still runs, so a delivery it granted is still held.</summary>
     internal bool Running
@@ -75,6 +76,7 @@ internal sealed class PickerEngine : IDisposable
     public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
         this.interfaceLanguage = interfaceLanguage;
+        this.useDaemon = useDaemon;
         var start = new ProcessStartInfo(program)
         {
             RedirectStandardInput = true,
@@ -323,12 +325,18 @@ internal sealed class PickerEngine : IDisposable
                 return receipt;
             }, held ? heldAt : null);
         }
-        catch (IOException) when (sent && effect is DeliveryEffectDestinationSent destination)
+        catch (IOException) when (!cancellation.IsCancellationRequested)
         {
-            return SentReceipt(destination);
-        }
-        catch (IOException) when (!cancellation.IsCancellationRequested && (held || effect is DeliveryEffectUnknown))
-        {
+            // Read on a fresh connection without repeating any host operation.
+            try
+            {
+                using var recovery = new PickerEngine(process.StartInfo.FileName, useDaemon, language);
+                var reply = await recovery.CallAsync(EngineMethods.WriteLookup, new WriteLookup(request.Delivery), cancellation);
+                if (reply.Receipt is { } receipt) return receipt;
+            }
+            catch (Exception error) when (error is IOException or Win32Exception) { }
+            if (sent && effect is DeliveryEffectDestinationSent destination) return SentReceipt(destination);
+            if (!held && effect is not DeliveryEffectUnknown) throw;
             var word = effect switch
             {
                 DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlHeld } => "deliveryCtrlHeld",

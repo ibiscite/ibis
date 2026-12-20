@@ -609,6 +609,14 @@ impl Stream {
         .map(|s| s.changes)
     }
 
+    pub fn lookup(&mut self, delivery: DeliveryId) -> io::Result<Option<DeliveryReceipt>> {
+        self.call::<shell_methods::WriteLookup>(&ibis_core::contract::write::WriteLookup {
+            operation: delivery.into(),
+            session: None,
+        })
+        .map(|reply| reply.receipt)
+    }
+
     pub fn acknowledge(
         &mut self,
         wrote: bool,
@@ -855,6 +863,7 @@ mod tests {
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "write/lookup" => decode::<ibis_core::contract::write::WriteResolution>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
