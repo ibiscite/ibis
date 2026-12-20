@@ -62,9 +62,6 @@ pub struct HomeSectionRow {
 pub struct HomeWords {
     pub choose_document: String,
     pub drop_document: String,
-    pub check_document: String,
-    /// Check the open library: identifiers, fuller names and free copies.
-    pub check_library: String,
     pub finish_document: String,
     pub export_references: String,
     pub export_bibtex: String,
@@ -99,7 +96,6 @@ pub struct HomeWords {
     pub copy_hint_files: String,
     pub pack_references: String,
     pub pack_zip: String,
-    pub archive_snapshot: String,
     pub recopy: String,
     pub open_reference: String,
     pub refresh: String,
@@ -131,11 +127,6 @@ pub struct HomeWords {
     pub no_citations: String,
     /// Review Changes: one view for every change to a library file.
     pub review_changes: String,
-    pub tidy_file: String,
-    /// Rename the `.bib` file's attached files after their references, shown first.
-    pub rename_files: String,
-    /// Save free PDFs beside the `.bib` file and attach them, shown first.
-    pub free_pdfs: String,
     pub show_diff: String,
     pub change_added: String,
     pub change_removed: String,
@@ -234,6 +225,7 @@ pub enum HomeWork {
         to: HomeUploadService,
     },
     ArchiveLink {
+        revision: u64,
         url: String,
     },
     StartReferences {
@@ -245,6 +237,7 @@ pub enum HomeWork {
     /// A finding's `Rename` fix: write `to` for `from` on `line`, then check
     /// the document again offline. The report carries the change's `undo`.
     RenameKey {
+        revision: u64,
         path: String,
         line: usize,
         from: String,
@@ -370,12 +363,12 @@ pub struct HomeLibraryOverview {
     pub checked: String,
     /// Why it cannot be read now, or that none is chosen.
     pub problem: Option<String>,
-    /// A `.bib` the window can tidy and fix in Review Changes.
-    pub bib: bool,
+    pub actions: Vec<HomeAction>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeDocument {
+    pub actions: Vec<HomeAction>,
     pub path: String,
     pub name: String,
     pub finish_extension: Option<String>,
@@ -401,26 +394,15 @@ pub struct HomeReport {
     pub fixes: Vec<EntryFields>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixes_file: Option<String>,
-    /// References a document check found for keys the manuscript cites but
-    /// its own `.bib` lacks: send them as a `bib/run` add to show them in
-    /// Review Changes and add them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub additions: Option<Box<HomeAdditions>>,
+    /// Review all proposed additions to the same file together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<Box<HomeAction>>,
     /// A page the work made online, such as an upload's draft, to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Box<HomeUndo>>,
-}
-
-/// The manuscript's own `.bib` and what to add to it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeAdditions {
-    /// Offer Review Changes for these entries together, alongside individual fixes.
-    pub batch: bool,
-    pub file: String,
-    pub entries: Vec<HomeAddition>,
 }
 
 /// A library reference to add under the key a manuscript cites it by.
@@ -451,44 +433,67 @@ pub struct HomeFinding {
     /// Where the finding is, in the document's own unit, such as “Paragraph 5”.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
-    /// The selected manuscript, opened by the person to act on the finding.
-    pub document: String,
-    pub archive_url: Option<String>,
-    /// A page to open for the finding, such as a free copy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link: Option<String>,
-    /// The one clear change that settles the finding, offered beside it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fix: Option<HomeFix>,
+    /// Absent for informational findings. Never infer navigation from text.
+    pub action: Option<HomeAction>,
 }
 
-/// A change a finding offers. Nothing is written until the person presses
-/// it; then the shell shows the change, makes it on Apply with Undo, and
-/// checks the document again.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "fix", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum HomeFix {
-    /// Add the one library reference a missing key clearly names to the
-    /// manuscript's own `.bib`, under that key: send a `bib/run` add of
-    /// `key` and `item` to `file`, which shows the entry before it writes.
-    Add {
-        /// Such as “Add to refs.bib”.
-        label: String,
-        file: String,
-        key: String,
-        item: ItemRef,
+/// Only eligible commands are projected, in display order. The target tag
+/// identifies the command family. The revision binds it to the report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeAction {
+    pub target: HomeTarget,
+    pub revision: u64,
+    pub consent: super::actions::Confirmation,
+    pub label_id: String,
+    pub short_label_id: String,
+    pub help_id: String,
+    pub accessible_name_id: String,
+    pub label: String,
+    pub short_label: String,
+    pub help: String,
+    pub accessible_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "command", rename_all = "kebab-case")]
+pub enum HomeTarget {
+    CheckDocument {
+        path: String,
     },
-    /// Cite `to` instead of `from` on `line` of a plain-text manuscript: a
-    /// likely typo, or a key the library renamed. `before` and `after` are
-    /// that line as it is and as it would be. Send `HomeWork::RenameKey`.
+    OpenDocument {
+        path: String,
+    },
+    Reveal {
+        path: String,
+    },
+    OpenLink {
+        url: String,
+    },
+    Archive {
+        url: String,
+    },
+    Add {
+        path: String,
+        file: String,
+        entries: Vec<HomeAddition>,
+    },
     Rename {
-        /// Such as “Use lantern2026”.
-        label: String,
+        path: String,
         line: usize,
         from: String,
         to: String,
         before: String,
         after: String,
+    },
+    CheckLibrary {},
+    TidyFile {
+        path: String,
+    },
+    RenameFiles {
+        path: String,
+    },
+    FreePdfs {
+        path: String,
     },
 }
 

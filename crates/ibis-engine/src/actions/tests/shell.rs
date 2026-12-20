@@ -274,7 +274,16 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(before["path"], file);
     snapshot(
         &before,
-        json!({"name":"invented","references":"One reference","checked":"Not checked yet","bib":true,"problem":null}),
+        json!({"name":"invented","references":"One reference","checked":"Not checked yet","problem":null}),
+    );
+    assert_eq!(
+        before["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["label_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
     s.case::<HomeStart>();
     let history = job(s, file, json!({"action":"cited"}));
@@ -299,13 +308,14 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     document(s, root);
     std::fs::remove_file(file).unwrap();
     let gone = s.run(ShellMethod::HomeOverview, overview);
+    assert_eq!(gone["actions"], json!([]));
     assert!(gone["references"].is_null() && gone["problem"].is_string());
 }
 
 fn document(s: &mut Session<'_>, root: &Path) {
     use crate::request::{BibRequest, CitedAs, ItemSelector};
     use crate::write::bibtools::BibResult;
-    use ibis_core::contract::home::{HomeFix, HomeResult, HomeWork};
+    use ibis_core::contract::home::{HomeResult, HomeTarget, HomeWork};
     use serde_json::json;
     use std::fs;
 
@@ -324,35 +334,24 @@ fn document(s: &mut Session<'_>, root: &Path) {
     let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
         panic!("Expected a document report");
     };
-    // The finding carries its own fix; the typo's finding carries none.
-    let fixes: Vec<_> = report
+    let action = report
         .findings
         .iter()
-        .filter_map(|finding| {
-            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()? else {
-                return None;
-            };
-            Some((label, file, key, item))
-        })
-        .collect();
-    assert_eq!(
-        fixes.len(),
-        1,
-        "{:?}",
-        report.findings.iter().map(|f| &f.text).collect::<Vec<_>>()
-    );
-    let (label, file, key, item) = fixes[0];
+        .filter_map(|f| f.action.as_ref())
+        .find(|a| matches!(a.target, HomeTarget::Add { .. }))
+        .unwrap();
+    let HomeTarget::Add { file, entries, .. } = &action.target else {
+        unreachable!()
+    };
+    let [addition] = entries.as_slice() else {
+        panic!("expected one addition")
+    };
+    let (label, key, item) = (&action.label, &addition.key, &addition.item);
     assert_eq!(label, "Add to refs.bib");
     assert_eq!(file, &refs);
     assert_eq!(key, "vale2026lantern");
     assert!(item.key.ends_with("lantern2026"));
-    let additions = report.additions.unwrap();
-    assert!(!additions.batch);
-    assert_eq!(additions.file, refs);
-    let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();
-    // The typo and the key the file already has are not offered.
-    assert_eq!(keys, ["vale2026lantern"]);
-    assert!(additions.entries[0].item.key.ends_with("lantern2026"));
+    assert!(report.batch.is_none());
 
     // A follow-up job can run while the document report remains visible.
     assert!(matches!(
@@ -364,20 +363,21 @@ fn document(s: &mut Session<'_>, root: &Path) {
     ));
 
     let bib = s.case::<shell_methods::Bib>();
-    let mut add = |apply| {
-        serde_json::from_value(s.run(
-            bib,
-            json!(BibRequest::Add {
-                path: file.into(),
-                entries: vec![CitedAs {
-                    key: key.clone(),
-                    item: ItemSelector::Id(item.clone()),
-                }],
-                apply,
-            }),
-        ))
-        .unwrap()
+    let request = |apply| {
+        json!(BibRequest::Add {
+            revision: Some(action.revision),
+            path: file.into(),
+            entries: vec![CitedAs {
+                key: key.clone(),
+                item: ItemSelector::Id(item.clone()),
+            }],
+            apply,
+        })
     };
+    let mut stale = request(None);
+    stale["revision"] = json!(action.revision + 1);
+    assert_eq!(s.turn(bib, stale).unwrap_err().code, ErrorCode::BadInput);
+    let mut add = |apply| serde_json::from_value(s.run(bib, request(apply))).unwrap();
     let BibResult::Preview(preview) = add(None) else {
         panic!("Expected an Add preview");
     };

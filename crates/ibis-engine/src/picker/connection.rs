@@ -814,7 +814,7 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request).unwrap_or(&self.engine);
+                let engine = self.home.addition_engine(&request)?.unwrap_or(&self.engine);
                 engine.bib(&request, &Cancellation::default())
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {

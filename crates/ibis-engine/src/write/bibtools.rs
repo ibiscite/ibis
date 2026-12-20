@@ -1426,6 +1426,7 @@ mod tests {
             .open_file(&library, &cancel)
             .unwrap_or_else(|error| panic!("{error:?}"));
         let add = |key: &str, apply: Option<Fingerprint>| BibRequest::Add {
+            revision: None,
             path: path.clone(),
             entries: vec![crate::request::CitedAs {
                 key: key.into(),

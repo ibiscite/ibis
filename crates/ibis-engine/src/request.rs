@@ -298,6 +298,9 @@ pub enum BibRequest {
         path: PathBuf,
         #[schemars(length(min = 1))]
         entries: Vec<CitedAs>,
+        /// The Home report proposing this addition, for shell requests.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },

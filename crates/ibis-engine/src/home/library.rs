@@ -6,7 +6,7 @@ use super::{HomeResult, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::LibrarySetting;
-use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview};
+use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeTarget};
 use ibis_core::contract::{ErrorCode, LibraryObject};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -66,7 +66,7 @@ impl Work {
                 references: None,
                 checked: self.words.get("home-library-checked-never"),
                 problem: Some(self.words.get("picker-native-choose-sources")),
-                bib: false,
+                actions: Vec::new(),
             };
         };
         let (name, kind, path, bib) = match source {
@@ -110,6 +110,18 @@ impl Work {
                     .counted("home-library-checked-days", &[("count", days as usize)]),
             },
         };
+        let mut actions = Vec::new();
+        if problem.is_none() {
+            let action = |target| self.words.action(self.revision, target);
+            actions.push(action(HomeTarget::CheckLibrary {}));
+            if let Some(path) = path.as_ref().filter(|path| bib && Path::new(path).is_absolute()) {
+                actions.push(action(HomeTarget::TidyFile { path: path.clone() }));
+                actions.push(action(HomeTarget::RenameFiles { path: path.clone() }));
+                if self.engine.online_actions_enabled() {
+                    actions.push(action(HomeTarget::FreePdfs { path: path.clone() }));
+                }
+            }
+        }
         HomeLibraryOverview {
             name,
             kind,
@@ -117,7 +129,7 @@ impl Work {
             references,
             checked,
             problem,
-            bib,
+            actions,
         }
     }
 
@@ -146,7 +158,7 @@ impl Work {
                 crate::online::IdentifierProblem::InvalidIsbn => "review-invalid-isbn",
                 crate::online::IdentifierProblem::DoiNotFound => "review-doi-not-found",
             };
-            finding(
+            self.library_finding(
                 HomeFindingKind::Identifier,
                 self.words.with(id, &[("key", &issue.record), ("value", &issue.value)]),
                 None,
@@ -179,7 +191,7 @@ impl Work {
                         continue;
                     };
                     let title = titles.get(&check.doi.to_lowercase()).cloned().unwrap_or(check.doi);
-                    findings.push(finding(
+                    findings.push(self.library_finding(
                         HomeFindingKind::FreeCopy,
                         self.words.with("home-free-copy", &[("title", &title)]),
                         Some(link),
@@ -222,7 +234,7 @@ impl Work {
             review
                 .changes
                 .into_iter()
-                .map(|change| finding(kind, change.reason, None)),
+                .map(|change| self.library_finding(kind, change.reason, None)),
         );
         Vec::new()
     }
@@ -247,17 +259,16 @@ impl Work {
             })
             .collect()
     }
-}
 
-fn finding(kind: HomeFindingKind, text: String, link: Option<String>) -> HomeFinding {
-    HomeFinding {
-        kind,
-        text,
-        place: None,
-        location: None,
-        document: String::new(),
-        archive_url: None,
-        fix: None,
-        link,
+    fn library_finding(&self, kind: HomeFindingKind, text: String, link: Option<String>) -> HomeFinding {
+        HomeFinding {
+            kind,
+            text,
+            place: None,
+            location: None,
+            action: link
+                .filter(|url| crate::actions::home::web_link(url))
+                .map(|url| self.words.action(self.revision, HomeTarget::OpenLink { url })),
+        }
     }
 }
