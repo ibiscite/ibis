@@ -1278,31 +1278,13 @@ settings-updates-available = Ibis { $value } متاح
 settings-updates-downloading = يجري تنزيل Ibis { $value }…
 settings-updates-failed = تعذّر الفحص. سيحاول Ibis مجددًا لاحقًا.
 # $value is the new version, such as 0.5.
-settings-updates-ready = { $platform ->
-    [linux] اكتمل تنزيل Ibis { $value }. أكمل التثبيت في برنامج التثبيت.
-   *[other] Ibis { $value } جاهز
-}
+settings-updates-ready = Ibis { $value } جاهز
 settings-updates-check-now = افحص الآن
-settings-updates-restart = { $platform ->
-    [linux] افتح برنامج التثبيت
-   *[other] أعد التشغيل للتحديث
-}
-settings-updates-install = { $platform ->
-    [linux] ثبّت التحديث
-   *[other] ثبّت وأعد التشغيل
-}
-settings-updates-automatic = { $platform ->
-    [macos] أبقِ Ibis محدّثًا
-   *[other] تحقّق من الإصدارات الجديدة
-}
-settings-updates-automatic-line = { $platform ->
-    [macos] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
-   *[other] يُعلمك Ibis عند توفر إصدار جديد.
-}
-settings-updates-automatic-description = { $platform ->
-    [macos] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
-   *[other] يتحقق Ibis من GitHub عدة مرات يوميًا ويُعلمك عند توفر إصدار جديد. لن يُنزّل أو يُثبّت أي شيء حتى تضغط «تثبيت».
-}
+settings-updates-restart = أعد التشغيل للتحديث
+settings-updates-install = ثبّت وأعد التشغيل
+settings-updates-automatic = أبقِ Ibis محدّثًا
+settings-updates-automatic-line = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
+settings-updates-automatic-description = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
 settings-paste-access-line =
     { $platform ->
         [macos] يتيح لـ Ibis ضغط ⌘V في التطبيق الذي أتيت منه.
@@ -3700,6 +3682,9 @@ maintenance-remove-done-line-windows = سيُغلق Ibis ويفتح «التطب
 maintenance-remove-done-line-linux = سيُغلق Ibis. أزل تطبيق Ibis من مدير البرمجيات لإتمام العملية.
 maintenance-ok = موافق
 maintenance-failed = لم تكتمل بعض الخطوات
+maintenance-step-installation-remove = إزالة التطبيق والمشغّل والأمر لهذا المستخدم
+maintenance-step-installation-repair = استعادة المشغّل والأمر لهذا المستخدم
+maintenance-remove-done-line-user = سيُغلق Ibis. أُزيل تثبيت هذا المستخدم.
 maintenance-step-word-remove = أزل وظيفة Ibis الإضافية وشهادتها من Word
 maintenance-step-word-repair = أعد إعداد جزء Ibis في Word
 maintenance-step-libreoffice-remove = أزل إضافة Ibis من LibreOffice Writer

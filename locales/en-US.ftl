@@ -739,37 +739,13 @@ settings-updates-failed = Couldn’t check. Ibis tries again later.
 # $value is the package manager that installed Ibis, such as Nix.
 settings-updates-managed = { $value } keeps Ibis up to date. Update Ibis the way you update your other { $value } packages.
 # $value is the new version, such as 0.5.
-settings-updates-ready =
-    { $platform ->
-        [linux] Ibis { $value } is downloaded. Finish installing it in the installer.
-       *[other] Ibis { $value } is ready
-    }
+settings-updates-ready = Ibis { $value } is ready
 settings-updates-check-now = Check Now
-settings-updates-restart =
-    { $platform ->
-        [linux] Open Installer
-       *[other] Restart to Update
-    }
-settings-updates-install =
-    { $platform ->
-        [linux] Install Update
-       *[other] Install and Relaunch
-    }
-settings-updates-automatic =
-    { $platform ->
-        [macos] Keep Ibis up to date
-       *[other] Check for new versions
-    }
-settings-updates-automatic-line =
-    { $platform ->
-        [macos] Installs a new version while you aren’t using Ibis.
-       *[other] Ibis tells you when a new version is out.
-    }
-settings-updates-automatic-description =
-    { $platform ->
-        [macos] Installs a new version while you aren’t using Ibis. When this is off, a new version waits until you choose Restart to Update.
-       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you press Install.
-    }
+settings-updates-restart = Restart to Update
+settings-updates-install = Install and Relaunch
+settings-updates-automatic = Keep Ibis up to date
+settings-updates-automatic-line = Installs a new version while you aren’t using Ibis.
+settings-updates-automatic-description = Installs a new version while you aren’t using Ibis. When this is off, a new version waits until you choose Restart to Update.
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
 settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
@@ -822,7 +798,7 @@ settings-repair-ibis-line = Sets up again what Ibis added to Word, Obsidian and 
 settings-repair-ibis-button = Repair…
 settings-repair-ibis-words = repair fix broken reinstall word obsidian add-in plugin
 settings-remove-ibis = Remove Ibis
-settings-remove-ibis-line = Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.
+settings-remove-ibis-line = Takes Ibis out of Word, Writer, Obsidian and AI apps and keeps your libraries and settings.
 settings-remove-ibis-button = Remove…
 settings-remove-ibis-words = remove uninstall delete clean up
 maintenance-repair-title = Repair Ibis?
@@ -832,7 +808,7 @@ maintenance-repair-nothing = Nothing needs repair
 maintenance-repair-nothing-line = Everything Ibis added to other apps is set up and current.
 maintenance-repair-done = Ibis is repaired
 maintenance-remove-title = Remove Ibis?
-maintenance-remove-line = Ibis will take out what it added to other apps, then quit so you can remove the app. Your libraries, documents and settings stay.
+maintenance-remove-line = Ibis will make the changes below and quit. Your libraries, documents and settings stay.
 maintenance-remove-button = Remove
 maintenance-remove-done = Ibis is out of your other apps
 maintenance-remove-done-line-macos = Ibis will quit and show itself in Finder. Move it to the Bin to finish.
@@ -840,6 +816,9 @@ maintenance-remove-done-line-windows = Ibis will quit and open Installed apps. C
 maintenance-remove-done-line-linux = Ibis will quit. Remove the Ibis app in your software app to finish.
 maintenance-ok = OK
 maintenance-failed = Some steps didn’t finish
+maintenance-step-installation-remove = Remove the per-user app, launcher and command
+maintenance-step-installation-repair = Restore the per-user launcher and command
+maintenance-remove-done-line-user = Ibis will quit. The per-user installation has been removed.
 maintenance-step-word-remove = Take the Ibis add-in and its certificate out of Word
 maintenance-step-word-repair = Set up the Ibis pane in Word again
 maintenance-step-libreoffice-remove = Remove the Ibis add-on from LibreOffice Writer

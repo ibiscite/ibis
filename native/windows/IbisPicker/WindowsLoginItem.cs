@@ -116,7 +116,8 @@ internal static class WindowsLoginItem
         else
         {
             using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            run?.DeleteValue(Name, throwOnMissingValue: false);
+            if (string.Equals(run?.GetValue(Name) as string, RunCommand, StringComparison.OrdinalIgnoreCase))
+                run?.DeleteValue(Name, throwOnMissingValue: false);
         }
     }
 

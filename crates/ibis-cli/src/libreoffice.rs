@@ -4,7 +4,7 @@
 //! `edit` decides as `ibis word insert` does, with the same engine `fields`
 //! method and the libraries chosen in the app; the add-on is its hands in the
 //! open document, answering one JSON line per request on this command's
-//! standard input. Ibis never installs the add-on itself: `setup` hands the
+//! standard input. The `setup` command hands the
 //! file to LibreOffice, which asks the person.
 use crate::word::{
     Libraries,

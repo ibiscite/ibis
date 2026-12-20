@@ -1028,6 +1028,7 @@ fn maintenance_dialog(
     };
     for step in &mut steps {
         let kind = match step.kind {
+            MaintenanceKind::Installation => "installation",
             MaintenanceKind::Word => "word",
             MaintenanceKind::LibreOffice => "libreoffice",
             MaintenanceKind::Obsidian => "obsidian",
@@ -1064,7 +1065,9 @@ fn maintenance_dialog(
         }
     };
     let failed = steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
-    let system = if cfg!(target_os = "macos") {
+    let system = if steps.iter().any(|step| step.kind == MaintenanceKind::Installation) {
+        "user"
+    } else if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(windows) {
         "windows"

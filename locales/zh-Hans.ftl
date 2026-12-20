@@ -1158,31 +1158,13 @@ settings-updates-checking = 正在检查…
 settings-updates-available = Ibis { $value } 现已推出
 settings-updates-downloading = 正在下载 Ibis { $value }…
 settings-updates-failed = 无法检查。Ibis 稍后会重试。
-settings-updates-ready = { $platform ->
-    [linux] Ibis { $value } 已下载。请在安装程序中完成安装。
-   *[other] Ibis { $value } 已准备就绪
-}
+settings-updates-ready = Ibis { $value } 已准备就绪
 settings-updates-check-now = 立即检查
-settings-updates-restart = { $platform ->
-    [linux] 打开安装程序
-   *[other] 重新启动以更新
-}
-settings-updates-install = { $platform ->
-    [linux] 安装更新
-   *[other] 安装并重新启动
-}
-settings-updates-automatic = { $platform ->
-    [macos] 让 Ibis 保持最新
-   *[other] 检查新版本
-}
-settings-updates-automatic-line = { $platform ->
-    [macos] 在你不使用 Ibis 时安装新版本。
-   *[other] 有新版本时，Ibis 会通知你。
-}
-settings-updates-automatic-description = { $platform ->
-    [macos] 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
-   *[other] Ibis 每天向 GitHub 查询几次，有新版本时会通知你。点按“安装”前不会下载或安装任何内容。
-}
+settings-updates-restart = 重新启动以更新
+settings-updates-install = 安装并重新启动
+settings-updates-automatic = 让 Ibis 保持最新
+settings-updates-automatic-line = 在你不使用 Ibis 时安装新版本。
+settings-updates-automatic-description = 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
 settings-paste-access-line =
     { $platform ->
         [macos] 允许 Ibis 在你来自的应用中按 ⌘V。
@@ -3342,6 +3324,9 @@ maintenance-remove-done-line-windows = Ibis 将退出并打开“安装的应用
 maintenance-remove-done-line-linux = Ibis 将退出。请在软件管理应用中移除 Ibis 以完成操作。
 maintenance-ok = 好
 maintenance-failed = 部分步骤未完成
+maintenance-step-installation-remove = 移除此用户的应用、启动器和命令
+maintenance-step-installation-repair = 恢复此用户的启动器和命令
+maintenance-remove-done-line-user = Ibis 将退出。已移除此用户的安装。
 maintenance-step-word-remove = 从 Word 中移除 Ibis 加载项及其证书
 maintenance-step-word-repair = 重新设置 Word 中的 Ibis 窗格
 maintenance-step-libreoffice-remove = 从 LibreOffice Writer 中移除 Ibis 扩展

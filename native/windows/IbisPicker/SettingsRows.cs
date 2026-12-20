@@ -484,8 +484,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             if (done is { Action: MaintenanceAction.Uninstall, Applied: true }
                 && !done.Steps.Any(step => step.Outcome == MaintenanceOutcome.Failed))
             {
-                await WindowsLoginItem.UpdateAsync(false);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                if (!done.Steps.Any(step => step.Kind == MaintenanceKind.Installation))
+                {
+                    await WindowsLoginItem.UpdateAsync(false);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                }
                 Quit?.Invoke();
             }
         }

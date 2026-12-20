@@ -596,31 +596,13 @@ settings-updates-available = Ibis { $value } está disponible
 settings-updates-downloading = Descargando Ibis { $value }…
 settings-updates-failed = No se han podido buscar actualizaciones. Ibis volverá a intentarlo más tarde.
 # $value is the new version, such as 0.5.
-settings-updates-ready = { $platform ->
-    [linux] Se descargó Ibis { $value }. Completa la instalación en el instalador.
-   *[other] Ibis { $value } está listo
-}
+settings-updates-ready = Ibis { $value } está listo
 settings-updates-check-now = Buscar ahora
-settings-updates-restart = { $platform ->
-    [linux] Abrir instalador
-   *[other] Reiniciar para actualizar
-}
-settings-updates-install = { $platform ->
-    [linux] Instalar actualización
-   *[other] Instalar y volver a abrir
-}
-settings-updates-automatic = { $platform ->
-    [macos] Mantener Ibis actualizado
-   *[other] Buscar versiones nuevas
-}
-settings-updates-automatic-line = { $platform ->
-    [macos] Instala una nueva versión mientras no estás usando Ibis.
-   *[other] Ibis te avisa cuando hay una versión nueva.
-}
-settings-updates-automatic-description = { $platform ->
-    [macos] Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».
-   *[other] Ibis consulta GitHub varias veces al día y te avisa cuando hay una versión nueva. No descarga ni instala nada hasta que pulses Instalar.
-}
+settings-updates-restart = Reiniciar para actualizar
+settings-updates-install = Instalar y volver a abrir
+settings-updates-automatic = Mantener Ibis actualizado
+settings-updates-automatic-line = Instala una nueva versión mientras no estás usando Ibis.
+settings-updates-automatic-description = Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».
 settings-paste-access-line =
     { $platform ->
         [macos] Permite a Ibis pulsar ⌘V en la app anterior.
@@ -3647,6 +3629,9 @@ maintenance-remove-done-line-windows = Ibis se cerrará y abrirá Aplicaciones i
 maintenance-remove-done-line-linux = Ibis se cerrará. Elimínalo desde el gestor de software para terminar.
 maintenance-ok = Aceptar
 maintenance-failed = Algunos pasos no se completaron
+maintenance-step-installation-remove = Eliminar la aplicación, el lanzador y el comando del usuario
+maintenance-step-installation-repair = Restaurar el lanzador y el comando del usuario
+maintenance-remove-done-line-user = Ibis se cerrará. Se ha eliminado la instalación del usuario.
 maintenance-step-word-remove = Quitar de Word el complemento de Ibis y su certificado
 maintenance-step-word-repair = Volver a configurar el panel de Ibis en Word
 maintenance-step-libreoffice-remove = Quitar la extensión de Ibis de LibreOffice Writer

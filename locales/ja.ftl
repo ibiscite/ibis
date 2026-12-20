@@ -587,31 +587,13 @@ settings-updates-available = Ibis { $value } を利用できます
 settings-updates-downloading = Ibis { $value } をダウンロード中…
 settings-updates-failed = 確認できませんでした。あとで自動的に再試行します。
 # $value is the new version, such as 0.5.
-settings-updates-ready = { $platform ->
-    [linux] Ibis { $value } をダウンロードしました。インストーラーでインストールを完了してください。
-   *[other] Ibis { $value } の準備ができました
-}
+settings-updates-ready = Ibis { $value } の準備ができました
 settings-updates-check-now = 今すぐ確認
-settings-updates-restart = { $platform ->
-    [linux] インストーラーを開く
-   *[other] 再起動してアップデート
-}
-settings-updates-install = { $platform ->
-    [linux] アップデートをインストール
-   *[other] インストールして開き直す
-}
-settings-updates-automatic = { $platform ->
-    [macos] Ibisを最新の状態に保つ
-   *[other] 新しいバージョンを確認
-}
-settings-updates-automatic-line = { $platform ->
-    [macos] Ibisを使っていないときに新しいバージョンをインストールします。
-   *[other] 新しいバージョンが公開されるとIbisが通知します。
-}
-settings-updates-automatic-description = { $platform ->
-    [macos] Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
-   *[other] Ibisは1日に数回GitHubを確認し、新しいバージョンが公開されると通知します。「インストール」を押すまでダウンロードもインストールも行いません。
-}
+settings-updates-restart = 再起動してアップデート
+settings-updates-install = インストールして開き直す
+settings-updates-automatic = Ibisを最新の状態に保つ
+settings-updates-automatic-line = Ibisを使っていないときに新しいバージョンをインストールします。
+settings-updates-automatic-description = Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
 settings-paste-access-line =
     { $platform ->
         [macos] 元のアプリで Ibis が ⌘V を押せるようにします。
@@ -3544,6 +3526,9 @@ maintenance-remove-done-line-windows = Ibisが終了し、「インストール�
 maintenance-remove-done-line-linux = Ibisが終了します。ソフトウェア管理アプリでIbisを削除すると完了です。
 maintenance-ok = OK
 maintenance-failed = 一部の手順が完了しませんでした
+maintenance-step-installation-remove = このユーザーのアプリ、ランチャー、コマンドを削除
+maintenance-step-installation-repair = このユーザーのランチャーとコマンドを復元
+maintenance-remove-done-line-user = Ibis を終了します。このユーザー用のインストールを削除しました。
 maintenance-step-word-remove = WordからIbisアドインとその証明書を削除
 maintenance-step-word-repair = WordのIbisウィンドウを再設定
 maintenance-step-libreoffice-remove = LibreOffice WriterからIbis拡張機能を削除
