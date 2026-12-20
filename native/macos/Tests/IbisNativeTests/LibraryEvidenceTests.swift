@@ -8,6 +8,11 @@ final class LibraryEvidenceTests: XCTestCase {
     @MainActor
     func testPeekExpandsAtTheEngineSelectedPhysicalPage() async throws {
         let fixture = try Fixture()
+        let adjacent = fixture.binary.deletingLastPathComponent().appendingPathComponent("libpdfium.dylib")
+        if ProcessInfo.processInfo.environment["IBIS_PDFIUM"]?.isEmpty != false,
+           !FileManager.default.fileExists(atPath: adjacent.path) {
+            throw XCTSkip("Set IBIS_PDFIUM to the pinned Mac library for the debug engine.")
+        }
         let pdf = fixture.root.appendingPathComponent("atlas.pdf")
         try inventedPDF(labeled: true, pages: ["Preface.", "A brass lantern.", "The atlas holds a brass lantern."]).write(to: pdf)
         let library = fixture.root.appendingPathComponent("Atlas.bib")
