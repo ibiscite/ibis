@@ -595,7 +595,7 @@ pub struct Portable {
     pub paste: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online_actions: Option<bool>,
-    /// The online services switched on. An absent selection uses the basic
+    /// The online services switched on. A fresh profile uses the basic
     /// lookups. An empty selection disables every service.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online_services: Option<BTreeSet<ibis_core::contract::settings::OnlineService>>,
@@ -780,22 +780,34 @@ impl Portable {
 
     /// The selected services, independent of the Online actions switch.
     pub fn online_services(&self) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
-        self.online_services.clone().unwrap_or_else(|| {
+        self.online_services
+            .clone()
+            .unwrap_or_else(|| Self::implicit_online_services(self.online_actions))
+    }
+
+    fn implicit_online_services(master: Option<bool>) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
+        // Older settings omitted an empty service list even when the master switch was saved.
+        if master.is_some() {
+            BTreeSet::new()
+        } else {
             ibis_core::contract::settings::OnlineService::LOOKUP
                 .into_iter()
                 .collect()
-        })
+        }
+    }
+
+    pub fn set_online_actions(&mut self, on: bool) {
+        self.edit_online_services();
+        self.online_actions = Some(on);
     }
 
     /// Writes down the online defaults in force, so a change to one service
     /// keeps the others as they were.
     pub fn edit_online_services(&mut self) -> &mut BTreeSet<ibis_core::contract::settings::OnlineService> {
+        let master = self.online_actions;
         self.online_actions = Some(self.online_actions());
-        self.online_services.get_or_insert_with(|| {
-            ibis_core::contract::settings::OnlineService::LOOKUP
-                .into_iter()
-                .collect()
-        })
+        self.online_services
+            .get_or_insert_with(|| Self::implicit_online_services(master))
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are

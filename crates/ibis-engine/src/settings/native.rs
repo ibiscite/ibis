@@ -205,13 +205,16 @@ pub fn change_settings(
         }
         SettingsChangeRequest::Set { key, value } => {
             // A value the row does not offer is refused before anything is written.
+            if key == Preference::OnlineActions {
+                let on = bool::read(&value).ok_or(ErrorCode::BadInput)?;
+                return change(owner, opened, |portable| {
+                    portable.set_online_actions(on);
+                    Ok(())
+                });
+            }
             set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, opened, |portable| {
                 let _ = set_preference(portable, key, &value);
-                // A choice someone made stays theirs if the default ever changes.
-                if key == Preference::OnlineActions {
-                    portable.online_actions = Some(portable.online_actions());
-                }
                 Ok(())
             });
         }
@@ -289,7 +292,7 @@ pub fn change_settings(
                     let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
                 }
                 // A choice made here stays the person's, as on the switch itself.
-                portable.online_actions = Some(on);
+                portable.set_online_actions(on);
                 if on {
                     for key in declaration::RECOMMENDED_OFF {
                         let _ = set_preference(portable, key, &PreferenceValue::Switch(false));
@@ -1039,7 +1042,12 @@ fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> R
 fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Row) {
     use declaration::Action as A;
     match row.binding {
-        Binding::Preference { key } => reset_preference(portable, key),
+        Binding::Preference { key } => {
+            if key == Preference::OnlineActions && portable.online_actions.is_some() {
+                portable.edit_online_services();
+            }
+            reset_preference(portable, key);
+        }
         Binding::PickerKey { command } => set_picker_key(portable, command, None),
         Binding::Action {
             key: A::ResetPickerKeys,
@@ -2339,6 +2347,34 @@ mod tests {
         assert!(applied.sample_selected);
         // The person's own choice stays theirs if the default ever changes.
         assert_eq!(owner.read().settings.portable.online_actions, Some(true));
+    }
+
+    #[test]
+    fn older_empty_service_selections_stay_empty_when_toggling_online_actions() {
+        let directory = tempfile::tempdir().unwrap();
+        for (file, initial) in [
+            ("on.json", r#"{"schema_version":2,"online_actions":true}"#),
+            ("off.json", r#"{"schema_version":2,"online_actions":false}"#),
+        ] {
+            let path = directory.path().join(file);
+            std::fs::write(&path, initial).unwrap();
+            let owner = Owner::open(path);
+            let saved = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+            assert!(saved.online_services.is_empty());
+            for on in [false, true] {
+                let saved = change_settings(
+                    SettingsChangeRequest::Set {
+                        key: Preference::OnlineActions,
+                        value: PreferenceValue::Switch(on),
+                    },
+                    &owner,
+                    None,
+                    |_, _| unreachable!(),
+                )
+                .unwrap();
+                assert!(saved.online_services.is_empty());
+            }
+        }
     }
 
     #[test]

@@ -1996,7 +1996,7 @@ impl<'a> Connection<'a> {
             }
             self.owner()
                 .change(|saved| {
-                    saved.portable.online_actions = Some(true);
+                    saved.portable.set_online_actions(true);
                     Ok::<_, settings::SettingsError>(())
                 })
                 .map_err(|error| error.code())?;
