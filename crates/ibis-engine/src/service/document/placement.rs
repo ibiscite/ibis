@@ -1,5 +1,16 @@
-//! Placement rules shared by Word's Office.js, Apple Events and COM bridges.
+//! Placement capabilities and the steps executed by the Word bridges.
+use super::FieldsApp;
 use serde::{Deserialize, Serialize};
+
+impl FieldsApp {
+    /// A Docs named range cannot anchor a citation in a footnote.
+    pub fn can_place(self, notes: bool) -> bool {
+        match self {
+            Self::Word | Self::Libreoffice => true,
+            Self::GoogleDocs => !notes,
+        }
+    }
+}
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +159,27 @@ mod tests {
         }
     }
 
+    proptest::proptest! {
+        #[test]
+        fn each_supported_selection_gets_one_field(before in ".{0,64}", footnote in proptest::bool::ANY, selection in 0..3) {
+            let mut place = at(&before);
+            place.selection = match selection {
+                0 => WordSelection::Caret,
+                1 => WordSelection::Range,
+                _ => WordSelection::OtherStory,
+            };
+            let plan = plan_word_placement(&place, WordInsertion::Citation { code: "field".into(), footnote });
+            if place.selection == WordSelection::OtherStory {
+                assert!(plan.is_none());
+            } else {
+                let steps = plan.unwrap();
+                let (field, prefix) = steps.split_last().unwrap();
+                assert_eq!(field, &WordStep::InsertField { code: "field".into(), footnote });
+                assert!(prefix.is_empty() || (!footnote && matches!(prefix, [WordStep::InsertText { text }] if text == " ")));
+            }
+        }
+    }
+
     #[test]
     fn in_text_space_depends_on_the_character_before_the_caret() {
         for (before, spaced) in [
@@ -166,13 +198,6 @@ mod tests {
             )
             .unwrap();
             assert_eq!(steps.len(), if spaced { 2 } else { 1 });
-            assert_eq!(
-                steps.last(),
-                Some(&WordStep::InsertField {
-                    code: "cite".into(),
-                    footnote: false
-                })
-            );
         }
     }
 

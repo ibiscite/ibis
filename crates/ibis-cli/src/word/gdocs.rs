@@ -195,10 +195,10 @@ fn picker_turn(params: &Value) -> bool {
         Some(ShellMethod::DeliveryReceipt) => {
             p["attempted_paste"] == false
                 && p["target_label"].is_null()
-                && p["word_fallback"] != true
+                && p["word_refused"] != true
                 && p["word_automation_denied"] != true
-                && (p["effect"] == json!({"outcome":"word-inserted"})
-                    || p["effect"] == json!({"outcome":"unknown","uncertainty":"word-field"}))
+                && serde_json::from_value(p["effect"].clone())
+                    .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("enter") => p["run_action"] == false,
@@ -261,7 +261,13 @@ fn handle(
                     return Ok(Value::Null);
                 }
                 Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
-                Some("picker" | "styles") => {}
+                Some("styles") => {
+                    let mut page = pane_call(libraries, &call)?;
+                    let styles = page["styles"].as_array_mut().ok_or_else(denied)?;
+                    styles.retain(|style| ibis_engine::FieldsApp::GoogleDocs.can_place(style["format"] == "note"));
+                    return Ok(page);
+                }
+                Some("picker") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {}
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
@@ -334,6 +340,21 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_has_every_label_in_each_language() {
+        let page = include_str!("../../../../plugins/google-docs/sidebar.html");
+        let script = include_str!("../../../../plugins/google-docs/sidebar.mjs");
+        for language in ibis_core::contract::Language::ALL {
+            let pane = ibis_engine::picker::google_docs_words(language);
+            for (source, marker) in [(page, "data-word=\""), (script, "words.")] {
+                for rest in source.split(marker).skip(1) {
+                    let key = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap();
+                    assert!(pane.words.contains_key(key), "{language:?}: {key}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn exact_host_origin_and_preflight() {
         assert!(deployment(ORIGIN));
         for invalid in [
@@ -399,6 +420,15 @@ mod tests {
         let token = answer(&pairing, true).unwrap();
         let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
         assert_eq!(send(&header).unwrap()["outcome"], "refreshed");
+        let styles = send_request(
+            &request("/rpc", &header, r#"{"method":"styles","params":{"limit":100}}"#),
+            &pairing,
+            &Mutex::default(),
+        )
+        .unwrap();
+        let offered = styles["styles"].as_array().unwrap();
+        assert!(offered.iter().any(|style| style["id"] == "chicago-author-date"));
+        assert!(!offered.iter().any(|style| style["format"] == "note"));
         assert_eq!(send(&header.repeat(2)), Err("token"));
         assert_ne!(answer(&pairing, true).unwrap(), token);
         assert_eq!(send(&header), Err("token"));
@@ -451,6 +481,20 @@ mod tests {
             assert_eq!(
                 send(json!({"method":"picker","params":{"frame":frame}})),
                 Err("picker-method")
+            );
+        }
+        for (effect, allowed) in [
+            (json!({"outcome":"write-failed"}), true),
+            (json!({"outcome":"unknown","uncertainty":"word-field"}), true),
+            (json!({"outcome":"word-inserted"}), true),
+            (json!({"outcome":"paste-sent"}), false),
+            (json!({"outcome":"copied"}), false),
+        ] {
+            assert_eq!(
+                picker_turn(&json!({"frame":{"method":"picker/delivery-receipt","params":{
+                    "effect": effect, "attempted_paste": false
+                }}})),
+                allowed
             );
         }
         assert!(!picker_turn(&json!({"acknowledge":"written"})));
