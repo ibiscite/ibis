@@ -275,13 +275,10 @@ pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation)
     }
     match id.kind.as_str() {
         "doi" => lookup_crossref::doi_record(http, &id.value, cancel),
-        "isbn" => match lookup_open_library::record(http, &id.value) {
-            Ok(record) => Ok(record),
-            Err(_) => {
-                cancel.check()?;
-                lookup_crossref::isbn_record(http, &id.value)
-            }
-        },
+        "isbn" => lookup_open_library::record(http, &id.value).or_else(|_| {
+            cancel.check()?;
+            lookup_crossref::isbn_record(http, &id.value)
+        }),
         "pmid" => lookup_pubmed::record(http, &id.value, cancel),
         _ => Err(input()),
     }

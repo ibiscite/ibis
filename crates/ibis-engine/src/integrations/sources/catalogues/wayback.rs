@@ -7,7 +7,10 @@ pub(super) const SOURCE: Catalogue =
 pub(super) fn closest(http: &Http, url: &Url) -> Result<Option<String>, EngineError> {
     let mut available = http.endpoint("https://archive.org/wayback/available")?;
     available.query_pairs_mut().append_pair("url", url.as_str());
-    let available = metadata(http, &available, JSON)?;
+    project(&metadata(http, &available, JSON)?)
+}
+
+fn project(available: &Value) -> Result<Option<String>, EngineError> {
     let snapshots = available["archived_snapshots"].as_object().ok_or_else(service)?;
     snapshots
         .get("closest")

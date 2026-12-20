@@ -1,13 +1,12 @@
 use super::*;
-
-pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Websites, &[]);
-
 #[path = "../../../online/web/html.rs"]
 mod html;
 use ibis_core::contract::{EngineError, Fingerprint, added_date, utc_minute};
 use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
+
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Websites, &[]);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

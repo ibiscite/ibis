@@ -9,8 +9,11 @@ pub(super) fn names(http: &Http, doi: &str) -> Result<Vec<(String, String)>, Eng
         .query_pairs_mut()
         .append_pair("q", &format!("doi-self:\"{doi}\""))
         .append_pair("rows", "50");
-    let body = super::metadata(http, &endpoint, JSON)?;
-    Ok(super::array(&body["expanded-result"])
+    Ok(project(&metadata(http, &endpoint, JSON)?))
+}
+
+fn project(body: &Value) -> Vec<(String, String)> {
+    array(&body["expanded-result"])
         .filter_map(|person| {
             Some((
                 person["given-names"].as_str()?.trim().to_owned(),
@@ -18,5 +21,5 @@ pub(super) fn names(http: &Http, doi: &str) -> Result<Vec<(String, String)>, Eng
             ))
         })
         .filter(|(given, family)| !given.is_empty() && !family.is_empty())
-        .collect())
+        .collect()
 }

@@ -46,7 +46,7 @@ fn project(json: &Value, id: &str) -> Result<Value, EngineError> {
     let meta = &json["metadata"];
     let title = text(&meta["title"]).ok_or_else(service)?;
     let mut record = software(&title);
-    record["type"] = value!(match meta["resource_type"]["type"].as_str() {
+    record["type"] = json!(match meta["resource_type"]["type"].as_str() {
         Some("software") => "software",
         Some("dataset") => "dataset",
         _ => "document",
@@ -72,7 +72,7 @@ fn project(json: &Value, id: &str) -> Result<Value, EngineError> {
         .filter_map(|name| person(&name))
         .collect();
     if !authors.is_empty() {
-        record["author"] = value!(authors);
+        record["author"] = json!(authors);
     }
     if let Some(date) = text(&meta["publication_date"]).as_deref().and_then(issued) {
         record["issued"] = date;

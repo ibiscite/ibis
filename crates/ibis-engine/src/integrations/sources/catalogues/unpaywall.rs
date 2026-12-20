@@ -15,29 +15,33 @@ pub(super) fn check(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
         return check;
     }
     endpoint.query_pairs_mut().append_pair("email", email);
-    match super::metadata(http, &endpoint, JSON) {
+    match metadata(http, &endpoint, JSON) {
         Ok(body) => {
-            let best = &body["best_oa_location"];
-            let location = if best["url_for_pdf"].is_string() {
-                best
-            } else {
-                super::array(&body["oa_locations"])
-                    .find(|location| location["url_for_pdf"].is_string())
-                    .unwrap_or(best)
-            };
-            let text = |value: &Value| value.as_str().map(str::to_owned);
             check.status = OpenAccessStatus::Found;
-            check.open_access = Some(OpenAccess {
-                is_oa: body["is_oa"].as_bool().unwrap_or_default(),
-                status: text(&body["oa_status"]),
-                url: text(&location["url"]),
-                pdf_url: text(&location["url_for_pdf"]),
-                license: text(&location["license"]),
-                version: text(&location["version"]),
-            });
+            check.open_access = Some(project(&body));
         }
         Err(error) if error.code == ErrorCode::NotFound => check.status = OpenAccessStatus::NotFound,
         Err(_) => {}
     }
     check
+}
+
+fn project(body: &Value) -> OpenAccess {
+    let best = &body["best_oa_location"];
+    let location = if best["url_for_pdf"].is_string() {
+        best
+    } else {
+        array(&body["oa_locations"])
+            .find(|location| location["url_for_pdf"].is_string())
+            .unwrap_or(best)
+    };
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    OpenAccess {
+        is_oa: body["is_oa"].as_bool().unwrap_or_default(),
+        status: text(&body["oa_status"]),
+        url: text(&location["url"]),
+        pdf_url: text(&location["url_for_pdf"]),
+        license: text(&location["license"]),
+        version: text(&location["version"]),
+    }
 }

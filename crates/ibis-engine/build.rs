@@ -39,7 +39,7 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
         ("destinations", "destinations", "dyn Destination", "Module"),
         ("sources/catalogues", "lookup", "Catalogue", "SOURCE"),
     ] {
-        let kind = dir.rsplit('/').next().unwrap();
+        let kind = dir.strip_prefix("sources/").unwrap_or(dir);
         let dir = Path::new("src/integrations").join(dir);
         if !dir.try_exists()? {
             continue;

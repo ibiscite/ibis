@@ -42,7 +42,7 @@ fn from_summary(summary: &Value, pmid: &str) -> Result<Value, EngineError> {
         .get(pmid)
         .filter(|record| record["uid"].as_str() == Some(pmid))
         .ok_or_else(not_found)?;
-    let mut item = value!({"type": "article-journal", "title": record["title"], "PMID": pmid});
+    let mut item = json!({"type": "article-journal", "title": record["title"], "PMID": pmid});
     for (from, to) in [
         ("fulljournalname", "container-title"),
         ("source", "container-title-short"),
@@ -52,7 +52,7 @@ fn from_summary(summary: &Value, pmid: &str) -> Result<Value, EngineError> {
         ("issn", "ISSN"),
     ] {
         if let Some(text) = record[from].as_str().filter(|text| !text.is_empty()) {
-            item[to] = value!(text);
+            item[to] = json!(text);
         }
     }
     if let Some(date) = record["pubdate"].as_str().or_else(|| record["epubdate"].as_str()) {
@@ -74,29 +74,29 @@ fn from_summary(summary: &Value, pmid: &str) -> Result<Value, EngineError> {
                         .filter(|day| (1..=31).contains(day)),
                 );
             }
-            item["issued"] = value!({"date-parts":[parts]});
+            item["issued"] = json!({"date-parts":[parts]});
         } else {
-            item["issued"] = value!({"literal":date});
+            item["issued"] = json!({"literal":date});
         }
     }
     let authors = array(&record["authors"])
         .filter_map(|author| {
             let name = author["name"].as_str()?;
             Some(if author["authtype"] == "CollectiveName" {
-                value!({"literal": name})
+                json!({"literal": name})
             } else {
                 summary_name(name)
             })
         })
         .collect::<Vec<_>>();
     if !authors.is_empty() {
-        item["author"] = value!(authors);
+        item["author"] = json!(authors);
     }
     if let Some(doi) = array(&record["articleids"])
         .find(|id| id["idtype"] == "doi")
         .and_then(|id| doi_value(&id["value"]))
     {
-        item["DOI"] = value!(doi);
+        item["DOI"] = json!(doi);
     }
     normalize_record(item, &format!("pmid:{pmid}"))
 }
@@ -111,11 +111,11 @@ fn summary_name(name: &str) -> Value {
         _ => (name, None),
     };
     let mut person = match rest.rsplit_once(' ') {
-        Some((family, given)) => value!({"family": family, "given": given}),
-        None => value!({"family": rest}),
+        Some((family, given)) => json!({"family": family, "given": given}),
+        None => json!({"family": rest}),
     };
     if let Some(suffix) = suffix {
-        person["suffix"] = value!(suffix);
+        person["suffix"] = json!(suffix);
     }
     person
 }

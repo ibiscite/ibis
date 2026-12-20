@@ -1,4 +1,5 @@
 use super::*;
+
 /// The works `accept` takes, from the first switched-on service that has
 /// any `prefer` also takes: Crossref's bibliographic search, then OpenAlex's.
 /// Failing that, the first service's that `accept` takes. Each is a CSL
@@ -14,20 +15,16 @@ pub(crate) fn search_works(
 ) -> Result<Option<(Vec<Value>, OnlineService)>, EngineError> {
     let mut unreached = None;
     let mut fallback = None;
-    for (service, search) in [
-        (
-            OnlineService::Crossref,
-            lookup_crossref::search as fn(&Http, &str) -> Result<Vec<Value>, EngineError>,
-        ),
-        (OnlineService::Openalex, lookup_openalex::search),
-    ] {
+    for source in CATALOGUES {
+        let Access::Search(service, search) = source.access else {
+            continue;
+        };
         if !http.allows(service) {
             continue;
         }
         cancel.check()?;
         asked.push(service);
-        let found = search(http, query);
-        match found {
+        match search(http, query) {
             Ok(records) => {
                 let accepted: Vec<_> = records.into_iter().filter(|record| accept(record)).collect();
                 if accepted.iter().any(&prefer) {

@@ -6,7 +6,7 @@
 //! and only through the online actions' transport; a local CFF file is read
 //! without any request.
 use super::{Access, CATALOGUES};
-use super::{Http, Value, input, normalize_record, not_found, service, value};
+use super::{Http, Value, input, json, normalize_record, not_found, service};
 use ibis_core::contract::EngineError;
 use std::path::{Path, PathBuf};
 use url::Url;
@@ -96,14 +96,14 @@ pub(super) fn person(name: &str) -> Option<Value> {
     if let Some((family, given)) = name.split_once(',') {
         let (family, given) = (family.trim(), given.trim());
         if !family.is_empty() && !given.is_empty() && !given.contains(',') {
-            return Some(value!({"family": family, "given": given}));
+            return Some(json!({"family": family, "given": given}));
         }
     } else if let Some((given, family)) = name.split_once(' ')
         && !family.contains(' ')
     {
-        return Some(value!({"family": family, "given": given}));
+        return Some(json!({"family": family, "given": given}));
     }
-    Some(value!({"literal": name}))
+    Some(json!({"literal": name}))
 }
 
 /// `2026-03-04...` as CSL date parts; the part after the date is ignored.
@@ -121,16 +121,16 @@ pub(super) fn issued(text: &str) -> Option<Value> {
         }
         parts.push(number);
     }
-    (!parts.is_empty()).then(|| value!({"date-parts": [parts]}))
+    (!parts.is_empty()).then(|| json!({"date-parts": [parts]}))
 }
 
 pub(super) fn software(title: &str) -> Value {
-    value!({"type": "software", "title": title})
+    json!({"type": "software", "title": title})
 }
 
 pub(super) fn put(record: &mut Value, field: &str, text: Option<String>) {
     if let Some(text) = text {
-        record[field] = value!(text);
+        record[field] = json!(text);
     }
 }
 
@@ -153,7 +153,7 @@ fn scalar(yaml: &Yaml) -> Option<String> {
 fn cff_person(entry: &Yaml) -> Option<Value> {
     let get = |key: &str| scalar(&entry[key]);
     if let Some(family) = get("family-names") {
-        let mut author = value!({"family": family});
+        let mut author = json!({"family": family});
         put(&mut author, "given", get("given-names"));
         put(&mut author, "non-dropping-particle", get("name-particle"));
         put(&mut author, "suffix", get("name-suffix"));
@@ -161,7 +161,7 @@ fn cff_person(entry: &Yaml) -> Option<Value> {
     }
     get("given-names")
         .or_else(|| get("name"))
-        .map(|name| value!({"literal": name}))
+        .map(|name| json!({"literal": name}))
 }
 
 /// A CSL item from the text of a `CITATION.cff`. The file's own top-level
@@ -172,7 +172,7 @@ pub(super) fn cff_record(text: &str) -> Result<Value, EngineError> {
     let title = scalar(&cff["title"]).ok_or_else(input)?;
     let mut record = software(&title);
     if scalar(&cff["type"]).as_deref() == Some("dataset") {
-        record["type"] = value!("dataset");
+        record["type"] = json!("dataset");
     }
     put(&mut record, "version", scalar(&cff["version"]));
     put(&mut record, "abstract", scalar(&cff["abstract"]));
@@ -203,7 +203,7 @@ pub(super) fn cff_record(text: &str) -> Result<Value, EngineError> {
         .filter_map(cff_person)
         .collect();
     if !authors.is_empty() {
-        record["author"] = value!(authors);
+        record["author"] = json!(authors);
     }
     if let Some(date) = scalar(&cff["date-released"]).as_deref().and_then(issued) {
         record["issued"] = date;

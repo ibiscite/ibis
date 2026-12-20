@@ -147,10 +147,10 @@ impl Http {
             .iter()
             .find(|source| source.hosts.contains(&host))
             .ok_or_else(service)?;
-        match catalogue.access {
-            super::Access::Service(service) => self.require(service),
-            super::Access::Software { .. } => Ok(()),
+        if let Some(service) = catalogue.switch() {
+            self.require(service)?;
         }
+        Ok(())
     }
 
     // Only substitute a fixture after validating the real destination. Apply
@@ -181,11 +181,11 @@ impl Http {
         PublicUrl::new(value).ok_or_else(input)?;
         // A proxy looks up the name itself, so the resolver never sees it. Look
         // it up here too and refuse a name this computer knows as private.
-        if self.proxy.is_some() {
-            offline_in_tests(&url)?;
+        if self.proxy.is_none() {
+            return Ok(url);
         }
-        if self.proxy.is_some()
-            && let Some(host) = url.host_str()
+        offline_in_tests(&url)?;
+        if let Some(host) = url.host_str()
             && let Ok(addresses) = (host, url.port_or_known_default().unwrap_or(443)).to_socket_addrs()
         {
             let addresses: Vec<_> = addresses.collect();
@@ -508,6 +508,20 @@ fn unreached(error: ureq::Error) -> EngineError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    proptest::proptest! {
+        #[test]
+        fn lookalike_hosts_are_never_registry_origins(label in "[a-z]{1,16}") {
+            let http = Http::shared();
+            for name in ["api.crossref.org", "pypi.org"] {
+                for host in [format!("{name}.{label}.example"), format!("{label}.{name}")] {
+                    let url = Url::parse(&format!("https://{host}/")).unwrap();
+                    let error = http.check_catalogue(&url).unwrap_err();
+                    proptest::prop_assert_eq!(error.reason, Some(ErrorReason::OnlineService));
+                }
+            }
+        }
+    }
 
     #[test]
     fn catalogue_requests_check_the_final_origin_before_transport() {

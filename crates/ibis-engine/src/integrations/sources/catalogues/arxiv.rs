@@ -1,8 +1,7 @@
 use super::*;
+use ibis_core::identifier::{arxiv_doi, parse_lookup};
 
 pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Arxiv, &["export.arxiv.org"]);
-
-use ibis_core::identifier::{arxiv_doi, parse_lookup};
 
 pub(super) fn record(http: &Http, id: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://export.arxiv.org/api/query")?;
@@ -59,6 +58,7 @@ fn project(bytes: &[u8], id: &str) -> Result<Value, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::identifier::{arxiv_doi, parse_lookup};
 
     #[test]
     fn only_a_complete_matching_entry_becomes_a_citation() {

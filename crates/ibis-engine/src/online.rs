@@ -10,11 +10,9 @@ mod providers;
 mod review;
 mod software;
 pub(crate) mod status;
-include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
-pub(crate) use lookup_wayback::archive;
-use providers::person;
-
 pub(crate) mod zenodo;
+
+include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 
 use crate::request::RecordsRequest;
 use crate::{Cancellation, DispatchResult, Engine};
@@ -27,7 +25,7 @@ use ibis_core::contract::{
 use ibis_core::identifier::{arxiv_from_doi, public_doi};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json, json as value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,12 +33,14 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub(crate) use download::pdf as download_pdf;
-use http::{Http, json, location};
+use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::accepts_text;
 pub(crate) use lookup_input::local_pdf_reference;
+pub(crate) use lookup_wayback::archive;
+use providers::person;
 pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
@@ -58,6 +58,7 @@ struct Catalogue {
 
 enum Access {
     Service(OnlineService),
+    Search(OnlineService, fn(&Http, &str) -> Result<Vec<Value>, EngineError>),
     Software {
         parse: fn(&str) -> Option<String>,
         read: fn(&Http, &str) -> Result<Value, EngineError>,
@@ -65,6 +66,13 @@ enum Access {
 }
 
 impl Catalogue {
+    fn switch(&self) -> Option<OnlineService> {
+        match self.access {
+            Access::Service(service) | Access::Search(service, _) => Some(service),
+            Access::Software { .. } => None,
+        }
+    }
+
     const fn service(id: &'static str, service: OnlineService, hosts: &'static [&'static str]) -> Self {
         Self {
             id,
@@ -78,10 +86,7 @@ impl Catalogue {
 pub(crate) fn services() -> impl Iterator<Item = (OnlineService, &'static str)> {
     let mut services: Vec<_> = CATALOGUES
         .iter()
-        .filter_map(|source| match source.access {
-            Access::Service(service) => Some((service, source.id)),
-            Access::Software { .. } => None,
-        })
+        .filter_map(|source| Some((source.switch()?, source.id)))
         .collect();
     services.sort_unstable();
     services.into_iter()
@@ -391,7 +396,7 @@ fn metadata(http: &Http, endpoint: &Url, accept: &str) -> Result<Value, EngineEr
 
 fn metadata_response(response: ureq::http::Response<ureq::Body>) -> Result<Value, EngineError> {
     match response.status().as_u16() {
-        200..=299 => json(response),
+        200..=299 => http::json(response),
         404 => Err(not_found()),
         429 => Err(limited()),
         _ => Err(service()),
@@ -413,21 +418,21 @@ fn normalize_record(record: Value, id: &str) -> Result<Value, EngineError> {
             _ => None,
         }
     {
-        *kind = value!(mapped);
+        *kind = json!(mapped);
     }
     for name in ["title", "container-title", "container-title-short", "publisher"] {
         if let Some(field) = fields.get_mut(name)
             && let Some(items) = field.as_array()
             && let Some(text) = items.iter().find_map(Value::as_str)
         {
-            *field = value!(text);
+            *field = json!(text);
         }
     }
     if let Some(arxiv) = arxiv_from_doi(id) {
-        fields.insert("type".into(), value!("article"));
-        fields.insert("number".into(), value!(format!("arXiv:{arxiv}")));
-        fields.insert("publisher".into(), value!("arXiv"));
-        fields.insert("DOI".into(), value!(id));
+        fields.insert("type".into(), json!("article"));
+        fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
+        fields.insert("publisher".into(), json!("arXiv"));
+        fields.insert("DOI".into(), json!(id));
     }
     let fields = CitableFields::new(fields);
     let mut record = serde_json::to_value(&fields).map_err(|_| service())?;

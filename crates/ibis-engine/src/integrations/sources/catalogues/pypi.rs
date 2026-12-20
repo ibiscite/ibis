@@ -29,7 +29,7 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
         Some(version) => format!("https://pypi.org/project/{title}/{version}/"),
         None => format!("https://pypi.org/project/{title}/"),
     };
-    record["URL"] = value!(page);
+    record["URL"] = json!(page);
     let mut names: Vec<String> = text(&info["author"])
         .map(|author| author.split(',').map(str::trim).map(str::to_owned).collect())
         .unwrap_or_default();
@@ -48,7 +48,7 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
         .filter_map(|name| person(name))
         .collect();
     if !authors.is_empty() {
-        record["author"] = value!(authors);
+        record["author"] = json!(authors);
     }
     if let Some(upload) = array(&json["urls"]).find_map(|file| text(&file["upload_time_iso_8601"]))
         && let Some(date) = issued(&upload)
@@ -58,7 +58,7 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
     if let Some(license) =
         text(&info["license_expression"]).or_else(|| text(&info["license"]).filter(|l| l.len() <= 64))
     {
-        record["license"] = value!(license);
+        record["license"] = json!(license);
     }
     let doi = doi_in(
         info["project_urls"]

@@ -1,10 +1,10 @@
 use super::*;
 
-pub(super) const SOURCE: Catalogue = Catalogue::service(
-    ID,
-    OnlineService::Crossref,
-    &["doi.org", "api.crossref.org", "data.crosscite.org", "api.datacite.org"],
-);
+pub(super) const SOURCE: Catalogue = Catalogue {
+    id: ID,
+    access: Access::Search(OnlineService::Crossref, search),
+    hosts: &["doi.org", "api.crossref.org", "data.crosscite.org", "api.datacite.org"],
+};
 
 pub(super) fn isbn_record(http: &Http, isbn: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
@@ -30,7 +30,7 @@ fn isbn_record_from(result: &Value, isbn: &str) -> Result<Value, EngineError> {
     if matches.next().is_some() {
         return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
     }
-    record["ISBN"] = value!(isbn);
+    record["ISBN"] = json!(isbn);
     normalize_record(record, &format!("isbn:{isbn}"))
 }
 
@@ -58,7 +58,7 @@ pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Resul
         // alias does; otherwise the DOI keeps the case it was asked in.
         let returned = record["DOI"].as_str().and_then(public_doi);
         if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
-            record["DOI"] = value!(doi);
+            record["DOI"] = json!(doi);
         }
     }
     normalize_record(record, doi)
@@ -145,7 +145,7 @@ fn update_kind(kind: &str) -> Option<UpdateKind> {
 /// Crossref answers searches from apps that send no email once a second,
 /// and refuses the rest with 429, so searches wait their turn, and one
 /// refused anyway (another Ibis asked just before) waits and asks again once.
-pub(super) fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
     match search_now(http, query) {
         Err(error) if error.reason == Some(ErrorReason::OnlineLimited) => search_now(http, query),
         found => found,

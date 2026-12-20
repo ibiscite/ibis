@@ -1,12 +1,11 @@
 use super::*;
-
-pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Wikidata, &["www.wikidata.org"]);
-
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::EngineError;
 use jiff::civil::Date;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Wikidata, &["www.wikidata.org"]);
 
 const ITEM: &str = "https://www.wikidata.org/wiki/";
 

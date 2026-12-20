@@ -1,18 +1,16 @@
 use super::*;
-
-pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Openalex, &["api.openalex.org"]);
-
 use ibis_core::citable::PublicUrl;
+
+pub(super) const SOURCE: Catalogue = Catalogue {
+    id: ID,
+    access: Access::Search(OnlineService::Openalex, search),
+    hosts: &["api.openalex.org"],
+};
+
 const OPENALEX_FIELDS: &str = "id,doi,title,type,publication_date,authorships,primary_location,best_oa_location,biblio";
 
 pub(super) fn first(http: &Http, text: &str) -> Result<(Value, Option<String>), EngineError> {
-    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("search", text)
-        .append_pair("per_page", "1")
-        .append_pair("select", OPENALEX_FIELDS);
-    let reply = metadata(http, &endpoint, JSON)?;
+    let reply = works(http, text, "1")?;
     let top = array(&reply["results"]).next().ok_or_else(not_found)?;
     // Searched words a work's title and authors leave out are most often an
     // author's name, which full-text search weighs weakly: "Attention is all
@@ -66,14 +64,18 @@ fn unexplained<'a>(text: &'a str, work: &Value) -> Vec<&'a str> {
         .collect()
 }
 
-pub(super) fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+fn works(http: &Http, text: &str, count: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
     endpoint
         .query_pairs_mut()
-        .append_pair("search", query)
-        .append_pair("per_page", "5")
+        .append_pair("search", text)
+        .append_pair("per_page", count)
         .append_pair("select", OPENALEX_FIELDS);
-    let reply = metadata(http, &endpoint, JSON)?;
+    metadata(http, &endpoint, JSON)
+}
+
+fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    let reply = works(http, query, "5")?;
     Ok(array(&reply["results"])
         .filter_map(|work| project(work).ok().map(|(record, _)| record))
         .collect())

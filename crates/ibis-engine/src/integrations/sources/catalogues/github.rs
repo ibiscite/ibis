@@ -35,7 +35,7 @@ fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
                 http::body(response).and_then(|bytes| cff_record(std::str::from_utf8(&bytes).map_err(|_| input())?))
             {
                 if record.get("URL").is_none() {
-                    record["URL"] = value!(format!("https://github.com/{owner}/{repo}"));
+                    record["URL"] = json!(format!("https://github.com/{owner}/{repo}"));
                 }
                 return normalize_record(record, &id);
             }
@@ -80,13 +80,13 @@ fn project(repository: &Value, release: Option<&Value>, owner: Option<&Value>, i
     }
     let named = owner.and_then(|owner| Some((text(&owner["name"])?, owner["type"] == "Organization")));
     if let Some((name, organization)) = named {
-        record["author"] = value!([if organization {
-            value!({"literal": name})
+        record["author"] = json!([if organization {
+            json!({"literal": name})
         } else {
-            person(&name).unwrap_or_else(|| value!({"literal": name}))
+            person(&name).unwrap_or_else(|| json!({"literal": name}))
         }]);
     } else if let Some(login) = text(&repository["owner"]["login"]) {
-        record["author"] = value!([{"literal": login}]);
+        record["author"] = json!([{"literal": login}]);
     }
     put(
         &mut record,

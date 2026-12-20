@@ -92,8 +92,8 @@ fn authors_r(text: &str) -> Vec<Value> {
         let given = given.filter(|given| !given.is_empty());
         let family = family.filter(|family| !family.is_empty());
         people.extend(match (family, given) {
-            (Some(family), Some(given)) => Some(value!({"family": family, "given": given})),
-            (Some(name), None) | (None, Some(name)) => Some(value!({"literal": name})),
+            (Some(family), Some(given)) => Some(json!({"family": family, "given": given})),
+            (Some(name), None) | (None, Some(name)) => Some(json!({"literal": name})),
             (None, None) => None,
         });
     }
@@ -159,15 +159,15 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
         "publisher",
         Some("Comprehensive R Archive Network (CRAN)".into()),
     );
-    record["URL"] = value!(format!("https://CRAN.R-project.org/package={title}"));
-    record["DOI"] = value!(format!("10.32614/CRAN.package.{title}"));
+    record["URL"] = json!(format!("https://CRAN.R-project.org/package={title}"));
+    record["DOI"] = json!(format!("10.32614/CRAN.package.{title}"));
     // `Authors@R` names each part of each name; `Author` is free text.
     let authors = text(&json["Authors@R"])
         .map(|text| authors_r(&text))
         .filter(|authors| !authors.is_empty())
         .unwrap_or_else(|| cran_authors(&text(&json["Author"]).unwrap_or_default()));
     if !authors.is_empty() {
-        record["author"] = value!(authors);
+        record["author"] = json!(authors);
     }
     if let Some(date) = text(&json["Date/Publication"])
         .or_else(|| text(&json["Packaged"]))

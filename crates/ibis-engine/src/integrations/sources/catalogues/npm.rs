@@ -59,7 +59,7 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
         .filter_map(npm_person)
         .collect();
     if !authors.is_empty() {
-        record["author"] = value!(authors);
+        record["author"] = json!(authors);
     }
     normalize_record(record, &format!("npm:{name}"))
 }
