@@ -2503,7 +2503,10 @@ impl Picker {
                     .find(|(id, keys)| keys::matches_command(*id, keys, key, modifiers))
                     .map(|(command, _)| *command);
                 if let Some(command) = command {
-                    held_submit.set(Some(code));
+                    // The menu takes the key release. Its own open flag guards repeats.
+                    if command != PickerActionId::RowMenu {
+                        held_submit.set(Some(code));
+                    }
                     picker.run_command(command);
                     return glib::Propagation::Stop;
                 }
@@ -4871,8 +4874,14 @@ impl Picker {
             }
         ));
         self.cancel_speech();
-        self.row_menu_open.set(true);
         popover.popup();
+        // Mutter can decline the grab when the opening key is already up.
+        // An unmapped popover never gets a close event to release Search.
+        if !popover.is_mapped() {
+            popover.popdown();
+            return;
+        }
+        self.row_menu_open.set(true);
         name_row_menu_items(popover.upcast_ref());
     }
 

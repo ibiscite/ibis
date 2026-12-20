@@ -322,10 +322,15 @@ def row_menu_keys(frame, _citation, _reopen, _app):
     # Xwayland maps function keys on multiple levels. xdotool can silently add
     # Alt by name, so use the X11 evdev keycodes (KEY_F9 and KEY_F10 plus 8).
     f9, f10 = 67 + 8, 68 + 8
-    key(f"shift+{f10}")
-    wait(lambda: focused_item() == say("key-add-to-citation"), "Shift+F10 did not focus Add to Citation")
-    key("Escape")
-    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
+    # Release F10 in the popover, then open it again with the very same key.
+    for _ in range(2):
+        output("xdotool", "keydown", f"shift+{f10}")
+        try:
+            wait(lambda: focused_item() == say("key-add-to-citation"), "Shift+F10 did not focus Add to Citation")
+        finally:
+            output("xdotool", "keyup", f"shift+{f10}")
+        key("Escape")
+        wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
     key("Menu")
     current = wait(focused_item, "Menu did not focus a named action")
     visited = set()
