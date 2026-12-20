@@ -3,7 +3,7 @@
 //! twice. Add an app only with an ID taken from the app itself (its
 //! `CFBundleIdentifier`, or its executable), and a site only by its site name.
 
-use super::{OutputClass, PasteSafety, System};
+use super::{CitationHost, OutputClass, PasteSafety, System};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct App {
@@ -14,6 +14,8 @@ pub struct App {
     /// Known format kind and suggestion; `None` means the kind is unknown.
     pub output: Option<OutputClass>,
     pub safety: PasteSafety,
+    /// A desktop endpoint for citations. Plain clipboard apps have none.
+    pub citation_host: Option<CitationHost>,
     /// A web browser: the site in its front tab chooses the format, when
     /// Ibis can read it (decision 0031).
     pub browser: bool,
@@ -37,6 +39,19 @@ const fn app(
         output,
         safety,
         browser: false,
+        citation_host: None,
+    }
+}
+
+const fn host(system: System, id: &'static str, host: CitationHost) -> App {
+    let (name, output) = match host {
+        CitationHost::Word => ("Microsoft Word", FORMATTED),
+        CitationHost::Writer => ("LibreOffice", FORMATTED),
+        CitationHost::Lyx => ("LyX", None),
+    };
+    App {
+        citation_host: Some(host),
+        ..app(system, id, name, output, Normal)
     }
 }
 
@@ -116,8 +131,8 @@ pub const APPS: &[App] = &[
     app(Windows, "sublime_text.exe", "Sublime Text", PANDOC, Normal),
     app(Windows, "notepad++.exe", "Notepad++", PANDOC, Normal),
     // Word processors and mail: formatted citations.
-    app(Macos, "com.microsoft.word", "Microsoft Word", FORMATTED, Normal),
-    app(Windows, "winword.exe", "Microsoft Word", FORMATTED, Normal),
+    host(Macos, "com.microsoft.word", CitationHost::Word),
+    host(Windows, "winword.exe", CitationHost::Word),
     // Listed so Enter pastes into Notepad, as the native paste qualification
     // does; its kind is unknown, so it counts as documents (decision 0042).
     app(Windows, "notepad.exe", "Notepad", None, Normal),
@@ -131,9 +146,9 @@ pub const APPS: &[App] = &[
         Normal,
     ),
     app(Macos, "com.microsoft.excel", "Microsoft Excel", FORMATTED, Normal),
-    app(Macos, "org.libreoffice.script", "LibreOffice", FORMATTED, Normal),
-    app(Windows, "soffice.bin", "LibreOffice", FORMATTED, Normal),
-    app(Windows, "soffice.exe", "LibreOffice", FORMATTED, Normal),
+    host(Macos, "org.libreoffice.script", CitationHost::Writer),
+    host(Windows, "soffice.bin", CitationHost::Writer),
+    host(Windows, "soffice.exe", CitationHost::Writer),
     // IDs already used by Zotero discovery and native launching. Delivery is
     // always Copy only; Enter finds and opens instead (decision 0042).
     app(Macos, "org.zotero.zotero", "Zotero", FORMATTED, Normal),
@@ -182,8 +197,8 @@ pub const APPS: &[App] = &[
     app(Macos, "com.soulmen.ulysses-setapp", "Ulysses", PANDOC, Normal),
     // LyX: a real citation inset through its server pipe when that is on
     // (`ibis_engine::lyx`); pasted LaTeX would only be text.
-    app(Macos, "org.lyx.lyx", "LyX", None, Normal),
-    app(Windows, "lyx.exe", "LyX", None, Normal),
+    host(Macos, "org.lyx.lyx", CitationHost::Lyx),
+    host(Windows, "lyx.exe", CitationHost::Lyx),
     // LaTeX editors: BibLaTeX citations.
     app(Macos, "texshop", "TeXShop", BIBLATEX, Normal),
     app(Windows, "texstudio.exe", "TeXstudio", BIBLATEX, Normal),
@@ -224,8 +239,11 @@ pub const APPS: &[App] = &[
     app(Linux, "sublime_text", "Sublime Text", PANDOC, Normal),
     app(Linux, "dev.zed.zed", "Zed", PANDOC, Normal),
     app(Linux, "zed-editor", "Zed", PANDOC, Normal),
-    app(Linux, "org.libreoffice.libreoffice", "LibreOffice", FORMATTED, Normal),
-    app(Linux, "soffice.bin", "LibreOffice", FORMATTED, Normal),
+    host(Linux, "org.libreoffice.libreoffice", CitationHost::Writer),
+    host(Linux, "soffice.bin", CitationHost::Writer),
+    host(Linux, "soffice", CitationHost::Writer),
+    host(Linux, "libreoffice", CitationHost::Writer),
+    host(Linux, "libreoffice-writer", CitationHost::Writer),
     app(Linux, "org.mozilla.thunderbird", "Thunderbird", FORMATTED, Normal),
     app(Linux, "thunderbird", "Thunderbird", FORMATTED, Normal),
     app(Linux, "thunderbird-bin", "Thunderbird", FORMATTED, Normal),
@@ -237,8 +255,8 @@ pub const APPS: &[App] = &[
     app(Linux, "zettlr", "Zettlr", PANDOC, Normal),
     app(Linux, "com.logseq.logseq", "Logseq", WIKI_LINK, Normal),
     app(Linux, "logseq", "Logseq", WIKI_LINK, Normal),
-    app(Linux, "org.lyx.lyx", "LyX", None, Normal),
-    app(Linux, "lyx", "LyX", None, Normal),
+    host(Linux, "org.lyx.lyx", CitationHost::Lyx),
+    host(Linux, "lyx", CitationHost::Lyx),
     app(Linux, "org.texstudio.texstudio", "TeXstudio", BIBLATEX, Normal),
     app(Linux, "texstudio", "TeXstudio", BIBLATEX, Normal),
     app(Linux, "net.xm1math.texmaker", "Texmaker", BIBLATEX, Normal),

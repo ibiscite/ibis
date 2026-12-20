@@ -2099,6 +2099,9 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
         assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
         if action == "copy" {
             assert!(desktop_event(&mut wait, "editor")["request"].is_null());
+        } else {
+            assert_eq!(state["query"], "lantern");
+            assert_ne!(state["screen"]["preview"]["ticket"], preview["ticket"]);
         }
     }
     picker.call("picker/act", json!({"intent":"dismiss"}));
@@ -3752,6 +3755,23 @@ fn held_word_reenters_and_only_its_own_receipt_releases_the_fence() {
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     home.connect(Path::new(IBIS));
     reenter_word(&home, "__picker_daemon");
+}
+
+#[test]
+fn a_refused_word_write_keeps_the_draft_with_a_fresh_ticket() {
+    let home = Home::new();
+    home.library();
+    let (mut shell, request) = word_turn(&home, "__picker_stdio");
+    shell.call("picker/deliver", request.clone());
+    write_frame(&mut shell.input, &json!("held")).unwrap();
+    let mut receipt = word_receipt(WORD_ID);
+    receipt["effect"] = json!({"outcome":"write-failed"});
+    shell.call("picker/delivery-receipt", receipt);
+    let state = shell.call("picker/format", json!({}));
+    assert_eq!(state["query"], "lantern");
+    let ticket = &state["screen"]["preview"]["ticket"];
+    assert!(ticket.is_string() && ticket != &request["ticket"]);
+    assert_eq!(word_outcome(&home)["outcome"], "write-failed");
 }
 
 #[test]
