@@ -3044,7 +3044,7 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
 fn references_with_the_same_commands_share_one_menu() {
     let (_dir, engine) = library(vec![
         json!({"id":"vale", "title":"Imaginary lanterns", "type":"article-journal",
-        "DOI":"10.5555/invented.1", "author":[{"family":"Vale","given":"Mira"}]}),
+        "DOI":"10.5555/invented.1?#", "author":[{"family":"Vale","given":"Mira"}]}),
         json!({"id":"fen", "title":"Imaginary harbours", "type":"article-journal",
         "DOI":"10.5555/invented.2", "author":[{"family":"Fen","given":"Ada"}]}),
         json!({"id":"orr", "title":"Imaginary bridges", "type":"article-journal",
@@ -3137,10 +3137,42 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
 }
 
 #[test]
+fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_lookup() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    for (query, uri) in [
+        ("RFC 999999", Some("https://www.rfc-editor.org/rfc/rfc999999.html")),
+        ("10.5555/a+b?#", Some("https://doi.org/10.5555/a%2Bb%3F%23")),
+        ("https://atlas.example/a+b#map", Some("https://atlas.example/a+b#map")),
+        ("http://localhost/private", None),
+        ("invented unmatched title", None),
+    ] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+        assert_eq!(
+            state.palette.unwrap().action,
+            uri.map(|_| PickerActionId::OpenReference),
+            "{query}"
+        );
+        if let Some(uri) = uri {
+            let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+            assert_eq!(state.query, query);
+            assert_eq!(
+                state.effect,
+                Some(PickerEffect::Open {
+                    uri: uri.into(),
+                    page: None
+                })
+            );
+        }
+    }
+}
+
+#[test]
 fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let (_dir, engine) = library(vec![
         json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns",
-        "type":"article-journal", "DOI":"10.5555/invented.1", "author":[{"family":"Vale","given":"Mira"}],
+        "type":"article-journal", "DOI":"10.5555/invented.1?#", "author":[{"family":"Vale","given":"Mira"}],
         "issued":{"date-parts":[[2024]]}}),
     ]);
     let mut picker = session(&engine, "pandoc");
@@ -3175,7 +3207,10 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     };
     assert!(run(PickerRowAction::CopyRis).starts_with("TY  - JOUR"));
     assert!(run(PickerRowAction::CopyCslJson).contains("\"citation-key\": \"vale2024\""));
-    assert_eq!(run(PickerRowAction::OpenLink), "https://doi.org/10.5555/invented.1");
+    assert_eq!(
+        run(PickerRowAction::OpenLink),
+        "https://doi.org/10.5555/invented.1%3F%23"
+    );
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
     let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
     let result = act(
@@ -3186,7 +3221,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     assert_eq!(
         result.effect,
         Some(PickerEffect::Open {
-            uri: "https://doi.org/10.5555/invented.1".into(),
+            uri: "https://doi.org/10.5555/invented.1%3F%23".into(),
             page: None
         })
     );
