@@ -262,6 +262,8 @@ enum PickerWord {
     case undo
     case unpinFormat
     case unsupportedManuscript
+    case updateOfferBody
+    case updateOfferTitle
     case uploadToZenodo
     case useCopiedScreenshot
     case useOnce
@@ -1315,6 +1317,8 @@ enum PickerWords {
             .undo: "تراجع",
             .unpinFormat: "ألغِ تثبيت التنسيق",
             .unsupportedManuscript: "اختر ملف مخطوطة مدعومًا.",
+            .updateOfferBody: "افتح الإعدادات لتثبيته.",
+            .updateOfferTitle: "يتوفر تحديث",
             .uploadToZenodo: "ارفع إلى Zenodo",
             .useCopiedScreenshot: "استخدم لقطة الشاشة المنسوخة",
             .useOnce: "استخدمه مرة واحدة",
@@ -2300,6 +2304,8 @@ enum PickerWords {
             .undo: "Undo",
             .unpinFormat: "Unpin Format",
             .unsupportedManuscript: "Choose a supported manuscript file.",
+            .updateOfferBody: "Open Settings to install it.",
+            .updateOfferTitle: "An update is available",
             .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .useOnce: "Use Once",
@@ -3285,6 +3291,8 @@ enum PickerWords {
             .undo: "Deshacer",
             .unpinFormat: "Dejar de fijar el formato",
             .unsupportedManuscript: "Elige un archivo de manuscrito compatible.",
+            .updateOfferBody: "Abre Ajustes para instalarlo.",
+            .updateOfferTitle: "Hay una actualización disponible",
             .uploadToZenodo: "Subir a Zenodo",
             .useCopiedScreenshot: "Usar captura de pantalla copiada",
             .useOnce: "Usar una vez",
@@ -4270,6 +4278,8 @@ enum PickerWords {
             .undo: "取り消す",
             .unpinFormat: "形式の固定を解除",
             .unsupportedManuscript: "対応する形式の原稿ファイルを選択してください。",
+            .updateOfferBody: "「設定」を開いてインストールしてください。",
+            .updateOfferTitle: "アップデートが利用可能です",
             .uploadToZenodo: "Zenodoにアップロード",
             .useCopiedScreenshot: "コピーしたスクリーンショットを使用",
             .useOnce: "今回のみ使用",
@@ -5255,6 +5265,8 @@ enum PickerWords {
             .undo: "撤销",
             .unpinFormat: "取消固定格式",
             .unsupportedManuscript: "请选择受支持的稿件文件。",
+            .updateOfferBody: "打开“设置”进行安装。",
+            .updateOfferTitle: "有可用的更新",
             .uploadToZenodo: "上传到 Zenodo",
             .useCopiedScreenshot: "使用已拷贝的屏幕截图",
             .useOnce: "使用一次",

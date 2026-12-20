@@ -223,9 +223,6 @@ internal static class EngineMethods
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> LibraryOpen { get; } =
         new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 40000, EngineContractJson.Default.PickerOpenRequest, EngineReader.For<PickerOpenResult>());
-    /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
-    internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
-        new("picker/editor-wait", true, 30000, EngineContractJson.Default.PickerEditorWaitRequest, EngineReader.For<PickerEditorWaitResult>());
     /// <summary>Wait for the setup library list to change.</summary>
     internal static EngineMethod<WatchRequest, LibraryWatchResult> LibraryWatch { get; } =
         new("library/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<LibraryWatchResult>());
@@ -340,9 +337,6 @@ internal static class EngineMethods
     /// <summary>References, formatted citations and metadata for desktop system actions.</summary>
     internal static EngineMethod<SystemActionRequest, SystemActionResult> SystemAction { get; } =
         new(ActionIdConverter.Wire(ActionId.SystemAction), true, 10000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
-    /// <summary>Wait for the first page of AI additions to change.</summary>
-    internal static EngineMethod<WatchRequest, AiAdditionsWatchResult> SystemAiAdditionsWatch { get; } =
-        new("system/ai-additions-watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<AiAdditionsWatchResult>());
     /// <summary>Apply a reference action the person chose in the desktop shell.</summary>
     internal static EngineMethod<SystemReferenceChange, SystemReferenceChanged> SystemReferenceChange { get; } =
         new(ActionIdConverter.Wire(ActionId.SystemReferenceChange), false, 20000, EngineContractJson.Default.SystemReferenceChange, EngineReader.For<SystemReferenceChanged>());
@@ -404,12 +398,11 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
-[JsonSerializable(typeof(AiAdditionsWatchResult))]
 [JsonSerializable(typeof(BibRequest))]
 [JsonSerializable(typeof(BibResult))]
 [JsonSerializable(typeof(ChangeSnapshot))]
@@ -440,8 +433,6 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerDeliveryReceiptRequest))]
 [JsonSerializable(typeof(PickerDragRequest))]
 [JsonSerializable(typeof(PickerDragResult))]
-[JsonSerializable(typeof(PickerEditorWaitRequest))]
-[JsonSerializable(typeof(PickerEditorWaitResult))]
 [JsonSerializable(typeof(PickerFormatMenu))]
 [JsonSerializable(typeof(PickerFormatMenuRequest))]
 [JsonSerializable(typeof(PickerFormatPreviewRequest))]
@@ -659,10 +650,6 @@ public sealed partial record AiAdditionState(
     [property: JsonPropertyName("next")] ulong? Next = null,
     [property: JsonPropertyName("previous")] ulong? Previous = null,
     [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null);
-
-public sealed partial record AiAdditionsWatchResult(
-    [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
-    [property: JsonPropertyName("snapshot")] AiAdditionState? Snapshot = null);
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
 public enum AnsweringEngine { Daemon, Private, InProcess }
@@ -1835,6 +1822,10 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventLibrary), "library")]
 [JsonDerivedType(typeof(EventSettings), "settings")]
 [JsonDerivedType(typeof(EventOpened), "opened")]
+[JsonDerivedType(typeof(EventEditor), "editor")]
+[JsonDerivedType(typeof(EventAiAdditions), "ai-additions")]
+[JsonDerivedType(typeof(EventUpdate), "update")]
+[JsonDerivedType(typeof(EventSuggestion), "suggestion")]
 [JsonDerivedType(typeof(EventDelivery), "delivery")]
 [JsonDerivedType(typeof(EventResync), "resync")]
 public abstract partial record Event;
@@ -1847,6 +1838,14 @@ public sealed partial record EventSettings(
     [property: JsonPropertyName("readable"), JsonRequired] bool Readable) : Event;
 public sealed partial record EventOpened(
     [property: JsonPropertyName("opening"), JsonRequired] PickerOpenResult Opening) : Event;
+public sealed partial record EventEditor(
+    [property: JsonPropertyName("request")] string? Request = null) : Event;
+public sealed partial record EventAiAdditions(
+    [property: JsonPropertyName("state"), JsonRequired] AiAdditionState State) : Event;
+public sealed partial record EventUpdate(
+    [property: JsonPropertyName("result"), JsonRequired] UpdatesResult Result) : Event;
+public sealed partial record EventSuggestion(
+    [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : Event;
 public sealed partial record EventDelivery(
     [property: JsonPropertyName("ack"), JsonRequired] DeliveryAck Ack,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
@@ -3400,13 +3399,6 @@ public sealed partial record PickerDragResult(
 
 public sealed partial record PickerEditorDelivery(
     [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
-
-public sealed partial record PickerEditorWaitRequest(
-    [property: JsonPropertyName("after"), JsonRequired] ulong After);
-
-public sealed partial record PickerEditorWaitResult(
-    [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
-    [property: JsonPropertyName("request")] string? Request = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerEffectRun), "run")]
@@ -6495,6 +6487,7 @@ public sealed partial record SpotlightReference(
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record Subscribe(
+    [property: JsonPropertyName("desktop")] bool? Desktop = null,
     [property: JsonPropertyName("resume")] string? Resume = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]

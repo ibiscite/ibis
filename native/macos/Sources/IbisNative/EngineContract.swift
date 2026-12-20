@@ -175,14 +175,6 @@ enum LibraryOpenMethod: ReconnectableRPC {
     typealias Reply = PickerOpenResult
 }
 
-/// Wait on a separate connection for an editor to open or leave the picker.
-enum PickerEditorWaitMethod: ReconnectableRPC {
-    static let name = "picker/editor-wait"
-    static let deadlineMs = 30000
-    typealias Parameters = PickerEditorWaitRequest
-    typealias Reply = PickerEditorWaitResult
-}
-
 /// Wait for the setup library list to change.
 enum LibraryWatchMethod: ReconnectableRPC {
     static let name = "library/watch"
@@ -515,14 +507,6 @@ enum SystemActionMethod: ReconnectableRPC {
     typealias Reply = SystemActionResult
 }
 
-/// Wait for the first page of AI additions to change.
-enum SystemAiAdditionsWatchMethod: ReconnectableRPC {
-    static let name = "system/ai-additions-watch"
-    static let deadlineMs = 30000
-    typealias Parameters = WatchRequest
-    typealias Reply = AiAdditionsWatchResult
-}
-
 /// Apply a reference action the person chose in the desktop shell.
 enum SystemReferenceChangeMethod: PickerRPC {
     static let action = ActionId.systemReferenceChange
@@ -706,7 +690,6 @@ let pickerMethods: [any PickerRPC.Type] = [
     ChangesSubscribeMethod.self,
     PickerCapturePolicyMethod.self,
     LibraryOpenMethod.self,
-    PickerEditorWaitMethod.self,
     LibraryWatchMethod.self,
     PickerPracticeOpenMethod.self,
     PickerPracticeMethod.self,
@@ -745,7 +728,6 @@ let pickerMethods: [any PickerRPC.Type] = [
     SettingsAiMethod.self,
     SettingsAiChangeMethod.self,
     SystemActionMethod.self,
-    SystemAiAdditionsWatchMethod.self,
     SystemReferenceChangeMethod.self,
     SystemSpotlightChangeMethod.self,
     SystemIntegrationMethod.self,
@@ -866,11 +848,6 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case receipt = "receipt"
         case unreviewed = "unreviewed"
     }
-}
-
-struct AiAdditionsWatchResult: Codable, Hashable, Sendable {
-    let generation: UInt64
-    let snapshot: AiAdditionState?
 }
 
 enum AnsweringEngine: String, Codable, Hashable, Sendable {
@@ -1651,6 +1628,10 @@ enum Event: Codable, Hashable, Sendable {
     case library(libraries: UInt64, objects: UInt64)
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
+    case editor(request: String?)
+    case aiAdditions(state: AiAdditionState)
+    case update(result: UpdatesResult)
+    case suggestion(opening: UInt64)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
     case resync
 
@@ -1662,6 +1643,9 @@ enum Event: Codable, Hashable, Sendable {
         case preferences = "preferences"
         case readable = "readable"
         case opening = "opening"
+        case request = "request"
+        case state = "state"
+        case result = "result"
         case ack = "ack"
         case delivery = "delivery"
         case effect = "effect"
@@ -1673,6 +1657,10 @@ enum Event: Codable, Hashable, Sendable {
         case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
+        case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
+        case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
+        case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
+        case "suggestion": self = .suggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
         case "resync": self = .resync
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
@@ -1693,6 +1681,18 @@ enum Event: Codable, Hashable, Sendable {
             try container.encode(readable, forKey: .readable)
         case let .opened(opening):
             try container.encode("opened", forKey: .kind)
+            try container.encode(opening, forKey: .opening)
+        case let .editor(request):
+            try container.encode("editor", forKey: .kind)
+            try container.encodeIfPresent(request, forKey: .request)
+        case let .aiAdditions(state):
+            try container.encode("ai-additions", forKey: .kind)
+            try container.encode(state, forKey: .state)
+        case let .update(result):
+            try container.encode("update", forKey: .kind)
+            try container.encode(result, forKey: .result)
+        case let .suggestion(opening):
+            try container.encode("suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
         case let .delivery(ack, delivery, effect):
             try container.encode("delivery", forKey: .kind)
@@ -3186,15 +3186,6 @@ struct PickerDragResult: Codable, Hashable, Sendable {
 
 struct PickerEditorDelivery: Codable, Hashable, Sendable {
     let copy: Bool
-}
-
-struct PickerEditorWaitRequest: Codable, Hashable, Sendable {
-    let after: UInt64
-}
-
-struct PickerEditorWaitResult: Codable, Hashable, Sendable {
-    let generation: UInt64
-    let request: String?
 }
 
 enum PickerEffect: Codable, Hashable, Sendable {
@@ -6468,6 +6459,7 @@ struct SpotlightReference: Codable, Hashable, Sendable {
 }
 
 struct Subscribe: Codable, Hashable, Sendable {
+    let desktop: Bool?
     let resume: String?
 }
 
