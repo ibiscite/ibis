@@ -2480,6 +2480,21 @@ internal static partial class SettingsDeclaration {
                 ["settings-libreoffice-words"],
                 null,
                 null
+            ),
+            new SettingsRow(
+                new SettingsBinding.OpenLink(
+                    "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                ),
+                SettingsCapability.Always,
+                new SettingsControl.Action("settings-google-docs-add"),
+                null,
+                "settings-google-docs-line",
+                "settings-google-docs-line",
+                SettingsRowId.ConnectionGoogleDocs,
+                "settings-google-docs",
+                [],
+                null,
+                null
             )
         ],
         "settings-connection-writing",

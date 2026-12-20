@@ -2984,6 +2984,21 @@ enum SettingsDeclaration {
                 searchWords: ["settings-libreoffice-words"],
                 settingsKey: nil,
                 target: nil
+            ),
+            SettingsRow(
+                binding: .openLink(
+                    url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                ),
+                capability: .always,
+                control: .action(button: "settings-google-docs-add"),
+                enabledWhen: nil,
+                help: "settings-google-docs-line",
+                helpLine: "settings-google-docs-line",
+                id: .connectionGoogleDocs,
+                label: "settings-google-docs",
+                searchWords: [],
+                settingsKey: nil,
+                target: nil
             )
         ],
         integrationsTitle: "settings-connection-writing",
