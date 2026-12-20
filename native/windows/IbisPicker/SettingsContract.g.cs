@@ -43,7 +43,7 @@ internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string T
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
 internal sealed record OnboardingPartWords(OnboardingPart Id, string Title);
-internal sealed record OnboardingStep(OnboardingStepId Id, string Line, OnboardingPart Part, long Rows, bool Skippable, string Title);
+internal sealed record OnboardingStep(OnboardingStepId Id, string Line, OnboardingPart Part, bool Skippable, string Title);
 internal enum OnboardingStepId { Hello, Library, Practice, Moves, Writing, Settings, Ready }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, string Title);
@@ -2717,7 +2717,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Hello,
                 "about-mission",
                 OnboardingPart.SetUp,
-                3,
                 false,
                 "onboarding-title"
             ),
@@ -2725,7 +2724,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Library,
                 "settings-welcome-library-line",
                 OnboardingPart.SetUp,
-                5,
                 false,
                 "settings-welcome-setup"
             ),
@@ -2733,7 +2731,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Practice,
                 "settings-welcome-try-line",
                 OnboardingPart.Practice,
-                3,
                 true,
                 "settings-welcome-try-title"
             ),
@@ -2741,7 +2738,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Moves,
                 "settings-welcome-moves-line",
                 OnboardingPart.Practice,
-                4,
                 true,
                 "settings-welcome-moves-title"
             ),
@@ -2749,7 +2745,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Writing,
                 "settings-welcome-writing-line",
                 OnboardingPart.Yours,
-                5,
                 false,
                 "settings-welcome-writing-title"
             ),
@@ -2757,7 +2752,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Settings,
                 "settings-welcome-settings-line",
                 OnboardingPart.Yours,
-                6,
                 false,
                 "settings-welcome-settings-title"
             ),
@@ -2765,7 +2759,6 @@ internal static partial class SettingsDeclaration {
                 OnboardingStepId.Ready,
                 "settings-welcome-ready-line",
                 OnboardingPart.Yours,
-                3,
                 false,
                 "settings-welcome-ready-title"
             )
