@@ -232,8 +232,6 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
                 else:
                     key(close_key)
-                if close_key == "Escape" and app.poll() is None:
-                    key("Escape")
                 assert app.wait(timeout=5) == 0
                 wait(lambda: not Path(f"/proc/{relay}").exists(),
                      "quitting left a picker relay running", seconds=20)
@@ -494,6 +492,12 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     type_text("maps of islands")
     wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
          "the next citation did not return to APA")
+    # Escape clears a query before it hides the picker. The app stays warm for the next summon.
+    key("Escape")
+    wait(lambda: search.queryText().characterCount == 0 and search.getState().contains(pyatspi.STATE_FOCUSED),
+         "Escape did not clear the query and keep Search focused")
+    key("Escape")
+    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Escape did not hide the empty picker")
     print(f"Format focus updated the preview. Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
 
 
@@ -1162,7 +1166,7 @@ if __name__ == "__main__":
                 lambda frame, citation, reopen, _app: format_once(
                     frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
                 ),
-                "Escape",
+                "app.quit",
             )
             exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
             review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
