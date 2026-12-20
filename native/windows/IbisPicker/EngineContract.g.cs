@@ -6512,6 +6512,7 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(SystemActionMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionMcpSetup), "mcp-setup")]
+[JsonDerivedType(typeof(SystemActionDesktopSearch), "desktop-search")]
 [JsonDerivedType(typeof(SystemActionSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionSpotlightPage), "spotlight-page")]
 [JsonDerivedType(typeof(SystemActionSpotlightOpen), "spotlight-open")]
@@ -6546,6 +6547,8 @@ public sealed partial record SystemActionAiAdditions(
 public sealed partial record SystemActionMcpClients : SystemAction;
 public sealed partial record SystemActionMcpSetup(
     [property: JsonPropertyName("client"), JsonRequired] string Client) : SystemAction;
+public sealed partial record SystemActionDesktopSearch(
+    [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
 public sealed partial record SystemActionSpotlightLibraries : SystemAction;
 public sealed partial record SystemActionSpotlightPage(
     [property: JsonPropertyName("offset"), JsonRequired] ulong Offset,

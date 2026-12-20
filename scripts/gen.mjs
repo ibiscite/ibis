@@ -142,6 +142,7 @@ function nativeLayout(tokens, design) {
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
+  "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
   "chooseLibraryFile", "openLibrary", "recentPickerCitations", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "timedOut", "wordFieldUnconfirmed", "wordInsertFailed", "wordInserted", "disconnected", "invalidFrame", "noEngine",
   "editorDeliveryUnconfirmed", "deliveryAppConfirmedGeneric", "deliveryAppUnconfirmedGeneric",
@@ -170,6 +171,7 @@ function checkNativeLookups(read, languages, macWords, windowsWords, gtkWords) {
   const shells = [
     ["native/macos/Sources", ".swift", "text", macWords],
     ["native/windows/IbisPicker", ".cs", "Text", windowsWords],
+    ["native/windows/IbisPalette", ".cs", "Text", windowsWords],
     ["native/linux/src", ".rs", "text|word", gtkWords],
   ];
   const generatedSwift = new Set(["EngineContract.swift", "PickerWords.swift", "SettingsDeclaration.swift", "LayoutTokens.swift"]);

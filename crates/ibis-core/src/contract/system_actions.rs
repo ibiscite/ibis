@@ -60,6 +60,10 @@ pub enum SystemAction {
     McpSetup {
         client: String,
     },
+    /// Live desktop search uses the same device grants as Spotlight.
+    DesktopSearch {
+        query: String,
+    },
     SpotlightLibraries {},
     SpotlightPage {
         offset: usize,
