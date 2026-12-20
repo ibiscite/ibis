@@ -4848,7 +4848,6 @@ impl Picker {
         self.search.insert_action_group("row", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
         popover.set_parent(&self.search);
-        name_row_menu_items(popover.upcast_ref());
         if let Some(bounds) = anchor.compute_bounds(&self.search) {
             popover.set_pointing_to(Some(&gdk::Rectangle::new(
                 bounds.x() as i32,
@@ -4874,6 +4873,7 @@ impl Picker {
         self.cancel_speech();
         self.row_menu_open.set(true);
         popover.popup();
+        name_row_menu_items(popover.upcast_ref());
     }
 
     /// The one executor for what a reply asks: run a command, copy what a row command
@@ -6193,12 +6193,13 @@ impl Picker {
     }
 }
 
-/// GTK model menu items can expose an empty name to AT-SPI. Use each item's
-/// own rendered label so shortcuts and section order cannot change its name.
+/// On popup GTK relates each item to a presentation-only label. AT-SPI
+/// cannot read that target, and the relation takes precedence over Label.
 fn name_row_menu_items(widget: &gtk::Widget) {
     let mut children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
     if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
         if let Some(label) = children.find_map(|child| child.downcast::<gtk::Label>().ok()) {
+            widget.reset_relation(gtk::AccessibleRelation::LabelledBy);
             widget.update_property(&[gtk::accessible::Property::Label(&label.text())]);
         }
     } else {

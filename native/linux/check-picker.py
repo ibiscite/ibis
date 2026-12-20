@@ -319,7 +319,10 @@ def row_menu_keys(frame, _citation, _reopen, _app):
         return next((plain(node.name) for node in walk(app) if node.getRole() == pyatspi.ROLE_MENU_ITEM
                      and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
-    key("shift+F10")
+    # Xwayland maps function keys on multiple levels. xdotool can silently add
+    # Alt by name, so use the X11 evdev keycodes (KEY_F9 and KEY_F10 plus 8).
+    f9, f10 = 67 + 8, 68 + 8
+    key(f"shift+{f10}")
     wait(lambda: focused_item() == say("key-add-to-citation"), "Shift+F10 did not focus Add to Citation")
     key("Escape")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
@@ -339,7 +342,7 @@ def row_menu_keys(frame, _citation, _reopen, _app):
     key("Tab")
     search = named(frame, say("picker-search-label"))
     wait(lambda: search.queryText().getText(0, -1) == "", "Tab did not add the work to the shelf")
-    key("F9")
+    key(str(f9))
     wait(lambda: named(frame, say("picker-peek-entry")), "Peek did not follow the added work")
     click(frame, say("picker-commands"))
     wait(lambda: named(frame, say("palette-search-actions")), "Commands did not open")
