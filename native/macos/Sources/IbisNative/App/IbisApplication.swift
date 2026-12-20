@@ -356,7 +356,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start()
+            updates.start(engine: engine) { [weak self] in self?.showSettings() }
             IntegrationPane.start(binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)

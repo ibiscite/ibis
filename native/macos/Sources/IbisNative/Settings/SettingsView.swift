@@ -880,6 +880,7 @@ private struct SettingsUpdatesRow: View {
                     Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
                         .focused(focus, equals: row.id)
                 }
+                .disabled(updates.updatingPolicy)
             } label: {
                 label
             }
@@ -899,6 +900,7 @@ private struct SettingsUpdatesRow: View {
                     }
                 }
                 .labelsHidden()
+                .disabled(updates.updatingPolicy)
                 .focused(focus, equals: row.id)
             } label: {
                 label
@@ -910,6 +912,10 @@ private struct SettingsUpdatesRow: View {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in line(state) }
                 } else {
                     line(state)
+                }
+                if updates.policyFailed, updates.stateID != "failed",
+                   let failure = states.first(where: { $0.id == "failed" }) {
+                    Text(SettingsDeclaration.text(failure.text)).macTextStyle(.subheadline)
                 }
             }
         default:

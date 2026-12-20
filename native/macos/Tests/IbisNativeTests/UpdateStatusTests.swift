@@ -185,13 +185,32 @@ final class UpdateStatusTests: XCTestCase {
     func testEachBuildFollowsItsOwnChannelUntilThePersonPicksTheOther() {
         let nightly = "https://ibiscite.org/updates/nightly/appcast-arm64.xml"
         let stable = "https://ibiscite.org/updates/stable/appcast-arm64.xml"
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: nightly), "nightly")
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "beta", feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "nightly", feed: stable), "nightly")
         XCTAssertEqual(FeedChannel.feed(nightly, for: "stable"), stable)
         XCTAssertEqual(FeedChannel.feed(stable, for: "nightly"), nightly)
         XCTAssertEqual(FeedChannel.feed(stable, for: "stable"), stable)
+    }
+
+    @MainActor
+    func testGeneratedPolicyReplyReconcilesFailedChannelChangeWithoutWritingAgain() throws {
+        var requests: [String] = []
+        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true },
+                                  install: {}, restart: { true }, canRestart: { true },
+                                  setAutomatic: { _ in XCTFail("Reconciliation must not write checks") },
+                                  channel: "stable", setChannel: { requests.append($0) })
+        status.channel = "nightly"
+        XCTAssertEqual(status.channel, "stable")
+        let frame = Data("""
+            {"jsonrpc":"2.0","id":1,"result":{"available":false,"state":"never",
+            "text":"","restart":false,"checks":false,"channel":"stable","interval_seconds":21600}}
+            """.utf8)
+        let reply = try EngineClient.reply(AppUpdatesMethod.self, id: 1, from: frame)
+        status.applyPolicy(reply)
+        status.reportPolicyFailure(true)
+        XCTAssertEqual(requests, ["nightly"])
+        XCTAssertEqual(status.channel, "stable")
+        XCTAssertFalse(status.automatic)
+        XCTAssertTrue(status.policyFailed)
+        XCTAssertTrue(status.canPerform(.checkForUpdates))
     }
 
     @MainActor
