@@ -210,7 +210,7 @@ impl Shared {
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
         let at = printed.and_then(|printed| {
-            (1..=pages).find(|n| {
+            (1..=pages).take_while(|_| !stopped()).find(|n| {
                 page(renderer, *n, &stopped)
                     .ok()
                     .and_then(|info| info.label)

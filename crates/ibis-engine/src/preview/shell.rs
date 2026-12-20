@@ -89,7 +89,31 @@ pub(crate) struct Shell {
     ready: Arc<Mutex<Vec<u64>>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     cancelled: Vec<u64>,
-    last_peek: Option<(ItemRef, Option<Fingerprint>, PreviewAnchor)>,
+    last_peek: Option<IssuedAnchor>,
+}
+
+struct IssuedAnchor {
+    item: ItemRef,
+    picker: u64,
+    library: Option<Fingerprint>,
+    anchor: PreviewAnchor,
+}
+
+impl IssuedAnchor {
+    fn matches(
+        &self,
+        item: &ItemRef,
+        picker: u64,
+        library: &Option<Fingerprint>,
+        pdf: &Fingerprint,
+        anchor: &PreviewAnchor,
+    ) -> bool {
+        &self.item == item
+            && self.picker == picker
+            && &self.library == library
+            && &anchor.revision == pdf
+            && &self.anchor == anchor
+    }
 }
 
 pub(crate) struct Context<'a> {
@@ -459,19 +483,14 @@ impl Shell {
         } else {
             (open.printed, None)
         };
-        if let Some(anchor) = &open.handoff
-            && (open.peek.is_none()
-                || !self.last_peek.as_ref().is_some_and(|(id, _, issued)| {
-                    matches!(&item,Some(ItemSelector::Id(item)) if item==id) && issued == anchor
-                }))
-        {
-            return Err(ErrorCode::BadInput.into());
-        }
         if open.handoff.is_some() {
+            if open.peek.is_none() {
+                return Err(ErrorCode::BadInput.into());
+            }
             printed = None;
             quote = None;
         }
-        let library = if item.is_some() {
+        let library = if item.is_some() && open.peek.is_none() {
             open.library_file
                 .map(PathBuf::from)
                 .map(crate::settings::LibrarySetting::Bibtex)
@@ -598,17 +617,17 @@ impl Shell {
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
             if peek.is_some_and(|revision| {
+                let Some(item) = source.reference.as_ref() else {
+                    return true;
+                };
                 !cx.picker
                     .as_ref()
-                    .zip(source.reference.as_ref())
-                    .is_some_and(|(picker, id)| picker.peek_location(revision, id).is_ok())
-            }) || handoff.as_ref().is_some_and(|anchor| {
-                !self.last_peek.as_ref().is_some_and(|(id, library, issued)| {
-                    Some(id) == source.reference.as_ref()
-                        && library == &source.library_revision
-                        && issued == anchor.as_ref()
-                        && anchor.revision == info.revision
-                })
+                    .is_some_and(|picker| picker.peek_location(revision, item).is_ok())
+                    || handoff.as_ref().is_some_and(|anchor| {
+                        !self.last_peek.as_ref().is_some_and(|issued| {
+                            issued.matches(item, revision, &source.library_revision, &info.revision, anchor)
+                        })
+                    })
             }) {
                 self.close(pending.doc);
                 return Ok(Reply::Cancelled {});
@@ -709,10 +728,13 @@ impl Shell {
                     quote: info.hit.as_ref().map(|hit| hit.snippet.clone()),
                     hit: info.hit.clone(),
                 });
-                if peek.is_some()
-                    && let Some(item) = &source.reference
-                {
-                    self.last_peek = Some((item.clone(), source.library_revision.clone(), anchor.clone()));
+                if let (Some(picker), Some(item)) = (peek, &source.reference) {
+                    self.last_peek = Some(IssuedAnchor {
+                        item: item.clone(),
+                        picker,
+                        library: source.library_revision.clone(),
+                        anchor: anchor.clone(),
+                    });
                 }
                 view.place = Some(anchor.place);
                 if let Ok(first) = &info.first {
@@ -1331,4 +1353,94 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
     result.push(' ');
     result.push_str(body);
     Some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_core::contract::LibraryId;
+
+    #[test]
+    fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
+        let rect = PreviewRect {
+            left: 700_000,
+            top: 35_000,
+            right: 719_000,
+            bottom: 44_000,
+        };
+        let text = PageText {
+            text: "éΩ".into(),
+            chars: [None, Some(rect)]
+                .map(|rect| PreviewChar { rect, font_size: 12000 })
+                .into(),
+            runs: vec![],
+        };
+        let hit = quote_hit(5, &text, "Ω").unwrap();
+        assert_eq!(hit.rects, [rect]);
+        assert_eq!(hit.place, PreviewPlace { page: 5, y: rect.top });
+        let item = ItemRef {
+            library: LibraryId::digest(b"invented"),
+            key: "A".into(),
+        };
+        let library = Some(Fingerprint::of_bytes(b"library"));
+        let pdf = Fingerprint::of_bytes(b"pdf");
+        let mut anchor = PreviewAnchor {
+            revision: pdf.clone(),
+            place: hit.place,
+            hit: Some(hit),
+            quote: Some("Ω".into()),
+        };
+        let issued = IssuedAnchor {
+            item: item.clone(),
+            picker: 8,
+            library: library.clone(),
+            anchor: anchor.clone(),
+        };
+        assert!(issued.matches(&item, 8, &library, &pdf, &anchor));
+        assert!(!issued.matches(&item, 9, &library, &pdf, &anchor));
+        assert!(!issued.matches(&item, 8, &None, &pdf, &anchor));
+        assert!(!issued.matches(&item, 8, &library, &Fingerprint::of_bytes(b"replacement"), &anchor));
+        anchor.place.page = 2;
+        assert!(!issued.matches(&item, 8, &library, &pdf, &anchor));
+    }
+
+    #[test]
+    fn closing_or_cancelling_after_delivery_releases_the_last_tile_lease() {
+        let mut cache = cache::Cache::new(8).unwrap();
+        let revision = Fingerprint::of_bytes(b"invented");
+        let clip = PixelRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 2,
+        };
+        let pool = PreviewPool::new("unused".into()).unwrap();
+        let mut session = pool.session(&Engine::new().unwrap());
+        for close in [false, true] {
+            let key = cache::Key {
+                revision: revision.clone(),
+                renderer: "invented",
+                tile: Tile {
+                    page: 5,
+                    scale: 1000,
+                    clip: Some(clip),
+                },
+                rotation: 90,
+            };
+            let lease = cache.put(key, clip, &[1; 8]).unwrap();
+            let file = lease.path().to_owned();
+            cache.release(&revision);
+            let mut shell = Shell::default();
+            let mut view = View::default();
+            view.leases.insert(17, lease);
+            shell.views.insert(3, (session.view().unwrap(), view));
+            assert!(file.exists());
+            if close {
+                shell.close(3);
+            } else {
+                shell.cancel(17);
+            }
+            assert!(!file.exists());
+        }
+    }
 }
