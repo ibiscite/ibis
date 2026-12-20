@@ -3,6 +3,7 @@
 pub enum SourceControl {
     ChooseFile,
     OpenExport,
+    Zotero { web_label: &'static str },
 }
 
 /// The label is a shared Fluent message ID. File capabilities are determined

@@ -87,16 +87,20 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     if matches!(previous, Some(PreviousNightlyZotero::Available)) {
         sources.push((Id::PreviousZotero, "picker-native-use-previous-zotero"));
     }
-    if !matches!(zotero, Some(ZoteroPresence::Absent)) {
-        sources.push((Id::Zotero, "choice-use-zotero"));
-    }
-    sources.push((Id::ZoteroWeb, "choice-use-zotero-web"));
+    let mut file = None;
     for source in integrations::controls() {
         match source.control {
-            SourceControl::ChooseFile => sources.push((Id::File, source.label)),
+            SourceControl::Zotero { web_label } => {
+                if !matches!(zotero, Some(ZoteroPresence::Absent)) {
+                    sources.push((Id::Zotero, source.label));
+                }
+                sources.push((Id::ZoteroWeb, web_label));
+            }
+            SourceControl::ChooseFile => file = Some((Id::File, source.label)),
             SourceControl::OpenExport => (), // Each file has its own FoundLibrary row.
         }
     }
+    sources.extend(file);
     SettingsLibrarySources {
         title: say("picker-native-choose-title"),
         hint: say(hint),

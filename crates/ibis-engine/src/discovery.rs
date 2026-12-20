@@ -6,86 +6,13 @@ use crate::{
 use ibis_core::contract::settings::ZoteroPresence;
 use ibis_core::contract::{EngineError, ErrorCode};
 use ibis_os::sync::MutexExt;
-use ibis_sources::zotero_local::api::{self, Presence};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::SystemTime,
 };
 
-pub fn zotero_presence(
-    policy: InspectionPolicy,
-    transport: &mut impl api::Transport,
-    installed: impl FnOnce() -> bool,
-    cancel: &Cancellation,
-) -> Result<ZoteroPresence, EngineError> {
-    if policy != InspectionPolicy::Setup {
-        return Err(ErrorCode::BadInput.into());
-    }
-    cancel.check()?;
-    let found = api::presence(transport);
-    cancel.check()?;
-    let found = match found {
-        Presence::TooOld => {
-            return Err(EngineError::because(
-                ErrorCode::SourceUnavailable,
-                ibis_core::contract::ErrorReason::ZoteroUpdateNeeded,
-            ));
-        }
-        Presence::Available => ZoteroPresence::Available,
-        Presence::AccessOff => ZoteroPresence::AccessOff,
-        Presence::Absent if installed() => ZoteroPresence::Closed,
-        Presence::Absent => ZoteroPresence::Absent,
-    };
-    cancel.check()?;
-    Ok(found)
-}
-
-pub fn find_zotero(
-    policy: InspectionPolicy,
-    include_closed: bool,
-    cancel: &Cancellation,
-) -> Result<ZoteroPresence, EngineError> {
-    if policy != InspectionPolicy::Setup {
-        return Err(ErrorCode::BadInput.into());
-    }
-    let result = bounded(cancel, move |token| {
-        zotero_presence(
-            policy,
-            &mut ibis_sources::zotero_source::LocalZotero::default(),
-            || include_closed && ibis_sources::zotero_source::installed(),
-            &token,
-        )
-    });
-    cancel.check()?;
-    result.ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
-}
-
-/// Profile names a setup screen can offer. An observed sharing refusal uses
-/// only the committed copy, even if a later connection would fail.
-pub fn zotero_profile_choices(sharing_off: bool, cancel: &Cancellation) -> Result<(Vec<String>, bool), EngineError> {
-    let presence = find_zotero(InspectionPolicy::Setup, false, cancel)?;
-    let presence = if sharing_off && presence == ZoteroPresence::Absent {
-        ZoteroPresence::AccessOff
-    } else {
-        presence
-    };
-    let names = bounded(cancel, move |token| match presence {
-        ZoteroPresence::Available => Ok(Vec::new()),
-        ZoteroPresence::AccessOff => {
-            ibis_sources::zotero_source::committed_profiles(Arc::new(move || token.is_cancelled()))
-        }
-        ZoteroPresence::Closed | ZoteroPresence::Absent => ibis_sources::zotero_source::profiles(),
-    });
-    cancel.check()?;
-    let names = names
-        .ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
-        .map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
-    Ok((
-        names,
-        matches!(presence, ZoteroPresence::Available | ZoteroPresence::AccessOff),
-    ))
-}
+pub use crate::integrations::{find_zotero, zotero_profile_choices};
 
 #[derive(Default)]
 struct Offered {

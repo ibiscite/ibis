@@ -1,4 +1,4 @@
-//! Compiled local sources. Discovery only suggests paths. Choosing an export
+//! Compiled sources. Discovery only suggests choices. Choosing an export
 //! grants the same file read as browsing to it, never access to a running app.
 use crate::Cancellation;
 use ibis_core::contract::{
@@ -13,6 +13,11 @@ use ibis_sources::{
 use std::path::{Path, PathBuf};
 
 include!(concat!(env!("OUT_DIR"), "/sources.rs"));
+
+pub(crate) use sources_file::Module as FILE;
+pub(crate) use sources_zotero::Module as ZOTERO;
+pub(crate) use sources_zotero::{Local, LocalRead, Web, groups, zotero_error};
+pub use sources_zotero::{find_zotero, zotero_profile_choices};
 
 pub(crate) struct Context<'a> {
     pub cancel: &'a Cancellation,
@@ -35,26 +40,22 @@ type ChangeSink = Box<dyn FnMut(WatchResult) -> Option<Snapshot> + Send>;
 
 pub(crate) trait Source: Send + Sync {
     fn info(&self) -> SourceInfo;
-    fn find(&self, home: &Path) -> Vec<FoundFile>;
+    fn find(&self, _home: &Path) -> Vec<FoundFile> {
+        Vec::new()
+    }
 
     /// Only a separately approved built-in can read a running manager.
     fn live_adapter(&self) -> bool {
         false
     }
+}
 
-    fn read(&self, cx: Context<'_>, choice: Choice<'_>) -> Result<Read, SourceError> {
-        sources_file::read(cx, choice)
-    }
-
-    fn watch(
-        &self,
-        path: &Path,
-        observation: Option<SourceSnapshot>,
-        model: Snapshot,
-        changed: ChangeSink,
-    ) -> Result<SourceWatch, SourceError> {
-        SourceWatch::with_library(path, observation, model, changed)
-    }
+/// Keep each choice paired with its own observation and error type. Only
+/// file sources get a filesystem watch. Zotero uses bounded picker checks.
+pub(crate) trait Reader<C>: Source {
+    type Output;
+    type Error;
+    fn read(&self, cx: Context<'_>, choice: C) -> Result<Self::Output, Self::Error>;
 }
 
 pub(crate) fn adapter(
@@ -71,8 +72,6 @@ pub(crate) fn adapter(
 pub(crate) fn controls() -> impl Iterator<Item = SourceInfo> {
     SOURCES.iter().map(|source| source.info())
 }
-
-pub(crate) static FILE: &dyn Source = &sources_file::Module;
 
 // One bounded inspection for the whole inventory. Never open an export here.
 pub(crate) fn discover() -> Vec<(SourceInfo, FoundFile)> {
@@ -149,15 +148,8 @@ mod tests {
             assert_eq!(info.id, id);
             assert_eq!(file.path, root.join(path));
             assert!(!file.from_preferences);
-            let module = SOURCES.iter().find(|source| source.info() == info).unwrap();
-            let read = module.read(cx(), Choice::Open(&file.path)).unwrap();
+            let read = FILE.read(cx(), Choice::Open(&file.path)).unwrap();
             assert!(!read.loaded.snapshot.objects().is_empty());
-            let chosen = FILE.read(cx(), Choice::Open(&file.path)).unwrap();
-            assert_eq!(chosen.loaded.library, read.loaded.library);
-            assert_eq!(
-                chosen.loaded.snapshot.fingerprints(),
-                read.loaded.snapshot.fingerprints()
-            );
         }
         cancel.cancel();
         assert_eq!(FILE.read(cx(), Choice::Open(root)).err(), Some(SourceError::Cancelled));

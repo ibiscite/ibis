@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) struct Module;
+pub(crate) struct Module;
 
 impl Source for Module {
     fn info(&self) -> SourceInfo {
@@ -10,35 +10,46 @@ impl Source for Module {
             control: SourceControl::ChooseFile,
         }
     }
+}
 
-    fn find(&self, _: &Path) -> Vec<FoundFile> {
-        // The native chooser supplies this path.
-        Vec::new()
+impl Module {
+    pub(crate) fn watch(
+        &self,
+        path: &Path,
+        observation: Option<SourceSnapshot>,
+        model: Snapshot,
+        changed: ChangeSink,
+    ) -> Result<SourceWatch, SourceError> {
+        SourceWatch::with_library(path, observation, model, changed)
     }
 }
 
-pub(super) fn read(cx: Context<'_>, choice: Choice<'_>) -> Result<Read, SourceError> {
-    let cancelled = || cx.cancel.is_cancelled();
-    if cancelled() {
-        return Err(SourceError::Cancelled);
-    }
-    let (loaded, observation) = match choice {
-        Choice::Open(path) => {
-            if let Some(cache) = cx.loads {
-                let (loaded, observation, revision) = cache.open(path, &cancelled)?;
-                return Ok(Read {
-                    loaded,
-                    observation,
-                    revision,
-                });
-            }
-            ibis_sources::load_file_snapshot(path, &cancelled)?
+impl Reader<Choice<'_>> for Module {
+    type Output = Read;
+    type Error = SourceError;
+    fn read(&self, cx: Context<'_>, choice: Choice<'_>) -> Result<Read, SourceError> {
+        let cancelled = || cx.cancel.is_cancelled();
+        if cancelled() {
+            return Err(SourceError::Cancelled);
         }
-        Choice::Reload(path, previous) => ibis_sources::reload_file_snapshot(path, Some(previous), &cancelled)?,
-    };
-    Ok(Read {
-        loaded,
-        observation,
-        revision: None,
-    })
+        let (loaded, observation) = match choice {
+            Choice::Open(path) => {
+                if let Some(cache) = cx.loads {
+                    let (loaded, observation, revision) = cache.open(path, &cancelled)?;
+                    return Ok(Read {
+                        loaded,
+                        observation,
+                        revision,
+                    });
+                }
+                ibis_sources::load_file_snapshot(path, &cancelled)?
+            }
+            Choice::Reload(path, previous) => ibis_sources::reload_file_snapshot(path, Some(previous), &cancelled)?,
+        };
+        Ok(Read {
+            loaded,
+            observation,
+            revision: None,
+        })
+    }
 }

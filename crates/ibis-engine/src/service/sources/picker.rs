@@ -3,6 +3,7 @@
 use super::*;
 use crate::settings::{self, LibrarySetting};
 use ibis_sources::zotero_local::api::{Presence, presence};
+use ibis_sources::zotero_source::ZoteroMode;
 use std::io::Read;
 use std::sync::{TryLockError, Weak};
 use std::time::{Duration, Instant};
