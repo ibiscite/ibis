@@ -1,0 +1,170 @@
+use super::*;
+
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Openalex, &["api.openalex.org"]);
+
+use ibis_core::citable::PublicUrl;
+const OPENALEX_FIELDS: &str = "id,doi,title,type,publication_date,authorships,primary_location,best_oa_location,biblio";
+
+pub(super) fn first(http: &Http, text: &str) -> Result<(Value, Option<String>), EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("search", text)
+        .append_pair("per_page", "1")
+        .append_pair("select", OPENALEX_FIELDS);
+    let reply = metadata(http, &endpoint, JSON)?;
+    let top = array(&reply["results"]).next().ok_or_else(not_found)?;
+    // Searched words a work's title and authors leave out are most often an
+    // author's name, which full-text search weighs weakly: "Attention is all
+    // you need Vaswani". Ask again for those words as an author.
+    let missing = unexplained(text, top);
+    if !missing.is_empty() && missing.len() <= 2 {
+        let title: Vec<&str> = words(text).filter(|word| !missing.contains(word)).collect();
+        let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+        endpoint
+            .query_pairs_mut()
+            .append_pair(
+                "filter",
+                &format!(
+                    "title.search:{},raw_author_name.search:{}",
+                    title.join(" "),
+                    missing.join(" ")
+                ),
+            )
+            .append_pair("sort", "cited_by_count:desc")
+            .append_pair("per_page", "1")
+            .append_pair("select", OPENALEX_FIELDS);
+        if !title.is_empty()
+            && let Ok(reply) = metadata(http, &endpoint, JSON)
+            && let Some(work) = array(&reply["results"]).next()
+        {
+            return project(work);
+        }
+    }
+    project(top)
+}
+
+/// A search's words, for matching: letters and digits only, lowercase.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// The searched words of three or more letters that neither the work's title
+/// nor its authors' names hold, lowercase compared.
+fn unexplained<'a>(text: &'a str, work: &Value) -> Vec<&'a str> {
+    let mut known = work["title"].as_str().unwrap_or_default().to_lowercase();
+    for author in array(&work["authorships"]) {
+        for name in [&author["raw_author_name"], &author["author"]["display_name"]] {
+            known.push(' ');
+            known.push_str(&name.as_str().unwrap_or_default().to_lowercase());
+        }
+    }
+    let known: Vec<String> = words(&known).map(str::to_owned).collect();
+    words(text)
+        .filter(|word| word.chars().count() >= 3 && !known.contains(&word.to_lowercase()))
+        .collect()
+}
+
+pub(super) fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("search", query)
+        .append_pair("per_page", "5")
+        .append_pair("select", OPENALEX_FIELDS);
+    let reply = metadata(http, &endpoint, JSON)?;
+    Ok(array(&reply["results"])
+        .filter_map(|work| project(work).ok().map(|(record, _)| record))
+        .collect())
+}
+
+/// An OpenAlex work ID, `W` and digits, alone or as its openalex.org link.
+pub(super) fn id(text: &str) -> Option<&str> {
+    let id = text
+        .strip_prefix("https://openalex.org/")
+        .or_else(|| text.strip_prefix("https://api.openalex.org/works/"))
+        .unwrap_or(text);
+    let digits = id.strip_prefix('W').or_else(|| id.strip_prefix('w'))?;
+    (!digits.is_empty() && digits.len() <= 12 && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(digits)
+}
+
+/// The work with this OpenAlex ID's digits.
+pub(super) fn by_id(http: &Http, digits: &str) -> Result<(Value, Option<String>), EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works/")?;
+    endpoint
+        .path_segments_mut()
+        .map_err(|_| service())?
+        .pop()
+        .push(&format!("W{digits}"));
+    endpoint.query_pairs_mut().append_pair("select", OPENALEX_FIELDS);
+    project(&metadata(http, &endpoint, JSON)?)
+}
+
+fn project(work: &Value) -> Result<(Value, Option<String>), EngineError> {
+    let location = &work["primary_location"];
+    let kind = match work["type"].as_str() {
+        Some("book") => "book",
+        Some("book-chapter") => "chapter",
+        Some("preprint") => "article",
+        Some("dissertation") => "thesis",
+        Some("report") => "report",
+        Some("article" | "review") if location["source"]["type"] == "conference" => "paper-conference",
+        Some("article" | "review") if location["source"]["type"] == "journal" => "article-journal",
+        _ => "document",
+    };
+    let mut record = json!({"type":kind,"title":work["title"]});
+    let doi = work["doi"].as_str().and_then(public_doi);
+    if let Some(doi) = &doi {
+        record["DOI"] = json!(doi);
+    }
+    if let Some(url) = location["landing_page_url"]
+        .as_str()
+        .filter(|url| PublicUrl::new(url).is_some())
+    {
+        record["URL"] = json!(url);
+    }
+    if let Some(title) = location["source"]["display_name"].as_str() {
+        record[if kind == "article" {
+            "publisher"
+        } else {
+            "container-title"
+        }] = json!(title);
+    }
+    if let Some(date) = work["publication_date"].as_str() {
+        let parts = date
+            .split('-')
+            .map(str::parse::<u16>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| service())?;
+        record["issued"] = json!({"date-parts":[parts]});
+    }
+    let biblio = &work["biblio"];
+    for field in ["volume", "issue"] {
+        if let Some(text) = biblio[field].as_str() {
+            record[field] = json!(text);
+        }
+    }
+    if let Some(first) = biblio["first_page"].as_str() {
+        let pages = match biblio["last_page"].as_str() {
+            Some(last) if last != first => format!("{first}-{last}"),
+            _ => first.to_owned(),
+        };
+        record["page"] = json!(pages);
+    }
+    record["author"] = json!(
+        array(&work["authorships"])
+            .filter_map(|author| author["raw_author_name"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .or_else(|| author["author"]["display_name"].as_str())
+                .map(person))
+            .collect::<Vec<_>>()
+    );
+    let open_pdf = work["best_oa_location"]["pdf_url"]
+        .as_str()
+        .filter(|url| PublicUrl::new(url).is_some())
+        .map(str::to_owned);
+    let id = doi.as_deref().or_else(|| work["id"].as_str()).ok_or_else(service)?;
+    Ok((normalize_record(record, id)?, open_pdf))
+}

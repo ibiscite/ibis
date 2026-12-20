@@ -313,12 +313,11 @@ fn online_services(saved: &SettingsResult) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
     // dimmed, as every row that depends on another switch is.
     let master = saved.preferences.online_actions;
-    let rows = ibis_core::contract::settings::OnlineService::ALL
-        .into_iter()
-        .map(|service| {
-            let id = format!("settings-online-service-{}", service.id());
+    let rows = crate::online::services()
+        .map(|(service, name)| {
+            let id = format!("settings-online-service-{name}");
             let on = saved.online_services.contains(&service);
-            let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
+            let mut row = Row::new(name, crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
                 .toggle(

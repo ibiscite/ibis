@@ -1,8 +1,9 @@
-//! Read one public page and, for known media providers, its oEmbed metadata.
-mod html;
+use super::*;
 
-use super::{Http, JSON, http, normalize_record, not_found, service};
-use crate::Cancellation;
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Websites, &[]);
+
+#[path = "../../../online/web/html.rs"]
+mod html;
 use ibis_core::contract::{EngineError, Fingerprint, added_date, utc_minute};
 use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -1932,3 +1932,29 @@ fn explicitly_named_packages_use_only_their_own_registry() {
     }
     assert_eq!(server.requests.lock().unwrap().len(), 8);
 }
+
+#[test]
+fn catalogue_switches_and_hosts_have_one_owner() {
+    assert!(services().eq(OnlineService::ALL.map(|service| (service, service.id()))));
+    let mut hosts = BTreeSet::new();
+    for source in CATALOGUES {
+        for host in source.hosts {
+            assert!(hosts.insert(host), "duplicate catalogue host {host}");
+        }
+    }
+}
+
+#[test]
+fn cancelled_lookup_cannot_send_another_request() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let http = engine.online_http(&cancel).unwrap();
+    cancel.cancel();
+    assert_eq!(
+        lookup_openalex::first(&http, "Lanterns").unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
+}

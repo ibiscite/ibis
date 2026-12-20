@@ -1,7 +1,7 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
-    LookupRequest, doi_record, http, input, isbn_record, legal, normalize_record, providers, pubmed_record, software,
-    web, wikidata,
+    LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
+    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, software,
 };
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
@@ -18,7 +18,7 @@ pub(crate) fn accepts_text(text: &str) -> bool {
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
             || software::parse(text).is_some()
-            || wikidata::parse(text).is_some()
+            || lookup_wikidata::parse(text).is_some()
             || parse_lookup(text).is_some()
             || http::link(text).is_ok() && PublicUrl::new(text).is_some()
             || search_text(text)
@@ -84,13 +84,17 @@ pub(super) fn record(
     }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
     if let Some(source) = software::parse(text) {
-        return software::record(engine, source, cancel).map(|record| (record, None));
+        let record = match source {
+            software::Source::Cff(path) => software::cff_file(&path)?,
+            software::Source::Package { name, read } => read(&engine.online_http(cancel)?, &name)?,
+        };
+        return Ok((record, None));
     }
-    if let Some(digits) = providers::openalex_id(text) {
-        return providers::openalex_by_id(&engine.online_http(cancel)?, digits);
+    if let Some(digits) = lookup_openalex::id(text) {
+        return lookup_openalex::by_id(&engine.online_http(cancel)?, digits);
     }
-    if let Some(id) = wikidata::parse(text) {
-        return wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| (record, None));
+    if let Some(id) = lookup_wikidata::parse(text) {
+        return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| (record, None));
     }
     if let Some(identifier) = parse_lookup(text) {
         return identified(engine, identifier, cancel).map(|record| (record, None));
@@ -99,7 +103,7 @@ pub(super) fn record(
         return legal.map(|record| (record, None));
     }
     if http::link(text).is_ok() {
-        return web::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
+        return lookup_websites::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
     }
     // Several references: one lookup saves one record, so none is guessed.
     if crate::service::verification::is_list_of_references(text) {
@@ -113,7 +117,7 @@ pub(super) fn record(
     if !search_text(text) {
         return Err(input());
     }
-    providers::openalex(&engine.online_http(cancel)?, text)
+    lookup_openalex::first(&engine.online_http(cancel)?, text)
 }
 
 fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
@@ -264,18 +268,21 @@ pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation)
     let http = &engine.online_http(cancel)?;
     if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
         let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
-        return providers::arxiv(http, &arxiv, cancel);
+        return lookup_arxiv::record(http, &arxiv).or_else(|_| {
+            cancel.check()?;
+            lookup_crossref::doi_record(http, &arxiv_doi(&arxiv), cancel)
+        });
     }
     match id.kind.as_str() {
-        "doi" => doi_record(http, &id.value, cancel),
-        "isbn" => match providers::open_library(http, &id.value) {
+        "doi" => lookup_crossref::doi_record(http, &id.value, cancel),
+        "isbn" => match lookup_open_library::record(http, &id.value) {
             Ok(record) => Ok(record),
             Err(_) => {
                 cancel.check()?;
-                isbn_record(http, &id.value)
+                lookup_crossref::isbn_record(http, &id.value)
             }
         },
-        "pmid" => pubmed_record(http, &id.value, cancel),
+        "pmid" => lookup_pubmed::record(http, &id.value, cancel),
         _ => Err(input()),
     }
 }

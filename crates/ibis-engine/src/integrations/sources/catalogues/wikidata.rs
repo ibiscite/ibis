@@ -1,6 +1,7 @@
-//! Read the bibliographic claims of one explicitly requested Wikidata item.
-use super::{Http, JSON, array, http, metadata, normalize_record, not_found};
-use crate::Cancellation;
+use super::*;
+
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Wikidata, &["www.wikidata.org"]);
+
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::EngineError;
 use jiff::civil::Date;
@@ -247,5 +248,5 @@ fn date(value: &Value) -> Option<Value> {
 }
 
 #[cfg(test)]
-#[path = "tests/wikidata.rs"]
+#[path = "../../../online/tests/wikidata.rs"]
 mod tests;

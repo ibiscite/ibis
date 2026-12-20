@@ -142,17 +142,14 @@ impl Http {
         if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() {
             return Err(service());
         }
-        match url.host_str() {
-            // Naming a software package is explicit consent under Online actions.
-            Some(
-                "pypi.org"
-                | "crandb.r-pkg.org"
-                | "registry.npmjs.org"
-                | "zenodo.org"
-                | "api.github.com"
-                | "raw.githubusercontent.com",
-            ) => Ok(()),
-            host => self.require(host_service(host).ok_or_else(service)?),
+        let host = url.host_str().ok_or_else(service)?;
+        let catalogue = super::CATALOGUES
+            .iter()
+            .find(|source| source.hosts.contains(&host))
+            .ok_or_else(service)?;
+        match catalogue.access {
+            super::Access::Service(service) => self.require(service),
+            super::Access::Software { .. } => Ok(()),
         }
     }
 
@@ -416,21 +413,6 @@ pub(crate) fn updates_agent() -> Agent {
         #[cfg(test)]
         None,
     )
-}
-
-fn host_service(host: Option<&str>) -> Option<OnlineService> {
-    Some(match host? {
-        "doi.org" | "api.crossref.org" | "data.crosscite.org" | "api.datacite.org" => OnlineService::Crossref,
-        "api.ncbi.nlm.nih.gov" | "eutils.ncbi.nlm.nih.gov" => OnlineService::Pubmed,
-        "export.arxiv.org" => OnlineService::Arxiv,
-        "openlibrary.org" => OnlineService::OpenLibrary,
-        "api.openalex.org" => OnlineService::Openalex,
-        "www.wikidata.org" => OnlineService::Wikidata,
-        "archive.org" | "web.archive.org" => OnlineService::Wayback,
-        "api.unpaywall.org" => OnlineService::Unpaywall,
-        "pub.orcid.org" => OnlineService::Orcid,
-        _ => return None,
-    })
 }
 
 pub(super) fn body(mut response: Response<Body>) -> Result<Vec<u8>, EngineError> {

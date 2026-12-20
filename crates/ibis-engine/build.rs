@@ -34,8 +34,13 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=src/integrations");
     let mut ids = HashSet::new();
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    for (kind, interface) in [("sources", "Source"), ("destinations", "Destination")] {
-        let dir = Path::new("src/integrations").join(kind);
+    for (dir, prefix, interface, item) in [
+        ("sources", "sources", "dyn Source", "Module"),
+        ("destinations", "destinations", "dyn Destination", "Module"),
+        ("sources/catalogues", "lookup", "Catalogue", "SOURCE"),
+    ] {
+        let kind = dir.rsplit('/').next().unwrap();
+        let dir = Path::new("src/integrations").join(dir);
         if !dir.try_exists()? {
             continue;
         }
@@ -64,15 +69,15 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
         let mut entries = String::new();
         for (id, (test, path)) in modules {
             let cfg = if test { "#[cfg(test)] " } else { "" };
-            let name = format!("{}_{}", kind, id.replace('-', "_"));
+            let name = format!("{}_{}", prefix, id.replace('-', "_"));
             let path = path.to_str().ok_or("invalid module path")?;
             code.push_str(&format!(
                 "{cfg}mod {name} {{ const ID: &str = {id:?}; include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?})); }}\n"
             ));
-            entries.push_str(&format!("{cfg}&{name}::Module,\n"));
+            entries.push_str(&format!("{cfg}&{name}::{item},\n"));
         }
         code.push_str(&format!(
-            "static {}: &[&dyn {interface}] = &[{entries}];\n",
+            "static {}: &[&{interface}] = &[{entries}];\n",
             kind.to_uppercase()
         ));
         fs::write(out.join(format!("{kind}.rs")), code)?;
