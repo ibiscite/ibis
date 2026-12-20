@@ -3311,8 +3311,10 @@ fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
         }})
     };
     write_frame(&mut app.input, &wait(json!(0))).unwrap();
-    let generation = read(&mut app)["frame"]["result"]["generation"].clone();
-    assert!(generation.is_number());
+    let editor = read(&mut app);
+    assert_eq!(editor["channel"], 2, "{editor}");
+    let generation = editor["frame"]["result"]["generation"].clone();
+    assert!(generation.is_number(), "{editor}");
     write_frame(&mut app.input, &wait(generation)).unwrap();
     write_frame(&mut app.input, &json!({"channel":2})).unwrap();
     assert_eq!(read(&mut app), json!({"channel":2}));

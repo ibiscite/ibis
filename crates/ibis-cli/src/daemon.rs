@@ -868,10 +868,10 @@ pub fn picker_app() -> io::Result<()> {
 }
 
 fn picker_connection() -> io::Result<(Connection, Endpoint)> {
-    Endpoint::current().and_then(|endpoint| {
-        drop(endpoint.connect_or_start(Mode::Rpc)?);
-        Ok((endpoint.open(Mode::Picker, Build::here())?, endpoint))
-    })
+    let endpoint = Endpoint::current()?;
+    // A second, single-attempt pipe open can race another channel for the
+    // listener. Keep the authenticated connection that handled startup.
+    Ok((endpoint.connect_or_start(Mode::Picker)?, endpoint))
 }
 
 /// Word owns a single ordered connection, without app channel framing.
