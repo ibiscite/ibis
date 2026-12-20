@@ -3233,6 +3233,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
 #[test]
 fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
     use crate::online::{LinkStatus, UpdateKind, WorkUpdate, status};
+    let capture = "https://web.archive.org/web/20250102030405/https://example.org/harbours";
     let (dir, engine) = library(vec![
         json!({"id":"vale", "title":"Invented tides", "type":"article-journal", "DOI":"10.5555/Invented.1",
             "URL":"https://example.org/tides"}),
@@ -3250,10 +3251,7 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
                 related_doi: Some(format!("10.5555/notice.{kind:?}")),
             })
             .into();
-        for (url, snapshot) in [
-            ("tides", None),
-            ("harbours", Some("https://web.archive.org/web/2025/invented")),
-        ] {
+        for (url, snapshot) in [("tides", None), ("harbours", Some(capture))] {
             let link = kept.links.entry(format!("https://example.org/{url}")).or_default();
             link.checked = Some(status::now());
             link.status = Some(LinkStatus::Dead);
@@ -3289,7 +3287,7 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
         }
     };
     assert_eq!(open("Invented tides"), "https://doi.org/10.5555/notice.Retracted");
-    assert_eq!(open("Invented harbours"), "https://web.archive.org/web/2025/invented");
+    assert_eq!(open("Invented harbours"), capture);
 }
 
 #[test]
