@@ -1,5 +1,6 @@
 //! Shared engine contract (ADR 0028). Front ends consume these same types.
 
+pub mod actions;
 pub mod adapter;
 pub mod change;
 pub mod citation;
