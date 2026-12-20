@@ -167,12 +167,15 @@ fn crossref_turn() {
 fn search_now(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
     #[cfg(not(test))]
     crossref_turn();
-    let reply = bibliographic(http, query, "DOI,title,author,issued,page")?;
+    let reply = bibliographic(http, query, "DOI,title,author,issued,page,container-title")?;
     Ok(array(&reply["message"]["items"])
         .filter_map(|item| {
             let doi = item["DOI"].as_str().and_then(public_doi)?;
             let title = array(&item["title"]).find_map(Value::as_str)?;
             let mut record = json!({"title":title, "DOI":doi});
+            if let Some(journal) = array(&item["container-title"]).find_map(Value::as_str) {
+                record["container-title"] = json!(journal);
+            }
             for field in ["author", "issued", "page"] {
                 if !item[field].is_null() {
                     record[field] = item[field].clone();

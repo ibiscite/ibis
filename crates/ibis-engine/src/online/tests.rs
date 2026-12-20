@@ -228,6 +228,11 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"results":[{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
         ),
+        "/works" if target.contains("search=Invented+mirrors") => (
+            "200 OK",
+            "",
+            r#"{"results":[{"id":"https://openalex.org/W1","title":"Invented mirrors"},{"id":"https://openalex.org/W2","title":"Invented mirrors"}]}"#,
+        ),
         "/works" if target.contains("search=") => (
             "200 OK",
             "",
@@ -262,6 +267,14 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"message":{"update-to":[{"type":"retraction","updated":{"DOI":"10.5555/lanterns"}}]}}"#,
         ),
         "/works/10.5555/rate" | "/10.5555/busy" => ("429 Too Many Requests", "", ""),
+        "/works" if target.contains("query.bibliographic=Invented+twins") => (
+            "200 OK",
+            "",
+            r#"{"message":{"items":[
+                {"DOI":"10.5555/moss","title":["Invented twins"],"issued":{"date-parts":[[2025]]},"author":[{"family":"Fen"},{"family":"Moss"}],"container-title":["Signal Studies"]},
+                {"DOI":"10.5555/vale","title":["Invented twins"],"issued":{"date-parts":[[2025]]},"author":[{"family":"Fen"},{"family":"Vale"}],"container-title":["Lantern Studies"]},
+                {"DOI":"10.5555/MOSS","title":["Invented twins"],"issued":{"date-parts":[[2025]]}}]}}"#,
+        ),
         "/works" if target.contains("query.bibliographic=Invented+beacon") => (
             "200 OK",
             "",
@@ -1433,6 +1446,50 @@ fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
         std::fs::read_to_string(path).unwrap().matches("10.5555/beacon").count(),
         1
     );
+}
+
+#[test]
+fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
+    use crate::service::verification::{VerificationSource, VerificationStatus};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R., & Moss, T. (2025). Invented twins.\n\
+                Fen, R. (2025). Invented twins. *Lantern Studies*, 7(2), 15.\n\
+                Fen, R. (2025). Invented twins.\n\
+                Fen, R. (2025). Invented mirrors.";
+    let result = engine
+        .verify(
+            &crate::VerifyRequest {
+                text: text.into(),
+                online: true,
+                search: true,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap()
+        .value;
+    let rows = &result.citations;
+    assert_eq!(rows[0].doi.as_deref(), Some("10.5555/moss"));
+    assert_eq!(rows[1].doi.as_deref(), Some("10.5555/vale"));
+    for (row, source, candidates) in [
+        (&rows[2], VerificationSource::Crossref, ["10.5555/moss", "10.5555/vale"]),
+        (
+            &rows[3],
+            VerificationSource::Openalex,
+            ["https://openalex.org/W1", "https://openalex.org/W2"],
+        ),
+    ] {
+        assert_eq!(row.status, VerificationStatus::Ambiguous);
+        assert_eq!(row.source, Some(source));
+        assert_eq!(row.candidates, candidates);
+    }
+    let review = result.picker_review(ibis_core::contract::Language::default(), None, text.into());
+    for (index, candidate) in [(2, "10.5555/moss"), (3, "openalex.org/W2")] {
+        let row = &review.rows[index];
+        assert!(row.fix.is_empty() && row.identifier.is_none());
+        assert!(row.detail.contains(candidate) && review.report.contains(candidate));
+    }
 }
 
 #[test]
