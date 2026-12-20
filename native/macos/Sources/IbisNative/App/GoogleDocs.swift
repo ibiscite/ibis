@@ -6,6 +6,11 @@ enum GoogleDocs {
         let id, title, origin, allow, cancel: String
     }
 
+    private struct Answer: Encodable {
+        let id: String
+        let allow: Bool
+    }
+
     static func start(binary: URL) {
         guard ProcessInfo.processInfo.environment["IBIS_GOOGLE_DOCS_ORIGIN"] != nil else { return }
         let server = Process()
@@ -28,7 +33,7 @@ enum GoogleDocs {
                     alert.addButton(withTitle: notice.allow)
                     NSApp.activate()
                     let allowed = alert.runModal() == .alertSecondButtonReturn
-                    var reply = try JSONSerialization.data(withJSONObject: ["id": notice.id, "allow": allowed])
+                    var reply = try JSONEncoder().encode(Answer(id: notice.id, allow: allowed))
                     reply.append(10)
                     try input.fileHandleForWriting.write(contentsOf: reply)
                 }

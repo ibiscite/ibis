@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 pub fn start() {
-    if std::env::var_os("IBIS_GOOGLE_DOCS_ORIGIN").is_none() {
+    if !std::env::var("IBIS_GOOGLE_DOCS_ORIGIN").is_ok_and(|origin| ibis_engine::google_docs::deployment(&origin)) {
         return;
     }
     let Ok(binary) = std::env::current_exe() else { return };
