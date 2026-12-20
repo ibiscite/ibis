@@ -40,6 +40,8 @@ final class EngineClient: @unchecked Sendable {
     private var settingsListener: SettingsChanges.Continuation?
     private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
     private var loading: (revision: UInt64, stream: Changes, continuation: Changes.Continuation)?
+    typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
+    private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
     private var practicing = false
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
@@ -137,24 +139,53 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func startHome(_ request: HomeStartRequest) async throws -> HomeJobState {
+    func startHome(_ request: HomeStartRequest) async throws -> HomeJobs {
         try await onQueue {
-            try self.homeTurn(HomeStartMethod.self, request, on: self.connect(restoring: false))
+            let link = try self.connect(restoring: false)
+            if self.changeCursor == nil { try self.subscribe(on: link) }
+            let job = try self.homeTurn(HomeStartMethod.self, request, on: link)
+            // Notifications run on this same queue, including an immediate completion.
+            self.endHome()
+            let (stream, continuation) = HomeJobs.makeStream(bufferingPolicy: .bufferingNewest(1))
+            self.home = (job.id, continuation)
+            continuation.onTermination = { [weak self] reason in
+                if case .cancelled = reason { self?.cancelHome(job.id) }
+            }
+            continuation.yield(job)
+            return stream
         }
     }
 
-    func homeJob(_ id: UInt64, cancel: Bool) async throws -> HomeJobState {
-        try await onQueue {
-            guard let socket = self.socket else { throw LinkError.changed }
-            let request = HomeJobRequest(id: id)
-            return try cancel
-                ? self.homeTurn(HomeCancelMethod.self, request, on: socket)
-                : self.homeTurn(HomePollMethod.self, request, on: socket)
+    func runHome(_ request: HomeStartRequest) async throws -> HomeJobState {
+        for try await job in try await startHome(request) {
+            try Task.checkCancellation()
+            if !job.running { return job }
         }
+        try Task.checkCancellation()
+        throw LinkError.changed
+    }
+
+    func cancelHome(_ id: UInt64) {
+        queue.async {
+            guard self.home?.id == id, let socket = self.socket else { return }
+            do {
+                _ = try self.homeTurn(HomeCancelMethod.self, HomeJobRequest(id: id), on: socket)
+            } catch {
+                self.endHome(error)
+            }
+        }
+    }
+
+    private func endHome(_ error: Error = LinkError.changed) {
+        home?.continuation.finish(throwing: error)
+        home = nil
     }
 
     func closeHome() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
+        try? await onQueue(cancellable: false) {
+            self.endHome()
+            self.socket = nil
+        }
     }
 
     private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: EngineChannel) throws -> M.Reply {
@@ -249,6 +280,13 @@ final class EngineClient: @unchecked Sendable {
     private func apply(_ change: Change) {
         switch change.event {
         case let .opened(opened): libraryChanged(opened, revision: change.revision)
+        case let .job(job):
+            guard let home, job.id == home.id, change.revision == job.id else { return }
+            home.continuation.yield(job)
+            if !job.running {
+                home.continuation.finish()
+                self.home = nil
+            }
         case .settings: settingsListener?.yield(())
         case .delivery, .library, .resync: break
         }
@@ -259,7 +297,7 @@ final class EngineClient: @unchecked Sendable {
         guard generation == linkGeneration else { return }
         do {
             let frame = try frame.get()
-            if subscribes {
+            if changeCursor != nil {
                 guard let socket else { return }
                 let notice = try decoder.decode(Notification<Change>.self, from: frame)
                 guard notice.method == "ibis/changed", var cursor = changeCursor else { throw LinkError.invalidFrame }
@@ -278,6 +316,7 @@ final class EngineClient: @unchecked Sendable {
             }
         } catch {
             socket = nil
+            endHome(error)
             loading?.continuation.finish(throwing: error)
             settingsListener?.finish(throwing: error)
             settingsListener = nil
@@ -308,6 +347,7 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language),
                                        restoring: false)
+            self.endHome()
             self.loading?.continuation.finish(throwing: LinkError.changed)
             self.loading = nil
             self.lastOpening = nil
@@ -812,6 +852,8 @@ final class EngineClient: @unchecked Sendable {
         socket = nil
         linkGeneration &+= 1
         let generation = linkGeneration
+        endHome()
+        if !subscribes { changeCursor = nil }
         loading?.continuation.finish(throwing: LinkError.changed)
         loading = nil
         return try relay.channel(queue: queue) { [weak self] frame in

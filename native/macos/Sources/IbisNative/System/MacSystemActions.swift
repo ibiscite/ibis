@@ -71,19 +71,9 @@ final class MacSystemActions {
 
     func checkDocument(_ url: URL) async throws -> HomeReport {
         let connection = engine.separateConnection()
-        var step = try await connection.startHome(
+        let step = try await connection.runHome(
             .init(language: PickerWords.language, libraryFile: libraryFile()?.path, work: .checkDocumentLocal(path: url.path))
         )
-        do {
-            while step.running {
-                try await Task.sleep(for: .milliseconds(100))
-                step = try await connection.homeJob(step.id, cancel: false)
-            }
-        } catch {
-            await connection.closeHome()
-            throw error
-        }
-        await connection.closeHome()
         guard case let .report(report) = step.result else { throw SystemActionError.message(step.status) }
         return report
     }

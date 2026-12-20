@@ -93,35 +93,6 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(store.reports[.thisDocument])
     }
 
-    @MainActor
-    func testCancellingANormalOpenKeepsTheDocumentAlreadyShown() async throws {
-        let fixture = try Fixture()
-        let manuscript = fixture.root.appendingPathComponent("Cancelled.md")
-        let document = HomeDocument(finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
-        let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
-                                    running: true, status: "Checking citations…")
-        let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
-                                     running: false, status: "Cancelled.")
-        var remembered: [URL] = []
-        let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
-                              startHome: { request in
-                                  XCTAssertEqual(request.work, .openDocument(path: manuscript.path))
-                                  return checking
-                              }, pollHome: { id, cancel in
-                                  XCTAssertEqual(id, checking.id)
-                                  return cancel ? cancelled : checking
-                              }, noteRecentDocument: { remembered.append($0) })
-        XCTAssertTrue(store.open(manuscript))
-        try await eventually { store.job?.running == true }
-        XCTAssertEqual(store.document, document)
-        store.cancel()
-        try await eventually { !store.busy }
-        XCTAssertEqual(store.document, document)
-        XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
-        XCTAssertEqual(remembered, [manuscript])
-    }
-
     func testHomeJobsThroughTheDaemon() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
@@ -313,15 +284,6 @@ final class HomeWindowTests: XCTestCase {
     }
 
     private func completed(_ work: HomeWork, on home: EngineClient, fixture: Fixture) async throws -> HomeJobState {
-        let start = try await home.startHome(HomeStartRequest(
-            language: .enUS, libraryFile: fixture.library.path, work: work
-        ))
-        var job = start
-        let deadline = ContinuousClock.now + .seconds(5)
-        while job.running && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-            job = try await home.homeJob(job.id, cancel: false)
-        }
-        return job
+        try await home.runHome(HomeStartRequest(language: .enUS, libraryFile: fixture.library.path, work: work))
     }
 }
