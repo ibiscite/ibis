@@ -24,7 +24,7 @@ public sealed partial class PickerWindow
         catch (Exception error) when (IsEngineError(error)) { }
     }
 
-    internal void OpenPreviewArgument(PreviewLaunch request) =>
+    internal void OpenPreviewArgument(PickerLaunch request) =>
         OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find);
 
     private void OpenPreviewFor(ItemRef item, string? printed = null, uint? physical = null, bool cite = false) =>

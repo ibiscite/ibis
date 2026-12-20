@@ -3,14 +3,18 @@ using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
 CheckTaggedReplies();
-foreach (PreviewLaunch? request in new PreviewLaunch?[] { null, new("invented-\u6587.pdf", "3") })
+string reference = "id:" + new string('a', 64);
+var launch = PickerLaunch.Parse(["--reference", reference]);
+if (launch != new PickerLaunch(reference, Reference: true))
+    throw new Exception("Expected a reference activation.");
+foreach (PickerLaunch? request in new PickerLaunch?[] { null, new("invented-\u6587.pdf", "3"), launch })
 foreach (bool accept in new[] { false, true })
 {
     string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
     using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-    var listener = PreviewLaunch.Listen(pipe, item => accept && item == request, stop.Token);
-    if (await Task.Run(() => PreviewLaunch.Forward(pipe, request)) != accept)
-        throw new Exception("Preview forwarding must report the receiving dispatcher's decision.");
+    var listener = PickerLaunch.Listen(pipe, item => accept && item == request, stop.Token);
+    if (await Task.Run(() => PickerLaunch.Forward(pipe, request)) != accept)
+        throw new Exception("Activation forwarding must report the receiving dispatcher's decision.");
     stop.Cancel();
     await listener;
 }
@@ -66,11 +70,19 @@ try
     await update.Task.WaitAsync(token);
     if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
         throw new Exception("Home did not return the selected library.");
+    var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
+    string desktopLibrary = choices.Libraries.Single().Id;
+    await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
+    using var provider = new PickerEngine(binary, useDaemon: false);
+    var hits = (SystemActionResultReferences)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
+    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.References.Single().Id), token);
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
-    await engine.ActAsync(new PickerIntentType("lantern"), token);
+    var selected = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
+    if (selected.Rows.Single().Title != "Invented Lantern")
+        throw new Exception("The desktop result did not open its reference.");
     await engine.ActAsync(new PickerIntentOpenPalette(), token);
     var palette = await engine.ActAsync(new PickerIntentType("open reference"), token);
     var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);

@@ -44,6 +44,7 @@ def load_driver():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--command-palette", action="store_true", help="check a cold and a forwarded reference open")
     parser.add_argument("--bibliography", action="store_true", help="check bibliography delivery with paste turned off")
     args = parser.parse_args()
     if sys.platform != "win32":
@@ -66,7 +67,11 @@ def main():
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
         environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
+        if args.command_palette:
+            environment.update(HOME=profile, USERPROFILE=profile, APPDATA=profile, LOCALAPPDATA=profile, IBIS_TEST_PROFILE="1")
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
+        if args.command_palette:
+            return run_references(executable, environment)
         if args.bibliography:
             subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
                            cwd=executable.parent, env=environment, check=True, capture_output=True,
@@ -76,20 +81,59 @@ def main():
 
 def save_fixture(cli, fixture, environment):
     # Send the same settings request as Choose Library in WinUI.
-    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
-                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+    if not picker_request(cli, environment, "settings/change",
+                          {"operation": "choose-file", "file": str(fixture)}).get("libraries"):
+        raise AssertionError("The engine did not save the invented library")
+
+
+def picker_request(cli, environment, method, params):
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode("utf-8")
     saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
                            input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
                            capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     header, _, body = saved.stdout.partition(b"\r\n\r\n")
     if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
-        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+        raise AssertionError(f"The engine did not answer {method} (exit {saved.returncode})")
     try:
         reply = json.loads(body)
     except ValueError:
-        raise AssertionError("The engine returned an invalid library selection reply") from None
-    if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
-        raise AssertionError("The engine did not save the invented library")
+        raise AssertionError("The engine returned an invalid reply") from None
+    if reply.get("id") != 1 or "result" not in reply:
+        raise AssertionError(f"The engine refused {method}: {reply.get('error')}")
+    return reply["result"]
+
+
+def run_references(executable, environment):
+    require_picker_closed()
+    cli = executable.with_name("ibis.exe")
+
+    def action(name, **values):
+        return picker_request(cli, environment, "system/action",
+                              {"language": "en-US", "action": dict(action=name, **values)})
+
+    library, = action("spotlight-libraries")["libraries"]
+    picker_request(cli, environment, "system/spotlight-change", {"library": library["id"], "enabled": True})
+    hits = action("desktop-search", query="invented")["references"]
+    ids = {hit["title"]: hit["id"] for hit in hits}
+    module = load_driver()
+    driver = module.Windows()
+    with open_picker(executable, environment, module, driver, "--reference", ids[TITLES[0]]) as (process, automation):
+        read = picker_snapshot(process, automation)
+        for index, title in enumerate(TITLES):
+            if index:
+                subprocess.run([executable, "--reference", ids[title]], cwd=executable.parent, env=environment,
+                               check=True, timeout=20)
+            deadline = monotonic() + 35
+            while monotonic() < deadline and process.poll() is None:
+                window = next((w for w in driver.windows() if driver.owner(w) == process.pid
+                               and driver.title(w) == "Ibis Picker"), None)
+                if window and read(window).get("selected") == [title]:
+                    break
+                sleep(.2)
+            else:
+                raise AssertionError(f"Expected {title} in picker PID {process.pid}")
+    print("Verified cold and forwarded reference selection.")
+    return 0
 
 
 def run_picker(executable, environment, *, bibliography=False):
@@ -122,9 +166,9 @@ def require_picker_closed():
 
 
 @contextmanager
-def open_picker(executable, environment, module, driver):
+def open_picker(executable, environment, module, driver, *arguments):
     with module.process_job() as own:
-        process = subprocess.Popen([str(executable)], cwd=executable.parent, env=environment)
+        process = subprocess.Popen([str(executable), *arguments], cwd=executable.parent, env=environment)
         try:
             own(process.pid)
         except OSError:

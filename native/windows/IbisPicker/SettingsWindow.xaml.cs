@@ -110,6 +110,52 @@ public sealed partial class SettingsWindow : Window
             item.StartBringIntoView();
     }
 
+    // Refresh on opening the menu so a changed library never inherits another's checkmark.
+    private CommunityToolkit.WinUI.Controls.SettingsCard CommandPaletteCard()
+    {
+        var choose = new Button { Content = Text("choose") };
+        AutomationProperties.SetName(choose, Text("commandPalette"));
+        choose.Click += async (_, _) =>
+        {
+            choose.IsEnabled = false;
+            try
+            {
+                using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), true, SettingsDeclaration.Language);
+                if (await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), CancellationToken.None)
+                    is not SystemActionResultSpotlightLibraries result || Rows.IsClosed)
+                    return;
+                var menu = new MenuFlyout();
+                foreach (var library in result.Libraries)
+                {
+                    var item = new ToggleMenuFlyoutItem { Text = library.Name, IsChecked = library.Enabled };
+                    item.Click += async (_, _) =>
+                    {
+                        try
+                        {
+                            using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), true, SettingsDeclaration.Language);
+                            await client.CallAsync(EngineMethods.SystemSpotlightChange,
+                                new SpotlightChangeRequest(item.IsChecked, library.Id), CancellationToken.None);
+                        }
+                        catch (Exception error) when (PickerWindow.IsEngineError(error)) { Failed(error); }
+                    };
+                    menu.Items.Add(item);
+                }
+                if (menu.Items.Count == 0)
+                    menu.Items.Add(new MenuFlyoutItem { Text = Text("noLibrarySelected"), IsEnabled = false });
+                menu.ShowAt(choose);
+            }
+            catch (Exception error) when (PickerWindow.IsEngineError(error)) { Failed(error); }
+            finally { choose.IsEnabled = true; }
+        };
+        void Failed(Exception error)
+        {
+            if (!Rows.IsClosed)
+                Rows.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"),
+                    InfoBarSeverity.Error);
+        }
+        return new() { Header = Text("commandPalette"), Description = Text("commandPaletteHelp"), Content = choose };
+    }
+
     private void BuildPages()
     {
         Rows.Navigate = ShowPage;
@@ -196,6 +242,8 @@ public sealed partial class SettingsWindow : Window
                         rendered.Card.Margin = new Thickness(DesignTokens.GapPage, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
 
                     rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
+                    if (row.Id == SettingsRowId.SearchLibrary)
+                        target.Children.Add(CommandPaletteCard());
                 }
                 if (fold is null && group.Footer is { } footer)
                 {

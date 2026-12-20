@@ -8,13 +8,13 @@ public partial class App : Application
 {
     private readonly bool startup;
     private readonly string? activationPipe;
-    private readonly PreviewLaunch? preview;
+    private readonly PickerLaunch? launch;
 
-    private App(bool startup, string? activationPipe = null, PreviewLaunch? preview = null)
+    private App(bool startup, string? activationPipe = null, PickerLaunch? launch = null)
     {
         this.startup = startup;
         this.activationPipe = activationPipe;
-        this.preview = preview;
+        this.launch = launch;
         InitializeComponent();
     }
 
@@ -98,7 +98,7 @@ public partial class App : Application
                 // It has already quit.
             }
         }
-        var preview = PreviewLaunch.Parse(args);
+        var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
         string activationPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Activation";
@@ -111,7 +111,7 @@ public partial class App : Application
                 {
                     // This launch came from the person, so it may hand the foreground on.
                     AllowSetForegroundWindow(AnyProcess);
-                    if (!PreviewLaunch.Forward(activationPipe, preview))
+                    if (!PickerLaunch.Forward(activationPipe, launch))
                         Environment.ExitCode = 1;
                 }
                 return;
@@ -129,7 +129,7 @@ public partial class App : Application
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(startup, activationPipe, preview);
+                new App(startup, activationPipe, launch);
             });
         }
         finally
@@ -173,21 +173,21 @@ public partial class App : Application
         WordPane.StartServer();
         var window = new PickerWindow();
         _ = GoogleDocs.ServeAsync();
+        void Dispatch(PickerLaunch? request)
+        {
+            if (request is null) window.Summon();
+            else if (request.Reference) window.OpenDesktopReference(request.Target);
+            else window.OpenPreviewArgument(request);
+        }
         var dispatcher = window.DispatcherQueue;
         if (activationPipe is not null)
         {
             var listening = new CancellationTokenSource();
-            _ = PreviewLaunch.Listen(activationPipe,
-                request => dispatcher.TryEnqueue(() =>
-                {
-                    if (request is null) window.Summon();
-                    else window.OpenPreviewArgument(request);
-                }), listening.Token);
+            _ = PickerLaunch.Listen(activationPipe,
+                request => dispatcher.TryEnqueue(() => Dispatch(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
-        if (preview is not null)
-            window.OpenPreviewArgument(preview);
-        else if (!startup)
-            window.Summon();
+        if (!startup || launch is not null)
+            Dispatch(launch);
     }
 }
