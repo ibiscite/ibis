@@ -5291,8 +5291,12 @@ fn integration_vault_switches_are_localized_validated_and_refreshed() {
     let old = engine.call(method, status.clone());
     let update = &old["vaults"][0]["update"];
     assert_eq!(update["label"], "Actualizar");
-    let updated = engine.call(method, ask(update["action"].clone()));
+    assert_eq!(update["action"], json!({"action": "update-vault", "path": vault}));
+    let update = ask(update["action"].clone());
+    let updated = engine.call(method, update.clone());
     assert!(updated["vaults"][0]["update"].is_null());
+    assert!(engine.reply(method, update)["error"].is_object());
+    assert!(engine.reply(method, ask(json!({"action":"update-vault","path":other})))["error"].is_object());
     let remove = ask(updated["vaults"][0]["toggle"].clone());
     let enabled = vault.join(".obsidian/community-plugins.json");
     std::fs::write(&enabled, "[").unwrap();
@@ -5348,11 +5352,39 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
     let install = |version: &str| {
         std::fs::write(
             installed.join("description.xml"),
-            format!(r#"<identifier value="org.ibiscite.ibis"/><version value="{version}"/>"#),
+            format!(
+                r#"<description><identifier value="org.ibiscite.ibis"/><version value="{version}"/></description>"#
+            ),
         )
         .unwrap()
     };
+    for name in [
+        "python/ibis.py",
+        "python/pythonpath/ibis_writer.py",
+        "python/pythonpath/ibis_build.py",
+    ] {
+        let path = installed.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "invented").unwrap();
+    }
     install("0.0.1");
+    assert_eq!(
+        engine.call(method, status.clone()),
+        offered,
+        "an unpacked cache is not consent"
+    );
+    let registry =
+        profile.join("uno_packages/cache/registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
+    std::fs::create_dir_all(&registry).unwrap();
+    let register = |revoked| {
+        std::fs::write(
+        registry.join("backenddb.xml"),
+        format!(r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/example/ibis.oxt" revoked="{revoked}"/></extension-backend-db>"#)
+    ).unwrap()
+    };
+    register(true);
+    assert_eq!(engine.call(method, status.clone()), offered);
+    register(false);
     let update = engine.call(method, status.clone());
     assert_ne!(update["button"]["label"], offered["button"]["label"]);
     let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
