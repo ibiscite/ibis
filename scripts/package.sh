@@ -69,7 +69,7 @@ case "$system" in
     else
       echo 'Skipping Windows signing because the signing configuration is incomplete. The ZIP will be unsigned.'
       "$python" "$packager" build "$bin/$binary" "$notices" "$zip"
-      cat "$bin/ibis-install.exe" "$zip" > "$dist/Ibis-Windows-x64.exe"
+      "$python" scripts/installer.py "$bin/ibis-install.exe" "$zip" "$dist/Ibis-Windows-x64.exe"
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.
     bin=$work/installed
@@ -93,7 +93,7 @@ case "$system" in
     cp "$work/linux/usr/share/doc/"*/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} "$payload/"
     cp brand/exports/png/ibis-app-icon-512.png "$payload/ibis.png"
     "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$dist/Ibis-Linux-x64" "$payload"
-    cat "$bin/ibis-install" "$dist/Ibis-Linux-x64.zip" > "$dist/Ibis-Linux-x64.run"
+    "$python" scripts/installer.py "$bin/ibis-install" "$dist/Ibis-Linux-x64.zip" "$dist/Ibis-Linux-x64.run"
     chmod +x "$dist/Ibis-Linux-x64.run" ;;
 esac
 

@@ -138,10 +138,7 @@ def sign(folder, output, dlib, installer=None):
         write_zip(folder, output)
         if installer:
             setup = output.with_suffix(".exe")
-            with setup.open("xb") as target:
-                for source in (installer, output):
-                    with source.open("rb") as stream:
-                        shutil.copyfileobj(stream, target)
+            runpy.run_path(str(ROOT / "scripts/installer.py"))["build"](installer, output, setup)
             sign_files(setup.parent, [setup.name])
 
 
