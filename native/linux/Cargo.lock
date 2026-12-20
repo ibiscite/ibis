@@ -1225,7 +1225,6 @@ dependencies = [
  "futures-util",
  "gdk4-wayland",
  "gdk4-x11",
- "glib",
  "gtk4",
  "ibis-core",
  "ibis-engine",
