@@ -89,12 +89,19 @@ fn word_with(id: &str, args: &[(&str, &str)]) -> String {
 }
 
 fn application_id() -> &'static str {
-    env!("IBIS_GTK_APPLICATION_ID")
+    if ibis_engine::updates::Installation::running().is_some() {
+        "org.ibiscite.Ibis"
+    } else {
+        env!("IBIS_GTK_APPLICATION_ID")
+    }
 }
 
 /// The command that opens Ibis, as its desktop entry starts it, such as
 /// `ibis-gtk` or `ibis-nightly`.
 fn launcher() -> String {
+    if let Some(installed) = ibis_engine::updates::Installation::running() {
+        return installed.picker().display().to_string();
+    }
     let desktop = format!("{}.desktop", application_id());
     gio::AppInfo::all()
         .into_iter()
@@ -305,6 +312,13 @@ impl PickerApplication {
         google_docs::start();
         self.wait_for_editors(app);
         settings::updates::watch(app);
+        if std::env::var_os("IBIS_CONFIRM_START").is_some()
+            && let Ok(exe) = std::env::current_exe()
+        {
+            glib::idle_add_local_once(move || {
+                let _ = std::fs::write(exe.with_file_name(".ibis-started"), []);
+            });
+        }
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {

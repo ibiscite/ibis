@@ -13,6 +13,41 @@ use ibis_core::contract::settings::{UpdateChannel, UpdatesRequest, UpdatesResult
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// The mounted Mac image is read-only. Copy a fresh bundle into the user's
+/// Applications directory and let Sparkle own all subsequent replacements.
+/// Never overwrite a bundle the user has already installed.
+#[cfg(target_os = "macos")]
+pub fn install_image() -> io::Result<()> {
+    use std::process::Command;
+    let exe = std::env::current_exe()?;
+    let source = exe.ancestors().nth(3).ok_or(io::ErrorKind::InvalidInput)?;
+    if source.file_name().is_none_or(|n| n != "Ibis.app") || !source.starts_with("/Volumes") {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
+    let applications = home.join("Applications");
+    fs::create_dir_all(&applications)?;
+    let target = applications.join("Ibis.app");
+    if target.try_exists()? || Path::new("/Applications/Ibis.app").try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let work = tempfile::tempdir_in(&applications)?;
+    let staged = work.path().join("Ibis.app");
+    if !Command::new("/usr/bin/ditto")
+        .arg(source)
+        .arg(&staged)
+        .status()?
+        .success()
+    {
+        return Err(io::Error::other("copying Ibis failed"));
+    }
+    fs::rename(staged, &target)?;
+    if !Command::new("/usr/bin/open").arg("-n").arg(&target).status()?.success() {
+        return Err(io::Error::other("opening Ibis failed"));
+    }
+    Ok(())
+}
+
 /// Where each channel's feeds live: the `updates` branch, read straight
 /// from GitHub so the feed and the package come from the same place.
 pub const FEEDS: &str = "https://raw.githubusercontent.com/ibiscite/ibis/updates";

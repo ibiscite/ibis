@@ -9,6 +9,18 @@ import UniformTypeIdentifiers
 struct IbisApplication {
     @MainActor
     static func main() {
+        if Bundle.main.bundleURL.path.hasPrefix("/Volumes/") {
+            let install = Process()
+            install.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
+            install.arguments = ["__install_image"]
+            do {
+                try install.run()
+                install.waitUntilExit()
+                if install.terminationStatus == 0 { return }
+            } catch {
+                // Finder can still copy the app from the image.
+            }
+        }
         PickerWords.useDirection()
         let application = NSApplication.shared
         let delegate = PickerApp()
@@ -358,7 +370,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start()
+            updates.start(engine: engine)
             IntegrationPane.start(binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)

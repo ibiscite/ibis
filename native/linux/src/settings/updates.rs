@@ -1,7 +1,4 @@
-//! Updates on GNOME. The engine asks GitHub, downloads the new `.deb` and
-//! checks it; the system's installer (App Center or Software) installs it,
-//! asking for the password as it does for any package. Nothing downloads or
-//! installs until the person presses Install Update.
+//! Per-user builds relaunch through the shared updater. System packages stay managed.
 
 use crate::engine::Process;
 use crate::word;
@@ -76,7 +73,7 @@ impl Updates {
         press.connect_clicked(glib::clone!(
             #[weak(rename_to = updates)]
             self,
-            move |press| updates.pressed(press)
+            move |_| updates.pressed()
         ));
         self.statuses.borrow_mut().push(Status {
             row: shown.clone(),
@@ -163,11 +160,10 @@ impl Updates {
         self.ask(UpdatesRequest::Read {});
     }
 
-    fn pressed(self: &Rc<Self>, press: &gtk::Button) {
+    fn pressed(self: &Rc<Self>) {
         let shown = self.shown.borrow().clone();
-        match shown.as_ref().map(|shown| (shown.state, shown.file.clone())) {
-            Some((UpdatesState::Ready, Some(file))) => install(&file, press),
-            Some((UpdatesState::Available, _)) => self.ask(UpdatesRequest::Install {}),
+        match shown.as_ref().map(|shown| shown.state) {
+            Some(UpdatesState::Available | UpdatesState::Ready) => self.ask(UpdatesRequest::Install {}),
             _ => self.ask(UpdatesRequest::Check { now: true }),
         }
     }
@@ -176,7 +172,6 @@ impl Updates {
         if self.busy.replace(true) {
             return;
         }
-        let installing = matches!(request, UpdatesRequest::Install {});
         let waiting = match (
             &request,
             self.shown.borrow().as_ref().and_then(|shown| shown.version.clone()),
@@ -205,16 +200,10 @@ impl Updates {
             updates.each(|status| status.press.set_sensitive(true));
             match result {
                 Ok(Ok(result)) => {
-                    let ready = result
-                        .file
-                        .clone()
-                        .filter(|_| installing && result.state == UpdatesState::Ready);
-                    updates.show(result);
-                    if let Some(file) = ready
-                        && let Some(status) = updates.statuses.borrow().first()
-                    {
-                        install(&file, &status.press);
+                    if result.restart {
+                        relaunch();
                     }
+                    updates.show(result);
                 }
                 _ => updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed"))),
             }
@@ -280,52 +269,42 @@ fn when(at: &glib::DateTime) -> String {
     at.format(format).map(String::from).unwrap_or_default()
 }
 
-/// Hand the checked package to the system's installer, as a double-click
-/// on the file in Files does.
-fn install(file: &str, near: &impl IsA<gtk::Widget>) {
-    let window = near.root().and_downcast::<gtk::Window>();
-    gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(window.as_ref(), None::<&gio::Cancellable>, |_| ());
+fn relaunch() {
+    let Some(app) = gio::Application::default() else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    if std::process::Command::new(exe.with_file_name("ibis"))
+        .arg("__apply_update")
+        .arg(std::process::id().to_string())
+        .spawn()
+        .is_ok()
+    {
+        app.quit();
+    }
 }
 
-/// Check in the background a few times a day, and say once per version
-/// when a newer one is out. The engine skips the request while the last
-/// check is fresh or checks are off.
 pub fn watch(app: &adw::Application) {
-    let told = Rc::new(RefCell::new(None::<String>));
-    let check = glib::clone!(
-        #[weak]
-        app,
-        #[strong]
-        told,
-        move || {
-            let told = Rc::clone(&told);
-            glib::spawn_future_local(async move {
-                let result = gio::spawn_blocking(|| {
-                    let (_relay, mut stream) = Process::start()?;
-                    stream.updates(&UpdatesRequest::Check { now: false })
-                })
-                .await;
-                let Ok(Ok(result)) = result else { return };
-                crate::tray::set_update(result.menu_label.clone());
-                let Some(version) = result.version.filter(|_| result.state == UpdatesState::Available) else {
-                    return;
-                };
-                if told.borrow().as_deref() == Some(version.as_str()) {
-                    return;
-                }
-                let say = |id| ibis_engine::catalogue::say(None, id, &[("value", version.as_str())]);
-                let notification = gio::Notification::new(&say("updates-available-title"));
-                notification.set_body(Some(&say("updates-available-body")));
-                notification.set_default_action("app.settings");
-                app.send_notification(Some("ibis-update"), &notification);
-                told.replace(Some(version));
-            });
-        }
-    );
-    // Not at once: the first minutes after login belong to the person.
-    glib::timeout_add_seconds_local_once(120, check.clone());
-    glib::timeout_add_seconds_local(ibis_engine::updates::FRESH_SECONDS as u32, move || {
-        check();
-        glib::ControlFlow::Continue
+    schedule(app, 120);
+}
+
+fn schedule(app: &adw::Application, seconds: u32) {
+    let weak = app.downgrade();
+    glib::timeout_add_seconds_local_once(seconds, move || {
+        let Some(app) = weak.upgrade() else { return };
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(|| {
+                let (_relay, mut stream) = Process::start()?;
+                stream.updates(&UpdatesRequest::Check { now: false })
+            })
+            .await;
+            let Ok(Ok(result)) = result else {
+                return schedule(&app, ibis_engine::updates::FRESH_SECONDS as u32);
+            };
+            crate::tray::set_update(result.menu_label);
+            if result.restart && !app.windows().iter().any(|window| window.is_visible()) {
+                relaunch();
+            } else if result.available {
+                schedule(&app, result.interval_seconds as u32);
+            }
+        });
     });
 }

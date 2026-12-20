@@ -122,7 +122,7 @@ fn own_entry(enabled: bool) -> Option<bool> {
         };
     }
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Ibis\nExec={}\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{}\"\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         crate::launcher(),
         application_id()
     );

@@ -29,7 +29,10 @@ final class AppUpdates {
         return .current(staged: updater.isStaged)
     }
 
-    func start() { updater?.start() }
+    func start(engine: EngineClient) {
+        guard let updater else { return }
+        Task { await updater.start(engine: engine) }
+    }
     #else
     var restarting: Bool { false }
     var canTerminate: Bool { true }
@@ -37,7 +40,7 @@ final class AppUpdates {
     var releaseNotes: NSAttributedString? { nil }
     var diagnostics: UpdateFacts? { nil }
 
-    func start() {}
+    func start(engine: EngineClient) {}
     #endif
 }
 
@@ -167,14 +170,7 @@ final class StagedUpdate {
 /// Stable or Nightly. A build's feed address names its own channel, which is the
 /// default until the person picks the other in Settings.
 enum FeedChannel {
-    static let key = "updateChannel"
-    static let all = ["stable", "nightly"]
-
     static func built(_ feed: String) -> String { feed.contains("/stable/") ? "stable" : "nightly" }
-
-    static func chosen(stored: String?, feed: String) -> String {
-        stored.flatMap { all.contains($0) ? $0 : nil } ?? built(feed)
-    }
 
     static func feed(_ feed: String, for channel: String) -> String {
         feed.replacingOccurrences(of: "/\(built(feed))/", with: "/\(channel)/")
