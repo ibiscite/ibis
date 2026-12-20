@@ -2,12 +2,9 @@ use super::*;
 use crate::Method;
 use ibis_core::contract::home::HomeUploadService;
 use serde_json::json;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::io::{BufRead, Read, Write};
+use std::sync::{Arc, Mutex, Weak};
+use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod web_legal;
 
@@ -21,38 +18,71 @@ struct Request {
 struct Server {
     url: Url,
     requests: Arc<Mutex<Vec<Request>>>,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+}
+
+// Exercise ureq's HTTP framing, headers and response readers without TCP,
+// a polling server thread or a race between the last response and shutdown.
+#[derive(Debug, Clone)]
+struct Fixture(Weak<Mutex<Vec<Request>>>);
+
+#[derive(Debug)]
+struct Exchange {
+    requests: Arc<Mutex<Vec<Request>>>,
+    buffers: LazyBuffers,
+    sent: Vec<u8>,
+}
+
+impl<In: Transport> Connector<In> for Fixture {
+    type Out = Exchange;
+    fn connect(&self, details: &ConnectionDetails, previous: Option<In>) -> Result<Option<Exchange>, ureq::Error> {
+        assert!(previous.is_none());
+        assert_eq!(details.uri.host(), Some("127.0.0.1"));
+        Ok(Some(Exchange {
+            requests: self.0.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
+            buffers: LazyBuffers::new(65536, 8192),
+            sent: Vec::new(),
+        }))
+    }
+}
+
+impl Transport for Exchange {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        &mut self.buffers
+    }
+
+    fn transmit_output(&mut self, amount: usize, _: NextTimeout) -> Result<(), ureq::Error> {
+        self.sent.extend_from_slice(&self.buffers.output()[..amount]);
+        Ok(())
+    }
+
+    fn await_input(&mut self, _: NextTimeout) -> Result<bool, ureq::Error> {
+        if self.sent.is_empty() {
+            return Ok(false);
+        }
+        let mut reply = Vec::new();
+        let request = serve(&self.sent, &mut reply);
+        self.requests.lock().unwrap().push(request);
+        self.sent.clear();
+        self.buffers.input_append_buf()[..reply.len()].copy_from_slice(&reply);
+        self.buffers.input_appended(reply.len());
+        Ok(true)
+    }
+
+    fn is_open(&mut self) -> bool {
+        true
+    }
 }
 
 impl Server {
     fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let stored = requests.clone();
-        let stopped = stop.clone();
-        let worker = thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((socket, _)) => {
-                        stored.lock().unwrap().push(serve(socket));
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(2));
-                    }
-                    Err(error) => panic!("{error}"),
-                }
-            }
-        });
         Self {
-            url,
-            requests,
-            stop,
-            worker: Some(worker),
+            url: Url::parse("http://127.0.0.1:41119/").unwrap(),
+            requests: Arc::default(),
         }
+    }
+
+    fn connector(&self) -> Fixture {
+        Fixture(Arc::downgrade(&self.requests))
     }
 
     fn engine(&self, folder: &std::path::Path, enabled: bool) -> Engine {
@@ -71,19 +101,12 @@ impl Server {
             .without_file_watches()
             .with_documents_in_process()
             .with_online_settings(settings);
-        engine.online_test_http = Some(Arc::new(Http::local(self.url.clone())));
+        engine.online_test_http = Some(Arc::new(Http::fixture(self.url.clone(), self.connector())));
         engine
     }
 
     fn url(&self, path: &str) -> String {
         self.url.join(path).unwrap().into()
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        self.worker.take().unwrap().join().unwrap();
     }
 }
 
@@ -114,10 +137,7 @@ fn through_zotero(record: &Value) -> (Value, Value) {
     (item, serde_json::to_value(read.record.csl).unwrap())
 }
 
-fn serve(mut socket: TcpStream) -> Request {
-    socket.set_nonblocking(false).unwrap();
-    socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let mut read = BufReader::new(&mut socket);
+fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     let mut line = String::new();
     assert_ne!(read.read_line(&mut line).unwrap(), 0);
     let mut headers = String::new();
@@ -144,7 +164,7 @@ fn serve(mut socket: TcpStream) -> Request {
         body,
     };
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {
-        send_reply(&mut socket, status, extra, reply);
+        send_reply(socket, status, extra, reply);
         return request;
     }
     let (status, extra, reply) = match path {
@@ -161,6 +181,18 @@ fn serve(mut socket: TcpStream) -> Request {
         ),
         "/gists" => ("401 Unauthorized", "", r#"{"message":"Bad credentials"}"#),
         upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
+        "/10.5555/alias" => (
+            "302 Found",
+            "Location: https://api.datacite.org/10.5555/lanterns\r\n",
+            "",
+        ),
+        "/10.5555/unsafe" => ("302 Found", "Location: https://api.openalex.org/works/W42\r\n", ""),
+        "/10.5555/again" => ("302 Found", "Location: https://api.crossref.org/10.5555/alias\r\n", ""),
+        "/pypi/lantern-kit/json" => ("200 OK", "", r#"{"info":{"name":"lantern-kit"}}"#),
+        "/glowplot" => ("200 OK", "", r#"{"Package":"glowplot"}"#),
+        "/@invented%2Flamp/latest" => ("200 OK", "", r#"{"name":"@invented/lamp"}"#),
+        "/invented/lantern/HEAD/CITATION.cff" => ("200 OK", "", "title: Lantern Kit\n"),
+        "/api/records/1234567" => ("200 OK", "", r#"{"metadata":{"title":"Lantern Kit"}}"#),
         "/10.5555/lanterns" => (
             "200 OK",
             "",
@@ -289,11 +321,11 @@ fn serve(mut socket: TcpStream) -> Request {
     };
     // The client never reads a response body for HEAD.
     let reply = if line.starts_with("HEAD ") { "" } else { reply };
-    send_reply(&mut socket, status, extra, reply);
+    send_reply(socket, status, extra, reply);
     request
 }
 
-fn send_reply(socket: &mut TcpStream, status: &str, extra: &str, reply: &str) {
+fn send_reply(socket: &mut Vec<u8>, status: &str, extra: &str, reply: &str) {
     write!(
         socket,
         "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -1296,7 +1328,7 @@ fn a_lookup_says_whether_it_was_offline_or_rate_limited() {
     };
     assert_eq!(lookup(&engine, "doi:10.5555/busy"), Some(ErrorReason::OnlineLimited));
 
-    // Nothing listens on the port any more: no server can be reached.
+    // A disconnected fixture fails before transmitting the request.
     let gone = Server::new();
     let offline = gone.engine(folder.path(), true);
     drop(gone);
@@ -1479,7 +1511,11 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
 fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
     let server = Server::new();
     let proxy = ureq::Proxy::new(&format!("http://{}", server.url.authority())).unwrap();
-    let agent = super::http::agent(Some(proxy), None);
+    let agent = super::http::make_agent(
+        Some(proxy),
+        ureq::unversioned::transport::ConnectProxyConnector::default().chain(server.connector()),
+        None,
+    );
     // The loopback proxy is allowed; the invented target is never looked up here.
     let _ = agent.get("http://lanterns.invalid/atlas").call();
     let requests = server.requests.lock().unwrap();
@@ -1839,4 +1875,60 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     let found = lookup("Vale, B. (2026). Invented open lanterns.").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
     assert_eq!(found["record"]["DOI"], "10.5555/open-lanterns");
+}
+
+#[test]
+fn only_one_redirect_to_a_doi_registry_is_allowed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |suffix: &str| {
+        engine.dispatch(
+            Method::Lookup,
+            &json!({"identifier":format!("10.5555/{suffix}")}),
+            &Cancellation::default(),
+        )
+    };
+    assert_eq!(lookup("alias").unwrap().data["record"]["DOI"], "10.5555/lanterns");
+    for suffix in ["unsafe", "again"] {
+        assert_eq!(lookup(suffix).unwrap_err().reason, Some(ErrorReason::OnlineService));
+    }
+    let sent = server.requests.lock().unwrap();
+    let paths: Vec<_> = sent.iter().map(|r| r.line.split_whitespace().nth(1).unwrap()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/10.5555/alias",
+            "/10.5555/lanterns",
+            "/10.5555/unsafe",
+            "/10.5555/again",
+            "/10.5555/alias"
+        ]
+    );
+}
+
+#[test]
+fn explicitly_named_packages_use_only_their_own_registry() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":[]}"#,
+    )
+    .unwrap();
+    for (identifier, id) in [
+        ("PyPI:lantern-kit", "pypi:lantern-kit"),
+        ("cran:glowplot", "cran:glowplot"),
+        ("npm:@invented/lamp", "npm:@invented/lamp"),
+        ("github:invented/lantern", "github:invented/lantern"),
+        ("https://github.com/invented/lantern.git", "github:invented/lantern"),
+        ("zenodo:1234567", "zenodo:1234567"),
+        ("https://zenodo.org/records/1234567", "zenodo:1234567"),
+        ("10.5281/zenodo.1234567", "zenodo:1234567"),
+    ] {
+        let result = dispatch(&engine, Method::Lookup, json!({"identifier":identifier}));
+        assert_eq!(result["record"]["id"], id);
+    }
+    assert_eq!(server.requests.lock().unwrap().len(), 8);
 }
