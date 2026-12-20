@@ -135,8 +135,8 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
             } = change.event
             {
                 assert_eq!(json!(change.session), subscription["session"]);
-                assert_eq!(json!(change.revision), revision);
-                assert_eq!(json!(completed), item);
+                assert_eq!(&json!(change.revision), revision);
+                assert_eq!(&json!(completed), item);
                 return Some(json!(peek));
             }
             None
