@@ -2,8 +2,10 @@
 
 use crate::citable::PublicUrl;
 use crate::scan::Work;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// A recognized identifier in canonical form.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -150,13 +152,14 @@ impl Scheme {
         if self.name == "patent"
             && let Some(value) = strip_link(text, &["worldwide.espacenet.com/patent/search?q=pn%3D"])
         {
-            return patent(link_path(value));
+            return patent(&percent_decode(link_path(value)));
         }
         if let Some(path) = strip_link(text, self.hosts) {
             if self.name == "doi" {
                 return doi(&percent_decode(path.split(['?', '#']).next()?));
             }
-            let path = link_path(path);
+            let decoded = percent_decode(link_path(path));
+            let path = decoded.as_ref();
             let path = match self.name {
                 "arxiv" => path.trim_end_matches(".pdf"),
                 "rfc" => path.trim_end_matches(".html").trim_end_matches(".txt"),
@@ -229,14 +232,17 @@ pub fn parse_lookup(text: &str) -> Option<Identifier> {
 fn publisher_doi(text: &str) -> Option<String> {
     let public = PublicUrl::new(text)?;
     let url = url::Url::parse(public.as_str()).ok()?;
-    if !matches!(url.scheme(), "https" | "http") {
+    if !matches!(url.scheme(), "https" | "http") || url.host_str() == Some("web.archive.org") {
         return None;
     }
-    if let Some(doi) = url
-        .query_pairs()
-        .find_map(|(name, value)| name.eq_ignore_ascii_case("doi").then(|| public_doi(&value)).flatten())
-    {
-        return Some(doi);
+    // Publisher parameters carry identifiers, so a literal + is data.
+    for pair in url.query().unwrap_or_default().split('&') {
+        if let Some((key, value)) = pair.split_once('=')
+            && percent_decode(key).eq_ignore_ascii_case("doi")
+            && let Some(doi) = public_doi(&percent_decode(value))
+        {
+            return Some(doi);
+        }
     }
     let path = percent_decode(url.path());
     let (_, suffix) = path.split_once("/10.")?;
@@ -299,20 +305,24 @@ pub const MAX_DOIS_FOUND: usize = 32;
 pub fn dois_in(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for word in text.split_whitespace() {
-        if !word.contains("10.") {
-            continue;
-        }
-        // The first `10.` that starts a word part, as in `doi:10.…` or `/10.…`.
-        let start = word.match_indices("10.").map(|(at, _)| at).find(|&at| {
+        // Keep a resolver prefix so query and fragment delimiters are
+        // stripped before decoding. Bare DOI punctuation belongs to the ID.
+        let link = word.trim_start_matches(['(', '[', '<', '{']);
+        let candidate = if strip_link(link, SCHEMES[0].hosts).is_some() {
+            link
+        } else if let Some((at, _)) = word.match_indices("10.").find(|&(at, _)| {
             word[..at]
                 .chars()
                 .next_back()
                 .is_none_or(|before| !before.is_alphanumeric() && before != '.')
-        });
-        let candidate = start
-            .map(|at| &word[at..])
-            .filter(|candidate| candidate.len() <= MAX_QUERY_LEN);
-        if let Some(value) = candidate.and_then(|candidate| SCHEMES[0].read(trim_wrapping(candidate), false)) {
+        }) {
+            &word[at..]
+        } else {
+            continue;
+        };
+        if candidate.len() <= MAX_QUERY_LEN
+            && let Some(value) = SCHEMES[0].read(trim_wrapping(candidate), false)
+        {
             found.push(value);
             if found.len() == MAX_DOIS_FOUND {
                 break;
@@ -512,28 +522,8 @@ fn link_path(path: &str) -> &str {
 }
 
 /// Decode `%XX` escapes that a copied link may contain.
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        match (
-            bytes[i],
-            bytes.get(i + 1).copied().and_then(hex),
-            bytes.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                i += 3;
-            }
-            (byte, _, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+fn percent_decode(text: &str) -> Cow<'_, str> {
+    percent_decode_str(text).decode_utf8().unwrap_or(Cow::Borrowed(text))
 }
 
 pub(crate) fn public_url(value: &str) -> Option<String> {
@@ -629,16 +619,15 @@ pub(crate) fn doi_body(mut value: &str) -> Option<&str> {
 }
 
 pub(crate) fn doi_link(value: &str) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            let _ = write!(encoded, "%{byte:02X}");
-        }
-    }
-    SCHEMES[0].link.replace("{id}", &encoded)
+    const ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~')
+        .remove(b'/');
+    SCHEMES[0]
+        .link
+        .replace("{id}", &utf8_percent_encode(value, ESCAPES).to_string())
 }
 
 /// New-style `2101.00001v2` or old-style `hep-th/9901001`, version dropped.
@@ -744,6 +733,40 @@ mod tests {
         // Long words of rejected prefixes are read once each.
         assert!(dois_in(&"x10.".repeat(16_384)).is_empty());
         assert!(dois_in("").is_empty());
+    }
+
+    #[test]
+    fn resolver_paths_and_publisher_parameters_decode_once_without_form_rules() {
+        for (link, expected) in [
+            ("https://arxiv.org/pdf/hep-th%2F9901001v2.pdf", "hep-th/9901001"),
+            ("https://pubmed.ncbi.nlm.nih.gov/%31001/", "PMID:1001"),
+            ("https://openlibrary.org/isbn/978%2D0-0000-0042-2", "9780000000422"),
+            ("https://doi.org/10.5555%2FA+%2B%23%3F%252B?other=x", "10.5555/a++#?%2b"),
+        ] {
+            assert_eq!(parse_query(link), parse_query(expected), "{link}");
+            assert_eq!(parse_lookup(link), parse_query(expected), "{link}");
+        }
+        for link in [
+            "https://press.example/article/10.5555%2Fa+%2B%252B/full",
+            "https://press.example/search?d%6Fi=10.5555%2Fa+%2B%252B&other=x",
+        ] {
+            assert_eq!(parse_lookup(link), parse_query("10.5555/a++%2b"), "{link}");
+        }
+        assert_eq!(
+            dois_in("See https://doi.org/10.5555%2FA%2BB?session=x"),
+            ["10.5555/a+b"]
+        );
+        assert_eq!(percent_decode("a+%zz%2B%"), "a+%zz+%");
+        assert_eq!(percent_decode("%2B%ff"), "%2B%ff");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_doi_resolver_round_trip_preserves_suffix_data(suffix in "[a-z0-9+?#δ]{1,40}") {
+            let id = Identifier::new("doi", format!("10.5555/{suffix}"));
+            let link = id.public_link().unwrap();
+            proptest::prop_assert_eq!(parse_query(&link), Some(id));
+        }
     }
 
     #[test]

@@ -1152,6 +1152,7 @@ version = "0.3.13"
 dependencies = [
  "fluent-langneg",
  "memchr",
+ "percent-encoding",
  "schemars",
  "serde",
  "serde_json",
@@ -1286,6 +1287,7 @@ dependencies = [
  "ibis-os",
  "nix",
  "notify",
+ "percent-encoding",
  "quick-xml",
  "rusqlite",
  "ryu-js",

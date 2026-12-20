@@ -1146,6 +1146,7 @@ version = "0.3.13"
 dependencies = [
  "fluent-langneg",
  "memchr",
+ "percent-encoding",
  "proptest",
  "schemars",
  "serde",
@@ -1284,6 +1285,7 @@ dependencies = [
  "lopdf",
  "nix 0.32.0",
  "notify",
+ "percent-encoding",
  "proptest",
  "quick-xml",
  "rusqlite",

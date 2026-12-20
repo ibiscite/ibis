@@ -89,12 +89,17 @@ fn spine(archive: &mut Archive<'_>) -> Option<Vec<String>> {
             return None;
         }
     }
-    let names: Vec<String> = order
-        .iter()
-        .filter_map(|id| items.iter().find(|(item, _)| item == id))
-        .filter_map(|(_, href)| joined(folder, href))
-        .collect();
-    (!names.is_empty()).then_some(names)
+    // A declared spine remains authoritative even if all its paths are unsafe.
+    if order.is_empty() {
+        return None;
+    }
+    Some(
+        order
+            .iter()
+            .filter_map(|id| items.iter().find(|(item, _)| item == id))
+            .filter_map(|(_, href)| joined(folder, href))
+            .collect(),
+    )
 }
 
 fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &str) -> Option<String> {
@@ -127,7 +132,16 @@ fn first_attribute(xml: &str, element: &str, name: &str) -> Option<String> {
 /// `href` read from `folder`, as an archive name; never one that leaves the archive.
 fn joined(folder: &str, href: &str) -> Option<String> {
     let href = href.split(['#', '?']).next()?;
-    let href = percent_decoded(href)?;
+    // percent-encoding leaves malformed escapes literal. EPUB requires two hex digits.
+    for tail in href.split('%').skip(1) {
+        if !tail.as_bytes().get(..2)?.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+    }
+    let href = percent_encoding::percent_decode_str(href).decode_utf8().ok()?;
+    if href.is_empty() || href.starts_with('/') || href.contains(['\\', ':', '\0']) {
+        return None;
+    }
     let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
     for part in href.split('/') {
         match part {
@@ -139,23 +153,6 @@ fn joined(folder: &str, href: &str) -> Option<String> {
         }
     }
     Some(parts.join("/"))
-}
-
-fn percent_decoded(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// Elements whose content is not words a reader sees.
@@ -343,9 +340,37 @@ mod tests {
     }
 
     #[test]
+    fn epub_hrefs_are_strict_utf8_relative_paths_after_one_decode() {
+        for (href, expected) in [
+            ("dir%2F%C3%A9+%2B%23%3F.xhtml#p", "OPS/dir/é++#?.xhtml"),
+            ("%2e%2E/intro.xhtml?x", "intro.xhtml"),
+            ("%252e%252e%252fpage.xhtml", "OPS/%2e%2e%2fpage.xhtml"),
+        ] {
+            assert_eq!(joined("OPS", href).as_deref(), Some(expected), "{href}");
+        }
+        for href in [
+            "%",
+            "%0",
+            "%zz",
+            "%+A",
+            "%FF",
+            "%C0%AF",
+            "%00",
+            "%5cpage",
+            "C%3a/file",
+            "%2Froot",
+            "//host/page",
+            "https://outside.example/page",
+            "%2E%2e%2F..%2Fescape",
+        ] {
+            assert_eq!(joined("OPS", href), None, "{href}");
+        }
+    }
+
+    #[test]
     fn an_ebook_is_read_in_spine_order_and_an_encrypted_one_is_refused() {
         use std::io::Write;
-        let book = |encrypted: bool| {
+        let book = |encrypted: bool, href: &str, second: &str| {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             let options = zip::write::SimpleFileOptions::default();
             let mut file = |name: &str, text: &str| {
@@ -359,8 +384,10 @@ mod tests {
             );
             file(
                 "OEBPS/content.opf",
-                r#"<package><manifest><item id="a" href="text/one.xhtml"/><item id="b" href="text/two%20b.xhtml"/></manifest>
-                <spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#,
+                &format!(
+                    r#"<package><manifest><item id="a" href="{href}"/><item id="b" href="{second}"/></manifest>
+                <spine><itemref idref="b"/><itemref idref="a"/></spine></package>"#
+                ),
             );
             file("OEBPS/text/one.xhtml", "<html><body><p>First page.</p></body></html>");
             file(
@@ -372,8 +399,14 @@ mod tests {
             }
             zip.finish().unwrap().into_inner()
         };
-        assert_eq!(epub(&book(false)).unwrap(), ["Opening words.", "First page."]);
-        assert_eq!(epub(&book(true)), Err(Refusal::Unsupported));
-        assert_eq!(joined("OEBPS", "../../escape.xhtml"), None);
+        assert_eq!(
+            epub(&book(false, "text/one.xhtml", "text/two%20b.xhtml")).unwrap(),
+            ["Opening words.", "First page."]
+        );
+        assert_eq!(
+            epub(&book(true, "text/one.xhtml", "text/two%20b.xhtml")),
+            Err(Refusal::Unsupported)
+        );
+        assert!(epub(&book(false, "../../escape.xhtml", "%FF")).unwrap().is_empty());
     }
 }
