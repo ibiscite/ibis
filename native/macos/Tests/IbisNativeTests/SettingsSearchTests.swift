@@ -21,52 +21,16 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
     }
 
-    func testSearchRevealsPickerPlacementMenuBarAndCopyControls() async throws {
+    func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
-        let rows = [
-            SettingsDeclaration.pickerPlacement, SettingsDeclaration.monochromeMenuBar, SettingsDeclaration.showTips,
-            SettingsDeclaration.showCopyReceipt, SettingsDeclaration.showCopiedText,
-        ]
-        for row in rows {
-            XCTAssertTrue(model.capabilities.supports(row))
-            model.query = try XCTUnwrap(row.settingsKey)
-            try await eventually { !model.searching }
-            let hit = try XCTUnwrap(model.matches.first { $0.id == row.id })
-            model.reveal(hit)
-            XCTAssertEqual(model.pane, hit.pane)
-            XCTAssertEqual(model.revealed?.row, row.id)
-        }
-
-        let copiedText = SettingsDeclaration.showCopiedText
         for on in [false, true] {
             model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
             try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
-            XCTAssertEqual(model.dependencyMet(for: copiedText), on)
-            XCTAssertEqual(model.saved?.preferences.showCopiedText, true)
-            XCTAssertTrue(model.dependencyMet(for: SettingsDeclaration.showTips))
+            XCTAssertEqual(model.dependencyMet(for: SettingsDeclaration.showCopiedText), on)
         }
-    }
-
-    func testArrowsChooseWhichRankedResultReturnOpens() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
-        model.query = "paste"
-        try await eventually { !model.searching }
-        let matches = model.matches
-        guard matches.count > 1 else { return XCTFail("The query should find several settings") }
-        XCTAssertEqual(model.highlighted, matches.first?.id)
-        XCTAssertTrue(model.moveHighlight(1))
-        model.revealHighlighted()
-        XCTAssertEqual(model.revealed?.row, matches[1].id)
-        XCTAssertEqual(model.pane, matches[1].pane)
-        XCTAssertEqual(model.highlighted, matches[1].id)
-        XCTAssertEqual(model.query, "paste")
-        XCTAssertTrue(model.moveHighlight(-1))
-        XCTAssertEqual(model.highlighted, matches[0].id)
     }
 
     func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {

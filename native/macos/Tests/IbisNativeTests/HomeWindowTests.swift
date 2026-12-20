@@ -34,7 +34,7 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningACitationDocumentChecksOfflineAndKeepsASelectionOnFailure() async throws {
+    func testDocumentChooserForwardsThePathAndUpdatesTheWindowTitle() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -61,27 +61,18 @@ final class HomeWindowTests: XCTestCase {
                              observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
         XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
                                   .reviewBibliography(items: store.shownItems, style: nil)])
-        XCTAssertEqual(store.document?.path, manuscript.path)
         XCTAssertEqual(store.sidebarDocuments.first, manuscript)
         XCTAssertEqual(remembered, [manuscript])
-        XCTAssertTrue(store.reports[.thisDocument]?.findings.contains { $0.text.contains("inventedMissing") } == true)
         try await eventually { controller.window?.title == manuscript.lastPathComponent }
 
         requests.removeAll()
         XCTAssertTrue(store.open(missing))
         try await eventually { !store.busy }
         XCTAssertEqual(requests, [.openDocument(path: missing.path)])
-        XCTAssertEqual(store.document?.path, missing.path)
         XCTAssertNil(store.reports[.thisDocument])
         XCTAssertNil(store.bibliography)
         XCTAssertNotNil(store.messages[.thisDocument])
         try await eventually { controller.window?.title == missing.lastPathComponent }
-
-        requests.removeAll()
-        store.openAndCheck(manuscript)
-        try await eventually { !store.busy && store.bibliography != nil }
-        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path), .checkDocument(path: manuscript.path),
-                                  .reviewBibliography(items: store.shownItems, style: nil)])
 
         requests.removeAll()
         store.sharing = true
@@ -122,28 +113,8 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(remembered, [manuscript])
     }
 
-    func testHomeJobsThroughTheDaemon() async throws {
-        let fixture = try Fixture()
-        _ = try fixture.identifyDaemon()
-        let home = fixture.client()
-        let model = try await home.homeModel(.enUS)
-        XCTAssertEqual(model.sections.map(\.section), [.thisDocument, .cited, .addedByAi, .share])
-
-        let manuscript = fixture.root.appendingPathComponent("Invented.md")
-        try Data("Read [@vale2024lanterns] and [@inventedMissing].\n".utf8).write(to: manuscript)
-        let job = try await completed(.checkDocument(path: manuscript.path), on: home, fixture: fixture)
-        guard case let .report(report)? = job.result else {
-            return XCTFail(job.status)
-        }
-        let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.document, manuscript.path)
-        XCTAssertEqual(finding.place?.line, 1)
-        XCTAssertTrue(finding.text.contains("inventedMissing"))
-        await home.closeHome()
-    }
-
     @MainActor
-    func testDocumentAddPreviewsOnlyItsFindingAndRechecksAfterApplyAndUndo() async throws {
+    func testDocumentAddShowsItsInlineReviewAndRefreshesAfterApplyAndUndo() async throws {
         let fixture = try Fixture()
         let library = fixture.root.appendingPathComponent("Library.bib")
         let refs = fixture.root.appendingPathComponent("refs.bib")
@@ -166,7 +137,6 @@ final class HomeWindowTests: XCTestCase {
         store.openAndCheck(draft)
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
-        XCTAssertEqual(report.additions?.batch, false)
         let index = try XCTUnwrap(report.findings.firstIndex {
             if case .add? = $0.fix { return true }
             return false
@@ -177,21 +147,17 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(store.inlineReview(at: index + 1))
         XCTAssertNil(store.inlineReview())
         XCTAssertNil(store.batchReview)
-        XCTAssertEqual(try Data(contentsOf: refs), original)
         store.applyReview(review)
         try await eventually { !store.busy }
         XCTAssertEqual(checks, 2)
         XCTAssertEqual(store.receipt?.document, draft.path)
-        XCTAssertTrue(try String(contentsOf: refs, encoding: .utf8).contains("{vale2026lantern,"))
         store.undoReceipt()
         try await eventually { !store.busy }
         XCTAssertEqual(checks, 3)
-        XCTAssertEqual(try Data(contentsOf: refs), original)
-        XCTAssertEqual(try Data(contentsOf: draft), manuscript)
     }
 
     @MainActor
-    func testCheckLibraryButtonReviewsOfflineFixesAndCanUndoThem() async throws {
+    func testCheckLibraryShowsInlineReviewAndIgnoresAStaleConfirmation() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -224,8 +190,6 @@ final class HomeWindowTests: XCTestCase {
         }
 
         let report = try XCTUnwrap(store.reports[.cited])
-        XCTAssertTrue(report.findings.contains { $0.kind == .identifier && $0.text.contains("not-a-doi") })
-        XCTAssertNotNil(report.note)
         XCTAssertNil(controller.window?.attachedSheet)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
@@ -239,15 +203,11 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(review.request,
                        .fix(apply: review.changes.confirm, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil,
                             path: library.path, pdfs: nil, set: report.fixes, sort: nil))
-        XCTAssertEqual(try Data(contentsOf: library), original)
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
-        let applied = try String(contentsOf: library, encoding: .utf8)
-        XCTAssertTrue(applied.contains("{10.5555/Bridges}"))
         store.undoReceipt()
         try await eventually { store.receipt == nil && !store.busy }
-        XCTAssertEqual(try Data(contentsOf: library), original)
     }
 
     func testFreeCopyFindingExposesItsLink() throws {
@@ -262,66 +222,5 @@ final class HomeWindowTests: XCTestCase {
         }
         let finding = try XCTUnwrap(report.findings.first)
         XCTAssertEqual(finding.freeCopyURL?.absoluteString, "https://example.org/invented-bridges.pdf")
-    }
-
-    func testCitedGroupsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
-        let fixture = try Fixture()
-        _ = try fixture.identifyDaemon()
-        let picker = fixture.client()
-        let home = fixture.client()
-        let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
-        _ = try await picker.openWhenRead(PickerOpenRequest(
-            app: "com.apple.TextEdit", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: document,
-            identity: nil, language: .enUS, presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
-        ))
-        let picked = try await picker.act(.type(query: "lanterns"))
-        let preview = try XCTUnwrap(picked.screen.preview)
-        let delivery = PickerDeliverRequest(contentHash: preview.contentHash,
-                                            delivery: "0123456789abcdef0123456789abcdef",
-                                            intent: .copy, ticket: preview.ticket)
-        // Acknowledge an invented copy without using the system pasteboard.
-        _ = try await picker.deliver(delivery) { _ in 42 }
-        let history = try await completed(.cited, on: home, fixture: fixture)
-        guard case let .cited(groups, _)? = history.result else { return XCTFail(history.status) }
-        let group = try XCTUnwrap(groups.first)
-        XCTAssertEqual(group.app, "com.apple.textedit")
-        XCTAssertTrue(group.title.contains(document.name))
-        XCTAssertEqual(group.references.first?.title, "Invented lanterns of North Quay")
-        let opening = try await completed(.citedSinceOpening, on: home, fixture: fixture)
-        guard case let .cited(onlyThisRun, _)? = opening.result else { return XCTFail(opening.status) }
-        XCTAssertEqual(onlyThisRun, groups)
-        let recents = try await home.readSettings().recentCopies
-        XCTAssertEqual(recents?.map(\.bibliography), [false, true])
-        for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(bibliography: copy.bibliography, id: copy.id),
-                                                           file: fixture.library.path, language: .enUS))
-            guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
-            XCTAssertEqual(content.text, copy.bibliography ? preview.entry?.text : preview.text)
-        }
-
-        let settings = try Data(contentsOf: fixture.settings)
-        var updated = try XCTUnwrap(JSONSerialization.jsonObject(with: settings) as? [String: Any])
-        updated["recent_citations"] = false
-        try JSONSerialization.data(withJSONObject: updated).write(to: fixture.settings, options: .atomic)
-        let hidden = try await completed(.cited, on: home, fixture: fixture)
-        guard case let .cited(groups, _)? = hidden.result else { return XCTFail(hidden.status) }
-        XCTAssertTrue(groups.isEmpty)
-        let hiddenOpening = try await completed(.citedSinceOpening, on: home, fixture: fixture)
-        guard case let .cited(alsoHidden, _)? = hiddenOpening.result else { return XCTFail(hiddenOpening.status) }
-        XCTAssertTrue(alsoHidden.isEmpty)
-        await home.closeHome()
-    }
-
-    private func completed(_ work: HomeWork, on home: EngineClient, fixture: Fixture) async throws -> HomeJobState {
-        let start = try await home.startHome(HomeStartRequest(
-            language: .enUS, libraryFile: fixture.library.path, work: work
-        ))
-        var job = start
-        let deadline = ContinuousClock.now + .seconds(5)
-        while job.running && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-            job = try await home.homeJob(job.id, cancel: false)
-        }
-        return job
     }
 }

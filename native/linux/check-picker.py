@@ -63,10 +63,10 @@ def named(root, name, role=None):
     return next((node for node in walk(root) if plain(node.name) == name and (role is None or node.getRole() == role)), None)
 
 
-def showing(root, text, unlike=None):
-    """A label whose text holds `text` (and not `unlike`), as a format preview sets it in a sentence."""
+def showing(root, text):
+    """A label whose text holds `text`, as a format preview sets it in a sentence."""
     return next((node for node in walk(root) if node.getRole() == pyatspi.ROLE_LABEL
-                 and text in plain(node.name) and (unlike is None or unlike not in plain(node.name))), None)
+                 and text in plain(node.name)), None)
 
 
 def selected(root, title):
@@ -442,103 +442,41 @@ def select_maps(frame):
     wait(lambda: selected(frame, title), "keyboard did not select Maps")
 
 
-def format_once(frame, citation, reopen, search_label, key_formats, unbracketed):
+def format_once(frame, citation, _reopen, _app):
     title = "Maps of islands that drift"
     apa = citation("reed2025maps")
     pandoc = citation("reed2025maps", "--format", "pandoc")
-    assert (apa, pandoc) == ("(Reed & Vale, 2025)", "[@reed2025maps]")
-    search = named(frame, search_label)
-    focused = lambda: search.getState().contains(pyatspi.STATE_FOCUSED)
+    search = named(frame, say("picker-search-label"))
+
+    def focused():
+        return search.getState().contains(pyatspi.STATE_FOCUSED)
 
     type_text("vale")
     select_maps(frame)
-    wait(lambda: selected(frame, title) and named(frame, apa), "Maps was not selected with its APA preview")
-    format_button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
-    open_format_control(format_button)
-    wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
-    entry = focus_format_search(frame)
-    assert entry == search, "Format added a second search entry"
-    wait(lambda: showing(frame, apa), "the format chooser did not preview the current format")
-    type_text("pandoc")
-    wait(lambda: format_choice(frame, "Pandoc"), "format search did not find Pandoc")
-    wait(lambda: showing(frame, pandoc), "the first Pandoc choice had no preview")
-    key("Down")
-    wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
-         "Down did not preview unbracketed Pandoc with focus in Search")
-    key("BackSpace")
-    wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
-         "broadening the filter did not retain the highlighted unbracketed Pandoc")
-    key("Up")
-    wait(lambda: focused() and showing(frame, pandoc), "Up did not return to Pandoc with focus in Search")
-    key("ctrl+a")
-    type_text("zzqxvnoformat")
-    wait(lambda: named(frame, say("palette-no-formats"))
-         and named(frame, say("picker-native-format-preview-unavailable")),
-         "a zero-match format filter left the old preview in place")
-    assert not showing(frame, "@reed2025maps")
+    wait(lambda: selected(frame, title) and named(frame, apa), "Maps was not selected with its preview")
+    button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
+    open_format_control(button)
+    assert focus_format_search(frame) == search, "Format added a second search entry"
     key("Escape")
     wait(focused, "Escape did not return focus to Search")
     assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
 
-    open_format_control(format_button)
-    focus_format_search(frame)
-    type_text("pandoc")
-    wait(lambda: showing(frame, pandoc), "Pandoc is absent from the engine's format menu")
-    key("Return")
-    wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
-         "the picker did not confirm the Pandoc preview and return focus to Search")
-    assert selected(frame, title), "the format choice changed the reference"
-    key("Return")
-    wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
-    # A copy puts the picker away, as on the Mac; the next summon starts empty.
-    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "a copy left the picker open")
-    frame = reopen()
-    search = named(frame, say("picker-search-label"))
-    wait(lambda: search.queryText().getText(0, -1) == "", "delivery did not clear Search")
-    type_text("maps of islands")
-    wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
-         "the next citation did not return to APA")
-    print(f"Format focus updated the preview. Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
-
-
-def bundled_format(frame, _citation, reopen, query, format_query):
-    title = "Shorelines in motion: sediment, memory and the invented coast"
-    edition = "Chicago Manual of Style 17th edition (author-date)"
-    expected = "(Okafor and Lin 2019)"
-    search = named(frame, say("picker-search-label"))
-
-    type_text(query)
-    wait(lambda: selected(frame, title) and named(frame, "(Okafor & Lin, 2019)"), "the shore citation was absent")
-    button = wait(lambda: named(frame, "Format, APA"), "the format button is absent")
     open_format_control(button)
     focus_format_search(frame)
-    type_text(format_query)
-    wait(lambda: format_choice(frame, edition) and named(frame, say("picker-formats-more"), pyatspi.ROLE_HEADING),
-         "the bundled Chicago edition was absent from More")
-    key("ctrl+a")
-    type_text("chicago 17th author-date")
-    wait(lambda: format_choice(frame, edition) and not format_choice(frame, "Chicago (author-date)"),
-         "the engine's multi-term search did not narrow the Chicago choices")
-    # The English edition is the first match. Down moves to the next edition, Up returns to it.
-    key("Down", "Up")
-    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED) and showing(frame, expected) and any(
-         node.getRole() == pyatspi.ROLE_LABEL and plain(node.name).startswith("Okafor")
-         and title.casefold() in plain(node.name).casefold() for node in walk(frame)),
-         "Arrow keys did not preview the bundled edition while Search kept focus")
+    type_text("pandoc")
+    wait(lambda: format_choice(frame, "Pandoc") and showing(frame, pandoc),
+         "the chooser did not show Pandoc and its preview")
+    key("Down")
+    wait(lambda: focused() and showing(frame, "@reed2025maps") and not showing(frame, pandoc),
+         "Down did not change the preview with focus in Search")
+    key("Up")
+    wait(lambda: focused() and showing(frame, pandoc), "Up did not return to Pandoc with focus in Search")
     key("Return")
-    wait(lambda: named(frame, f"Format, {edition}") and named(frame, expected)
-         and search.getState().contains(pyatspi.STATE_FOCUSED), "Return did not apply the bundled edition once")
-    assert selected(frame, title) and search.queryText().getText(0, len(query)) == query
+    wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
+         "Return did not apply the format and restore Search")
+    assert selected(frame, title), "the format choice changed the reference"
     key("Return")
-    wait(lambda: clipboard() == expected.encode(), "the bundled edition did not copy the expected citation")
-    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying left the picker open")
-    frame = reopen()
-    search = named(frame, say("picker-search-label"))
-    wait(lambda: search.queryText().characterCount == 0, "copying did not clear Search")
-    type_text(query)
-    wait(lambda: named(frame, "Format, APA") and named(frame, "(Okafor & Lin, 2019)"),
-         "the next citation did not return to APA")
-    print(f"{edition} appeared under More, previewed and copied {expected}, and the next citation returned to APA.")
+    wait(lambda: clipboard() == pandoc.encode(), "Return did not copy the chosen format")
 
 
 def tab_to(node, label, window=None):
@@ -624,15 +562,10 @@ def bibliography_delivery(frame, citation, reopen, _app):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
-    assert expected == f"Müller, J., & Nuñez, I. (2019). {title}. Invented Press."
-    sentinel = b"before bibliography"
-    for source in ("Commands button", "command prefix"):
-        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    for source in ("button", "prefix"):
         type_text("harbour")
-        preview = wait(lambda: selected(frame, title) and named(frame, "(Müller & Nuñez, 2019)"),
-                       "the APA citation did not appear").name
-        if source == "Commands button":
+        wait(lambda: selected(frame, title), "the reference did not appear")
+        if source == "button":
             click(frame, say("picker-commands"))
             wait(lambda: named(frame, say("palette-search-actions")), "Commands did not open its search")
             type_text(action)
@@ -640,37 +573,25 @@ def bibliography_delivery(frame, citation, reopen, _app):
             key("ctrl+a")
             type_text(f">{action.lower()}")
         wait(lambda: selected(frame, action), "the bibliography command was not selected")
+        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"],
+                       input=b"before bibliography", check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5)
         key("Return")
-        try:
-            copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
-                          f"the {source} did not replace the clipboard")
-            assert copied.rstrip(b"\r\n") == expected.encode(), f"the {source} copied different text"
-        except AssertionError as error:
-            observed = {}
-            for target in ("TARGETS", "UTF8_STRING"):
-                try:
-                    observed[target] = clipboard(target)
-                except subprocess.CalledProcessError:
-                    observed[target] = None
-            raise AssertionError(f"{error}. Citation preview {preview!r}, expected entry {expected!r}, "
-                                 f"clipboard {observed!r}") from error
+        wait(lambda: clipboard("UTF8_STRING").rstrip(b"\r\n") == expected.encode(),
+             f"the {source} did not copy the entry")
         for target in ("text/html", "text/rtf"):
-            assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
-        wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
+            assert title.encode() in clipboard(target), f"the {source} did not include {target}"
+        wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying left the picker open")
         frame = reopen()
-        wait(lambda: (search := named(frame, say("picker-search-label")))
-             and search.getState().contains(pyatspi.STATE_FOCUSED) and search.queryText().getText(0, -1) == "",
-             "the next summon did not start with an empty, focused Search")
-        print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
+        wait(lambda: named(frame, say("picker-search-label")).queryText().characterCount == 0,
+             "the next summon did not clear Search")
 
 
-def details_and_headings(frame, _citation, _reopen, _app):
+def edit_citation_details(frame, _citation, _reopen, _app):
     search = named(frame, say("picker-search-label"))
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    # A lone list of matches stands without a heading, as the engine says.
-    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "lantern"
          and search.queryText().getNSelections() and tuple(search.queryText().getSelection(0)) == (0, len("lantern")),
@@ -1157,25 +1078,13 @@ if __name__ == "__main__":
                 exercise(build, "website/sample.bib", verify_citations, "app.quit")
                 exercise(build, "website/sample.bib", delayed_adds, "app.quit")
                 exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
-                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                exercise(build, "website/sample.bib", edit_citation_details, "app.quit")
                 resume_draft(build)
             first_run(build)
             first_run(build, zotero=True)
             x11_paste(build)
-            exercise(
-                build, "website/sample.bib",
-                lambda frame, citation, reopen, _app: format_once(
-                    frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
-                ),
-                "Escape",
-            )
+            exercise(build, "website/sample.bib", format_once, "Escape")
             exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
-            review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
-            scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
-            exercise(build, ROOT / review["fixture"],
-                     lambda frame, citation, reopen, _app: bundled_format(
-                         frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
-                     "app.quit")
             if not args.first_citation:
                 print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:

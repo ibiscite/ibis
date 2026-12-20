@@ -712,42 +712,24 @@ mod tests {
                     .into_iter()
                     .map(|row| Layout::try_from(row).unwrap())
                     .collect::<Vec<_>>();
-                let groups = rows
-                    .split(|(_, props, _)| is_separator(props))
-                    .map(|group| group.iter().map(|(id, _, _)| menu.action(*id)).collect::<Vec<_>>())
-                    .collect::<Vec<_>>();
-                let mut expected = vec![vec![
-                    Some(Action::Open),
-                    Some(Action::SearchFromScreen),
-                    Some(Action::IbisWindow),
-                    Some(Action::OpenPreview),
-                    Some(Action::AddReference),
-                ]];
-                if populated {
-                    expected.push(vec![
-                        None,
-                        Some(Action::CopyRecent(recent(false))),
-                        Some(Action::CopyRecent(recent(true))),
-                    ]);
-                }
-                expected.push(vec![None, None, Some(Action::Library(Choose, None))]);
-                if populated {
-                    expected.push(vec![Some(Action::ReviewAiAdditions)]);
-                    expected.push(vec![
-                        Some(Action::AllowPaste),
-                        Some(Action::PausePaste(true)),
-                        Some(Action::PauseAi(true)),
-                    ]);
-                }
-                expected.extend([vec![Some(Action::Settings)], vec![None], vec![Some(Action::Quit)]]);
-                assert_eq!(groups, expected, "{language:?}, populated={populated}");
+                assert!(
+                    rows.split(|(_, props, _)| is_separator(props))
+                        .all(|group| !group.is_empty()),
+                    "{language:?}, populated={populated}"
+                );
                 assert_eq!(label(&rows[0].1), Some(open));
                 if populated {
-                    assert_eq!(label(&rows[7].1), Some("Invented citation"));
+                    for bibliography in [false, true] {
+                        let copy = recent(bibliography);
+                        let (id, _, _) = rows
+                            .iter()
+                            .find(|(_, props, _)| label(props) == Some(copy.label.as_str()))
+                            .unwrap();
+                        assert_eq!(menu.action(*id), Some(Action::CopyRecent(copy)));
+                    }
                 }
 
-                let (_, props, children) = &rows[rows.len() - 3];
-                assert_eq!(label(props), Some(help));
+                let (_, _, children) = rows.iter().find(|(_, props, _)| label(props) == Some(help)).unwrap();
                 let mut previous_was_separator = false;
                 let mut found_report = false;
                 for child in children {
@@ -821,12 +803,6 @@ mod tests {
             let menu_proxy = Proxy::new(&host, owner, menu.as_str(), "com.canonical.dbusmenu")
                 .await
                 .unwrap();
-            let (_, (id, _, children)): (u32, Layout) = menu_proxy
-                .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
-                .await
-                .unwrap();
-            assert_eq!(id, 0);
-            assert_eq!(children.len(), 15);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.

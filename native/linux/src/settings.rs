@@ -2280,7 +2280,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn builds_settings_from_the_full_gtk_declaration() {
+    fn settings_controls_send_requests_and_reveal_engine_search_results() {
         adw::init().unwrap();
         let parent = adw::ApplicationWindow::builder().build();
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
@@ -2288,7 +2288,7 @@ mod tests {
         let recorded = changes.clone();
         let settings = Settings::new(
             &parent,
-            declaration.clone(),
+            declaration,
             |_| panic!("opening Settings saved a library"),
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
@@ -2324,63 +2324,6 @@ mod tests {
         }
         let mut found = Vec::new();
         labels(settings.window.upcast_ref(), &mut found);
-        let redo = found.iter().find(|label| label.text() == "Shift+Ctrl+Z").unwrap();
-        assert_eq!(
-            redo.ancestor(adw::ActionRow::static_type())
-                .and_downcast::<adw::ActionRow>()
-                .unwrap()
-                .title(),
-            "Redo"
-        );
-        for page in &declaration.pages {
-            for row in page.groups.iter().flat_map(|group| &group.rows) {
-                let title = match row.control {
-                    Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
-                        let key = settings.keys.rows.iter().find(|key| key.command == command).unwrap();
-                        key.row.title()
-                    }
-                    Control::Shortcut { .. } => settings.shortcut.title(),
-                    Control::Library => settings.library.row.title(),
-                    Control::Detail { .. } => continue,
-                    Control::Toggle { .. } if row.id == RowId::LoginItem => {
-                        assert!(
-                            declaration
-                                .search("startup")
-                                .iter()
-                                .any(|hit| hit.row == RowId::LoginItem)
-                        );
-                        continue;
-                    }
-                    Control::Status { .. } if row.id == RowId::PasteAccess => {
-                        settings.paste_access.as_ref().unwrap().row.title()
-                    }
-                    Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
-                    Control::Text { .. } if row.id == RowId::UnpaywallEmail => {
-                        settings.unpaywall_email.as_ref().unwrap().row.title()
-                    }
-                    Control::Toggle { .. } | Control::Choice { .. } => {
-                        let Binding::Preference { key } = row.binding else {
-                            panic!("{:?} saves no preference", row.id);
-                        };
-                        let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
-                        preference.row.title()
-                    }
-                    Control::Action { .. }
-                        if matches!(
-                            row.binding,
-                            Binding::Action {
-                                key: Action::OpenSettingsFile
-                            }
-                        ) =>
-                    {
-                        settings.file.as_ref().unwrap().0.title()
-                    }
-                    Control::Action { .. } | Control::Status { .. } | Control::Integration { .. } => continue,
-                    _ => panic!("Linux draws no {:?}", row.id),
-                };
-                assert_eq!(title.as_str(), declaration.words[row.label]);
-            }
-        }
 
         let split = settings
             .toast

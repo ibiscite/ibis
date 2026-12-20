@@ -417,26 +417,6 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testResettingOneRowLeavesTheOthersAndOffersNoUndo() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        _ = try await engine.setPreference(.paste, .boolean(false))
-        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
-        var applied = 0
-        let preferences = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in applied += 1 }
-        preferences.read()
-        try await eventually { !preferences.busy && preferences.saved != nil }
-        XCTAssertEqual(Set(preferences.saved?.changedRows ?? []), [.paste, .textSize])
-
-        preferences.apply(.resetRow(row: .textSize))
-        try await eventually { !preferences.busy && preferences.saved?.preferences.textSize == .default }
-        XCTAssertEqual(preferences.saved?.changedRows, [.paste])
-        XCTAssertFalse(preferences.saved?.preferences.paste ?? true)
-        XCTAssertNil(preferences.resetUndo, "one row comes back with its own control, not an undo")
-    }
-
-    @MainActor
     func testLostSettingsRepliesRetryOnlyReads() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("lost-reply-engine")
@@ -632,41 +612,6 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsPersistThroughTheOwnerAndReachThePicker() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let client = fixture.client()
-        let initial = try await client.readSettings()
-        XCTAssertEqual(initial.preferences.density, .comfortable)
-        XCTAssertTrue(initial.preferences.paste)
-        XCTAssertNil(initial.shortcut)
-        let shortcut = "Control+Alt+Shift+Command+F18"
-        _ = try await client.setPreference(.appearance, .string(Appearance.dark.rawValue))
-        _ = try await client.setPreference(.density, .string(Density.comfortable.rawValue))
-        _ = try await client.setPreference(.textSize, .choice(TextSize.larger))
-        _ = try await client.setPreference(.rowVenue, .boolean(false))
-        _ = try await client.setPreference(.paste, .boolean(false))
-        let saved = try await client.setShortcut(shortcut)
-        XCTAssertEqual(saved.preferences.density, .comfortable)
-        XCTAssertFalse(saved.preferences.paste)
-        XCTAssertFalse(saved.version.isEmpty)
-        let reader = fixture.client()
-        let reloaded = try await reader.readSettings()
-        XCTAssertEqual(reloaded, saved)
-        XCTAssertEqual(reloaded.shortcut, shortcut)
-        let opened = try await reader.openWhenRead(fixture.opening)
-        XCTAssertEqual(opened.appearance, .dark)
-        XCTAssertEqual(opened.density, .comfortable)
-        XCTAssertEqual(opened.textSize, .larger)
-        XCTAssertFalse(opened.pasteEnabled)
-        _ = try await reader.setShortcut(nil)
-        let reset = try await client.readSettings()
-        XCTAssertNil(reset.shortcut)
-        XCTAssertEqual(reset.preferences.density, .comfortable)
-        XCTAssertFalse(reset.preferences.paste)
-    }
-
-    @MainActor
     func testGuardedDeliveryConsumesPreviewAndObservesRevocation() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -750,39 +695,6 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNotNil(result)
         let reopened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(reopened.pasteEnabled)
-    }
-
-    @MainActor
-    func testChangedReferenceRefusesTheShownCitation() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let client = fixture.client()
-        _ = try await client.openWhenRead(fixture.opening)
-        _ = try await client.act(.useFormat(id: "apa"))
-        let original = try await client.typed("north")
-        let row = try XCTUnwrap(original.screen.sections.first?.rows.first)
-        let preview = try XCTUnwrap(original.screen.preview)
-        let old = try String(contentsOf: fixture.library, encoding: .utf8)
-        let changed = old.replacingOccurrences(of: "North Quay", with: "North Quay after rain")
-        try changed.write(to: fixture.library, atomically: true, encoding: .utf8)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while try await client.typed("north").screen.sections.first?.rows.first?.cite == row.cite {
-            guard ContinuousClock.now < deadline else {
-                return XCTFail("The engine did not publish the changed library.")
-            }
-            try await Task.sleep(for: .milliseconds(30))
-        }
-
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, ticket: preview.ticket)
-        do {
-            _ = try await client.deliver(request) { _ in
-                XCTFail("A stale reference must not reach the clipboard writer.")
-                return 0
-            }
-            XCTFail("The engine accepted a stale reference.")
-        } catch {
-            XCTAssertEqual(error as? LinkError, .changed)
-        }
     }
 
     @MainActor

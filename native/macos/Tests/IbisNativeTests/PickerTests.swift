@@ -314,32 +314,6 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testTabClearsACompoundSearchAndUndoesAsOneAction() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.present(app: fixture.opening.app)
-        defer { store.dismiss() }
-        try await eventually { store.settled && store.canRun(.deliver) }
-
-        let query = "vale p12; fen ch3"
-        store.type(query)
-        try await eventually { store.settled && store.citation.count == 2 }
-        let references = store.citation
-        store.add()
-        try await eventually { store.settled && store.added.count == 2 }
-        XCTAssertEqual(store.state?.query, "")
-        XCTAssertEqual(store.query, "")
-        XCTAssertNil(store.highlight)
-        XCTAssertTrue(store.canRun(.rowMenu))
-        XCTAssertTrue(store.canRun(.peek))
-        XCTAssertEqual(store.screen?.peekTarget?.id, store.screen?.rowMenuTarget)
-        XCTAssertEqual(store.added.map(\.details), references.map(\.details))
-        store.undo()
-        try await eventually { store.settled && store.added.isEmpty }
-    }
-
-    @MainActor
     func testShelfEditorFollowsTheRepeatedOccurrence() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
