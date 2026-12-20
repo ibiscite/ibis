@@ -22,24 +22,22 @@ struct State {
     sequence: u64,
     current: Option<Change>,
     listeners: BTreeMap<String, Listener>,
-    // Only statuses, bounded like the durable at-most-once claims.
-    receipts: VecDeque<Change>,
+    // No windows, drafts or handles survive disconnect.
+    disconnected: VecDeque<(String, VecDeque<Change>)>,
 }
 
 struct Listener {
     wake: Box<dyn Fn() + Send + Sync>,
     pending: VecDeque<Change>,
     opening: Option<Change>,
+    receipts: VecDeque<Change>,
+    resync: bool,
 }
 
 impl Listener {
     fn push(&mut self, mut change: Change) {
         let idle = self.pending.is_empty();
-        if self
-            .pending
-            .front()
-            .is_some_and(|c| matches!(c.event, Event::Resync {}))
-        {
+        if self.resync {
             return;
         }
         // Move a superseding view to the back, never reorder it ahead of
@@ -50,6 +48,7 @@ impl Listener {
         }
         if self.pending.len() == QUEUE {
             self.pending.clear();
+            self.resync = true;
             change.event = Event::Resync {};
         }
         self.pending.push_back(change);
@@ -102,14 +101,24 @@ impl Feed {
             return Err(ErrorCode::ResourceLimit.into());
         }
         let native = matches!(state.current.as_ref().map(|c| &c.event), Some(Event::Settings { .. }));
-        let id = match resume {
-            Some(id) if !native || state.listeners.contains_key(&id) => return Err(ErrorCode::BadInput.into()),
-            Some(id) if state.receipts.iter().any(|c| c.session.as_ref() == Some(&id)) => id,
-            _ => {
-                let mut bytes = [0; 16];
-                getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
-                format!("{:032x}", u128::from_le_bytes(bytes))
+        let previous = if let Some(id) = resume {
+            if !native || state.listeners.contains_key(&id) {
+                return Err(ErrorCode::BadInput.into());
             }
+            state
+                .disconnected
+                .iter()
+                .position(|(prior, _)| *prior == id)
+                .and_then(|index| state.disconnected.remove(index))
+        } else {
+            None
+        };
+        let (id, receipts) = if let Some(previous) = previous {
+            previous
+        } else {
+            let mut bytes = [0; 16];
+            getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
+            (format!("{:032x}", u128::from_le_bytes(bytes)), VecDeque::new())
         };
         state.listeners.insert(
             id.clone(),
@@ -117,6 +126,8 @@ impl Feed {
                 wake: Box::new(wake),
                 pending: VecDeque::new(),
                 opening: None,
+                receipts,
+                resync: false,
             },
         );
         Ok(Subscription {
@@ -137,18 +148,13 @@ pub struct Subscription {
 impl Subscription {
     pub fn snapshot(&self) -> ChangeSnapshot {
         let mut state = self.state.recover_lock();
-        let opening = state.listeners.get_mut(&self.id).and_then(|listener| {
+        let mut changes: Vec<_> = state.current.iter().cloned().collect();
+        if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener.pending.clear();
-            listener.opening.clone()
-        });
-        let mut changes: Vec<_> = state.current.iter().cloned().chain(opening).collect();
-        changes.extend(
-            state
-                .receipts
-                .iter()
-                .filter(|c| c.session.as_ref() == Some(&self.id))
-                .cloned(),
-        );
+            listener.resync = false;
+            changes.extend(listener.opening.clone());
+            changes.extend(listener.receipts.iter().cloned());
+        }
         changes.sort_unstable_by_key(|c| c.sequence);
         ChangeSnapshot {
             epoch: state.epoch,
@@ -190,16 +196,22 @@ impl Subscription {
 
     pub(crate) fn delivery(&self, delivery: DeliveryId, ack: DeliveryAck, effect: Option<DeliveryEffect>) {
         let mut state = self.state.recover_lock();
-        state.receipts.retain(|c| {
-            c.session.as_ref() != Some(&self.id)
-                || !matches!(&c.event, Event::Delivery { delivery: prior, .. } if *prior == delivery)
-        });
-        let change = state.change(Some(self.id.clone()), Event::Delivery { delivery, ack, effect });
-        if state.receipts.len() == MAX_KEPT {
-            state.receipts.pop_front();
-        }
-        state.receipts.push_back(change.clone());
+        let change = state.change(
+            Some(self.id.clone()),
+            Event::Delivery {
+                delivery: delivery.clone(),
+                ack,
+                effect,
+            },
+        );
         if let Some(listener) = state.listeners.get_mut(&self.id) {
+            listener
+                .receipts
+                .retain(|c| !matches!(&c.event, Event::Delivery { delivery: prior, .. } if *prior == delivery));
+            if listener.receipts.len() == MAX_KEPT {
+                listener.receipts.pop_front();
+            }
+            listener.receipts.push_back(change.clone());
             listener.push(change);
         }
     }
@@ -207,7 +219,15 @@ impl Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.state.recover_lock().listeners.remove(&self.id);
+        let mut state = self.state.recover_lock();
+        if let Some((id, listener)) = state.listeners.remove_entry(&self.id)
+            && !listener.receipts.is_empty()
+        {
+            if state.disconnected.len() == SUBSCRIBERS {
+                state.disconnected.pop_front();
+            }
+            state.disconnected.push_back((id, listener.receipts));
+        }
     }
 }
 
@@ -275,8 +295,14 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert!(matches!(pending[0].event, Event::Resync {}));
         assert_eq!(second.snapshot().changes.len(), 1);
+        // Another busy session cannot evict this one's unobserved outcomes.
+        for id in 100..100 + MAX_KEPT {
+            second.delivery(delivery(id), DeliveryAck::Written, None);
+        }
+        feed.publish(settings(true));
         let latest = first.snapshot();
         assert_eq!(latest.changes.len(), QUEUE + 2);
+        assert!(first.drain().is_empty());
         assert!(
             latest
                 .changes
