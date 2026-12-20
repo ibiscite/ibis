@@ -32,6 +32,7 @@
     <Thickness x:Key="PickerSearchAreaInset">16,4,16,4</Thickness>
     <Thickness x:Key="PickerSearchTextInset">8,4,8,4</Thickness>
     <Thickness x:Key="PickerShelfButtonInset">12,8,8,8</Thickness>
+    <Thickness x:Key="PreviewFindInset">16,4,16,8</Thickness>
     <Thickness x:Key="SettingsHeadingInset">24,16,24,12</Thickness>
     <Thickness x:Key="SettingsStatusInset">24,0,24,8</Thickness>
     <Thickness x:Key="WelcomeChoiceInset">8,0,8,0</Thickness>

@@ -675,13 +675,14 @@ rows! {
         }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
-            deadline: Read,
+            // Verify the attachment before starting the platform renderer, which has its own read deadline.
+            deadline: Change,
             answer: answers::page_image,
             reply: Reply::PageImage,
             needs: AttachmentText,
             network: Offline,
             palette: [],
-            facts: [ReadsApp, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
         }
         /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
         Share "pack": ShareRequest => Checked<ShareResult> {

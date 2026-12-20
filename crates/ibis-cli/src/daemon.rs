@@ -172,7 +172,7 @@ impl Endpoint {
     /// Connect to an existing daemon's public method-table transport.
     pub fn connect(&self, program: &Path) -> io::Result<Connection> {
         self.0.prepare()?;
-        self.open(Mode::Rpc, &Build::of(Some(program)))
+        self.open(&Mode::Rpc, &Build::of(Some(program)))
     }
 
     /// Open the same reading session as the native adapter in cross-platform tests.
@@ -180,7 +180,7 @@ impl Endpoint {
     pub fn connect_reading(&self, program: &Path, language: Language, file: Option<PathBuf>) -> io::Result<Connection> {
         self.0.prepare()?;
         self.open(
-            Mode::Reading(reading::Selection { language, file }),
+            &Mode::Reading(reading::Selection { language, file }),
             &Build::of(Some(program)),
         )
     }
@@ -189,9 +189,9 @@ impl Endpoint {
         Self::current()?.connect_or_start(Mode::Cli)
     }
 
-    fn open(&self, mode: Mode, build: &Build) -> io::Result<Connection> {
+    fn open(&self, mode: &Mode, build: &Build) -> io::Result<Connection> {
         let until = Instant::now() + HELLO_TIMEOUT;
-        Self::handshake(self.0.connect()?, &mode, build, until)
+        Self::handshake(self.0.connect()?, mode, build, until)
     }
 
     fn handshake(stream: Stream, mode: &Mode, build: &Build, until: Instant) -> io::Result<Connection> {
@@ -229,10 +229,21 @@ impl Endpoint {
         // nonresponsive listener still gets the ordinary startup grace.
         let delivering = self.0.lock("delivery")?.is_none();
         if delivering && matches!(mode, Mode::Cli) {
-            // Word needs fields before it can finish the write. Use a live
-            // daemon or let the command's own engine answer. A successor is
-            // waiting on this very fence, so waiting for it would deadlock.
-            return self.open(mode, build);
+            // A starter (or a concurrent probe) can hold the delivery fence
+            // briefly. Give it time to clear before falling back. During an
+            // actual delivery Word still needs a local answer if there is no
+            // live daemon, since the successor is waiting for Word to finish.
+            let until = Instant::now() + HELLO_TIMEOUT;
+            loop {
+                match self.open(&mode, build) {
+                    Err(error) if unavailable(&error) && Instant::now() < until => {}
+                    result => return result,
+                }
+                if self.0.lock("delivery")?.is_some() {
+                    break;
+                }
+                std::thread::sleep(ACCEPT_RETRY);
+            }
         }
         let deadline = Instant::now()
             + if delivering {
@@ -795,7 +806,7 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
     let selection = reading::Selection { language, file };
     let connection = Endpoint::current().and_then(|endpoint| {
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        endpoint.open(Mode::Reading(selection), Build::here())
+        endpoint.open(&Mode::Reading(selection), Build::here())
     });
     let Connection {
         framed: Framed { mut reader, mut writer },
@@ -834,7 +845,7 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
 pub fn picker_daemon() -> io::Result<()> {
     let connection = Endpoint::current().and_then(|endpoint| {
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        Ok((endpoint.open(Mode::Picker, Build::here())?, endpoint))
+        Ok((endpoint.open(&Mode::Picker, Build::here())?, endpoint))
     });
     match connection {
         Ok((connection, endpoint)) => relay_picker(

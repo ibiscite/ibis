@@ -161,7 +161,7 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
         ))
         .map_err(describe)?;
 
-    let render = |engine: &Engine, app, style: &str, note| -> Result<(), Box<dyn std::error::Error>> {
+    let render = |engine: &Engine, app, style: &str, note, title: &str| -> Result<(), Box<dyn std::error::Error>> {
         let request = FieldsRequest {
             app,
             prefs: None,
@@ -192,14 +192,16 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
         assert!(answer.edits[0].code.contains(&citation.references[0].identity));
         assert!(answer.edits[0].code.contains("Synthetic signals"));
         assert!(!answer.edits[0].code.contains("Changed synthetic title"));
-        assert!(answer.edits[1].text.contains("Synthetic signals"));
+        let bibliography = &answer.edits[1].text;
+        assert!(bibliography.contains(title), "{style}: {bibliography}");
         Ok(())
     };
-    render(&engine, FieldsApp::Word, "ieee", 0)?;
+    render(&engine, FieldsApp::Word, "ieee", 0, "Synthetic signals")?;
     render(
         &Engine::new().map_err(describe)?,
         FieldsApp::Libreoffice,
         "chicago-notes-bibliography",
         1,
+        "Synthetic Signals",
     )
 }

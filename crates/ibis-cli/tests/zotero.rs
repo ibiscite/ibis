@@ -51,18 +51,21 @@ impl Server {
                 let child = if group { "GROUP002" } else { "COLL0001" };
                 let collections = request.contains("/collections?");
                 // SYNTH001 has one file, which Zotero indexed in three pages.
+                let attachment = json!({"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment",
+                    "parentItem":"SYNTH001","title":"Invented atlas PDF","contentType":"application/pdf",
+                    "linkMode":"imported_file"}});
                 let body = if collections {
                     json!([
                         {"key":root,"data":{"name":if group {"Fieldwork"} else {"Projects"},"parentCollection":false}},
                         {"key":child,"data":{"name":"Reading","parentCollection":root}}
                     ])
-                } else if request.contains("/items?itemType=attachment") {
-                    json!([{"data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}])
+                } else if request.contains("/items?itemType=attachment")
+                    || request.contains("/items/SYNTH001/children?")
+                {
+                    json!([attachment])
                 } else if request.contains("/items?itemType=note") {
-                    json!([{"data":{"itemType":"note","parentItem":"SYNTH001","note":"Invented note contents"}}])
-                } else if request.contains("/items/SYNTH001/children?") {
-                    json!([{"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment","parentItem":"SYNTH001",
-                        "title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}])
+                    json!([{"key":"NOTEA001","data":{"key":"NOTEA001","itemType":"note",
+                        "parentItem":"SYNTH001","note":"Invented note contents"}}])
                 } else if request.contains("/items/PDFA0001/fulltext") {
                     json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.",
                         "indexedPages":3,"totalPages":3})

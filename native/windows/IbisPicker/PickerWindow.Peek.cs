@@ -321,7 +321,7 @@ public sealed partial class PickerWindow
             if (peekPage is { } info)
                 stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
         }
-        var actions = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
+        var actions = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

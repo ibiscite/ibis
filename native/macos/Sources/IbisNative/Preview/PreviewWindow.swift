@@ -607,7 +607,7 @@ private struct PreviewRoot: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(DesignTokens.gapSection)
             .frame(minWidth: 250)
         }
     }
@@ -622,7 +622,7 @@ private struct PreviewRoot: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .padding(8)
+                .padding(DesignTokens.gapRelated)
                 List {
                     switch reader.sidebar {
                     case .contents:
@@ -671,7 +671,7 @@ private struct PreviewRoot: View {
                 onPlace: reader.remember, onSelection: reader.setSelection, onZoom: { reader.zoom = $0 })
                 .id(document.doc)
         } else if let error = reader.error {
-            VStack(spacing: 12) {
+            VStack(spacing: DesignTokens.gapGroup) {
                 Text(reader.words[error] ?? reader.status ?? "").multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open() } }
                 if let uri = reader.document?.recoveryUri, let url = URL(string: uri) {
@@ -700,7 +700,7 @@ private struct PreviewRoot: View {
             Button(PickerWords.text(.closeWindow), systemImage: "xmark") { reader.showFind = false }
                 .labelStyle(.iconOnly)
         }
-        .padding(8)
+        .padding(DesignTokens.gapRelated)
     }
 
     private var count: String {
@@ -721,7 +721,7 @@ private struct PreviewRoot: View {
             Spacer()
             Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
         }
-        .padding(8)
+        .padding(DesignTokens.gapRelated)
         .background(.regularMaterial)
     }
 
@@ -742,14 +742,14 @@ private struct PreviewThumbnail: View {
         Button {
             reader.move(to: PreviewPlace(page: number))
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: DesignTokens.gapTight) {
                 ZStack {
                     if let image {
                         Image(decorative: image, scale: displayScale)
                             .resizable()
                             .scaledToFit()
                     } else {
-                        RoundedRectangle(cornerRadius: 2).fill(.white)
+                        RoundedRectangle(cornerRadius: DesignTokens.radiusSmall).fill(.white)
                             .frame(width: 56, height: 74)
                     }
                 }
@@ -758,10 +758,10 @@ private struct PreviewThumbnail: View {
                 Text(label).monospacedDigit().lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(4)
+            .padding(DesignTokens.gapTight)
             .background {
                 if reader.current.page == number {
-                    RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
+                    RoundedRectangle(cornerRadius: DesignTokens.radiusCard).strokeBorder(Color(nsColor: .separatorColor))
                 }
             }
             .contentShape(Rectangle())
