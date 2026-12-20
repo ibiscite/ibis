@@ -1,6 +1,7 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
+use ibis_core::contract::events::{Change, Event, Subscribe};
 use ibis_core::contract::home::{
     HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
     HomeStartRequest, HomeWork,
@@ -14,6 +15,7 @@ use ibis_core::contract::picker::{
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
     PickerWhyFormatRequest, RecentCopy, ShellError,
 };
+use ibis_core::contract::preview::PreviewReply;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
     SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
@@ -35,7 +37,13 @@ use std::io;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tokio::sync::mpsc as events;
+use tokio::sync::{broadcast, mpsc as events};
+
+pub enum Notice {
+    Library(Box<PickerOpenResult>),
+    Picker(Box<Change>),
+}
+pub type Completion = Option<(u64, Arc<PreviewReply>)>;
 
 /// Independent system actions must not block the picker's input and delivery queue.
 pub async fn system_call<T: Send + 'static>(
@@ -66,10 +74,53 @@ impl Process {
             .stderr(Stdio::null());
         let child = Process(Arc::new(Mutex::new(command.spawn()?)));
         let (changed, changes) = events::unbounded_channel();
+        let (done, _) = broadcast::channel::<Completion>(64);
+        let completions = done.downgrade();
+        let mut subscription = None;
         let pipe = protocol::PipeClient::observing(child.0.clone(), move |mut frame| {
-            if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
+            if frame.get("id").is_some() {
+                let result = &frame["result"];
+                if let (Some(epoch), Some(sequence), Some(session)) = (
+                    result["epoch"].as_u64(),
+                    result["sequence"].as_u64(),
+                    result["session"].as_str(),
+                ) {
+                    subscription = Some((epoch, sequence, session.to_owned()));
+                }
+                return Some(frame);
+            }
+            if frame["jsonrpc"] != "2.0" {
+                return Some(frame);
+            }
+            if frame["method"] == "ibis/changed" {
+                let Some((epoch, sequence, session)) = &mut subscription else {
+                    return None;
+                };
+                let Ok(change) = serde_json::from_value::<Change>(frame["params"].take()) else {
+                    let _ = done.send(None);
+                    return None;
+                };
+                if change.epoch != *epoch || change.sequence <= *sequence {
+                    return None;
+                }
+                *sequence = change.sequence;
+                if change.session.as_ref() != Some(session) {
+                    return None;
+                }
+                match &change.event {
+                    Event::Preview { job, reply } if change.revision == *job => {
+                        let _ = done.send(Some((*job, reply.clone())));
+                    }
+                    Event::Peek { .. } | Event::Suggestion { .. } => {
+                        let _ = changed.send(Notice::Picker(Box::new(change)));
+                    }
+                    _ => {}
+                }
+                return None;
+            }
+            if frame["method"] == "ibis/libraryChanged" {
                 if let Ok(opened) = serde_json::from_value(frame["params"].take()) {
-                    let _ = changed.send(opened);
+                    let _ = changed.send(Notice::Library(opened));
                 }
                 return None;
             }
@@ -83,7 +134,8 @@ impl Process {
             editor: None,
             zotero: None,
             previous_zotero: false,
-            presentation: None,
+            completions,
+            subscribed: false,
             app: None,
         };
         // One engine serves shells in different languages, and a connection
@@ -139,14 +191,14 @@ pub fn terminate(id: u32) {
 pub struct Stream {
     pipe: protocol::PipeClient,
     grant_until: Option<Instant>,
-    pub changes: Option<events::UnboundedReceiver<Box<PickerOpenResult>>>,
+    pub changes: Option<events::UnboundedReceiver<Notice>>,
     id: u64,
     editor: Option<String>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
     app: Option<crate::desktop_focus::App>,
-    /// What the last opening told the engine, so a later check repeats it.
-    presentation: Option<PickerPresentation>,
+    completions: broadcast::WeakSender<Completion>,
+    subscribed: bool,
 }
 
 pub enum Turn {
@@ -183,8 +235,6 @@ pub enum Turn {
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
-    /// Ask whether the suggestion the opening started reading is ready.
-    AskSuggestion,
     Forms(PickerFormsRequest),
     PracticeOpen,
     Practice(PickerPracticeRequest),
@@ -389,10 +439,6 @@ impl Stream {
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
-            Turn::AskSuggestion => match self.presentation.clone() {
-                Some(presentation) => self.act(&PickerIntent::Presentation { presentation }),
-                None => self.act(&PickerIntent::Preview),
-            },
             Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
             Turn::PracticeOpen => self
                 .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
@@ -458,7 +504,7 @@ impl Stream {
             has_previous_zotero: self.previous_zotero,
             word_pane: false,
         });
-        self.presentation = presentation.clone();
+        self.subscribe()?;
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
@@ -580,14 +626,26 @@ impl Stream {
         Ok(reply)
     }
 
-    pub fn preview_turn(&mut self, method: &'static str, params: Value) -> io::Result<Value> {
+    fn subscribe(&mut self) -> io::Result<()> {
+        if !self.subscribed {
+            self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+            self.subscribed = true;
+        }
+        Ok(())
+    }
+
+    pub fn preview_turn(&mut self, method: &'static str, params: Value) -> crate::preview_client::Result {
+        self.subscribe()?;
+        // Register before writing so even a cached result cannot outrun us.
+        let replies = self.completions.upgrade().ok_or(io::ErrorKind::BrokenPipe)?.subscribe();
         debug_assert!(method.starts_with("preview/"));
         let until = Instant::now() + std::time::Duration::from_secs(5);
         self.id += 1;
-        self.exchange(
+        let reply = self.exchange(
             json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params }),
             until,
-        )
+        )?;
+        Ok((reply, replies))
     }
 
     fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {

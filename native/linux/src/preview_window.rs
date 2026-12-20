@@ -2,105 +2,16 @@
 use crate::{preview_client::Client, preview_page::Page, word, word_with};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_engine::preview::{Bookmark, PageInfo, PageText, PreviewPlace, PreviewRect};
-use serde::Deserialize;
+use ibis_core::contract::preview::{
+    PreviewAnchor, PreviewEffect as Effect, PreviewHit as Hit, PreviewPageReply as PageMeta, PreviewPlace,
+    PreviewReply as Reply, PreviewShortcut as Shortcut,
+};
+use ibis_engine::preview::PageInfo;
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-
-#[derive(Deserialize)]
-struct Opened {
-    doc: u64,
-    identity: Option<String>,
-    title: String,
-    #[serde(default)]
-    authors: Option<String>,
-    #[serde(default)]
-    year: Option<String>,
-    pages: u32,
-    open_at: PreviewPlace,
-    error: Option<String>,
-    requested_missing: Option<String>,
-    recovery_uri: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PageMeta {
-    page: u32,
-    width: i32,
-    height: i32,
-    rotation: u16,
-    label: Option<String>,
-    indicator: String,
-    description: String,
-}
-
-#[derive(Deserialize)]
-struct Outline {
-    entries: Vec<Bookmark>,
-}
-
-#[derive(Deserialize)]
-struct Find {
-    hits: Vec<Hit>,
-    searched_pages: u32,
-    done: bool,
-}
-
-#[derive(Clone, Deserialize)]
-struct Hit {
-    place: PreviewPlace,
-    rects: Vec<PreviewRect>,
-    snippet: String,
-}
-
-#[derive(Deserialize)]
-struct Selection {
-    id: u64,
-    rects_by_page: Vec<SelectionPage>,
-}
-
-#[derive(Deserialize)]
-struct SelectionPage {
-    page: u32,
-    rects: Vec<PreviewRect>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-enum Effect {
-    Copy {
-        text: String,
-        html: Option<String>,
-        rtf: Option<String>,
-    },
-    Added,
-    File {
-        path: String,
-        name: String,
-    },
-    Uri {
-        uri: String,
-    },
-    Ask {
-        page: u32,
-    },
-    None,
-}
-
-#[derive(Deserialize)]
-struct Shortcuts {
-    shortcuts: Vec<Shortcut>,
-}
-
-#[derive(Clone, Deserialize)]
-struct Shortcut {
-    id: String,
-    title: String,
-    key: ibis_core::contract::picker::PickerKeyChord,
-}
 
 const PAGE_GAP: f64 = 44.0;
 
@@ -202,13 +113,28 @@ struct Reader {
     follow_generation: Cell<u64>,
 }
 
+fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
+    let info = PageInfo {
+        page: meta.page,
+        width: meta.width,
+        height: meta.height,
+        rotation: meta.rotation,
+        label: meta.label.clone(),
+    };
+
+    let page = Page::new(info, &meta.indicator, width, scale)?;
+    page.widget
+        .update_property(&[gtk::accessible::Property::Description(&meta.description)]);
+    Some(page)
+}
+
 pub fn peek(
     slot: &gtk::Box,
     client: Client,
     target: Value,
     library: Option<String>,
-    printed: Option<String>,
-    expand: impl Fn() + 'static,
+    revision: u64,
+    expand: impl Fn(Option<PreviewAnchor>) + 'static,
     updated: impl Fn() + 'static,
 ) {
     let slot = slot.downgrade();
@@ -217,54 +143,81 @@ pub fn peek(
     glib::spawn_future_local(async move {
         glib::timeout_future(std::time::Duration::from_millis(300)).await;
         let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
-        let Ok(opened) = client
-            .request::<Opened>(
+        let result = client
+            .request(
                 "preview/open",
-                json!({ "target": target, "library_file": library, "printed": printed }),
+                json!({"target":target,"library_file":library,"peek":revision}),
                 current,
             )
-            .await
-        else {
+            .await;
+        let Some(view) = slot.upgrade().filter(|_| current()) else {
             return;
         };
-        if opened.error.is_some() {
-            if let (Some(uri), Some(view)) = (opened.recovery_uri, slot.upgrade())
-                && current()
-                && uri.starts_with("zotero:")
-            {
-                view.append(&peek_zotero(slot.clone(), uri));
+        let open = gtk::Button::with_label(&word("preview-open-window"));
+        view.append(&open);
+        let opened = match result {
+            Ok(Reply::Open { value }) => value,
+            other => {
+                let (message, uri) = match other {
+                    Ok(Reply::Failure {
+                        error, recovery_uri, ..
+                    }) => (error, recovery_uri),
+                    _ => ("picker-native-request-failed".to_owned(), None),
+                };
+                view.append(&gtk::Label::new(Some(&word(&message))));
+                if let Some(uri) = uri.filter(|uri| uri.starts_with("zotero:")) {
+                    view.append(&peek_zotero(slot.clone(), uri));
+                }
+                open.connect_clicked(move |_| expand(None));
+                return;
             }
-            return;
-        }
-        let page = if printed.is_some() && opened.requested_missing.is_none() {
-            opened.open_at.page
-        } else {
-            1
         };
+        let page = opened.open_at.page;
+        let anchor = opened.anchor;
+        if let Some(quote) = &anchor.quote {
+            let label = gtk::Label::new(Some(quote));
+            label.set_wrap(true);
+            view.append(&label);
+        }
+        let marks = anchor.hit.as_ref().map(|hit| hit.rects.clone()).unwrap_or_default();
+        let expand = Rc::new(move || expand(Some(anchor.clone())));
+        let show = expand.clone();
+        open.connect_clicked(move |_| show());
+        drop(view);
         let lease = Rc::new(PeekDocument {
             client,
             doc: opened.doc,
         });
-        let tile = lease
-            .client
-            .texture_bytes(lease.doc, page, 300, None, false, current)
-            .await;
-        if !current() {
+        let meta = match opened.first.filter(|info| info.page == page) {
+            Some(meta) => Some(meta),
+            None => match lease
+                .client
+                .request("preview/page", json!({"doc":lease.doc,"page":page}), current)
+                .await
+            {
+                Ok(Reply::Page { value }) => Some(value),
+                _ => None,
+            },
+        };
+        if let Some(meta) = meta {
+            let longest = meta.width.max(meta.height).max(1) as u32;
+            let scale = (320_000_000 / longest).clamp(1, 16_000);
+            let width = (160 * i64::from(meta.width) / i64::from(longest)).max(1) as i32;
+            if let Some(preview) = page_widget(&meta, width, scale)
+                && let Ok((clip, bytes)) = lease
+                    .client
+                    .texture_bytes(lease.doc, page, scale, None, false, current)
+                    .await
+                && preview.show_tile(clip, bytes)
+                && let Some(view) = slot.upgrade().filter(|_| current())
+            {
+                preview.show_marks(marks);
+                view.append(&preview.widget);
+            }
+        }
+        let Some(view) = slot.upgrade().filter(|_| current()) else {
             return;
-        }
-        let Some(view) = slot.upgrade() else { return };
-        if let Ok((clip, bytes)) = tile
-            && let Some(texture) = crate::preview_page::texture(clip, bytes)
-        {
-            let picture = gtk::Picture::builder()
-                .paintable(&texture)
-                .accessible_role(gtk::AccessibleRole::Presentation)
-                .content_fit(gtk::ContentFit::Contain)
-                .height_request(160)
-                .can_shrink(true)
-                .build();
-            view.append(&picture);
-        }
+        };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
         for (label, action) in [("preview-cite-page", "cite"), ("preview-open-in", "open")] {
             let button = gtk::Button::with_label(&word(label));
@@ -275,11 +228,7 @@ pub fn peek(
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
                     let effect = lease
                         .client
-                        .request::<Effect>(
-                            "preview/act",
-                            json!({ "doc": lease.doc, "action": action, "page": page }),
-                            current,
-                        )
+                        .act(json!({ "doc": lease.doc, "action": action, "page": page }), current)
                         .await;
                     let Some(parent) = slot
                         .upgrade()
@@ -289,27 +238,24 @@ pub fn peek(
                         return;
                     };
                     match effect {
-                        Ok(Effect::Added) => updated(),
+                        Ok(Effect::Added {}) => updated(),
                         Ok(Effect::Ask { .. }) => expand(),
                         Ok(Effect::Copy { text, html, rtf }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
                             gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
-                        Ok(Effect::File { .. } | Effect::None) | Err(_) => {}
+                        Ok(Effect::File { .. } | Effect::None {}) | Err(_) => {}
                     }
                 });
             });
             controls.append(&button);
         }
         view.append(&controls);
-        if let Ok(Effect::Uri { uri }) = lease
-            .client
-            .request(
-                "preview/act",
-                json!({ "doc": lease.doc, "action": "zotero", "page": page }),
-                current,
-            )
-            .await
+        if opened.zotero
+            && let Ok(Effect::Uri { uri }) = lease
+                .client
+                .act(json!({ "doc": lease.doc, "action": "zotero", "page": page }), current)
+                .await
             && current()
         {
             controls.append(&peek_zotero(slot.clone(), uri));
@@ -351,7 +297,7 @@ async fn read_shortcuts(client: &Client) -> Vec<Shortcut> {
     if let Some(shortcuts) = PREVIEW_SHORTCUTS.with(|slot| slot.borrow().clone()) {
         return shortcuts;
     }
-    let Ok(Shortcuts { shortcuts }) = client.request("preview/keys", json!({}), || true).await else {
+    let Ok(Reply::Keys { shortcuts }) = client.request("preview/keys", json!({}), || true).await else {
         return Vec::new();
     };
     PREVIEW_SHORTCUTS.with(|slot| slot.replace(Some(shortcuts.clone())));
@@ -429,6 +375,7 @@ pub fn choose_file(app: &adw::Application) {
                 None,
                 None,
                 None,
+                None,
                 || {},
             );
         }
@@ -459,15 +406,18 @@ pub fn open(
     printed: Option<String>,
     query: Option<String>,
     fallback: Option<String>,
+    anchor: Option<(u64, PreviewAnchor)>,
     picker_updated: impl Fn() + 'static,
 ) {
-    if let Some(opened) = find_reader(|reader| {
-        reader
-            .targets
-            .borrow()
-            .iter()
-            .any(|(known_target, known_library)| known_target == &target && known_library == &library_file)
-    }) {
+    if anchor.is_none()
+        && let Some(opened) = find_reader(|reader| {
+            reader
+                .targets
+                .borrow()
+                .iter()
+                .any(|(known_target, known_library)| known_target == &target && known_library == &library_file)
+        })
+    {
         opened.focus_request(printed, query);
         return;
     }
@@ -733,7 +683,7 @@ pub fn open(
     if !resolve_before_presenting {
         window.present();
     }
-    reader.load(target, library_file, printed, query);
+    reader.load(target, library_file, printed, query, anchor);
 }
 
 impl Reader {
@@ -743,6 +693,7 @@ impl Reader {
         library_file: Option<String>,
         printed: Option<String>,
         query: Option<String>,
+        anchor: Option<(u64, PreviewAnchor)>,
     ) {
         self.indicator.set_text(&word("preview-loading"));
         self.scroll.set_child(gtk::Widget::NONE);
@@ -751,31 +702,46 @@ impl Reader {
         glib::spawn_future_local(async move {
             let result = reader
                 .client
-                .request::<Opened>(
+                .request(
                     "preview/open",
-                    json!({ "target": target, "library_file": library_file, "printed": printed }),
+                    json!({ "target": target, "library_file": library_file, "printed": printed,"peek":anchor.as_ref().map(|a|a.0),"handoff":anchor.as_ref().map(|a|&a.1) }),
                     || reader.open.get(),
                 )
                 .await;
-            let Ok(opened) = result else {
-                if reader.open.get() {
-                    reader.open_error("preview-error-unavailable", None, |_| {});
+            let opened = match result {
+                Ok(Reply::Open { value }) => *value,
+                other => {
+                    if reader.open.get() {
+                        let (error, uri, retry) = match other {
+                            Ok(Reply::Failure {
+                                error,
+                                recovery_uri,
+                                retry,
+                                ..
+                            }) => (error, recovery_uri, retry),
+                            _ => ("picker-native-request-failed".into(), None, false),
+                        };
+                        reader.open_error(&error, uri, retry, move |reader| {
+                            reader.load(
+                                target.clone(),
+                                library_file.clone(),
+                                printed.clone(),
+                                query.clone(),
+                                anchor.clone(),
+                            );
+                        });
+                    }
+                    return;
                 }
-                return;
             };
-            if let Some(error) = opened.error {
-                reader.open_error(&error, opened.recovery_uri, move |reader| {
-                    reader.load(target.clone(), library_file.clone(), printed.clone(), query.clone());
-                });
-                return;
-            }
             if !reader.open.get() {
                 reader.client.close(opened.doc).await;
                 return;
             }
-            if let Some(identity) = opened.identity.as_deref()
+            if anchor.is_none()
                 && let Some(existing) = find_reader(|existing| {
-                    !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_deref() == Some(identity)
+                    !Rc::ptr_eq(existing, &reader)
+                        && existing.identity.borrow().as_deref() == Some(opened.identity.as_str())
                 })
             {
                 existing.targets.borrow_mut().push((target, library_file));
@@ -798,7 +764,7 @@ impl Reader {
                 reader.client.close(opened.doc).await;
                 return;
             }
-            reader.identity.replace(opened.identity);
+            reader.identity.replace(Some(opened.identity.as_str().to_owned()));
             crate::tray::remember_preview(opened.title.clone(), target, library_file);
             reader.doc.set(Some(opened.doc));
             reader.page_count.set(opened.pages);
@@ -818,11 +784,18 @@ impl Reader {
             reader
                 .scroll
                 .update_property(&[gtk::accessible::Property::Label(&opened.title)]);
-            reader.cite.set_sensitive(true);
+            reader.cite.set_sensitive(opened.reference.is_some());
+            if let Some(hit) = opened.anchor.hit {
+                reader.hits.replace(vec![hit]);
+                reader.current_hit.set(Some(0));
+            }
             reader.populate_pages();
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.open_at);
             reader.populate_contents();
+            if let Some(quote) = opened.anchor.quote {
+                reader.say(&quote);
+            }
             if let Some(missing) = opened.requested_missing {
                 reader.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
                 if let Ok(page) = missing.parse::<u32>()
@@ -878,13 +851,15 @@ impl Reader {
             loop {
                 let result = reader
                     .client
-                    .request::<Find>(
+                    .request(
                         "preview/find",
                         json!({ "doc": doc, "query": printed_query, "from": from }),
                         current,
                     )
                     .await;
-                let Ok(found) = result else { return };
+                let Ok(Reply::Hits { value: found }) = result else {
+                    return;
+                };
                 if !current() {
                     return;
                 }
@@ -913,7 +888,13 @@ impl Reader {
         }
     }
 
-    fn open_error(self: &Rc<Self>, error: &str, recovery_uri: Option<String>, retry: impl Fn(&Rc<Self>) + 'static) {
+    fn open_error(
+        self: &Rc<Self>,
+        error: &str,
+        recovery_uri: Option<String>,
+        can_retry: bool,
+        retry: impl Fn(&Rc<Self>) + 'static,
+    ) {
         if let Some(window) = self.window.upgrade().filter(|window| !window.is_visible()) {
             window.present();
         }
@@ -922,7 +903,7 @@ impl Reader {
             .title(word(error))
             .icon_name("document-open-symbolic")
             .build();
-        if error == "preview-error-slow" {
+        if can_retry {
             let button = gtk::Button::with_label(&word("preview-try-again"));
             button.set_halign(gtk::Align::Center);
             self.connect(button.clone(), retry);
@@ -1091,9 +1072,9 @@ impl Reader {
             let Ok(_permit) = reader.thumbnails.acquire().await else {
                 return;
             };
-            let Ok(meta) = reader
+            let Ok(Reply::Page { value: meta }) = reader
                 .client
-                .request::<PageMeta>("preview/page", json!({ "doc": doc, "page": number }), current)
+                .request("preview/page", json!({ "doc": doc, "page": number }), current)
                 .await
             else {
                 return;
@@ -1122,9 +1103,9 @@ impl Reader {
         let Some(doc) = self.doc.get() else { return };
         let reader = self.clone();
         glib::spawn_future_local(async move {
-            let Ok(outline) = reader
+            let Ok(Reply::Outline { value: outline }) = reader
                 .client
-                .request::<Outline>("preview/outline", json!({ "doc": doc }), || reader.open.get())
+                .request("preview/outline", json!({ "doc": doc }), || reader.open.get())
                 .await
             else {
                 return;
@@ -1313,7 +1294,7 @@ impl Reader {
                 };
                 let result = reader
                     .client
-                    .request::<PageMeta>("preview/page", json!({ "doc": doc, "page": number }), current)
+                    .request("preview/page", json!({ "doc": doc, "page": number }), current)
                     .await;
                 if reader.flow.borrow().epoch != epoch {
                     return;
@@ -1322,7 +1303,7 @@ impl Reader {
                 if !current() {
                     return;
                 }
-                let Ok(meta) = result else {
+                let Ok(Reply::Page { value: meta }) = result else {
                     reader.fail_page(number, "preview-page-failed");
                     return;
                 };
@@ -1345,19 +1326,11 @@ impl Reader {
         let device = f64::from(self.scroll.scale_factor());
         let scale = (points_to_pixels * 1_000_000.0 * device).clamp(1.0, 16_000.0) as u32;
         let number = meta.page;
-        let info = PageInfo {
-            page: number,
-            width: meta.width,
-            height: meta.height,
-            rotation: meta.rotation,
-            label: meta.label,
-        };
-        let Some(page) = Page::new(info, &meta.indicator, width, scale).map(Rc::new) else {
+        let Some(page) = page_widget(&meta, width, scale).map(Rc::new) else {
             self.fail_page(number, "preview-error-image");
             return;
         };
-        page.widget
-            .update_property(&[gtk::accessible::Property::Description(&meta.description)]);
+
         if self.pages.string(number - 1).as_deref() != Some(meta.indicator.as_str()) {
             self.pages.splice(number - 1, 1, &[&meta.indicator]);
         }
@@ -1415,10 +1388,10 @@ impl Reader {
             };
             let text = reader
                 .client
-                .request::<PageText>("preview/text", json!({ "doc": doc, "page": number }), current)
+                .request("preview/text", json!({ "doc": doc, "page": number }), current)
                 .await;
             if current()
-                && let Ok(text) = text
+                && let Ok(Reply::Text { value: text }) = text
             {
                 let weak = Rc::downgrade(&reader);
                 let layout = weak.clone();
@@ -1531,7 +1504,7 @@ impl Reader {
         glib::timeout_add_local_once(std::time::Duration::from_millis(220), move || {
             let Some(reader) = weak.upgrade() else { return };
             glib::spawn_future_local(async move {
-                let _: std::io::Result<Value> = reader
+                let _: std::io::Result<Reply> = reader
                     .client
                     .request(
                         "preview/place",
@@ -1598,13 +1571,15 @@ impl Reader {
             while current() {
                 let found = reader
                     .client
-                    .request::<Find>(
+                    .request(
                         "preview/find",
                         json!({ "doc": doc, "query": query, "from": from }),
                         current,
                     )
                     .await;
-                let Ok(found) = found else { return };
+                let Ok(Reply::Hits { value: found }) = found else {
+                    return;
+                };
                 if !current() {
                     return;
                 }
@@ -1690,7 +1665,7 @@ impl Reader {
             };
             let result = reader
                 .client
-                .request::<Selection>(
+                .request(
                     "preview/select",
                     json!({
                         "doc": doc, "from": { "page": anchor.0, "x": anchor.1, "y": anchor.2 },
@@ -1700,7 +1675,7 @@ impl Reader {
                 )
                 .await;
             if current()
-                && let Ok(selected) = result
+                && let Ok(Reply::Selection { value: selected }) = result
             {
                 reader.selection.set(Some(selected.id));
                 reader.change_selection.set_visible(true);
@@ -1732,8 +1707,7 @@ impl Reader {
         glib::spawn_future_local(async move {
             let result = reader
                 .client
-                .request::<Effect>(
-                    "preview/act",
+                .act(
                     json!({ "doc": doc, "action": action, "page": page, "selection": selection, "from_page": from_page }),
                     || reader.open.get(),
                 )
@@ -1749,7 +1723,7 @@ impl Reader {
                     copy(&window.clipboard(), &text, html, rtf);
                     reader.say(&word("preview-copied"));
                 }
-                Ok(Effect::Added) => {
+                Ok(Effect::Added {}) => {
                     if action == "cite" {
                         reader.cited_page.set(Some(page));
                     }
@@ -1760,7 +1734,7 @@ impl Reader {
                 }
                 Ok(Effect::File { path, name }) => reader.share(&window, &path, &name),
                 Ok(Effect::Ask { page: unknown }) => reader.ask(&window, unknown, action, selection, from_page, page),
-                Ok(Effect::None) => (),
+                Ok(Effect::None {}) => (),
                 Err(_) => reader.say(&word("picker-native-request-failed")),
             }
         });
@@ -1802,7 +1776,7 @@ impl Reader {
                 parent.remove(&row);
             }
             glib::spawn_future_local(async move {
-                let remembered: std::io::Result<Value> = reader
+                let remembered: std::io::Result<Reply> = reader
                     .client
                     .request(
                         "preview/place",
@@ -1810,7 +1784,7 @@ impl Reader {
                         || reader.open.get(),
                     )
                     .await;
-                if remembered.is_ok() && reader.open.get() {
+                if matches!(remembered, Ok(Reply::Empty {})) && reader.open.get() {
                     reader.act_at(action, selection, from_page, action_page);
                 }
             });

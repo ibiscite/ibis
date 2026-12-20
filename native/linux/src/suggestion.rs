@@ -3,24 +3,15 @@
 //! in Zotero), one row above the results offers it. Typing hides it; the
 //! engine decides what it offers and words it.
 use crate::layout_tokens::design;
-use gtk::glib;
 use gtk::prelude::*;
 use ibis_core::contract::picker::PickerSuggestion;
 use std::cell::Cell;
-use std::rc::Rc;
-use std::time::Duration;
-
-/// How often an opening asks again while the engine is still reading.
-const POLL: Duration = Duration::from_millis(100);
-
 pub struct SuggestionRow {
     pub row: gtk::Box,
     title: gtk::Label,
     detail: gtk::Label,
     citation: gtk::Label,
     pub cite: gtk::Button,
-    /// Rises with every update, so only the latest waiting check asks again.
-    generation: Rc<Cell<u64>>,
     shown: Cell<bool>,
 }
 
@@ -73,14 +64,11 @@ impl SuggestionRow {
             detail,
             citation,
             cite,
-            generation: Rc::default(),
             shown: Cell::new(false),
         }
     }
 
-    /// Show the engine's suggestion, or none. While the engine is still
-    /// reading, `ask_again` runs once after a short wait.
-    pub fn update(&self, suggestion: Option<&PickerSuggestion>, pending: bool, ask_again: impl FnOnce() + 'static) {
+    pub fn update(&self, suggestion: Option<&PickerSuggestion>) {
         match suggestion {
             Some(shown) => {
                 self.title.set_text(&shown.title);
@@ -108,16 +96,6 @@ impl SuggestionRow {
             None => self.shown.set(false),
         }
         self.row.set_visible(suggestion.is_some());
-        let generation = self.generation.get() + 1;
-        self.generation.set(generation);
-        if pending && suggestion.is_none() {
-            let latest = Rc::clone(&self.generation);
-            glib::timeout_add_local_once(POLL, move || {
-                if latest.get() == generation {
-                    ask_again();
-                }
-            });
-        }
     }
 }
 
@@ -128,24 +106,8 @@ mod tests {
     use ibis_core::contract::picker::PickerSuggestionKind;
 
     #[gtk::test]
-    fn shows_the_offer_and_asks_again_only_while_reading() {
+    fn shows_and_clears_the_offer() {
         let row = SuggestionRow::new();
-        let asked = Rc::new(Cell::new(0));
-        let ask = || {
-            let asked = Rc::clone(&asked);
-            move || asked.set(asked.get() + 1)
-        };
-        row.update(None, true, ask());
-        assert!(!row.row.is_visible());
-        // A newer reply replaces the waiting check, so only one ask follows.
-        row.update(None, true, ask());
-        let context = glib::MainContext::default();
-        let started = std::time::Instant::now();
-        while started.elapsed() < POLL * 3 {
-            context.iteration(false);
-        }
-        assert_eq!(asked.get(), 1);
-
         let offer = PickerSuggestion {
             kind: PickerSuggestionKind::ZoteroSelection,
             item: ItemRef {
@@ -158,13 +120,13 @@ mod tests {
             citation: Some("(Invented 2026a, 2026b)".into()),
             action_label: "Cite Selection".into(),
         };
-        row.update(Some(&offer), false, ask());
+        row.update(Some(&offer));
         assert!(row.row.is_visible());
         assert_eq!(row.title.text(), offer.title);
         assert_eq!(row.detail.text(), offer.excerpt);
         assert_eq!(row.citation.text(), "(Invented 2026a, 2026b)");
         assert_eq!(row.cite.label().as_deref(), Some("Cite Selection"));
-        row.update(None, false, ask());
+        row.update(None);
         assert!(!row.row.is_visible());
     }
 }
