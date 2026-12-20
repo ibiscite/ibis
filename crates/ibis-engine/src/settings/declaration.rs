@@ -3510,72 +3510,217 @@ mod tests {
             .flat_map(|group| &group.rows)
     }
 
+    // Compiling includes the full word catalogue. Reuse each platform's
+    // declaration across the checks that a shell makes on the same pages.
     #[test]
-    fn google_docs_has_one_install_link_in_writing_on_every_system() {
+    fn settings_and_welcome_on_each_platform() {
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
-            let mut found = rows(&declaration).filter(|row| row.id == RowId::ConnectionGoogleDocs);
-            let row = found.next().unwrap();
-            assert!(found.next().is_none());
-            assert_eq!(declaration.words[row.label], "Google Docs");
-            assert!(
-                matches!(row.control, Control::Action { button } if declaration.words[button] == "Add to Google Docs")
-            );
-            assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
+            google_docs_install_link(&declaration);
+            paste_controls(platform, &declaration);
+            shortcut_control(platform, &declaration);
+            row_help(&declaration);
+            search_ranking(platform, &declaration);
+            settings_and_welcome(platform, &declaration);
+            for item in &declaration.help {
+                assert!(declaration.words.contains_key(item.label), "{}", item.label);
+            }
         }
     }
 
-    #[test]
-    fn paste_rows_follow_what_each_system_can_do() {
+    fn google_docs_install_link(declaration: &Declaration) {
+        let mut found = rows(declaration).filter(|row| row.id == RowId::ConnectionGoogleDocs);
+        let row = found.next().unwrap();
+        assert!(found.next().is_none());
+        assert_eq!(declaration.words[row.label], "Google Docs");
+        assert!(matches!(row.control, Control::Action { button } if declaration.words[button] == "Add to Google Docs"));
+        assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
+    }
+
+    fn paste_controls(platform: Platform, declaration: &Declaration) {
         let paste = [
             Capability::NativePaste,
             Capability::PastePermission,
             Capability::ClipboardRestore,
         ];
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            let paste_rows: Vec<_> = rows(&declaration)
-                .filter_map(|row| (row.target.is_none() && paste.contains(&row.capability)).then_some(row.id))
-                .collect();
-            match platform {
-                Platform::MacOS => {
-                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
-                    assert!(declaration.words["general-paste-description"].contains("⌘V"));
-                }
-                // Windows pastes without a permission to ask for, and does
-                // not yet put the clipboard back.
-                Platform::Windows => {
-                    assert_eq!(paste_rows, [RowId::Paste]);
-                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
-                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
-                }
-                Platform::Linux => {
-                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
-                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
-                }
+        let paste_rows: Vec<_> = rows(declaration)
+            .filter_map(|row| (row.target.is_none() && paste.contains(&row.capability)).then_some(row.id))
+            .collect();
+        match platform {
+            Platform::MacOS => {
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
+                assert!(declaration.words["general-paste-description"].contains("⌘V"));
+            }
+            // Windows pastes without a permission to ask for, and does
+            // not yet put the clipboard back.
+            Platform::Windows => {
+                assert_eq!(paste_rows, [RowId::Paste]);
+                assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
+                assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+            }
+            Platform::Linux => {
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
             }
         }
     }
 
-    #[test]
-    fn only_systems_that_cannot_record_the_shortcut_say_why_it_is_refused() {
-        let shortcut = |platform| {
-            let declaration = compile(platform, Language::English).unwrap();
-            let row = rows(&declaration).find(|row| row.id == RowId::GeneralShortcut).unwrap();
-            assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
-            let Control::Shortcut {
-                recordable,
-                unavailable,
-            } = row.control
-            else {
-                panic!("the shortcut row records the shortcut");
-            };
-            (recordable, unavailable.map(|id| declaration.words[id].clone()))
+    fn row_help(declaration: &Declaration) {
+        for row in rows(declaration) {
+            let line = &declaration.words[row.help_line];
+            let help = &declaration.words[row.help];
+            assert!(
+                !line.trim().is_empty() && *line != declaration.words[row.label],
+                "{:?}",
+                row.id
+            );
+            assert!(
+                line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
+                "{:?}'s help line is one short sentence: {line}",
+                row.id
+            );
+            assert!(help.len() >= line.len(), "{:?}", row.id);
+        }
+    }
+
+    fn search_ranking(platform: Platform, declaration: &Declaration) {
+        let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
+        assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
+        // Words beyond the label count, in any case and without accents.
+        assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+        assert!(declaration.search("  ").is_empty());
+        assert!(declaration.search("zzzz").is_empty());
+        let hits = declaration.search("library");
+        assert_eq!(
+            hits[0],
+            Hit {
+                page: PageId::Libraries,
+                row: RowId::Library
+            },
+            "{platform:?}"
+        );
+        // A setting comes before a picker key with the same words.
+        let rows: Vec<_> = declaration
+            .search("larger text")
+            .into_iter()
+            .map(|hit| hit.row)
+            .collect();
+        let setting = rows.iter().position(|row| *row == RowId::TextSize);
+        let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
+        assert!(
+            key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
+            "{platform:?}: {rows:?}"
+        );
+    }
+
+    fn settings_and_welcome(platform: Platform, declaration: &Declaration) {
+        use std::collections::HashSet;
+        assert_eq!(
+            declaration
+                .pages
+                .iter()
+                .filter(|page| page.parent.is_none())
+                .map(|page| page.id)
+                .collect::<Vec<_>>(),
+            [
+                PageId::General,
+                PageId::Libraries,
+                PageId::Citing,
+                PageId::Shortcuts,
+                PageId::Ai,
+                PageId::About,
+            ]
+        );
+        let row_ids: Vec<_> = rows(declaration).map(|row| row.id).collect();
+        {
+            // Word (where the system has it) and Editors open from Citing.
+            assert!(
+                declaration
+                    .pages
+                    .iter()
+                    .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
+                    .all(|page| page.parent == Some(PageId::Citing))
+            );
+            assert_eq!(
+                rows(declaration)
+                    .filter(|row| matches!(
+                        row.binding,
+                        Binding::Native {
+                            key: Native::OpeningShortcut
+                        }
+                    ))
+                    .count(),
+                1
+            );
+            assert!(declaration.pages.iter().all(|page| !matches!(
+                page.id,
+                PageId::Advanced
+                    | PageId::Permissions
+                    | PageId::Online
+                    | PageId::Doi
+                    | PageId::Retractions
+                    | PageId::Links
+            )));
+        }
+        let picker_keys = rows(declaration)
+            .filter_map(|row| match row.binding {
+                Binding::PickerKey { command } => Some(command),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let system = platform.system();
+        let rebindable = crate::keys::COMMANDS
+            .into_iter()
+            .filter(|&command| crate::keys::rebindable(command, system))
+            .collect::<HashSet<_>>();
+        assert_eq!(picker_keys, rebindable, "{platform:?}");
+        assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
+        let welcome = &declaration.onboarding;
+        let apps: Vec<_> = welcome
+            .integrations
+            .iter()
+            .map(|row| {
+                let Control::Integration { app } = row.control else {
+                    panic!("missing integration")
+                };
+                let settings = rows(declaration).find(|r| r.id == row.id).unwrap();
+                assert_eq!(
+                    serde_json::to_value(settings).unwrap(),
+                    serde_json::to_value(row).unwrap()
+                );
+                app
+            })
+            .collect();
+        let expected = if matches!(platform, Platform::Linux) {
+            vec![WritingApp::Obsidian, WritingApp::LibreOffice]
+        } else {
+            vec![WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
         };
-        assert_eq!(shortcut(Platform::MacOS), (true, None));
-        assert_eq!(shortcut(Platform::Windows), (true, None));
-        let (recordable, linux) = shortcut(Platform::Linux);
-        assert!(!recordable && linux.unwrap().contains("application launcher"));
+        assert_eq!(apps, expected);
+        assert_eq!(welcome.library.id, RowId::Library);
+        assert_eq!(welcome.shortcut.id, RowId::Shortcut);
+        assert_eq!(
+            row_ids.contains(&RowId::ShortcutPortal),
+            matches!(platform, Platform::Linux)
+        );
+    }
+
+    fn shortcut_control(platform: Platform, declaration: &Declaration) {
+        let row = rows(declaration).find(|row| row.id == RowId::GeneralShortcut).unwrap();
+        assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
+        let Control::Shortcut {
+            recordable,
+            unavailable,
+        } = row.control
+        else {
+            panic!("the shortcut row records the shortcut");
+        };
+        match platform {
+            Platform::MacOS | Platform::Windows => assert!(recordable && unavailable.is_none()),
+            Platform::Linux => {
+                assert!(!recordable && declaration.words[unavailable.unwrap()].contains("application launcher"))
+            }
+        }
     }
 
     #[test]
@@ -3669,158 +3814,6 @@ mod tests {
                 assert!(platform.text(Language::English, page_title(page)).is_ok(), "{page:?}");
                 assert!(!symbol(page, platform).is_empty());
             }
-        }
-    }
-
-    #[test]
-    fn each_row_has_one_help_sentence_a_tooltip_and_search_words() {
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            for row in rows(&declaration) {
-                let line = &declaration.words[row.help_line];
-                let help = &declaration.words[row.help];
-                assert!(
-                    !line.trim().is_empty() && *line != declaration.words[row.label],
-                    "{:?}",
-                    row.id
-                );
-                assert!(
-                    line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
-                    "{:?}'s help line is one short sentence: {line}",
-                    row.id
-                );
-                assert!(help.len() >= line.len(), "{:?}", row.id);
-            }
-        }
-    }
-
-    #[test]
-    fn every_system_finds_the_same_rows_for_a_search() {
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
-            assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
-            // Words beyond the label count, in any case and without accents.
-            assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
-            assert!(declaration.search("  ").is_empty());
-            assert!(declaration.search("zzzz").is_empty());
-            let hits = declaration.search("library");
-            assert_eq!(
-                hits[0],
-                Hit {
-                    page: PageId::Libraries,
-                    row: RowId::Library
-                },
-                "{platform:?}"
-            );
-            // A setting comes before a picker key with the same words.
-            let rows: Vec<_> = declaration
-                .search("larger text")
-                .into_iter()
-                .map(|hit| hit.row)
-                .collect();
-            let setting = rows.iter().position(|row| *row == RowId::TextSize);
-            let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
-            assert!(
-                key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
-                "{platform:?}: {rows:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn settings_and_welcome_keep_choices_on_every_system() {
-        use std::collections::HashSet;
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            assert_eq!(
-                declaration
-                    .pages
-                    .iter()
-                    .filter(|page| page.parent.is_none())
-                    .map(|page| page.id)
-                    .collect::<Vec<_>>(),
-                [
-                    PageId::General,
-                    PageId::Libraries,
-                    PageId::Citing,
-                    PageId::Shortcuts,
-                    PageId::Ai,
-                    PageId::About,
-                ]
-            );
-            let row_ids: Vec<_> = rows(&declaration).map(|row| row.id).collect();
-            {
-                // Word (where the system has it) and Editors open from Citing.
-                assert!(
-                    declaration
-                        .pages
-                        .iter()
-                        .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
-                        .all(|page| page.parent == Some(PageId::Citing))
-                );
-                assert_eq!(
-                    rows(&declaration)
-                        .filter(|row| matches!(
-                            row.binding,
-                            Binding::Native {
-                                key: Native::OpeningShortcut
-                            }
-                        ))
-                        .count(),
-                    1
-                );
-                assert!(declaration.pages.iter().all(|page| !matches!(
-                    page.id,
-                    PageId::Advanced
-                        | PageId::Permissions
-                        | PageId::Online
-                        | PageId::Doi
-                        | PageId::Retractions
-                        | PageId::Links
-                )));
-            }
-            let picker_keys = rows(&declaration)
-                .filter_map(|row| match row.binding {
-                    Binding::PickerKey { command } => Some(command),
-                    _ => None,
-                })
-                .collect::<HashSet<_>>();
-            let system = platform.system();
-            let rebindable = crate::keys::COMMANDS
-                .into_iter()
-                .filter(|&command| crate::keys::rebindable(command, system))
-                .collect::<HashSet<_>>();
-            assert_eq!(picker_keys, rebindable, "{platform:?}");
-            assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
-            let welcome = &declaration.onboarding;
-            let apps: Vec<_> = welcome
-                .integrations
-                .iter()
-                .map(|row| {
-                    let Control::Integration { app } = row.control else {
-                        panic!("missing integration")
-                    };
-                    let settings = rows(&declaration).find(|r| r.id == row.id).unwrap();
-                    assert_eq!(
-                        serde_json::to_value(settings).unwrap(),
-                        serde_json::to_value(row).unwrap()
-                    );
-                    app
-                })
-                .collect();
-            let expected = if matches!(platform, Platform::Linux) {
-                vec![WritingApp::Obsidian, WritingApp::LibreOffice]
-            } else {
-                vec![WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
-            };
-            assert_eq!(apps, expected);
-            assert_eq!(welcome.library.id, RowId::Library);
-            assert_eq!(welcome.shortcut.id, RowId::Shortcut);
-            assert_eq!(
-                row_ids.contains(&RowId::ShortcutPortal),
-                matches!(platform, Platform::Linux)
-            );
         }
     }
 
@@ -3968,10 +3961,6 @@ mod tests {
                 .filter(|command| everywhere.contains(command))
                 .collect();
             assert_eq!(shared, everywhere, "{platform:?}");
-            let declaration = compile(platform, Language::default()).unwrap();
-            for item in &declaration.help {
-                assert!(declaration.words.contains_key(item.label), "{}", item.label);
-            }
         }
         assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));

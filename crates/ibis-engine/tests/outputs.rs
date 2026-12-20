@@ -396,7 +396,7 @@ fn wikipedia_writes_cs1_authors_named_refs_and_short_footnotes() {
     );
     TestRunner::new(properties::config(12))
         .run(
-            &(1..1000, 1..20, prop::sample::select(&['-', '–', ',', '&'][..])),
+            &(1u16..1000, 1u16..20, prop::sample::select(&['-', '–', ',', '&'][..])),
             |(first, length, separator)| {
                 let pages = format!("{first}{separator}{}", first + length);
                 for (term, value, field) in [

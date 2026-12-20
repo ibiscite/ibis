@@ -192,7 +192,13 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
         assert!(answer.edits[0].code.contains(&citation.references[0].identity));
         assert!(answer.edits[0].code.contains("Synthetic signals"));
         assert!(!answer.edits[0].code.contains("Changed synthetic title"));
-        assert!(answer.edits[1].text.contains("Synthetic signals"));
+        // A style may use title case. The bibliography must still use the
+        // title granted before the library changed.
+        let text = answer.edits[1].text.to_lowercase();
+        assert!(
+            text.contains("synthetic signals") && !text.contains("changed synthetic title"),
+            "{text}"
+        );
         Ok(())
     };
     render(&engine, FieldsApp::Word, "ieee", 0)?;
