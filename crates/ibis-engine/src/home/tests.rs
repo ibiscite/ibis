@@ -103,16 +103,17 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
         path: name.into(),
         name: name.into(),
         finish_extension: None,
+        actions: Vec::new(),
     };
     let late = |worker: &Progress| {
         worker.phase(|job| job.opened_document = Some(document("stale.md")));
         assert!(changes.drain().is_empty(), "an invalidated worker published progress");
-        worker.finish(
-            Ok(HomeResult::Document {
+        worker.finish(Ok((
+            HomeResult::Document {
                 document: document("stale.md"),
-            }),
+            },
             None,
-        );
+        )));
     };
     session.next = 1;
     session.state.recover_lock().last = Some(pending(1));
@@ -519,7 +520,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     let HomeTarget::Add { file, entries, .. } = &action.target else {
         unreachable!()
     };
-    assert_eq!(Path::new(file), refs);
+    assert_eq!(Path::new(file), Path::new(&refs));
     let [entry] = entries.as_slice() else {
         panic!("Expected one entry")
     };
@@ -672,7 +673,7 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     let other = fixture.path("missing.md");
     let replaced = fixture.run(HomeWork::OpenDocument { path: other.clone() });
     assert_eq!(replaced.opened_document.unwrap().path, other);
-    assert!(fixture.jobs.addition_engine(&add(None)).is_none());
+    assert!(fixture.jobs.addition_engine(&add(None)).is_err());
 }
 
 #[test]
