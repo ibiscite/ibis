@@ -441,8 +441,8 @@ final class PreviewReader: ObservableObject {
         case "zoom-in": changeZoom(1.2)
         case "zoom-out": changeZoom(1 / 1.2)
         case "zoom-reset": zoom = .fitWidth
-        case "cite-page": act(.cite)
-        case "cite-through-page": act(.cite, fromPage: citeAnchor)
+        case "cite-page" where canCite: act(.cite)
+        case "cite-through-page" where canCite: act(.cite, fromPage: citeAnchor)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
         case "back": history(next: false)
         case "forward": history(next: true)

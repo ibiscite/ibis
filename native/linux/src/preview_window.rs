@@ -2,6 +2,7 @@
 use crate::{design, preview_client::Client, preview_page::Page, word, word_with};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use ibis_core::contract::ItemRef;
 use ibis_engine::preview::{Bookmark, PageInfo, PageText, PreviewPlace, PreviewRect};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,6 +20,7 @@ struct Opened {
     authors: Option<String>,
     #[serde(default)]
     year: Option<String>,
+    reference: Option<ItemRef>,
     pages: u32,
     open_at: PreviewPlace,
     error: Option<String>,
@@ -290,6 +292,9 @@ pub fn peek(
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         for (label, action) in [("preview-cite-page", "cite"), ("preview-open-in", "open")] {
             let button = gtk::Button::with_label(&word(label));
+            if action == "cite" {
+                button.set_sensitive(opened.reference.is_some());
+            }
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
             button.connect_clicked(move |_| {
                 let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
@@ -695,6 +700,13 @@ pub fn open(
         ("preview-share", "share"),
     ] {
         let button = gtk::Button::with_label(&word(key));
+        if matches!(action, "copy-with-citation" | "cite-selection") {
+            reader
+                .cite
+                .bind_property("sensitive", &button, "sensitive")
+                .sync_create()
+                .build();
+        }
         reader.connect(button.clone(), move |reader| {
             reader.act(action, reader.selection.borrow().as_ref().map(|selected| selected.id))
         });
@@ -846,7 +858,7 @@ impl Reader {
             reader
                 .scroll
                 .update_property(&[gtk::accessible::Property::Label(&opened.title)]);
-            reader.cite.set_sensitive(true);
+            reader.cite.set_sensitive(opened.reference.is_some());
             reader.populate_pages();
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.open_at);
@@ -1017,8 +1029,10 @@ impl Reader {
                     reader.zoom.set(1.0);
                     reader.reset_flow(reader.place.get());
                 }
-                Some("cite-page") => reader.act("cite", None),
-                Some("cite-through-page") => reader.act_with_range("cite", None, reader.cited_page.get()),
+                Some("cite-page") if reader.cite.is_sensitive() => reader.act("cite", None),
+                Some("cite-through-page") if reader.cite.is_sensitive() => {
+                    reader.act_with_range("cite", None, reader.cited_page.get());
+                }
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("back") => reader.history(true),
                 Some("forward") => reader.history(false),
