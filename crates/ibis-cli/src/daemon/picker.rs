@@ -364,7 +364,7 @@ fn serve(
             }
         }
         let receipt = lease.matches(request.method, request.params);
-        let turned = picker.answer(request.method, request.params, |grant| {
+        let turned = picker.answer(request.method, request.params, until, |grant| {
             send(&rpc::success(&id, serde_json::to_value(grant)?), until)?;
             let ack = loop {
                 match next(&events, Some(until))? {
@@ -490,6 +490,24 @@ impl Drop for Relay {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_disconnected_relay_keeps_the_original_limit_until_a_complete_receipt() {
+        let mut lease = Lease::default();
+        let id = json!("a".repeat(32));
+        lease.hold(id.clone(), true, None);
+        let until = lease.limit().unwrap();
+        let receipt = json!({"delivery":id,"attempted_paste":false,"language":"en-US",
+                             "effect":{"outcome":"word-inserted"}});
+        for invalid in [
+            json!({"delivery":id}),
+            json!({"delivery":id,"attempted_paste":false,"language":"en-US","effect":{"outcome":"paste-sent"}}),
+        ] {
+            assert!(!lease.matches(ShellMethod::DeliveryReceipt, &invalid));
+            assert_eq!(lease.deadline(until, Deadline::Read), until);
+        }
+        assert!(lease.matches(ShellMethod::DeliveryReceipt, &receipt));
+    }
 
     #[test]
     fn relay_preserves_changes_during_a_request_and_while_idle() {

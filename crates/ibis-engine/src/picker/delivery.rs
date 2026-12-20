@@ -14,12 +14,14 @@ use ibis_core::destination::{
 };
 use std::io;
 use std::path::Path;
+use std::time::Instant;
 
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
 /// The target and native proofs for this opening. Policy is checked again
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
+    pub until: Instant,
     pub system: System,
     pub destination: Destination<'a>,
     pub target_label: Option<&'a str>,
@@ -36,6 +38,7 @@ pub(super) struct Context<'a> {
 impl Default for Context<'_> {
     fn default() -> Self {
         Self {
+            until: Instant::now() + crate::Deadline::Delivery.duration(),
             system: crate::SYSTEM,
             destination: None,
             target_label: None,
@@ -393,6 +396,13 @@ pub(super) fn deliver(
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> io::Result<DeliveryAck>,
 ) -> Result<(io::Result<DeliveryAck>, Vec<ItemRef>), SessionError> {
+    let check_time = || {
+        if Instant::now() >= context.until {
+            Err(ErrorCode::TimedOut)
+        } else {
+            Ok(())
+        }
+    };
     let bibliography = if request.intent.bibliography() {
         Some(context.bibliography.ok_or(ErrorCode::BadInput)?)
     } else {
@@ -491,12 +501,16 @@ pub(super) fn deliver(
             || word_paste(&plan, context.destination.map(|(app, _)| app), word_fields);
         let claims = crate::delivered::Deliveries::beside(settings_path);
         let held_for_word = context.word_pane || into_word;
+        check_time()?;
         if !claims
             .claim(&request.delivery, held_for_word)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
         }
+        // The durable claim can itself wait for another process. It remains
+        // spent even when the deadline passes while taking that lock.
+        check_time()?;
         let mut project_append = None;
         let mut project_notice = None;
         let cancel = crate::Cancellation::default();
@@ -521,6 +535,7 @@ pub(super) fn deliver(
                 _ => {}
             }
         }
+        check_time()?;
         let destination_send = if plan.action == DeliveryAction::Paste && bibliography.is_none() {
             match context.destination {
                 Some((app, _)) if ibis_core::destination::is_lyx(app) => {
@@ -563,7 +578,7 @@ pub(super) fn deliver(
                 saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
             });
         let undo = project_append.as_ref().map(|notice| notice.token.clone());
-        let result = write(PickerDeliverResult {
+        let grant = PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.filter(|_| !plain_bibliography).map(str::to_owned),
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
@@ -574,7 +589,12 @@ pub(super) fn deliver(
             word,
             project_append,
             project_notice,
-        });
+        };
+        let result = if Instant::now() < context.until {
+            write(grant)
+        } else {
+            Err(io::ErrorKind::TimedOut.into())
+        };
         drop(guard);
         // A missing acknowledgement is ambiguous. Roll back only a declined
         // native effect, and only while this exact append is still current.
@@ -823,7 +843,7 @@ mod tests {
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        let deliver_linux = |id: &str| {
+        let deliver_linux = |id: &str, until| {
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
                 .screen
@@ -841,6 +861,7 @@ mod tests {
                 },
                 Context {
                     system: System::Linux,
+                    until,
                     ..Context::default()
                 },
                 |_| true,
@@ -852,13 +873,20 @@ mod tests {
             .map(|_| received.unwrap())
         };
         std::fs::write(&settings_path, r#"{"paste":false}"#).unwrap();
-        assert_eq!(deliver_linux("a").unwrap().plan.reason, Some(CopyReason::PasteOff));
+        assert!(
+            matches!(deliver_linux("a", Instant::now()), Err(SessionError::Engine(error)) if error.code == ErrorCode::TimedOut)
+        );
+        let until = || Instant::now() + crate::Deadline::Delivery.duration();
+        assert_eq!(
+            deliver_linux("a", until()).unwrap().plan.reason,
+            Some(CopyReason::PasteOff)
+        );
         std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
-        let grant = deliver_linux("b").unwrap();
+        let grant = deliver_linux("b", until()).unwrap();
         assert!(grant.plan.action == DeliveryAction::Paste);
         assert!(!grant.give_back);
         assert!(
-            matches!(deliver_linux("b"), Err(SessionError::Engine(error)) if error.code == ErrorCode::AlreadyDelivered)
+            matches!(deliver_linux("b", until()), Err(SessionError::Engine(error)) if error.code == ErrorCode::AlreadyDelivered)
         );
     }
 }

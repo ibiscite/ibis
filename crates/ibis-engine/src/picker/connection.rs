@@ -765,6 +765,7 @@ impl<'a> Connection<'a> {
         &mut self,
         method: ShellMethod,
         params: &Value,
+        until: Instant,
         grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         // Every word in this turn is in the shell's language, whatever the
@@ -1269,7 +1270,7 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.job(request.id, true))
             }
-            ShellMethod::Deliver => return self.deliver(params, grant),
+            ShellMethod::Deliver => return self.deliver(params, until, grant),
         };
         if let Err(error) = &result
             && !noted
@@ -2450,6 +2451,7 @@ impl<'a> Connection<'a> {
     fn deliver(
         &mut self,
         params: &Value,
+        until: Instant,
         grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         let method = ShellMethod::Deliver.as_str();
@@ -2518,6 +2520,7 @@ impl<'a> Connection<'a> {
             &self.settings,
             request,
             delivery::Context {
+                until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
                 target_label: target_label.as_deref(),
@@ -2553,8 +2556,8 @@ impl<'a> Connection<'a> {
                         editor_finished = true;
                         return Ok(DeliveryAck::Declined);
                     }
-                    let accepted = grant(&result)?;
                     editor_finished = true;
+                    let accepted = grant(&result)?;
                     if accepted == DeliveryAck::Held {
                         return Err(io::ErrorKind::InvalidData.into());
                     }
@@ -2563,7 +2566,7 @@ impl<'a> Connection<'a> {
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
                     return Ok(
-                        if accepted == DeliveryAck::Written && self.editors.answer(&request.id, result.text) {
+                        if accepted == DeliveryAck::Written && self.editors.answer(&request.id, result.text, until) {
                             DeliveryAck::Written
                         } else {
                             DeliveryAck::Declined
