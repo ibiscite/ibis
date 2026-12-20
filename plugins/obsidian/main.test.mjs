@@ -56,7 +56,7 @@ const obsidian = {
   MarkdownRenderChild: class {},
   EditorSuggest: class { constructor(app) { this.app = app; } },
   TFile: class {},
-  setIcon() {},
+  setIcon(element, icon) { element.icon = icon; },
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
   PluginSettingTab: class {},
@@ -127,6 +127,85 @@ async function modal(data, Plugin = IbisPlugin) {
   Modal.prototype.open = open;
   return { opened, editor, plugin };
 }
+
+test("the picker leaves a changed selection alone and reopens the draft", async () => {
+  const { opened, editor } = await modal({ file: references });
+  const pick = { key: "vale", id: "vale", fingerprint: "invented" };
+  opened.picks.push(pick);
+  editor.getCursor = () => ({ line: 0, ch: 0 });
+  await opened.link(pick);
+  assert.equal(editor.getValue(), "See .");
+  assert.equal(opened.opened, true);
+  assert.deepEqual(opened.picks, [pick]);
+  notices.pop();
+});
+
+test("a denied editor write keeps the picker open and concurrent submits write once", async () => {
+  const { opened, editor } = await modal({ file: references });
+  const pick = { key: "vale", id: "vale", fingerprint: "invented" };
+  const replaceRange = editor.replaceRange.bind(editor);
+  const noticeCount = notices.length;
+  editor.replaceRange = () => { throw new Error("Read only"); };
+  await opened.link(pick);
+  assert.equal(editor.getValue(), "See .");
+  assert.equal(opened.opened, true);
+  editor.replaceRange = replaceRange;
+  await Promise.all([opened.link(pick), opened.link(pick)]);
+  assert.equal(editor.getValue(), "See [[vale]].");
+  notices.length = noticeCount;
+});
+
+test("an editor error after a write leaves its bytes alone on retry", async () => {
+  const { opened, editor } = await modal({ file: references });
+  const pick = { key: "vale", id: "vale", fingerprint: "invented" };
+  const replaceRange = editor.replaceRange.bind(editor);
+  const noticeCount = notices.length;
+  let attempts = 0;
+  editor.replaceRange = (...args) => {
+    attempts++;
+    replaceRange(...args);
+    throw new Error("Write result unavailable");
+  };
+  await opened.link(pick);
+  await opened.link(pick);
+  assert.equal(attempts, 1);
+  assert.deepEqual(Buffer.from(editor.getValue()), Buffer.from("See [[vale]]."));
+  notices.length = noticeCount;
+});
+
+test("picker buttons move and remove chosen references", async () => {
+  const { opened } = await modal({ file: references });
+  const element = () => ({
+    children: [],
+    empty() { this.children = []; },
+    setAttr(name, value) { this[name] = value; },
+    createEl() {
+      const child = element();
+      this.children.push(child);
+      return child;
+    },
+    createDiv() { return this.createEl(); },
+    addEventListener(name, handler) { this[name] = handler; },
+    focus() { this.focused = true; },
+  });
+  const head = element();
+  opened.headEl = head;
+  opened.preview = () => {};
+  opened.picks = [
+    { key: "vale", title: "Invented lanterns" },
+    { key: "dale", title: "Invented meadows" },
+  ];
+  opened.show();
+  const button = (index, icon) => head.children[0].children[index].children.find((child) => child.icon === icon);
+  assert.equal(button(0, "chevron-down")["aria-label"], "Move Later");
+  button(0, "chevron-down").click();
+  assert.deepEqual(opened.picks.map(({ key }) => key), ["dale", "vale"]);
+  assert.equal(head.children[0].children[1].children[0].focused, true);
+  assert.equal(button(1, "chevron-up")["aria-label"], "Move Earlier");
+  assert.equal(button(1, "x")["aria-label"], "Remove");
+  button(1, "x").click();
+  assert.deepEqual(opened.picks.map(({ key }) => key), ["dale"]);
+});
 
 test("searching and choosing inserts the citation in Obsidian's format", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
@@ -914,7 +993,7 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   const config = await mkdtemp(join(tmpdir(), "ibis-app-library-"));
   const library = join(config, "My References.bib");
   await copyFile(references, library);
-  const before = await readFile(library, "utf8");
+  const before = await readFile(library);
   // The Ibis app's choice, as its Welcome saves it after making a new file.
   const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
@@ -951,7 +1030,6 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   const [added] = notices;
   assert.equal(added.text, "Added \u2068@lin2025\u2069 to \u2068My References.bib\u2069. Undo");
   await added.links[0].click();
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(await readFile(library, "utf8"), before);
+  assert.deepEqual(await readFile(library), before);
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
 });
