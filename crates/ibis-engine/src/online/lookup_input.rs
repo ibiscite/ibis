@@ -6,7 +6,7 @@ use super::{
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject, Record};
-use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup};
+use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup, parse_query};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,9 +20,18 @@ pub(crate) fn accepts_text(text: &str) -> bool {
             || software::parse(text).is_some()
             || lookup_wikidata::parse(text).is_some()
             || parse_lookup(text).is_some()
-            || http::link(text).is_ok() && PublicUrl::new(text).is_some()
+            || web_address(text).is_some()
             || search_text(text)
             || crate::service::verification::is_reference(text))
+}
+
+// A supplied page keeps its exact path and fragment. Bare identifiers without
+// a metadata catalogue use their public resolver instead of a title search.
+fn web_address(text: &str) -> Option<String> {
+    if http::link(text).is_ok() {
+        return Some(PublicUrl::new(text)?.as_str().to_owned());
+    }
+    parse_query(text)?.public_link()
 }
 
 fn pasted_format(text: &str) -> Option<&'static str> {
@@ -102,8 +111,8 @@ pub(super) fn record(
     if let Some(legal) = legal::parse(text) {
         return legal.map(|record| (record, None));
     }
-    if http::link(text).is_ok() {
-        return lookup_websites::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
+    if let Some(page) = web_address(text) {
+        return lookup_websites::record(engine, &page, cancel).map(|record| (record, None));
     }
     // Several references: one lookup saves one record, so none is guessed.
     if crate::service::verification::is_list_of_references(text) {
