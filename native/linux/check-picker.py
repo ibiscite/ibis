@@ -245,6 +245,17 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     app.wait(timeout=5)
 
 
+def preview_attachment(frame, _citation, _reopen, _app):
+    type_text("tidal")
+    wait(lambda: selected(frame, "The Tidal Notebook"), "the notebook was not selected")
+    key("alt+p")
+    click(frame, say("preview-open"))
+    desktop = pyatspi.Registry.getDesktop(0)
+    wait(lambda: named(desktop, say("preview-page-text")),
+         "Preview did not read the attachment from the launch library")
+    key("alt+F4")
+
+
 def single_result(frame, citation, _reopen, _app):
     expected = citation("Example2026")
     search_label = say("picker-search-label")
@@ -1173,6 +1184,8 @@ if __name__ == "__main__":
                 exercise(build, "website/sample.bib", delayed_adds, "app.quit")
                 exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
+                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)
             first_run(build)
             first_run(build, zotero=True)
