@@ -3,9 +3,12 @@
 //! PowerShell that comes with Windows. Every value reaches the scripts as data,
 //! never in their source, and a failure names Word's error number only: its
 //! message can quote the document.
+#[cfg(any(target_os = "macos", windows))]
 use super::document::{DocField, Document, Edit, Problem, Snapshot};
+#[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
+#[cfg(any(target_os = "macos", windows))]
 fn placement(at: &WordPlacement, code: &str, footnote: bool, heading: Option<&str>) -> Result<Vec<WordStep>, Problem> {
     let insert = if let Some(heading) = heading {
         WordInsertion::Bibliography {
@@ -27,7 +30,7 @@ pub(crate) use mac::Word;
 pub(crate) use windows::Word;
 
 /// A new, unguessable text for a placeholder, so it is found again by its text.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg(windows)]
 fn unique() -> String {
     use std::hash::{BuildHasher, RandomState};
     let state = RandomState::new();
@@ -768,6 +771,27 @@ end run"#,
     }
 }
 
+/// PowerShell's -EncodedCommand is padded standard Base64 of UTF-16LE, without a BOM.
+#[cfg(any(windows, test))]
+fn encoded(script: &str) -> String {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    STANDARD.encode(script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>())
+}
+
+#[test]
+fn powershell_command_preserves_utf16le_and_padding() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    for (script, expected, bytes) in [
+        ("é", "6QA=", &[0xe9, 0x00][..]),
+        ("ab", "YQBiAA==", &[97, 0, 98, 0]),
+        ("A📚", "QQA92Nrc", &[65, 0, 0x3d, 0xd8, 0xda, 0xdc]),
+    ] {
+        let command = encoded(script);
+        assert_eq!(command, expected);
+        assert_eq!(STANDARD.decode(command).as_deref(), Ok(bytes));
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use super::super::document::PREF;
@@ -803,27 +827,6 @@ mod windows {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
-    }
-
-    /// PowerShell's `-EncodedCommand`: the script as base64 of its UTF-16LE bytes.
-    fn encoded(script: &str) -> String {
-        const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let word = chunk
-                .iter()
-                .enumerate()
-                .fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
-            for index in 0..4 {
-                if index <= chunk.len() {
-                    out.push(char::from(ALPHABET[(word >> (18 - 6 * index) & 63) as usize]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
     }
 
     impl Word {
@@ -996,13 +999,6 @@ mod windows {
             // Word without UndoRecord still writes; only the grouping is lost.
             let _ = self.ask(if open { "begin" } else { "end" }, json!({}));
         }
-    }
-
-    #[cfg(test)]
-    #[test]
-    fn powershell_takes_base64_of_utf16() {
-        assert_eq!(encoded("ab"), "YQBiAA==");
-        assert_eq!(encoded("é"), "6QA=");
     }
 
     /// Windows refuses a command line over 32,767 characters, and the script
