@@ -1,7 +1,6 @@
 // The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { engineCall } from "./client.mjs";
 import { deadlineMs } from "./deadlines.generated.mjs";
 import { pickerEdit, pickerSession } from "./session.mjs";
 
@@ -63,50 +62,42 @@ test("typing over selected text cannot replace the query a queued edit acts on",
   ]);
 });
 
-test("typing continues while a single subscription carries the opening", async () => {
-  const sent = [];
-  const change = Promise.withResolvers();
-  const rendered = Promise.withResolvers();
-  const call = async (_, { frame, libraryChanged }) => {
-    if (libraryChanged) {
-      sent.push(libraryChanged);
-      return change.promise;
-    }
+test("one stream stays idle, delivers split frames and ignores superseded openings", async () => {
+  const sent = [], shown = [];
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
+  const call = async (_, { frame }) => {
     sent.push(frame.method);
-    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "picker/act" ? { query: "vale", revision: 2 } : opening("loading", 1) };
+    const result = frame.method === "library/open" ? opening("loading", frame.id) : { revision: frame.id };
+    return { jsonrpc: "2.0", id: frame.id, result };
   };
-  const session = pickerSession(() => ({}), call, "unavailable");
-  session.onLibraryChange(rendered.resolve, rendered.reject);
-  assert.deepEqual(await session.open(), { revision: 1 });
-  assert.deepEqual(await session.type("vale"), { query: "vale", revision: 2 });
-  change.resolve({ method: "ibis/libraryChanged", params: opening("ready", 1, { query: "vale", revision: 3 }) });
-  assert.deepEqual(await rendered.promise, { query: "vale", revision: 3 });
-  assert.deepEqual(sent, ["library/open", 1, "picker/act"]);
-});
-
-test("a superseded subscription cannot redraw over the new library", async () => {
-  const first = Promise.withResolvers();
-  const shown = [];
-  const call = async (_, { frame, libraryChanged }) => {
-    if (libraryChanged) return first.promise;
-    return { jsonrpc: "2.0", id: frame.id, result: frame.id === 1 ? opening("loading", 1) : opening("missing", 2) };
-  };
-  const session = pickerSession(() => ({}), call, "unavailable");
-  session.onLibraryChange((state) => shown.push(state), assert.fail);
+  const session = pickerSession(() => ({}), call, "unavailable", {
+    follow: async () => { sent.push("stream"); return new Response(body); },
+  });
+  session.onLibraryChange(value => shown.push(value), assert.fail);
   await session.open();
-  assert.deepEqual(await session.reopen(), { revision: 2 });
-  first.resolve({ method: "ibis/libraryChanged", params: opening("ready", 1) });
+  await session.type("vale");
   await new Promise(setImmediate);
-  assert.deepEqual(shown, []);
-});
-
-test("the library subscription has no RPC turn deadline", async () => {
-  const frame = { method: "ibis/libraryChanged", params: opening("ready", 1) };
-  const { answer } = await engineCall("picker", { libraryChanged: 1 }, async (signal) => {
-    assert.equal(signal, undefined);
-    return { json: async () => frame };
-  }, "unavailable");
-  assert.deepEqual(answer, frame);
+  assert.deepEqual(sent, ["library/open", "stream", "picker/act"]);
+  const push = (event, sequence) => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ epoch: 1, sequence, event }) + "\n");
+    stream.enqueue(bytes.slice(0, 5));
+    stream.enqueue(bytes.slice(5));
+  };
+  push({ kind: "opened", opening: opening("ready", 1, { revision: 3, query: "valé" }) }, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(shown, [{ revision: 3, query: "valé" }]);
+  await session.reopen();
+  push({ kind: "opened", opening: opening("ready", 1, { revision: 5 }) }, 2);
+  push({ kind: "suggestion", opening: 1 }, 3);
+  await new Promise(setImmediate);
+  assert.equal(shown.length, 1);
+  assert.deepEqual(sent, ["library/open", "stream", "picker/act", "library/open"]);
+  push({ kind: "suggestion", opening: 3 }, 4);
+  await new Promise(setImmediate);
+  assert.equal(sent.filter(method => method === "picker/act").length, 2);
+  assert.equal(shown.at(-1).revision, 4);
+  session.close();
 });
 
 test("the pane releases the turn before writing, then reports the same delivery", async () => {

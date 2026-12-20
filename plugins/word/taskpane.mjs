@@ -111,7 +111,13 @@ async function rpc(method, params, budget) {
 const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
 
 /** One picker session over the pane server's /rpc. */
-const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable);
+const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable, {
+  follow: (session, signal) => fetch("/rpc", {
+    signal, method: "POST", mode: "same-origin", redirect: "error",
+    headers: { "content-type": "application/json", "x-ibis-server": server },
+    body: JSON.stringify({ method: "changes", params: { session } }),
+  }),
+});
 
 /** The app the pane cites in, as the desktop pickers name it, for its format and history. */
 function officeApp(office, host, platform) {
@@ -180,7 +186,7 @@ export function mountPane(page, office, word, host, platform) {
     else fromOffice(theme);
   });
   // Word for Windows updates officeTheme without raising OfficeThemeChanged,
-  // so look again when the pane gains focus and every few seconds.
+  // so also check when the pane gains focus or becomes visible.
   if (officeTheme) {
     const again = () => {
       const theme = office.context.officeTheme;
@@ -188,7 +194,6 @@ export function mountPane(page, office, word, host, platform) {
     };
     page.defaultView?.addEventListener("focus", again);
     page.addEventListener?.("visibilitychange", again);
-    page.defaultView?.setInterval(again, 2000);
   }
   const themeChanged = office.EventType?.OfficeThemeChanged;
   if (officeTheme && themeChanged) {
@@ -854,7 +859,6 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
-  let suggestionPoll;
   // The picker rule: the card takes the highlight and Return only when it was
   // there as the pane opened or came back into focus, with nothing chosen yet.
   // A card that arrives later never steals the highlight; typing or moving ends its lead.
@@ -880,13 +884,6 @@ export function mountPane(page, office, word, host, platform) {
       excerpt.title = card.excerpt;
       get("suggestion-page").textContent = card.page ?? "";
       citeSuggestion.textContent = card.action_label;
-    }
-    // Zotero is read beside the pane; ask again until the read ends.
-    clearTimeout(suggestionPoll);
-    if (state.suggestion_pending) {
-      suggestionPoll = setTimeout(() => {
-        if (cite.idle()) void library.act({ intent: "presentation", presentation: { word_pane: true } }).catch(() => {});
-      }, 150);
     }
   }
   query.addEventListener("keydown", (event) => {

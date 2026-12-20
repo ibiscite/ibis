@@ -75,7 +75,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const html = readFileSync(join(output, "sidebar.html"), "utf8");
   assert.doesNotMatch(html, /import\("node:/);
   const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
-  const events = [], sessions = new Set();
+  const events = [], sessions = new Set(), traffic = [];
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
@@ -107,11 +107,12 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
   };
   await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
-    document, google: { script: { run: script } }, crypto, performance, AbortController, setTimeout, clearTimeout,
+    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch: (url, options) => {
       assert.ok(url.startsWith(base + "/"));
-      const { params } = JSON.parse(options.body);
+      const { method, params } = JSON.parse(options.body);
+      traffic.push(params?.frame?.method ?? method);
       if (params?.acknowledge) events.push(params.acknowledge);
       if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
       if (params?.frame?.method === "library/open") sessions.add(params.session);
@@ -134,8 +135,11 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "apa");
   assert.equal(sessions.size, 1);
+  assert.equal(traffic.filter(method => method === "changes").length, 1);
   const paired = { ...headers, Authorization: "Bearer " + doc.context.pairingToken() };
   for (const call of [
+    { method: "changes", params: { session: "unrelated-session-001" } },
+    { method: "picker", params: { frame: { method: "changes/subscribe", params: { desktop: true } } } },
     { method: "settings/change" }, { method: "read" }, { method: "desktop-citation" },
     { method: "fields", params: { app: "word" } },
     { method: "picker", params: { frame: { method: "library/open", params: {
@@ -152,6 +156,9 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const found = () => results.children.some(row => row.textContent === "Lanterns of the North");
   for (let i = 0; i < 100 && !found(); i++) await pause(50);
   assert.ok(found(), status.textContent);
+  const quiet = traffic.length;
+  await pause(325);
+  assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
   const toggle = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
   await query.onkeydown(toggle);
   assert.equal(elements.basket.childElementCount, 1, status.textContent);

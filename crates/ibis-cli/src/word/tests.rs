@@ -63,7 +63,7 @@ fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     ];
     for (name, expected_type) in assets {
         let request = format!("GET /vendor/{name} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine), &mut None)
             .ok()
             .flatten()
             .unwrap();
@@ -318,7 +318,7 @@ fn status_tells_an_ibis_pane_server_from_another_program_on_its_port() {
 fn the_pane_is_served_every_word_it_reads() {
     let engine = Engine::new().unwrap().without_file_watches();
     let request = format!("GET /words.mjs?_host_Info=Word HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-    let (content_type, module) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+    let (content_type, module) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine), &mut None)
         .ok()
         .flatten()
         .unwrap();
@@ -399,7 +399,7 @@ fn a_pane_from_an_earlier_server_is_told_to_reload() {
             Content-Type: application/json\r\nX-Ibis-Server: {server}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
-        response(&mut request.as_bytes(), PORT, &libraries).map(|_| ())
+        response(&mut request.as_bytes(), PORT, &libraries, &mut None).map(|_| ())
     };
     assert!(call(server_id()).is_ok());
     assert!(call("1-1").is_err_and(|refused| refused.kind == "restarted" && refused.status == "409 Conflict"));

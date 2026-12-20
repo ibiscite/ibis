@@ -90,7 +90,7 @@ pub(crate) fn run(
                 libraries.release_idle();
             }
         });
-        for _ in 0..4 {
+        for _ in 0..(4 + picker::MOST) {
             scope.spawn(|| {
                 while let Ok((stream, _)) = listener.accept() {
                     let _ = connection(stream, &origin, &pairing, &output, &libraries);
@@ -163,19 +163,15 @@ impl Pairing {
 // A picker is itself a protocol. Only let this sidebar open the app's
 // library and use its citation controls. No file, editor, or project target.
 fn picker_turn(params: &Value) -> bool {
-    // Each turn is a frame, a subscription to the opening, or a held
-    // delivery acknowledgement. Never mix them or request an editor reply.
-    if params.get("editor").is_some() {
+    if params.as_object().is_none_or(|p| {
+        p.keys()
+            .any(|k| !matches!(k.as_str(), "session" | "frame" | "acknowledge"))
+    }) {
         return false;
     }
-    let frame = match (
-        params.get("frame"),
-        params.get("libraryChanged"),
-        params.get("acknowledge"),
-    ) {
-        (None, Some(revision), None) => return revision.is_u64(),
-        (None, None, Some(ack)) => return *ack == json!(DeliveryAck::Held),
-        (Some(frame), None, None) => frame,
+    let frame = match (params.get("frame"), params.get("acknowledge")) {
+        (None, Some(ack)) => return *ack == json!(DeliveryAck::Held),
+        (Some(frame), None) => frame,
         _ => return false,
     };
     let p = &frame["params"];
@@ -222,6 +218,7 @@ fn handle(
     pairing: &Pairing,
     output: &Mutex<impl Write>,
     libraries: &Libraries<'_>,
+    changes: &mut Option<(picker::Changes, Vec<u8>)>,
 ) -> Result<Value, Refusal> {
     let head = read_head(reader)?.ok_or_else(|| refuse(BAD, "headers"))?;
     let mut slots = [httparse::EMPTY_HEADER; 64];
@@ -246,7 +243,9 @@ fn handle(
             if json_body(reader, &request)? != json!({}) {
                 return Err(denied());
             }
-            pairing.pair(origin, output)
+            let paired = pairing.pair(origin, output)?;
+            libraries.shells.revoke();
+            Ok(paired)
         }
         (Some("POST"), Some("/rpc")) => {
             if !pairing.accepts(only(&request, "authorization")) {
@@ -256,6 +255,11 @@ fn handle(
             // Of the Word pane's methods the sidebar needs only styles and
             // its own fields. Pairing does not grant PDF or lookup access.
             match call["method"].as_str() {
+                Some("changes") => {
+                    let bearer = only(&request, "authorization").ok_or_else(denied)?;
+                    *changes = Some((libraries.shells.follow(&call["params"])?, bearer.to_vec()));
+                    return Ok(Value::Null);
+                }
                 Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
                 Some("picker" | "styles") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {}
@@ -279,10 +283,15 @@ fn connection(
         stream,
         deadline: Instant::now() + Duration::from_secs(5),
     });
-    let (status, body) = match handle(&mut socket, origin, pairing, output, libraries) {
+    let mut changes = None;
+    let (status, body) = match handle(&mut socket, origin, pairing, output, libraries, &mut changes) {
         Ok(data) => ("200 OK", json!({"ok":true, "data":data})),
         Err(error) => (error.status, json!({"ok":false,"error":error.kind})),
     };
+    if let Some((events, bearer)) = changes {
+        let cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+        return picker::stream(socket.get_mut(), events, &cors, || pairing.accepts(Some(&bearer)));
+    }
     let bytes = serde_json::to_vec(&body)?;
     let writer = socket.get_mut();
     write!(
@@ -313,7 +322,15 @@ mod tests {
 
     fn send_request(raw: &str, pairing: &Pairing, output: &Mutex<Vec<u8>>) -> Result<Value, &'static str> {
         let engine = Engine::new().unwrap().without_file_watches();
-        handle(&mut raw.as_bytes(), ORIGIN, pairing, output, &Libraries::local(&engine)).map_err(|e| e.kind)
+        handle(
+            &mut raw.as_bytes(),
+            ORIGIN,
+            pairing,
+            output,
+            &Libraries::local(&engine),
+            &mut None,
+        )
+        .map_err(|e| e.kind)
     }
 
     #[test]
@@ -440,7 +457,7 @@ mod tests {
         assert!(!picker_turn(&json!({"acknowledge":"held","editor":true})));
         assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
         assert!(picker_turn(&json!({"acknowledge":"held"})));
-        assert!(picker_turn(&json!({"libraryChanged":1})));
+        assert!(!picker_turn(&json!({"libraryChanged":1})));
         assert!(picker_turn(
             &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})
         ));
