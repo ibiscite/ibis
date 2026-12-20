@@ -30,9 +30,14 @@ final class EngineClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Ibis engine", qos: .userInitiated)
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
-    private var socket: (any EngineLink)?
+    private let relay: EngineRelay
+    private let subscribes: Bool
+    private var socket: EngineChannel?
     private var lastOpening: PickerOpenRequest?
     private var linkGeneration: UInt64 = 0
+    private var changeCursor: EngineChangeCursor?
+    private typealias SettingsChanges = AsyncThrowingStream<Void, Error>
+    private var settingsListener: SettingsChanges.Continuation?
     private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
     private var loading: (revision: UInt64, stream: Changes, continuation: Changes.Continuation)?
     private var practicing = false
@@ -49,17 +54,21 @@ final class EngineClient: @unchecked Sendable {
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
          frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
-         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil) {
+         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil,
+         relay: EngineRelay? = nil) {
         self.binary = binary
         self.configuration = configuration
         self.nativePaste = nativePaste
         self.frontApp = frontApp
         self.insertWord = insertWord
+        self.relay = relay ?? EngineRelay(binary: binary, configuration: configuration)
+        subscribes = relay == nil
     }
 
-    /// An independent ordered stream to the same daemon, separate from the picker session.
+    /// An independent session on this app's relay.
     func separateConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, frontApp: frontApp, insertWord: insertWord)
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, frontApp: frontApp,
+                     insertWord: insertWord, relay: relay)
     }
 
     func libraryReader(file: URL?, changed: @escaping @Sendable () -> Void = {}) -> LibraryEngine {
@@ -155,7 +164,7 @@ final class EngineClient: @unchecked Sendable {
         try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
-    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: any EngineLink) throws -> M.Reply {
+    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: EngineChannel) throws -> M.Reply {
         do {
             return try exchange(method, request, on: socket)
         } catch let error as Rejected {
@@ -167,14 +176,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
-        try await onQueue {
-            do {
-                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
-                                     restoring: false)
-            } catch {
-                self.socket = nil
-                throw error
-            }
+        try await waitForChange { link, reconnecting in
+            try self.homeTurn(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: reconnecting ? 0 : generation), on: link)
         }
     }
 
@@ -183,10 +186,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func waitForAiAdditions(after generation: UInt64) async throws -> AiAdditionsWatchResult {
-        try await onQueue {
-            let request = WatchRequest(after: self.socket == nil ? 0 : generation)
-            let link = try self.connect(restoring: false)
-            // A replacement daemon's generations belong to a different stream.
+        try await waitForChange { link, reconnecting in
+            let request = WatchRequest(after: reconnecting ? 0 : generation)
             return try self.homeTurn(SystemAiAdditionsWatchMethod.self, request, on: link)
         }
     }
@@ -220,18 +221,73 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func libraryChanged(_ frame: Result<Data, Error>, generation: UInt64) {
-        struct Change: Decodable { let method: String; let params: PickerOpenResult }
-        guard generation == linkGeneration, let loading else { return }
+    private func libraryChanged(_ opened: PickerOpenResult, revision: UInt64) {
+        guard let loading, revision == loading.revision, opened.revision == revision else { return }
+        loading.continuation.yield(opened)
+        loading.continuation.finish()
+    }
+
+    func settingsChanges() async throws -> AsyncThrowingStream<Void, Error> {
+        try await onQueue {
+            let (stream, continuation) = SettingsChanges.makeStream(bufferingPolicy: .bufferingNewest(1))
+            self.settingsListener?.finish()
+            self.settingsListener = continuation
+            do {
+                _ = try self.connect(restoring: true)
+                continuation.yield(())
+                return stream
+            } catch {
+                continuation.finish(throwing: error)
+                self.settingsListener = nil
+                throw error
+            }
+        }
+    }
+
+    private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(resume: resume), on: link)
+        let cursor = EngineChangeCursor(snapshot)
+        changeCursor = cursor
+        for change in snapshot.changes where cursor.contains(change) {
+            apply(change)
+        }
+    }
+
+    private func apply(_ change: Change) {
+        switch change.event {
+        case let .opened(opened): libraryChanged(opened, revision: change.revision)
+        case .settings: settingsListener?.yield(())
+        case .delivery, .library, .resync: break
+        }
+    }
+
+    private func receiveChange(_ frame: Result<Data, Error>, generation: UInt64) {
+        struct Notification<Payload: Decodable>: Decodable { let method: String; let params: Payload }
+        guard generation == linkGeneration else { return }
         do {
-            let change = try decoder.decode(Change.self, from: frame.get())
-            guard change.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
-            let opened = change.params
-            guard opened.revision == loading.revision else { return }
-            loading.continuation.yield(opened)
-            loading.continuation.finish()
+            let frame = try frame.get()
+            if subscribes {
+                guard let socket else { return }
+                let notice = try decoder.decode(Notification<Change>.self, from: frame)
+                guard notice.method == "ibis/changed", var cursor = changeCursor else { throw LinkError.invalidFrame }
+                let change = notice.params
+                if change.epoch != cursor.epoch {
+                    try subscribe(on: socket)
+                } else if cursor.accept(change) {
+                    changeCursor = cursor
+                    if case .resync = change.event { try subscribe(on: socket) }
+                    else { apply(change) }
+                }
+            } else {
+                let notice = try decoder.decode(Notification<PickerOpenResult>.self, from: frame)
+                guard notice.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
+                libraryChanged(notice.params, revision: notice.params.revision)
+            }
         } catch {
-            loading.continuation.finish(throwing: error)
+            socket = nil
+            loading?.continuation.finish(throwing: error)
+            settingsListener?.finish(throwing: error)
+            settingsListener = nil
         }
     }
 
@@ -386,7 +442,7 @@ final class EngineClient: @unchecked Sendable {
         _: M.Type, _ params: M.Parameters, opening: Bool = false, cleanup: Bool = false
     ) async throws -> M.Reply {
         try await onQueue(cancellable: !cleanup) {
-            let socket: any EngineLink
+            let socket: EngineChannel
             if let active = self.socket {
                 socket = active
             } else if opening {
@@ -712,6 +768,26 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    private func waitForChange<T>(_ body: @escaping @Sendable (EngineChannel, Bool) throws -> T) async throws -> T {
+        let wait = EngineWait()
+        do {
+            let reply = try await withTaskCancellationHandler {
+                try await onQueue {
+                    let reconnecting = self.socket?.peerIsOpen != true
+                    let link = try self.connect(restoring: false)
+                    try wait.attach(link)
+                    defer { wait.detach() }
+                    return try body(link, reconnecting)
+                }
+            } onCancel: { wait.cancel() }
+            try Task.checkCancellation()
+            return reply
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
     private func read<M: ReconnectableRPC>(_ method: M.Type, _ params: M.Parameters, restoring: Bool = true) throws -> M.Reply {
         do {
             let link = try openLink()
@@ -734,28 +810,36 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func connect(restoring: Bool) throws -> any EngineLink {
+    private func connect(restoring: Bool) throws -> EngineChannel {
         try attach(openLink(), restoring: restoring)
     }
 
-    private func openLink() throws -> any EngineLink {
-        if let socket { return socket }
+    private func openLink() throws -> EngineChannel {
+        if let socket, socket.peerIsOpen { return socket }
+        socket = nil
         linkGeneration &+= 1
         let generation = linkGeneration
         loading?.continuation.finish(throwing: LinkError.changed)
         loading = nil
-        return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"]) { [weak self] frame in
-            self?.queue.async { [weak self] in self?.libraryChanged(frame, generation: generation) }
+        return try relay.channel(queue: queue) { [weak self] frame in
+            self?.receiveChange(frame, generation: generation)
         }
     }
 
-    private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
+    private func attach(_ connected: EngineChannel, restoring: Bool) throws -> EngineChannel {
         if let socket { return socket }
         // One engine serves shells in different languages, and a link speaks
         // English until told otherwise: name any other first, so every reply
         // on the link is in it.
         if PickerWords.language != .enUS {
             _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
+        }
+        if subscribes {
+            do {
+                try subscribe(on: connected, resume: changeCursor?.session)
+            } catch let error as Rejected where error.data.code == .badInput && changeCursor?.session != nil {
+                try subscribe(on: connected)
+            }
         }
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
@@ -793,12 +877,13 @@ final class EngineClient: @unchecked Sendable {
         var errorDescription: String? { data.text }
     }
 
-    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink,
+    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: EngineChannel,
                                        until deadline: ContinuousClock.Instant? = nil) throws -> M.Reply {
         socket.deadline = deadline ?? .now + .milliseconds(method.deadlineMs)
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
         do {
+            try socket.expect(id: nextID)
             try socket.send(encoder.encode(request))
             return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
         } catch let error as Rejected {

@@ -36,7 +36,7 @@ internal sealed class PickerRequestException(int code, ShellError error, bool in
     public CitationError? CitationError => Error.CitationError;
 }
 
-// Each process holds an ordered picker connection. The daemon bridge keeps
+// Each client holds one ordered channel on the shared relay. Rust keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
@@ -44,49 +44,193 @@ internal sealed class PickerEngine : IDisposable
     /// field after delivery.</summary>
     internal const uint WordHeld = uint.MaxValue;
 
-    private readonly Process process;
-
-    /// <summary>The engine process still runs, so a delivery it granted is still held.</summary>
-    internal bool Running
-    {
-        get
-        {
-            try
-            {
-                return !process.HasExited;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-        }
-    }
-    private readonly Stream input;
-    private readonly BufferedStream output;
-    private readonly Channel<byte[]> replies = Channel.CreateBounded<byte[]>(2);
+    private static readonly object Gate = new();
+    private static Relay? shared;
+    private readonly Relay relay;
+    private readonly long channel;
+    private volatile bool closed;
+    internal bool Running => !closed && relay.Running;
+    private readonly TaskCompletionSource disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Disconnected => disconnected.Task;
+    private readonly Dictionary<int, Pending> pending = [];
+    private sealed record Pending(string Method, TaskCompletionSource<JsonElement> Reply);
     private TaskCompletionSource<PickerOpenResult>? loading;
+    private ulong opening;
     public Task<PickerOpenResult>? LibraryChange => loading?.Task;
+    private ulong epoch, sequence;
+    private string? session;
+    internal event Action? SettingsChanged;
+    internal event Action? Resync;
+    internal event Action<EventDelivery>? DeliveryChanged;
     private readonly Language interfaceLanguage;
     private int nextId;
     private Language language = Language.EnUS;
-    /// <summary>Whether this connection has named the interface language yet.</summary>
     private bool greeted;
 
     public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
         this.interfaceLanguage = interfaceLanguage;
-        var start = new ProcessStartInfo(program)
+        lock (Gate)
         {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        start.ArgumentList.Add(useDaemon ? "__picker_daemon" : "__picker_stdio");
-        process = Process.Start(start) ?? throw new IOException(SettingsDeclaration.Text("noEngine"));
-        input = process.StandardInput.BaseStream;
-        output = new BufferedStream(process.StandardOutput.BaseStream);
-        _ = Task.Run(ReadFramesAsync);
+            relay = useDaemon ? shared ??= new Relay(program, true) : new Relay(program, false);
+            channel = relay.Attach(this);
+        }
+    }
+
+    public Task<ChangeSnapshot> SubscribeAsync(string? resume, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(resume), cancellation);
+
+    // One reader and one ordered writer for all windows. A cancelled turn
+    // retires its channel, leaving unrelated sessions and held writes alive.
+    private sealed class Relay
+    {
+        private readonly Process process;
+        private readonly bool app;
+        private readonly Dictionary<long, PickerEngine> clients = [];
+        private long nextChannel;
+        private sealed record Packet(long Id, byte[] Body, TaskCompletionSource? Flushed);
+        private readonly Channel<Packet> writes = Channel.CreateBounded<Packet>(64);
+
+        internal Relay(string program, bool app)
+        {
+            this.app = app;
+            var start = new ProcessStartInfo(program)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            start.ArgumentList.Add(app ? "__picker_daemon" : "__picker_stdio");
+            if (app) start.ArgumentList.Add("--app");
+            process = Process.Start(start) ?? throw new IOException(SettingsDeclaration.Text("noEngine"));
+            _ = Task.Run(RunAsync);
+        }
+
+        internal bool Running
+        {
+            get
+            {
+                try { return !process.HasExited; }
+                catch (InvalidOperationException) { return false; }
+            }
+        }
+
+        internal long Attach(PickerEngine client)
+        {
+            if (clients.Count >= 32) throw InvalidResponse("channel-limit");
+            clients.Add(++nextChannel, client);
+            return nextChannel;
+        }
+
+        internal void Send(long id, byte[]? body, TaskCompletionSource? flushed = null)
+        {
+            bool closing = body is null;
+            if (app)
+            {
+                var buffer = new ArrayBufferWriter<byte>();
+                using (var writer = new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("channel", id);
+                    if (body is not null)
+                    {
+                        writer.WritePropertyName("frame");
+                        writer.WriteRawValue(body);
+                    }
+                    writer.WriteEndObject();
+                }
+                body = buffer.WrittenSpan.ToArray();
+            }
+            if (body is null || body.Length > 1024 * 1024 || !writes.Writer.TryWrite(new(closing ? 0 : id, body, flushed)))
+                throw InvalidResponse("request-limit");
+        }
+
+        private async Task WriteAsync()
+        {
+            try
+            {
+                var input = process.StandardInput.BaseStream;
+                await foreach (var (id, body, flushed) in writes.Reader.ReadAllAsync())
+                {
+                    lock (Gate)
+                    {
+                        if (id != 0 && !clients.ContainsKey(id))
+                        {
+                            flushed?.TrySetCanceled();
+                            continue;
+                        }
+                    }
+                    // A broken or stalled write can leave an incomplete outer
+                    // frame. Only that failure retires the entire relay.
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    using var abort = timeout.Token.Register(Kill);
+                    byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
+                    await input.WriteAsync(header);
+                    await input.WriteAsync(body);
+                    await input.FlushAsync();
+                    flushed?.TrySetResult();
+                }
+            }
+            catch (Exception error) when (error is IOException or InvalidOperationException) { Kill(); }
+        }
+
+        private async Task RunAsync()
+        {
+            var writing = WriteAsync();
+            try
+            {
+                using var output = new BufferedStream(process.StandardOutput.BaseStream);
+                while (true)
+                {
+                    using var document = JsonDocument.Parse(await ReadFrameAsync(output));
+                    var packet = document.RootElement;
+                    long id = app ? packet.GetProperty("channel").GetInt64() : 1;
+                    lock (Gate)
+                    {
+                        if (!clients.TryGetValue(id, out var client)) continue;
+                        if (app && !packet.TryGetProperty("frame", out packet))
+                            client.Stop();
+                        else
+                            client.Receive(packet);
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or InvalidOperationException or JsonException or KeyNotFoundException or FormatException) { }
+            finally
+            {
+                lock (Gate)
+                {
+                    foreach (var client in clients.Values.ToArray()) client.Stop();
+                }
+                Kill();
+                await writing;
+                await process.WaitForExitAsync();
+                process.Dispose();
+            }
+        }
+
+        internal void Detach(long id)
+        {
+            clients.Remove(id);
+            if (clients.Count == 0)
+            {
+                if (shared == this) shared = null;
+                Kill();
+            }
+            else
+            {
+                try { Send(id, null); }
+                catch (IOException) { Kill(); }
+            }
+        }
+
+        private void Kill()
+        {
+            writes.Writer.TryComplete();
+            try { if (!process.HasExited) process.Kill(); }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
+        }
     }
 
     /// <summary>This run of the picker app, so the engine keeps what was cited since it started (Reference List).</summary>
@@ -146,9 +290,6 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
         CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
-
-    public Task<SettingsWatchResult> WatchSettingsAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsWatch, new WatchRequest(after), cancellation);
 
     public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
@@ -267,11 +408,23 @@ internal sealed class PickerEngine : IDisposable
             if (!held) effectAt = TimingStart();
             var ack = held ? DeliveryAck.Held : receipt == 0 ? DeliveryAck.Declined : DeliveryAck.Written;
             if (held) heldAt = Stopwatch.GetTimestamp();
-            await WriteFrameAsync(JsonSerializer.SerializeToUtf8Bytes(ack, EngineContractJson.Default.DeliveryAck), token);
-            if (result.Editor is not null)
+            var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<JsonElement>? confirmation;
+            int id;
+            lock (Gate)
             {
-                using var response = JsonDocument.Parse(await ReadReplyAsync(token));
-                if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
+                token.ThrowIfCancellationRequested();
+                id = nextId;
+                confirmation = result.Editor is null ? null : Expect(id, EngineMethods.PickerDeliver.Name);
+                relay.Send(channel, JsonSerializer.SerializeToUtf8Bytes(ack, EngineContractJson.Default.DeliveryAck), flushed);
+            }
+            // Held must reach the engine before Word may insert a field.
+            if (await Task.WhenAny(flushed.Task, Disconnected).WaitAsync(token) != flushed.Task)
+                throw new IOException(SettingsDeclaration.Text("disconnected"));
+            await flushed.Task;
+            if (confirmation is not null)
+            {
+                if (ReplyResult(await confirmation.WaitAsync(token), id).ValueKind != JsonValueKind.True)
                     throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
             }
             return result;
@@ -353,10 +506,10 @@ internal sealed class PickerEngine : IDisposable
 
     internal static void Timing(string phase, long? start, bool word)
     {
-        if (start is not long timestamp) return;
+        if (!TimingEnabled || start is not long timestamp || phase is not ("return-to-grant" or "effect-to-receipt" or "input-to-rows")) return;
         var lane = word ? "word" : "standard";
         var elapsed = (long)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
-        Console.Error.WriteLine($"ibis-picker-timing {lane} {phase} {elapsed}");
+        Console.Error.WriteLine($$"""{"event":"picker-timing","lane":"{{lane}}","phase":"{{phase}}","ms":{{elapsed}}}""");
     }
 
     private async Task GreetAsync(CancellationToken cancellation)
@@ -393,7 +546,12 @@ internal sealed class PickerEngine : IDisposable
             deadline.Token.ThrowIfCancellationRequested();
             return result;
         }
-        catch (Exception) when (deadline.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        catch (Exception) when (cancellation.IsCancellationRequested)
+        {
+            Stop();
+            throw new OperationCanceledException(cancellation);
+        }
+        catch (Exception) when (deadline.IsCancellationRequested)
         {
             Stop();
             throw new PickerRequestException(-32007, new ShellError(ErrorCode.TimedOut, SettingsDeclaration.Text("timedOut")));
@@ -412,9 +570,25 @@ internal sealed class PickerEngine : IDisposable
     private async Task<TReply> ExchangeAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
         CancellationToken token)
     {
-        int id = ++nextId;
-        await WriteFrameAsync(Request(method, id, parameters), token);
-        return Reply(method, id, await ReadReplyAsync(token));
+        Task<JsonElement> reply;
+        int id;
+        lock (Gate)
+        {
+            token.ThrowIfCancellationRequested();
+            id = ++nextId;
+            reply = Expect(id, method.Name);
+            relay.Send(channel, Request(method, id, parameters));
+        }
+        return ReplyResult(await reply.WaitAsync(token), id).Deserialize(method.Reply)
+            ?? throw InvalidResponse("empty-result");
+    }
+
+    private Task<JsonElement> Expect(int id, string method)
+    {
+        if (closed || pending.Count >= 2) throw InvalidResponse("channel-closed");
+        var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending.Add(id, new(method, completion));
+        return completion.Task;
     }
 
     internal static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, int id, TParams parameters)
@@ -431,14 +605,6 @@ internal sealed class PickerEngine : IDisposable
             writer.WriteEndObject();
         }
         return body.WrittenSpan.ToArray();
-    }
-
-    /// <summary>The reply to turn <paramref name="id"/>, decoded as the method's generated reply type.</summary>
-    internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
-    {
-        using var response = JsonDocument.Parse(frame);
-        return ReplyResult(response.RootElement, id).Deserialize(method.Reply)
-            ?? throw InvalidResponse("empty-result");
     }
 
     private static JsonElement ReplyResult(JsonElement response, long id)
@@ -465,66 +631,88 @@ internal sealed class PickerEngine : IDisposable
         return result;
     }
 
-    private async Task WriteFrameAsync(byte[] body, CancellationToken cancellation)
+    // Register the snapshot and pending library revision on the pipe reader.
+    // An immediate event may already be buffered behind the reply.
+    private void Receive(JsonElement frame)
     {
-        byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
-        await input.WriteAsync(header, cancellation);
-        await input.WriteAsync(body, cancellation);
-        await input.FlushAsync(cancellation);
-    }
-
-    // One pipe reader, including between requests. Publish the subscription before
-    // the opening reply, so even a completion in the same pipe buffer is retained.
-    private async Task ReadFramesAsync()
-    {
-        try
+        if (frame.GetProperty("jsonrpc").GetString() != "2.0") throw InvalidResponse("jsonrpc");
+        if (!frame.TryGetProperty("id", out var id))
         {
-            while (true)
+            if (frame.GetProperty("method").GetString() != "ibis/changed")
+                throw InvalidResponse("notification");
+            var change = frame.GetProperty("params").Deserialize(EngineReader.For<Change>())
+                ?? throw InvalidResponse("change");
+            Apply(change);
+            return;
+        }
+        if (frame.TryGetProperty("method", out _) || !pending.TryGetValue(id.GetInt32(), out var turn)
+            || frame.TryGetProperty("result", out var result) == frame.TryGetProperty("error", out _))
+            throw InvalidResponse("reply-id");
+        if (result.ValueKind != JsonValueKind.Undefined)
+        {
+            if (turn.Method == EngineMethods.ChangesSubscribe.Name)
             {
-                byte[] frame = await ReadFrameAsync(CancellationToken.None);
-                using var document = JsonDocument.Parse(frame);
-                var root = document.RootElement;
-                if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var method)
-                    && method.GetString() == "ibis/libraryChanged")
-                {
-                    var opened = root.GetProperty("params").Deserialize(EngineMethods.LibraryOpen.Reply)
-                        ?? throw InvalidResponse("library-change");
-                    loading?.TrySetResult(opened);
-                    continue;
-                }
-                if (root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
-                    && result.TryGetProperty("libraries", out var libraries) && result.TryGetProperty("revision", out _))
-                {
-                    loading?.TrySetCanceled();
-                    loading = libraries.GetArrayLength() > 0 && libraries[0].GetProperty("condition").GetString() == "loading"
-                        ? new TaskCompletionSource<PickerOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously)
-                        : null;
-                }
-                if (!replies.Writer.TryWrite(frame))
-                    throw InvalidResponse("unexpected-reply");
+                var snapshot = result.Deserialize(EngineMethods.ChangesSubscribe.Reply)
+                    ?? throw InvalidResponse("snapshot");
+                session = snapshot.Session ?? throw InvalidResponse("session");
+                epoch = snapshot.Epoch;
+                sequence = 0;
+                foreach (var change in snapshot.Changes)
+                    if (change.Sequence <= snapshot.Sequence) Apply(change);
+                sequence = snapshot.Sequence;
+            }
+            else if (turn.Method == EngineMethods.LibraryOpen.Name)
+            {
+                loading?.TrySetCanceled();
+                opening = result.GetProperty("revision").GetUInt64();
+                var libraries = result.GetProperty("libraries");
+                loading = libraries.GetArrayLength() > 0 && libraries[0].GetProperty("condition").GetString() == "loading"
+                    ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
             }
         }
-        catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
-        {
-            loading?.TrySetException(new IOException(SettingsDeclaration.Text("disconnected"), error));
-            replies.Writer.TryComplete(error);
-        }
+        pending.Remove(id.GetInt32());
+        turn.Reply.TrySetResult(frame.Clone());
     }
 
-    private async Task<byte[]> ReadReplyAsync(CancellationToken cancellation)
+    private void Apply(Change change)
     {
-        try { return await replies.Reader.ReadAsync(cancellation); }
-        catch (ChannelClosedException error) { throw new IOException(SettingsDeclaration.Text("disconnected"), error); }
+        if (session is null || (change.Session is not null && change.Session != session)) return;
+        if (change.Epoch != epoch)
+        {
+            Resync?.Invoke();
+            return;
+        }
+        if (change.Sequence <= sequence) return;
+        switch (change.Event)
+        {
+            case EventLibrary when change.Session is null:
+            case EventSettings when change.Session is null:
+                SettingsChanged?.Invoke();
+                break;
+            case EventOpened opened when change.Session == session && change.Revision == opening &&
+                opened.Opening.Revision == opening:
+                loading?.TrySetResult(opened.Opening);
+                break;
+            case EventDelivery delivery when change.Session == session:
+                DeliveryChanged?.Invoke(delivery);
+                break;
+            case EventResync:
+                Resync?.Invoke();
+                break;
+            default:
+                return;
+        }
+        sequence = change.Sequence;
     }
 
-    private async Task<byte[]> ReadFrameAsync(CancellationToken cancellation)
+    internal static async Task<byte[]> ReadFrameAsync(Stream output)
     {
         const string prefix = "Content-Length: ";
         const int maxResponse = 16 * 1024 * 1024;
         var header = new byte[64];
         for (int i = 0; i < header.Length; i++)
         {
-            await output.ReadExactlyAsync(header.AsMemory(i, 1), cancellation);
+            await output.ReadExactlyAsync(header.AsMemory(i, 1));
             if (i < 3 || header[i - 3] != '\r' || header[i - 2] != '\n' || header[i - 1] != '\r' || header[i] != '\n')
                 continue;
 
@@ -535,7 +723,7 @@ internal sealed class PickerEngine : IDisposable
                 break;
 
             var body = new byte[length];
-            await output.ReadExactlyAsync(body, cancellation);
+            await output.ReadExactlyAsync(body);
             return body;
         }
 
@@ -553,22 +741,18 @@ internal sealed class PickerEngine : IDisposable
 
     private void Stop()
     {
-        try
+        lock (Gate)
         {
-            if (!process.HasExited)
-                process.Kill();
-        }
-        catch (Exception error) when (error is InvalidOperationException or Win32Exception)
-        {
-            // Closing and the deadline may both observe the child exiting.
+            if (closed) return;
+            closed = true;
+            relay.Detach(channel);
+            var error = new IOException(SettingsDeclaration.Text("disconnected"));
+            loading?.TrySetException(error);
+            foreach (var turn in pending.Values) turn.Reply.TrySetException(error);
+            pending.Clear();
+            disconnected.TrySetResult();
         }
     }
 
-    public void Dispose()
-    {
-        Stop();
-        input.Dispose();
-        output.Dispose();
-        process.Dispose();
-    }
+    public void Dispose() => Stop();
 }

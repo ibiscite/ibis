@@ -6,6 +6,17 @@ CheckTaggedReplies();
 await CheckReaderShare();
 if (args is ["--reader-share"])
     return;
+foreach (PreviewLaunch? request in new PreviewLaunch?[] { null, new("invented-\u6587.pdf", "3") })
+foreach (bool accept in new[] { false, true })
+{
+    string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+    var listener = PreviewLaunch.Listen(pipe, item => accept && item == request, stop.Token);
+    if (await Task.Run(() => PreviewLaunch.Forward(pipe, request)) != accept)
+        throw new Exception("Preview forwarding must report the receiving dispatcher's decision.");
+    stop.Cancel();
+    await listener;
+}
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
@@ -19,7 +30,43 @@ try
     using var engine = new PickerEngine(binary, useDaemon: false);
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
     var token = deadline.Token;
+    foreach (string header in new[] { "Content-Length: 16777217", "Content-Length: 3", "Content-Length: -1" })
+    {
+        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(header + "\r\n\r\n{}"))); }
+        catch (IOException) { continue; }
+        throw new Exception("Accepted an invalid or truncated response.");
+    }
+    using (var daemon = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "daemon")
+           { UseShellExecute = false, CreateNoWindow = true })!)
+    {
+        try
+        {
+            using var picker = new PickerEngine(binary, useDaemon: true);
+            using var editor = new PickerEngine(binary, useDaemon: true);
+            await picker.SubscribeAsync(null, token);
+            var initial = await editor.WaitForEditorAsync(0, token);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var wait = editor.WaitForEditorAsync(initial.Generation, cancel.Token);
+            var settings = picker.ReadSettingsAsync(token);
+            cancel.Cancel();
+            try { await wait; throw new Exception("The editor wait survived cancellation."); }
+            catch (OperationCanceledException) { }
+            await settings;
+            if (!picker.Running || editor.Running) throw new Exception("Cancellation crossed channels.");
+        }
+        finally
+        {
+            if (!daemon.HasExited) daemon.Kill();
+            await daemon.WaitForExitAsync();
+        }
+    }
+    var snapshot = await engine.SubscribeAsync(null, token);
+    if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
+        throw new Exception("Expected the initial picker settings.");
+    var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    engine.SettingsChanged += () => update.TrySetResult();
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
+    await update.Task.WaitAsync(token);
     if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
         throw new Exception("Home did not return the selected library.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));

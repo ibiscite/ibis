@@ -63,11 +63,18 @@ pub async fn change(surface: Option<gdk::Surface>) -> bool {
             None => None,
         };
         let id = parent.as_ref().map_or_else(String::new, Parent::identifier);
-        if matches!(runtime.spawn(async move { configure.open(&id).await }).await, Ok(Ok(()))) {
+        if matches!(
+            runtime.spawn(async move { configure.open(&id).await }).await,
+            Ok(Ok(()))
+        ) {
             return true;
         }
     }
-    gio::Subprocess::newv(&["systemsettings".as_ref(), "kcm_keys".as_ref()], gio::SubprocessFlags::NONE).is_ok()
+    gio::Subprocess::newv(
+        &["systemsettings".as_ref(), "kcm_keys".as_ref()],
+        gio::SubprocessFlags::NONE,
+    )
+    .is_ok()
 }
 
 pub struct Updates(mpsc::UnboundedReceiver<Result<Event, Failure>>);
@@ -98,30 +105,43 @@ fn display_label(label: String) -> String {
 
 pub fn start(app_id: &'static str, parent: &Parent) -> io::Result<Updates> {
     let parent = parent.identifier();
+    let description = crate::word("app-tray-open");
     let (send, receive) = mpsc::unbounded_channel();
     thread::Builder::new()
         .name("ibis-shortcut-portal".into())
         .spawn(move || {
-            let result = runtime::Builder::new_current_thread()
-                .enable_time()
-                .build()
-                .map_err(|_| Failure::Unavailable)
-                .and_then(|runtime| {
-                    runtime.block_on(async {
-                        let portal = Portal::connect(Some(app_id)).await?;
-                        let configure = portal.configure();
-                        if configure.supported() && let Ok(mut session) = CONFIGURE.lock() {
-                            *session = Some((runtime.handle().clone(), configure));
-                        }
-                        let result = portal.run(&parent, |event| {
-                            let _ = send.send(Ok(event));
-                        }).await;
-                        if let Ok(mut session) = CONFIGURE.lock() {
-                            session.take();
-                        }
-                        result
-                    })
-                });
+            let result =
+                runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .build()
+                    .map_err(|_| Failure::Unavailable)
+                    .and_then(|runtime| {
+                        runtime.block_on(async {
+                            let portal = Portal::connect(Some(app_id)).await?;
+                            let configure = portal.configure();
+                            if configure.supported()
+                                && let Ok(mut session) = CONFIGURE.lock()
+                            {
+                                *session = Some((runtime.handle().clone(), configure));
+                            }
+                            // Dropping the GTK listener releases the session even
+                            // while the desktop is waiting for consent.
+                            let run = portal.run(&parent, &description, |event| {
+                                let _ = send.send(Ok(event));
+                            });
+                            let result =
+                                match futures_util::future::select(std::pin::pin!(run), std::pin::pin!(send.closed()))
+                                    .await
+                                {
+                                    futures_util::future::Either::Left((result, _)) => result,
+                                    futures_util::future::Either::Right(_) => Ok(()),
+                                };
+                            if let Ok(mut session) = CONFIGURE.lock() {
+                                session.take();
+                            }
+                            result
+                        })
+                    });
             if let Err(failure) = result {
                 let _ = send.send(Err(failure));
             }

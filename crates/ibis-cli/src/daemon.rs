@@ -42,6 +42,32 @@ struct Build {
     bytes: u64,
 }
 
+#[test]
+fn daemon_replacement_orders_protocol_semver_and_build_identity() {
+    let build = |version: &str| Build {
+        protocol: 1,
+        version: version.into(),
+        modified_ns: 1,
+        bytes: 1,
+    };
+    for (new, old) in [
+        ("1.0.0-rc.10", "1.0.0-rc.2"),
+        ("1.0.0", "1.0.0-rc.10"),
+        ("0.0.0", "999.0"),
+        ("broken-b", "broken-a"),
+    ] {
+        assert!(build(new).newer_than(&build(old)), "{new} > {old}");
+        assert!(!build(old).newer_than(&build(new)));
+    }
+    let old = build("1.0.0+z");
+    let mut new = build("1.0.0+a");
+    assert!(!old.newer_than(&new));
+    new.bytes += 1;
+    assert!(new.newer_than(&old));
+    new.protocol = 0;
+    assert!(old.newer_than(&new));
+}
+
 impl Build {
     fn here() -> &'static Self {
         static BUILD: OnceLock<Build> = OnceLock::new();
@@ -65,18 +91,24 @@ impl Build {
     }
 
     fn newer_than(&self, other: &Self) -> bool {
-        fn version(version: &str) -> (Vec<u64>, bool, &str) {
-            let version = version.split('+').next().unwrap_or(version);
-            let (number, pre) = version.split_once('-').unwrap_or((version, ""));
-            let number = number
-                .split('.')
-                .map(str::parse)
-                .collect::<Result<Vec<u64>, _>>()
-                .unwrap_or_default();
-            (number, pre.is_empty(), pre)
-        }
-        (self.protocol, version(&self.version), self.modified_ns, self.bytes)
-            > (other.protocol, version(&other.version), other.modified_ns, other.bytes)
+        self.protocol
+            .cmp(&other.protocol)
+            .then_with(|| {
+                // Valid releases outrank malformed peers. Order two malformed
+                // versions literally so replacement stays deterministic.
+                match (
+                    semver::Version::parse(&self.version),
+                    semver::Version::parse(&other.version),
+                ) {
+                    (Ok(a), Ok(b)) => a.cmp_precedence(&b),
+                    (Ok(_), Err(_)) => std::cmp::Ordering::Greater,
+                    (Err(_), Ok(_)) => std::cmp::Ordering::Less,
+                    (Err(_), Err(_)) => self.version.cmp(&other.version),
+                }
+            })
+            .then_with(|| self.modified_ns.cmp(&other.modified_ns))
+            .then_with(|| self.bytes.cmp(&other.bytes))
+            .is_gt()
     }
 }
 
@@ -847,12 +879,20 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
 ///
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
+pub fn picker_app() -> io::Result<()> {
+    picker::app()
+}
+
+fn picker_connection() -> io::Result<(Connection, Endpoint)> {
+    let endpoint = Endpoint::current()?;
+    // A second, single-attempt pipe open can race another channel for the
+    // listener. Keep the authenticated connection that handled startup.
+    Ok((endpoint.connect_or_start(Mode::Picker)?, endpoint))
+}
+
+/// Word owns a single ordered connection, without app channel framing.
 pub fn picker_daemon() -> io::Result<()> {
-    let connection = Endpoint::current().and_then(|endpoint| {
-        drop(endpoint.connect_or_start(Mode::Rpc)?);
-        Ok((endpoint.open(&Mode::Picker, Build::here())?, endpoint))
-    });
-    match connection {
+    match picker_connection() {
         Ok((connection, endpoint)) => relay_picker(
             picker::Relay::new(connection.framed, BufReader::new(io::stdin()), io::stdout()),
             endpoint,

@@ -9,11 +9,12 @@ enum Diagnostics {
     static func timingStart() -> ContinuousClock.Instant? { timingEnabled ? .now : nil }
 
     static func timing(_ phase: String, since start: ContinuousClock.Instant?, word: Bool) {
-        guard let start else { return }
+        guard timingEnabled, let start, ["input-to-rows", "return-to-grant", "effect-to-receipt"].contains(phase) else { return }
         let elapsed = start.duration(to: .now).components
         let milliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
         let lane = word ? "word" : "standard"
-        try? FileHandle.standardError.write(contentsOf: Data("ibis-picker-timing \(lane) \(phase) \(milliseconds)\n".utf8))
+        let event = #"{"event":"picker-timing","lane":"\#(lane)","phase":"\#(phase)","ms":\#(milliseconds)}"#
+        try? FileHandle.standardError.write(contentsOf: Data((event + "\n").utf8))
     }
 
     /// The latest deliveries of this run, newest first: the app's bundle id and

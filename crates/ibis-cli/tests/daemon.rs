@@ -3329,6 +3329,63 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
 }
 
 #[test]
+fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
+    let home = Home::new();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut app = PrivateEngine::spawn(home.command().args(["__picker_daemon", "--app"]));
+    let request = |channel, id| {
+        json!({"channel":channel,"frame":{
+            "jsonrpc":"2.0","id":id,"method":"changes/subscribe","params":{}
+        }})
+    };
+    for channel in [1, 2] {
+        write_frame(&mut app.input, &request(channel, 1)).unwrap();
+    }
+    let read = |app: &mut PrivateEngine| read_response_frame(&mut app.output).unwrap().unwrap();
+    let mut replies = [read(&mut app), read(&mut app)];
+    replies.sort_by_key(|reply| reply["channel"].as_u64());
+    for (index, reply) in replies.iter().enumerate() {
+        assert_eq!(reply["channel"], index + 1);
+        assert_eq!(reply["frame"]["id"], 1);
+        assert!(reply["frame"]["result"]["session"].is_string());
+    }
+    let snapshot = &replies[0]["frame"]["result"];
+    assert_ne!(snapshot["session"], replies[1]["frame"]["result"]["session"]);
+    // Cancel a live long read, not just an idle connection.
+    let wait = |after: Value| {
+        json!({"channel":2,"frame":{
+            "jsonrpc":"2.0","id":3,"method":"picker/editor-wait","params":{"after":after}
+        }})
+    };
+    write_frame(&mut app.input, &wait(json!(0))).unwrap();
+    let editor = read(&mut app);
+    assert_eq!(editor["channel"], 2, "{editor}");
+    let generation = editor["frame"]["result"]["generation"].clone();
+    assert!(generation.is_number(), "{editor}");
+    write_frame(&mut app.input, &wait(generation)).unwrap();
+    write_frame(&mut app.input, &json!({"channel":2})).unwrap();
+    assert_eq!(read(&mut app), json!({"channel":2}));
+    let paste = snapshot["changes"][0]["event"]["preferences"]["paste"]
+        .as_bool()
+        .unwrap();
+    let edit = home
+        .command()
+        .args(["settings", "set", "paste", &(!paste).to_string()])
+        .output()
+        .unwrap();
+    assert!(edit.status.success(), "{edit:?}");
+    let change = read(&mut app);
+    assert_eq!(change["channel"], 1);
+    assert_eq!(change["frame"]["method"], "ibis/changed");
+    assert_eq!(change["frame"]["params"]["event"]["preferences"]["paste"], !paste);
+    write_frame(&mut app.input, &request(1, 2)).unwrap();
+    let reply = read(&mut app);
+    assert_eq!(reply["frame"]["id"], 2);
+    assert_eq!(reply["frame"]["result"]["session"], snapshot["session"]);
+    app.close();
+}
+
+#[test]
 fn changes_follow_the_snapshot_on_private_and_relayed_pickers() {
     for mode in ["__picker_stdio", "__picker_daemon"] {
         let home = Home::new();

@@ -243,6 +243,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var homeWindow: HomeWindow?
     private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection())
     private lazy var aiSettingsEngine = engine.separateConnection()
+    private var settingsUpdates: Task<Void, Never>?
     private var statusUpdates: Task<Void, Never>?
     private var lastAiRequest: Date?
     private var pdfIndexStatus: String?
@@ -299,6 +300,17 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }, confirm: { [weak self] request in
                 await self?.confirmAiAddition(request)
             })
+            settingsUpdates = Task { [weak self, engine] in
+                while !Task.isCancelled {
+                    do {
+                        for try await _ in try await engine.settingsChanges() {
+                            await self?.refreshChangedSettings()
+                        }
+                    } catch {
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    }
+                }
+            }
             statusUpdates = Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refreshStatus()
@@ -369,7 +381,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
             updates.start(engine: engine)
-            IntegrationPane.start(binary: engineBinary)
+            IntegrationPane.start(engine: engine.separateConnection())
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
             editorRequests.start()
@@ -558,6 +570,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        settingsUpdates?.cancel()
         statusUpdates?.cancel()
         if ReviewState.requested == nil { aiAdditions.stop() }
         homeWindow?.store.close()
@@ -755,6 +768,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func openHomeWindow() { showHome() }
 
+    private func refreshChangedSettings() async {
+        guard let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled else { return }
+        if !shortcuts.recording { shortcuts.restore(saved.shortcut) }
+        libraries.read(saved)
+        store.applySettings(saved)
+        menuState.appliedSettings(saved)
+        statusMenu.update()
+        settingsWindow?.settingsChanged(saved)
+        welcomeWindow?.settingsChanged(saved)
+        systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
+    }
+
     private func refreshStatus() async {
         systemActions.spotlight.refresh(using: systemActions)
         if case let .aiStatus(historyEnabled, lastRequest, paused, progress)? = try? await systemActions.call(.aiStatus) {
@@ -769,10 +794,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if let apps = try? await aiSettingsEngine.readAiSettings(), !Task.isCancelled {
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
-        }
-        // A shortcut changed by hand in the settings file applies without a restart.
-        if let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled, !shortcuts.recording {
-            shortcuts.restore(saved.shortcut)
         }
     }
 

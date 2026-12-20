@@ -1,6 +1,9 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
+mod relay;
+
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
+use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
     HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
     HomeStartRequest, HomeWork,
@@ -27,15 +30,14 @@ use ibis_core::contract::system_actions::{
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::settings::detail::SettingsDetailResult;
-use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
+use ibis_engine::{ShellRow, catalogue, shell_methods};
+pub use relay::{Notice, shutdown};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::mpsc as events;
 
 /// Independent system actions must not block the picker's input and delivery queue.
 pub async fn system_call<T: Send + 'static>(
@@ -53,31 +55,24 @@ pub async fn system_call<T: Send + 'static>(
     }
 }
 
-pub struct Process(Arc<Mutex<Child>>);
+/// The owner of a logical session on the app's relay.
+pub struct Process(Arc<relay::Channel>);
 
 impl Process {
     pub fn start() -> io::Result<(Self, Stream)> {
-        let binary = std::env::current_exe()?.with_file_name("ibis");
-        let mut command = Command::new(binary);
-        command
-            .arg("__picker_daemon")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let child = Process(Arc::new(Mutex::new(command.spawn()?)));
-        let (changed, changes) = events::unbounded_channel();
-        let pipe = protocol::PipeClient::observing(child.0.clone(), move |mut frame| {
-            if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
-                if let Ok(opened) = serde_json::from_value(frame["params"].take()) {
-                    let _ = changed.send(opened);
-                }
-                return None;
-            }
-            Some(frame)
-        })?;
+        Self::open(false)
+    }
+
+    pub fn start_picker() -> io::Result<(Self, Stream)> {
+        Self::open(true)
+    }
+
+    fn open(picker: bool) -> io::Result<(Self, Stream)> {
+        let process = Self(relay::Channel::open()?);
         let mut stream = Stream {
-            pipe,
-            changes: Some(changes),
+            channel: process.0.clone(),
+            changes: picker.then(|| process.0.changes()).transpose()?,
+            subscribed: !picker,
             grant_until: None,
             id: 0,
             editor: None,
@@ -86,60 +81,34 @@ impl Process {
             presentation: None,
             app: None,
         };
-        // One engine serves shells in different languages, and a connection
-        // speaks English until told otherwise: name any other first, so every
-        // reply on the connection is in it.
         if catalogue::language() != ibis_core::contract::Language::default() {
             stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
                 language: catalogue::language(),
             })?;
         }
-        Ok((child, stream))
-    }
-    pub fn close(mut self) {
-        self.stop();
-        std::thread::spawn(move || {
-            let _ = self.child().wait();
-        });
+        Ok((process, stream))
     }
 
-    pub fn id(&self) -> u32 {
-        self.child().id()
+    pub fn close(self) {
+        self.0.close();
     }
 
-    fn child(&self) -> std::sync::MutexGuard<'_, Child> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    fn stop(&mut self) {
-        // Ibis handles SIGTERM by stopping and reaping its parser children.
-        let mut child = self.child();
-        if let Ok(None) = child.try_wait()
-            && let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32)
-        {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-        }
+    pub fn id(&self) -> u64 {
+        self.0.id()
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        self.stop();
-        let _ = self.child().wait();
-    }
-}
-
-/// Stop an engine process that a blocked worker thread still holds, as Ibis quits.
-pub fn terminate(id: u32) {
-    if let Some(pid) = rustix::process::Pid::from_raw(id as i32) {
-        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        self.0.close();
     }
 }
 
 pub struct Stream {
-    pipe: protocol::PipeClient,
+    channel: Arc<relay::Channel>,
+    subscribed: bool,
     grant_until: Option<Instant>,
-    pub changes: Option<events::UnboundedReceiver<Box<PickerOpenResult>>>,
+    pub changes: Option<relay::Changes>,
     id: u64,
     editor: Option<String>,
     zotero: Option<ZoteroPresence>,
@@ -161,6 +130,7 @@ pub enum Turn {
         app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
+    ResyncChanges,
     ReadAiAdditions,
     CopyRecent(RecentAction, Option<String>),
     SetPreference(Preference, PreferenceValue),
@@ -206,6 +176,7 @@ pub enum Turn {
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Settings(Box<SettingsResult>),
+    ChangesResynced,
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
@@ -298,6 +269,9 @@ impl Stream {
                 paste_ready,
                 app,
             } => {
+                if !self.subscribed {
+                    self.subscribe()?;
+                }
                 self.app = app;
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
@@ -314,6 +288,10 @@ impl Stream {
                 }
             }
             Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
+            Turn::ResyncChanges => {
+                self.subscribe()?;
+                Ok(Reply::ChangesResynced)
+            }
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Box::new)
@@ -587,14 +565,23 @@ impl Stream {
         )
     }
 
+    fn subscribe(&mut self) -> io::Result<()> {
+        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        self.subscribed = true;
+        Ok(())
+    }
+
     fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {
-        let reply = self.pipe.turn(frame, true, until).map_err(transport_error)?;
-        let result = decode(reply, self.id);
+        let result = self
+            .channel
+            .turn(Some(self.id), frame, until)
+            .map_err(transport_error)
+            .and_then(|reply| decode(reply, self.id));
         if result
             .as_ref()
             .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)
         {
-            self.pipe.close();
+            self.channel.close();
         }
         result
     }
@@ -615,7 +602,10 @@ impl Stream {
             DeliveryAck::Declined
         });
         if let Some(request) = receipt {
-            self.pipe.turn(ack, false, until).map_err(transport_error)?;
+            if let Err(error) = self.channel.turn(None, ack, until) {
+                self.channel.close();
+                return Err(transport_error(error));
+            }
             return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
         }
         self.editor = None;
@@ -702,29 +692,6 @@ mod tests {
         let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
         assert_eq!(refused.0.code, ibis_core::contract::ErrorCode::AlreadyDelivered);
         assert_eq!(error.to_string(), "Check Word.");
-    }
-
-    #[test]
-    fn a_stopped_engine_times_out_and_cannot_answer_a_later_turn() {
-        let child = Command::new("sleep")
-            .arg("60")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let child = Arc::new(Mutex::new(child));
-        let mut pipe = protocol::PipeClient::new(child.clone()).unwrap();
-        let until = Instant::now() + std::time::Duration::from_millis(50);
-        let result = pipe.turn(json!({"data":"x".repeat(512 * 1024)}), true, until);
-        let error = transport_error(result.unwrap_err());
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
-        assert_eq!(refused.0.code, ErrorCode::TimedOut);
-        assert_eq!(
-            pipe.turn(Value::Null, true, until).unwrap_err().kind(),
-            io::ErrorKind::BrokenPipe
-        );
-        child.lock().unwrap().wait().unwrap();
     }
 
     #[test]

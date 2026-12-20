@@ -30,8 +30,7 @@ final class IntegrationPane: ObservableObject {
         self.run = run
     }
 
-    static func start(binary: URL) {
-        let engine = EngineClient(binary: binary)
+    static func start(engine: EngineClient) {
         word.run = { try await WordPane.shared.perform($0, before: $1, engine: engine) }
         for pane in [obsidian, libreOffice] {
             pane.run = { action, _ in

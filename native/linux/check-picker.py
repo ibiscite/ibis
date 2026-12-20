@@ -97,16 +97,19 @@ def clipboard(target=None):
 
 
 def engine_child(app):
-    # Picker::start launches on GTK's main thread. Editor and Preview relays
-    # start on worker threads and may come and go independently.
-    children = Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
-    for pid in children:
+    # The kernel lists a child under the thread that started it, and GTK starts some from worker threads.
+    def children(task):
         try:
-            if Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:2] == [b"__picker_daemon"]:
-                return int(pid)
+            return (task / "children").read_text().split()
+        except FileNotFoundError:  # The thread ended while the list was read.
+            return []
+    def picker_relay(pid):
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[1:] == [b"__picker_daemon", b"--app", b""]
         except (FileNotFoundError, ProcessLookupError):
-            pass
-    return None
+            return False
+
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if picker_relay(pid))
 
 
 def daemon_pid(runtime):
@@ -135,12 +138,11 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
     wait(lambda: daemon_pid(runtime) is None, "the warm daemon did not exit")
-    old_relay = engine_child(app)
+    old_relays = engine_child(app)
     subprocess.run([binary], env=environment, check=True, timeout=5)
     wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
-    # The picker's relay restarts; the editor relay may ride through on its own.
-    wait(lambda: (child := engine_child(app)) and child != old_relay,
-         "the picker's old relay did not exit and restart")
+    wait(lambda: len(relays := engine_child(app)) == 1 and relays != old_relays,
+         "the picker did not restart with a single relay")
     output("xdotool", "windowactivate", "--sync", window)
     # Shown again, the window has a new accessible frame.
     desktop = pyatspi.Registry.getDesktop(0)
@@ -201,11 +203,12 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     and entry.getState().contains(pyatspi.STATE_FOCUSED),
                     "the search field did not receive initial keyboard focus",
                 )
-                relay = wait(lambda: engine_child(app), "the adjacent picker engine did not start")
+                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the app did not start one adjacent picker relay")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
                 assert windows == [window], "a second launch opened another Ibis window"
-                assert engine_child(app) == relay, "a second launch started another picker engine"
+                assert engine_child(app) == relays, "a second launch started another picker engine"
 
                 def citation(citekey, *format_args):
                     return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
@@ -226,14 +229,16 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                 drive(frame, citation, reopen, app)
                 if restart:
                     recover(binary, app, window, frame, environment, citation, reopen)
+                    external_paste_setting(desktop, binary, environment)
                 reopen()
-                relay = wait(lambda: engine_child(app), "the reopened picker had no relay")
+                relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                              "the reopened picker did not have one relay")
                 if close_key == "app.quit":
                     output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
                 else:
                     key(close_key)
                 assert app.wait(timeout=5) == 0
-                wait(lambda: not Path(f"/proc/{relay}").exists(),
+                wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
                      "quitting left a picker relay running", seconds=20)
                 if restart:
                     assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
@@ -382,8 +387,9 @@ def delayed_adds(frame, _citation, _reopen, app):
     key("ctrl+a", "BackSpace")
     wait(lambda: not selected(frame, first) and not selected(frame, second), "Search did not reset")
     # Hold only the picker relay so neither Add has a reply while typing.
-    relay = wait(lambda: engine_child(app), "no picker relay to pause")
-    os.kill(relay, signal.SIGSTOP)
+    relay, = wait(lambda: len(found := engine_child(app)) == 1 and found,
+                  "expected one picker relay to pause")
+    os.kill(int(relay), signal.SIGSTOP)
     try:
         type_text("Vale")
         key("Down", "Tab")
@@ -392,7 +398,7 @@ def delayed_adds(frame, _citation, _reopen, app):
              "typing before the first Add reply did not replace the query", seconds=1)
         key("Tab")
     finally:
-        os.kill(relay, signal.SIGCONT)
+        os.kill(int(relay), signal.SIGCONT)
     wait(lambda: search.queryText().getText(0, -1) == "" and any(
         node.getRole() == pyatspi.ROLE_PUSH_BUTTON and expected_year in plain(node.name)
         and "2023" in plain(node.name) for node in walk(frame)),
@@ -595,7 +601,7 @@ def click(root, label):
     assert actions.doAction(index), f"{label} could not be activated"
 
 
-def enable_paste(desktop, app_id, environment):
+def citing_settings(desktop, app_id, environment):
     output("gapplication", "action", app_id, "settings", env=environment)
     settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
                     "Settings did not open")
@@ -604,6 +610,25 @@ def enable_paste(desktop, app_id, environment):
     citing = [index for index in range(sidebar.childCount)
               if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
     assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
+    return settings
+
+
+def external_paste_setting(desktop, binary, environment):
+    settings = citing_settings(desktop, output(binary, "--application-id"), environment)
+    label = say("general-paste-label")
+    switch = wait(lambda: next((node for node in walk(settings)
+                               if plain(node.name) == label
+                               and node.getRoleName() in ("switch", "toggle button")), None),
+                  "the Paste switch was missing")
+    for value in (True, False):
+        output(binary.with_name("ibis"), "settings", "set", "paste", str(value).lower(), env=environment)
+        wait(lambda: switch.getState().contains(pyatspi.STATE_CHECKED) == value,
+             "an external settings change did not reach the open Paste switch")
+    key("Escape")
+
+
+def enable_paste(desktop, app_id, environment):
+    settings = citing_settings(desktop, app_id, environment)
     click(settings, say("general-paste-label"))
     wait(lambda: any('"paste": true' in config.read_text()
                      for config in Path(environment["IBIS_CONFIG_DIR"]).rglob("settings.json")),

@@ -128,6 +128,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
     func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
+    func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 }
 
 @MainActor
@@ -212,7 +213,17 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    @Published private(set) var busy = false
+    @Published private(set) var busy = false {
+        didSet {
+            guard !busy, readWhenIdle else { return }
+            Task { [weak self] in
+                guard let self, !busy, readWhenIdle else { return }
+                readWhenIdle = false
+                read(notifying: false)
+            }
+        }
+    }
+    private var readWhenIdle = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
     @Published var notice: String?
@@ -327,9 +338,9 @@ final class SettingsModel: ObservableObject {
         revealed = SettingsReveal(row: match.row.id, fromSearch: true)
     }
 
-    func read() {
+    func read(notifying: Bool = true) {
         guard !choosingFile else { return }
-        send { [engine] in try await engine.readSettings() }
+        send(notifying: notifying) { [engine] in try await engine.readSettings() }
     }
 
     func refreshPasteAccess() {
@@ -572,7 +583,13 @@ final class SettingsModel: ObservableObject {
         useSaved(reply)
     }
 
-    private func useSaved(_ reply: SettingsResult) {
+    func settingsChanged(_ reply: SettingsResult) {
+        // Keep an in-flight write's notices and Undo receipt on its own reply.
+        if busy { readWhenIdle = true }
+        else { useSaved(reply, notifying: false) }
+    }
+
+    private func useSaved(_ reply: SettingsResult, notifying: Bool = true) {
         if let undo = reply.resetUndo, undo.token != resetUndo?.token {
             showUndo(undo)
         }
@@ -581,7 +598,7 @@ final class SettingsModel: ObservableObject {
         refreshDetails()
         file = reply.file
         libraries.read(reply)
-        applied(reply)
+        if notifying { applied(reply) }
     }
 
     /// Holds the Undo receipt while the pointer is on it; leaving starts its time again.
@@ -608,6 +625,7 @@ final class SettingsModel: ObservableObject {
     }
 
     private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+                      notifying: Bool = true,
                       afterSaving: (() -> Void)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
@@ -629,7 +647,7 @@ final class SettingsModel: ObservableObject {
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply)
+                useSaved(reply, notifying: notifying)
                 if confirmed { afterSaving?() }
                 else { problem = PickerWords.text(.settingsSaveFailed) }
             } else {

@@ -126,6 +126,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         model.confirmSaved(saved)
         if !saved.libraries.isEmpty { setup.sample = false }
     }
+    func settingsChanged(_ saved: SettingsResult) {
+        model.settingsChanged(saved)
+        if !saved.libraries.isEmpty { setup.sample = false }
+    }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.libraries.isEmpty }

@@ -26,32 +26,36 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
         return new PreviewLaunch(target, page, find);
     }
 
-    internal bool Forward(string pipeName)
+    // A null preview is an ordinary summon. Acknowledge only after UI dispatch accepts it.
+    internal static bool Forward(string pipeName, PreviewLaunch? preview)
     {
         try
         {
-            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(this);
+            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(preview);
             if (payload.Length > MaxRequest)
                 return false;
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             pipe.Connect(2500);
-            pipe.Write(BitConverter.GetBytes(payload.Length));
-            pipe.Write(payload);
-            return true;
+            pipe.WriteAsync(BitConverter.GetBytes(payload.Length), deadline.Token).AsTask().GetAwaiter().GetResult();
+            pipe.WriteAsync(payload, deadline.Token).AsTask().GetAwaiter().GetResult();
+            byte[] ack = new byte[1];
+            pipe.ReadExactlyAsync(ack, deadline.Token).AsTask().GetAwaiter().GetResult();
+            return ack[0] == 1;
         }
-        catch (Exception error) when (error is IOException or TimeoutException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or OperationCanceledException or TimeoutException or UnauthorizedAccessException)
         {
             return false;
         }
     }
 
-    internal static async Task Listen(string pipeName, Action<PreviewLaunch> received, CancellationToken lifetime)
+    internal static async Task Listen(string pipeName, Func<PreviewLaunch?, bool> received, CancellationToken lifetime)
     {
         try
         {
             while (!lifetime.IsCancellationRequested)
             {
-                await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.In, 1,
+                await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(lifetime);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
@@ -65,8 +69,9 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
                         continue;
                     var payload = new byte[size];
                     await pipe.ReadExactlyAsync(payload, deadline.Token);
-                    if (JsonSerializer.Deserialize<PreviewLaunch>(payload) is { Target.Length: > 0 } request)
-                        received(request);
+                    var request = JsonSerializer.Deserialize<PreviewLaunch>(payload);
+                    if (request is null or { Target.Length: > 0 })
+                        await pipe.WriteAsync(new byte[] { received(request) ? (byte)1 : (byte)0 }, deadline.Token);
                 }
                 catch (Exception error) when (error is IOException or JsonException or OperationCanceledException) { }
             }

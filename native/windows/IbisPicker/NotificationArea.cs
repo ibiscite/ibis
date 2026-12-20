@@ -97,14 +97,14 @@ internal sealed partial class NotificationArea : IDisposable
 
     internal bool HandleMessage(uint message, nuint key, nint data)
     {
-        if (message == taskbarCreated)
+        if (taskbarCreated != 0 && message == taskbarCreated)
         {
             Register();
             return true;
         }
         if (message is 0x02E0 or 0x007E or 0x001A or 0x031A) // DPI, display, settings or theme changed.
             Register();
-        if (message != Callback)
+        if (message != Callback || (version4 ? ((uint)data >> 16) != 1 : key != 1))
             return false;
 
         switch ((uint)data & 0xffff)
@@ -168,6 +168,16 @@ internal sealed partial class NotificationArea : IDisposable
             any = true;
             separated = false;
         }
+        // Transfer ownership before filling the menu. DestroyMenu on the
+        // parent then covers exceptions as well as the normal exit path.
+        nint Submenu(string label)
+        {
+            nint child = CreatePopupMenu();
+            if (child == 0) return 0;
+            if (AppendMenu(menu, 0x0010, (nuint)child, label)) return child;
+            DestroyMenu(child);
+            return 0;
+        }
         bool groupStart = false;
         foreach (StatusItem item in SettingsDeclaration.StatusMenu)
         {
@@ -198,14 +208,14 @@ internal sealed partial class NotificationArea : IDisposable
                         Item(Command.ChoosePreviewFile, Text("preview-open"));
                         break;
                     }
-                    nint previews = CreatePopupMenu();
+                    nint previews = Submenu(Text("preview-recent"));
+                    if (previews == 0) break;
                     AppendMenu(previews, 0, Bind(new(Command.ChoosePreviewFile)), Text("preview-choose-file"));
                     foreach (var preview in Previews)
                     {
                         string title = preview.Title.Length > 48 ? preview.Title[..48] + "…" : preview.Title;
                         AppendMenu(previews, 0, Bind(new(Command.Preview, Preview: preview)), title.Replace("&", "&&"));
                     }
-                    AppendMenu(menu, 0x0010, (nuint)previews, Text("preview-recent")); // MF_POPUP
                     any = true;
                     separated = false;
                     break;
@@ -236,7 +246,8 @@ internal sealed partial class NotificationArea : IDisposable
                         Item(Command.Settings, update);
                     break;
                 case StatusCommand.Help:
-                    nint help = CreatePopupMenu();
+                    nint help = Submenu(Text("app-tray-help"));
+                    if (help == 0) break;
                     for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
                     {
                         HelpItem entry = SettingsDeclaration.Help[index];
@@ -244,7 +255,6 @@ internal sealed partial class NotificationArea : IDisposable
                             AppendMenu(help, 0x0800, 0, null);
                         AppendMenu(help, 0, Bind(new(Command.Help, Help: entry)), Text(entry.Label).Replace("&", "&&"));
                     }
-                    AppendMenu(menu, 0x0010, (nuint)help, Text("app-tray-help")); // MF_POPUP
                     any = true;
                     separated = false;
                     break;
@@ -336,8 +346,12 @@ internal sealed partial class NotificationArea : IDisposable
             var data = Data();
             ShellNotifyIcon(Delete, ref data);
         }
+        WasRegistered = IsRegistered = false;
         if (icon != 0)
+        {
             DestroyIcon(icon);
+            icon = 0;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

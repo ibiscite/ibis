@@ -9,6 +9,16 @@ internal sealed partial class NotificationArea
     // CI reads the same HMENU that Explorer would show, without registering a tray icon.
     internal static void CheckMenu()
     {
+        if (Marshal.SizeOf<IconData>() != 976 || Marshal.OffsetOf<IconData>(nameof(IconData.Guid)).ToInt32() != 952)
+            throw new InvalidOperationException("Unexpected x64 NOTIFYICONDATAW layout.");
+        int opened = 0;
+        using (var keyboard = new NotificationArea(0, () => null, (_, _) => opened++, register: false))
+        {
+            keyboard.version4 = true;
+            keyboard.HandleMessage(Callback, 0, (nint)(KeySelect | 2 << 16));
+            keyboard.HandleMessage(Callback, 0, (nint)(KeySelect | 1 << 16));
+            if (opened != 1) throw new InvalidOperationException("Tray activation must match the registered icon.");
+        }
         (Language Language, string Open, string Help, string Report)[] cases =
         [
             (Language.EnUS, "Open Ibis", "Help", "Report a Problem…"),
