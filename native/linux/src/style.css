@@ -10,8 +10,6 @@
 .ibis-search > image.left { -gtk-icon-size: var(--ibis-icon-lead); margin-right: var(--ibis-gap-tight); }
 
 .ibis-header > windowhandle > box { padding-left: var(--ibis-gap-section); padding-right: var(--ibis-gap-related); }
-/* The search owns the keyboard from the moment the picker opens; its caret is the focus mark, so no ring. */
-.ibis-search:focus-within { outline-color: transparent; }
 /* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
 .ibis-shelf label { font-weight: normal; }
 .ibis-shelf .ibis-count { border-radius: 999px; font-weight: 600; font-feature-settings: "tnum";
