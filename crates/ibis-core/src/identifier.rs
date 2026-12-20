@@ -513,27 +513,9 @@ fn link_path(path: &str) -> &str {
 
 /// Decode `%XX` escapes that a copied link may contain.
 fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        match (
-            bytes[i],
-            bytes.get(i + 1).copied().and_then(hex),
-            bytes.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
-                i += 3;
-            }
-            (byte, _, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+    percent_encoding::percent_decode_str(text)
+        .decode_utf8()
+        .map_or_else(|_| text.to_owned(), std::borrow::Cow::into_owned)
 }
 
 pub(crate) fn public_url(value: &str) -> Option<String> {
@@ -730,6 +712,12 @@ fn isbn13_sum(digits: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_identifier_escapes_keep_plus_and_fall_back_on_invalid_utf8() {
+        assert_eq!(percent_decode("a+b%2Fcaf%C3%A9%2520%zz"), "a+b/caf\u{e9}%20%zz");
+        assert_eq!(percent_decode("a%20%FF"), "a%20%FF");
+    }
 
     #[test]
     fn dois_in_running_text_are_found_whole_and_in_order() {

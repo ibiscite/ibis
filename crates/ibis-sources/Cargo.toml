@@ -13,12 +13,13 @@ autotests = false
 # Only the CLI serves the live EndNote adapter, in its own process.
 endnote = []
 # Only the CLI parses documents, in its own `ibis __document` child (decision 0060).
-documents = ["ibis-core/documents", "dep:flate2", "dep:zip"]
+documents = ["ibis-core/documents", "dep:flate2", "dep:percent-encoding", "dep:zip"]
 # Only the CLI parses PDFs, in its own `ibis __extract-pdf` child (decision 0055).
 pdf-reader = ["dep:lopdf"]
 
 [dependencies]
 base64 = "0.23.1"
+percent-encoding = { version = "2.3.2", optional = true }
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }

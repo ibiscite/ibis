@@ -127,7 +127,13 @@ fn first_attribute(xml: &str, element: &str, name: &str) -> Option<String> {
 /// `href` read from `folder`, as an archive name; never one that leaves the archive.
 fn joined(folder: &str, href: &str) -> Option<String> {
     let href = href.split(['#', '?']).next()?;
-    let href = percent_decoded(href)?;
+    // The decoder leaves malformed escapes in place. EPUB paths require ASCII hex pairs.
+    for escape in href.as_bytes().split(|&byte| byte == b'%').skip(1) {
+        if !matches!(escape, [high, low, ..] if high.is_ascii_hexdigit() && low.is_ascii_hexdigit()) {
+            return None;
+        }
+    }
+    let href = percent_encoding::percent_decode_str(href).decode_utf8().ok()?;
     let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
     for part in href.split('/') {
         match part {
@@ -139,23 +145,6 @@ fn joined(folder: &str, href: &str) -> Option<String> {
         }
     }
     Some(parts.join("/"))
-}
-
-fn percent_decoded(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// Elements whose content is not words a reader sees.
@@ -328,6 +317,23 @@ fn decoded(text: &str) -> std::borrow::Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epub_percent_escapes_decode_once_inside_the_archive() {
+        assert_eq!(
+            joined("OPS", "a+b%20caf%C3%A9%252e.xhtml#end").as_deref(),
+            Some("OPS/a+b café%2e.xhtml")
+        );
+        for href in [
+            "a%+1.xhtml",
+            "a%zz.xhtml",
+            "a%2",
+            "a%FF.xhtml",
+            "%2e%2e/%2e%2e/out.xhtml",
+        ] {
+            assert_eq!(joined("OPS", href), None, "{href}");
+        }
+    }
 
     #[test]
     fn a_page_keeps_its_words_and_paragraphs_and_drops_scripts_styles_and_tags() {
