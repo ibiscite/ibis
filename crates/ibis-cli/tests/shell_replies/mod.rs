@@ -171,6 +171,9 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             check(result, reply, &format!("{at} result"));
             let method = ShellMethod::parse(&turn.method).unwrap();
             let decoded = match method {
+                ShellMethod::ChangesSubscribe => {
+                    decode::<ibis_core::contract::events::Subscribe, ibis_core::contract::events::ChangeSnapshot>(turn)
+                }
                 ShellMethod::Hello => decode::<PickerHelloRequest, PickerHelloResult>(turn),
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),

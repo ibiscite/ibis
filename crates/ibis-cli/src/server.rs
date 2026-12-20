@@ -4,7 +4,7 @@ use crate::{
     app_libraries,
     rpc::{self, Message, RequestId},
 };
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, events::Change};
 use ibis_engine::{
     Cancellation, DispatchResult, Engine, LibrarySubscription, LibrarySubscriptionClose, Method,
     citations::SessionId,
@@ -171,6 +171,10 @@ fn forward<'scope>(
         }
     });
     (close, forwarding)
+}
+
+pub(crate) fn changed(change: &Change) -> Value {
+    json!({"jsonrpc":"2.0","method":"ibis/changed","params":change})
 }
 
 pub(crate) fn library_changed(params: Value) -> Value {

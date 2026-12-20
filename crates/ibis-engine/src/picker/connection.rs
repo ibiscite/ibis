@@ -39,6 +39,7 @@ pub struct Services<'a> {
     /// Shared read limits and immutable Zotero publications.
     pub checks: &'a Checks,
     /// Wake the ordered stream even when no picker turn is in flight.
+    pub wake_changes: Arc<dyn Fn() + Send + Sync>,
     pub library_changed: Arc<dyn Fn(LibraryCompletion) + Send + Sync>,
 }
 
@@ -442,6 +443,7 @@ pub struct Connection<'a> {
     services: Services<'a>,
     access: Access<'a>,
     settings: PathBuf,
+    changes: Option<crate::events::Subscription>,
     engine: Engine,
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
@@ -507,6 +509,7 @@ impl<'a> Connection<'a> {
         Ok(Self {
             engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
+            changes: None,
             access,
             drafts: Drafts::beside(&settings),
             memory_only_draft: false,
@@ -540,6 +543,10 @@ impl<'a> Connection<'a> {
             library_files: None,
             shown_pdfs: Vec::new(),
         })
+    }
+
+    pub fn drain_changes(&self) -> impl Iterator<Item = ibis_core::contract::events::Change> {
+        self.changes.iter().flat_map(crate::events::Subscription::drain)
     }
 
     /// A refusal as the shell receives it, in words of the picker's language.
@@ -764,6 +771,15 @@ impl<'a> Connection<'a> {
                     language: self.language,
                 })
             }),
+            ShellMethod::ChangesSubscribe => answer::<shell_methods::ChangesSubscribe>(params, |request| {
+                if let Some(changes) = &self.changes {
+                    return Ok(changes.snapshot());
+                }
+                let changes = self
+                    .owner()
+                    .subscribe(request.resume, self.services.wake_changes.clone())?;
+                Ok(self.changes.insert(changes).snapshot())
+            }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
@@ -778,6 +794,9 @@ impl<'a> Connection<'a> {
                     crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
+                    if let Some(changes) = &self.changes {
+                        changes.delivery(id.clone(), DeliveryAck::Held, Some(request.effect));
+                    }
                     if let Some((_, _, delivered)) = self.pending.take() {
                         match request.effect {
                             DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
@@ -843,6 +862,9 @@ impl<'a> Connection<'a> {
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| {
                 let result = self.open(request)?;
                 self.preview_picker_open = true;
+                if let Some(changes) = &self.changes {
+                    changes.clear_opening();
+                }
                 Ok(result)
             }),
             ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
@@ -1718,6 +1740,10 @@ impl<'a> Connection<'a> {
         let library = self.take_up(selection, completion.read, whole);
         let mut result = self.finish_open(Some(&source), library, &mut opening, true);
         result.revision = revision;
+        if let Some(changes) = &self.changes {
+            changes.opened(result);
+            return None;
+        }
         Some(result)
     }
 
@@ -2594,6 +2620,9 @@ impl<'a> Connection<'a> {
                     self.keep();
                 }
                 let ack = copied?;
+                if let Some(changes) = &self.changes {
+                    changes.delivery(delivery.clone(), ack, None);
+                }
                 if ack != DeliveryAck::Declined {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self

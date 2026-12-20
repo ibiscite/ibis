@@ -42,6 +42,7 @@ export const deadlineMs = {
   "verify": 10000,
   "zotero-link": 10000,
   "picker/hello": 40000,
+  "changes/subscribe": 10000,
   "picker/capture-policy": 10000,
   "library/open": 40000,
   "picker/editor-wait": 30000,

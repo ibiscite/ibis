@@ -214,6 +214,9 @@ internal static class EngineMethods
     /// <summary>The shell's interface language, sent first on each new connection.</summary>
     internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
         new("picker/hello", true, 40000, EngineContractJson.Default.PickerHelloRequest, EngineReader.For<PickerHelloResult>());
+    /// <summary>Take a fresh snapshot and follow changes on this connection.</summary>
+    internal static EngineMethod<Subscribe, ChangeSnapshot> ChangesSubscribe { get; } =
+        new("changes/subscribe", true, 10000, EngineContractJson.Default.Subscribe, EngineReader.For<ChangeSnapshot>());
     /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
         new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineReader.For<PasteChoice>());
@@ -401,7 +404,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "picker/editor-wait", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/poll", "preview/cancel", "preview/keys", "preview/words", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/ai-additions-watch", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -409,6 +412,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(AiAdditionsWatchResult))]
 [JsonSerializable(typeof(BibRequest))]
 [JsonSerializable(typeof(BibResult))]
+[JsonSerializable(typeof(ChangeSnapshot))]
 [JsonSerializable(typeof(DeliveryAck))]
 [JsonSerializable(typeof(DeliveryReceipt))]
 [JsonSerializable(typeof(DiagnosticsReport))]
@@ -495,6 +499,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(ShellError))]
 [JsonSerializable(typeof(SpotlightChangeRequest))]
 [JsonSerializable(typeof(SpotlightChangeResult))]
+[JsonSerializable(typeof(Subscribe))]
 [JsonSerializable(typeof(SystemActionRequest))]
 [JsonSerializable(typeof(SystemActionResult))]
 [JsonSerializable(typeof(SystemReferenceChange))]
@@ -520,6 +525,7 @@ internal static class EngineReader
             new Tagged<BibResult>(EngineContractJson.Default.BibResult),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
+            new Tagged<Event>(EngineContractJson.Default.Event),
             new Tagged<HomeFix>(EngineContractJson.Default.HomeFix),
             new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
             new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
@@ -904,6 +910,13 @@ public sealed partial record BuildIdentity(
     [property: JsonPropertyName("platform"), JsonRequired] string Platform,
     [property: JsonPropertyName("version"), JsonRequired] string Version);
 
+public sealed partial record Change(
+    [property: JsonPropertyName("epoch"), JsonRequired] ulong Epoch,
+    [property: JsonPropertyName("event"), JsonRequired] Event Event,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("sequence"), JsonRequired] ulong Sequence,
+    [property: JsonPropertyName("session")] string? Session = null);
+
 [JsonConverter(typeof(ChangePresentationConverter))]
 public enum ChangePresentation { Unchanged, Inline, Batch, Diff }
 
@@ -942,6 +955,12 @@ public sealed partial record ChangeSet(
     [property: JsonPropertyName("file"), JsonRequired] string File,
     [property: JsonPropertyName("presentation"), JsonRequired] ChangePresentation Presentation,
     [property: JsonPropertyName("summary"), JsonRequired] string Summary);
+
+public sealed partial record ChangeSnapshot(
+    [property: JsonPropertyName("changes"), JsonRequired] Change[] Changes,
+    [property: JsonPropertyName("epoch"), JsonRequired] ulong Epoch,
+    [property: JsonPropertyName("sequence"), JsonRequired] ulong Sequence,
+    [property: JsonPropertyName("session")] string? Session = null);
 
 [JsonConverter(typeof(CheckNameConverter))]
 public enum CheckName { Settings, LibraryIds, Libraries, SourceAdapters }
@@ -1811,6 +1830,28 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
     public override void Write(Utf8JsonWriter writer, ErrorReason value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(EventLibrary), "library")]
+[JsonDerivedType(typeof(EventSettings), "settings")]
+[JsonDerivedType(typeof(EventOpened), "opened")]
+[JsonDerivedType(typeof(EventDelivery), "delivery")]
+[JsonDerivedType(typeof(EventResync), "resync")]
+public abstract partial record Event;
+public sealed partial record EventLibrary(
+    [property: JsonPropertyName("libraries"), JsonRequired] ulong Libraries,
+    [property: JsonPropertyName("objects"), JsonRequired] ulong Objects) : Event;
+public sealed partial record EventSettings(
+    [property: JsonPropertyName("pause_ai"), JsonRequired] bool PauseAi,
+    [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
+    [property: JsonPropertyName("readable"), JsonRequired] bool Readable) : Event;
+public sealed partial record EventOpened(
+    [property: JsonPropertyName("opening"), JsonRequired] PickerOpenResult Opening) : Event;
+public sealed partial record EventDelivery(
+    [property: JsonPropertyName("ack"), JsonRequired] DeliveryAck Ack,
+    [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
+    [property: JsonPropertyName("effect")] DeliveryEffect? Effect = null) : Event;
+public sealed partial record EventResync : Event;
 
 [JsonConverter(typeof(FeedbackKindConverter))]
 public enum FeedbackKind { Problem, Idea }
@@ -6452,6 +6493,9 @@ public sealed partial record SpotlightPage(
 public sealed partial record SpotlightReference(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+public sealed partial record Subscribe(
+    [property: JsonPropertyName("resume")] string? Resume = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]

@@ -18,6 +18,7 @@ use crate::service::{
 };
 use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
+use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::*;
@@ -905,6 +906,8 @@ rows! {
     shell {
         /// The shell's interface language, sent first on each new connection.
         Hello "picker/hello": PickerHelloRequest => PickerHelloResult { turn: Read, deadline: Startup }
+        /// Take a fresh snapshot and follow changes on this connection.
+        ChangesSubscribe "changes/subscribe": Subscribe => ChangeSnapshot { turn: Read, deadline: Read }
         /// The paste policy for an app, read before the system captures it.
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
