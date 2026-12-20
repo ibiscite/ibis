@@ -653,7 +653,7 @@ impl Welcome {
             return;
         }
         // Use the normal portal request. A denial or later opt-out must survive relaunch.
-        let folder = glib::user_state_dir().join(crate::application_id());
+        let folder = glib::user_data_dir().join(crate::application_id());
         if std::fs::create_dir_all(&folder).is_ok()
             && std::fs::File::create_new(folder.join("login-default-applied")).is_ok()
         {
