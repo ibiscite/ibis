@@ -516,3 +516,32 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
     );
     assert_eq!(trials[0].place.as_ref().map(|place| place.line), Some(3));
 }
+
+#[test]
+fn switching_documents_retires_the_previous_rename() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("first.md");
+    let original = "See [@lantern2025].\n";
+    fs::write(&path, original).unwrap();
+    let first = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    assert!(first.result.is_some());
+    let other = fixture.path("second.md");
+    fs::write(&other, original).unwrap();
+    fixture.report(HomeWork::OpenDocument { path: other });
+    let denied = fixture.run(HomeWork::RenameKey {
+        path: path.clone(), line: 1, from: "lantern2025".into(), to: "lantern2026".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+}
+
+#[test]
+fn citations_preserve_reverse_library_order_and_repetitions() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, format!("{LIBRARY}@book{{atlas, title={{Atlas}}, year={{2024}}}}\n")).unwrap();
+    let path = fixture.path("reverse.md");
+    fs::write(&path, "[@lantern2026] then [@atlas] then [@lantern2026].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal {path});
+    assert_eq!(report.citations.iter().flat_map(|row| &row.works).collect::<Vec<_>>(),
+               ["An Invented Lantern", "Atlas", "An Invented Lantern"]);
+}
