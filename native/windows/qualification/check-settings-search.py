@@ -1,7 +1,6 @@
 """Check WinUI Settings search with the keyboard in both navigation layouts."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -56,7 +55,7 @@ def exercise(app, env, module, driver, pictures):
 
         def focus_search():
             if layout == "narrow" and not state().get("searchVisible"):
-                tab_to(lambda s: s.get("focusId") == "TogglePaneButton", "the navigation toggle")
+                tab_to(lambda s: s.get("paneFocused"), "the navigation toggle")
                 press(check.ENTER)
             tab_to(lambda s: s.get("searchFocused"), "Search Settings")
 
@@ -177,6 +176,7 @@ def exercise(app, env, module, driver, pictures):
             print(f"{layout}: the key format detail's Select button is fully visible", flush=True)
 
             phase = f"closing {layout} Settings"
+            wait(process, lambda: state(back=True).get("backFocused"), "focus on the title bar's Back button")
             press(check.ESCAPE)
             wait(process, lambda: window not in driver.windows(), "Settings to close")
             window = show_window(driver, process, "Ibis Picker")
@@ -205,8 +205,7 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} Settings search", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
-                env = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-                env.pop("IBIS_PSEUDO_LANGUAGE", None)
+                env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
                                    ("paste", "false"), ("row_authors", "true")):
                     setting(cli, env, "set", key, value)

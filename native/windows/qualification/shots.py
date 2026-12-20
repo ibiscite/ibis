@@ -3,7 +3,6 @@ import argparse
 from contextlib import contextmanager
 import importlib.util
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -22,7 +21,8 @@ SETTINGS_PAGES = {
     "settings-ai": "AI Apps",
     "settings-about": "About",
 }
-SUPPORTED = {"empty", "results", "chosen", "citation-details", "no-matches", "welcome", *SETTINGS_PAGES}
+SUPPORTED = {"empty", "results", "chosen", "citation-details", "format-popover", "palette",
+             "missing-library", "no-matches", "welcome", *SETTINGS_PAGES}
 DOCUMENT_TITLE = "Ibis Review Document"
 
 
@@ -84,8 +84,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
     identifier = scenario["id"]
     cli = executable.with_name("ibis.exe")
     with tempfile.TemporaryDirectory(prefix="ibis-winui-shots-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
-        environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+        environment = check.profile_environment(profile, shots=True)
         for key, value in (("appearance", theme), ("output", REVIEW["format"]),
                            ("interface_language", "en-US"), ("paste", "false")):
             subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
@@ -93,6 +92,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                            creationflags=subprocess.CREATE_NO_WINDOW)
         if scenario["library"] == "ready":
             check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
+        elif scenario["library"] == "missing":
+            moved = Path(profile) / "Moved library.csljson"
+            moved.write_bytes((check.ROOT / REVIEW["fixture"]).read_bytes())
+            check.save_fixture(cli, moved, environment)
+            moved.unlink()
 
         show_window(driver, document, DOCUMENT_TITLE)
         with check.open_picker(executable, environment, module, driver) as (process, automation):
@@ -111,12 +115,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 state = read(window, reviewQuery=query)
                 if state.get("focus") != "Search" or not state.get("reviewQuery"):
                     return False
-                if ready and state.get("preview") in (None, "", "unavailable", stale):
+                if (ready or chosen) and state.get("preview") in (None, "", "unavailable", stale):
                     return False
                 if empty and (not state.get("empty") or state.get("preview") != "unavailable"):
                     return False
-                if chosen == 1 and not state.get("inCitation"):
-                    return False
+                # Tab clears the results. The shelf gains a count badge only with the second item.
                 if chosen is not None and chosen > 1 and state.get("references") != chosen:
                     return False
                 return True
@@ -127,6 +130,9 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
+            elif identifier == "missing-library":
+                window = show_window(driver, process, "Ibis Picker")
+                wait(process, lambda: read(window).get("focus") == "EmptyPrimary", "the library recovery action")
             else:
                 window = show_window(driver, process, "Ibis Picker")
                 wait(process, lambda: search_is(""), "the picker's empty search")
@@ -146,7 +152,26 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     # Shift+Tab reaches the citation shelf; Return opens it under Search with its list.
                     press(check.SHIFT, check.TAB)
                     press(check.ENTER)
-                    sleep(1)
+                    wait(process, lambda: read(window).get("details"), "the open citation card")
+                if "formatQuery" in scenario:
+                    press(check.CTRL, check.SHIFT, 0x46)
+
+                    def format_state():
+                        return read(window, action="ReadFormatPreview", reviewQuery={"choice": "chicago-author-date"})
+
+                    wait(process, lambda: format_state().get("searchFocused"), "format search focus")
+                    press(check.CTRL, 0x41)
+                    send(lambda: driver.text(scenario["formatQuery"]))
+                    wait(process, lambda: (state := format_state()).get("query") == scenario["formatQuery"]
+                         and state.get("highlight") and state.get("preview", {}).get("Sentence"),
+                         "the Chicago sample")
+                if "actionQuery" in scenario:
+                    press(check.CTRL, 0x4B)
+                    wait(process, lambda: search_is(""), "the Commands search")
+                    if scenario["actionQuery"]:
+                        search(scenario["actionQuery"])
+                    wait(process, lambda: search_is(scenario["actionQuery"]) and read(window).get("results"),
+                         "the Commands list")
                 if page := SETTINGS_PAGES.get(identifier):
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")

@@ -7,7 +7,7 @@ use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::LibrarySetting;
 use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview};
-use ibis_core::contract::{ErrorCode, LibraryObject};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -127,11 +127,6 @@ impl Work {
         };
         let mut findings = Vec::new();
         let mut notes = Vec::new();
-        let mut add_note = |note| {
-            if !notes.contains(&note) {
-                notes.push(note);
-            }
-        };
         let mut suggested: Vec<SuggestedChange> = Vec::new();
 
         self.phase("home-checking-identifiers")?;
@@ -152,16 +147,27 @@ impl Work {
                 None,
             )
         }));
-        if !review.online {
-            add_note(self.words.get("review-offline"));
+        let offline = !review.online;
+        if offline {
+            notes.push(self.words.get("review-offline"));
         }
         suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, bib, &mut findings));
 
+        // The local review already explains the global switch. Keep service-specific failures.
+        let mut service_error = |error: EngineError| {
+            if offline && error.reason == Some(ErrorReason::OnlineActionsOff) {
+                return;
+            }
+            let note = self.words.error(error);
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        };
         self.phase("home-checking-names")?;
         match self.engine.call::<SuggestNames>(all(), &self.cancel) {
             Ok(names) => suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, bib, &mut findings)),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => add_note(self.words.error(error)),
+            Err(error) => service_error(error),
         }
 
         self.phase("home-checking-free-copies")?;
@@ -187,7 +193,7 @@ impl Work {
                 }
             }
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => add_note(self.words.error(error)),
+            Err(error) => service_error(error),
         }
 
         let fixes = crate::online::fixes(&suggested);
