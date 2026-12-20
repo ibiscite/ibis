@@ -11,12 +11,14 @@
 //! answer has a size bound. Nothing here opens a network connection.
 #![forbid(unsafe_code)]
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ibis_engine::{Cancellation, Engine, protocol};
 use ibis_os::sync::MutexExt;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Instant;
 
 #[cfg(test)]
 mod cancellation_tests;
@@ -735,24 +737,47 @@ fn server_card() -> Value {
 }
 
 fn data_uri(mime: &str, bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut uri = format!("data:{mime};base64,");
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &byte)| n | u32::from(byte) << (16 - 8 * i));
-        for i in 0..4 {
-            uri.push(if i <= chunk.len() {
-                char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize])
-            } else {
-                '='
-            });
-        }
+    format!("data:{mime};base64,{}", STANDARD.encode(bytes))
+}
+
+pub(crate) fn operation_start() -> Option<Instant> {
+    (std::env::var_os("IBIS_OPERATION_TIMINGS").as_deref() == Some(std::ffi::OsStr::new("1"))).then(Instant::now)
+}
+
+/// Callers supply fixed operation and outcome labels. Never format input or error values.
+pub(crate) fn operation_line(started: Instant, surface: &'static str, status: &'static str) -> String {
+    format!(
+        "ibis operation={surface} status={status} elapsed_ms={}\n",
+        started.elapsed().as_millis()
+    )
+}
+
+pub(crate) fn operation_status(started: Option<Instant>, surface: &'static str, status: &'static str) {
+    if let Some(started) = started {
+        let _ = io::stderr().write_all(operation_line(started, surface, status).as_bytes());
     }
-    uri
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+#[cfg(test)]
+#[test]
+fn icon_data_uri_uses_standard_padding() {
+    for (bytes, encoded) in [
+        (&b""[..], ""),
+        (&b"f"[..], "Zg=="),
+        (&b"fo"[..], "Zm8="),
+        (&b"foo"[..], "Zm9v"),
+        (&[0xfb, 0xff, 0xff][..], "+///"),
+    ] {
+        assert_eq!(data_uri("image/png", bytes), format!("data:image/png;base64,{encoded}"));
+    }
+    let card = server_card();
+    let png = card["icons"][0]["src"].as_str().unwrap();
+    let bytes = STANDARD
+        .decode(png.strip_prefix("data:image/png;base64,").unwrap())
+        .unwrap();
+    assert_eq!(bytes, include_bytes!("../../../brand/exports/png/favicon-48.png"));
 }

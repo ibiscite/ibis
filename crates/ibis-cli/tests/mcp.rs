@@ -551,7 +551,15 @@ fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
     let skill = include_str!("../../../plugins/ibis/skills/ibis-cite/SKILL.md");
     let discover = handle(&engine, &modern(1, "server/discover", json!({}))).unwrap();
     let capabilities = &discover["result"]["capabilities"];
+    // Only bundled immutable resources are advertised. Private resources
+    // cannot be read or subscribed to through this transport.
     assert!(capabilities["resources"].is_object());
+    assert_ne!(capabilities["resources"]["subscribe"], true);
+    let private = json!({"uri":"ibis://library/invented-record"});
+    let read = handle(&engine, &modern(7, "resources/read", private.clone())).unwrap();
+    assert_eq!(read["error"]["code"], -32602);
+    let subscription = handle(&engine, &modern(8, "resources/subscribe", private)).unwrap();
+    assert_eq!(subscription["error"]["code"], -32601);
     assert!(capabilities["extensions"]["io.modelcontextprotocol/skills"].is_object());
 
     let listed = handle(&engine, &modern(2, "skills/list", json!({}))).unwrap();
@@ -890,6 +898,52 @@ fn direct_cli_json_call_and_tool_return_the_same_styles_or_refusal() {
                 assert_eq!(cli["data"]["styles"].as_array().unwrap().len(), 1);
                 assert_eq!(cli["data"], result["structuredContent"]);
             }
+        }
+    }
+}
+
+#[test]
+fn mcp_operation_timing_is_opt_in_and_does_not_change_stdout() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let library = root.join("invented-private-path.bib");
+    std::fs::write(&library, BIB).unwrap();
+    let mut stdout = None;
+    for diagnostics in ["0", "1"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+            .env("HOME", root)
+            .env("APPDATA", root)
+            .env("LOCALAPPDATA", root)
+            .env("XDG_CONFIG_HOME", root)
+            .env("XDG_RUNTIME_DIR", root)
+            .env("IBIS_CONFIG_DIR", root)
+            .env("IBIS_TEST_PROFILE", "1")
+            .env("IBIS_OPERATION_TIMINGS", diagnostics)
+            .arg("mcp")
+            .arg("--file")
+            .arg(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let message = modern(1, "invented-private-method", json!({"uri":"invented-private-uri"}));
+        writeln!(child.stdin.take().unwrap(), "{message}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stderr}");
+        if let Some(stdout) = stdout.take() {
+            assert_eq!(output.stdout, stdout);
+            let elapsed = stderr.strip_prefix("ibis operation=mcp status=ok elapsed_ms=").unwrap();
+            assert!(elapsed.trim_end().parse::<u128>().is_ok(), "{stderr}");
+        } else {
+            let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(reply["error"]["code"], -32601);
+            assert!(stderr.is_empty(), "{stderr}");
+            stdout = Some(output.stdout);
         }
     }
 }
