@@ -1371,6 +1371,7 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
             pages: 1,
             first: Err(RenderError::Page),
             at: None,
+            hit: None,
         })),
         ..View::default()
     };
@@ -1383,8 +1384,11 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
         output: None,
         output_locale: None,
     };
-    let cite = decode(json!({"action": "cite", "page": 1})).unwrap();
-    assert_eq!(view.act(cite, &mut cx).unwrap(), json!({"kind": "none"}));
+    let cite = decode(serde_json::json!({"doc": 1, "action": "cite", "page": 1})).unwrap();
+    assert!(matches!(
+        view.act(cite, &mut cx).unwrap(),
+        Reply::Effect { value: Effect::None {} }
+    ));
 }
 
 #[cfg(test)]

@@ -124,7 +124,7 @@ internal sealed class PickerEngine : IDisposable
     }
 
     public Task<ChangeSnapshot> SubscribeAsync(string? resume, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(resume), cancellation);
+        CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Resume: resume), cancellation);
 
     // One reader and one ordered writer for all windows. A cancelled turn
     // retires its channel, leaving unrelated sessions and held writes alive.
@@ -739,11 +739,7 @@ internal sealed class PickerEngine : IDisposable
                 throw InvalidResponse("notification");
             var change = frame.GetProperty("params").Deserialize(EngineReader.For<Change>())
                 ?? throw InvalidResponse("change");
-            Apply(change);
-            if (desktopSubscribed && (change.Session == session || change.Session is null) &&
-                (change.Event is EventResync || (change.Epoch == epoch && change.Sequence == sequence)) &&
-                !changes.Writer.TryWrite(change))
-                throw InvalidResponse("desktop-changes");
+            Apply(change, live: true);
             return;
         }
         if (frame.TryGetProperty("method", out _) || !pending.TryGetValue(id.GetInt32(), out var turn)
@@ -776,17 +772,20 @@ internal sealed class PickerEngine : IDisposable
         turn.Reply.TrySetResult(frame.Clone());
     }
 
-    private void Apply(Change change)
+    private void Apply(Change change, bool live = false)
     {
         if (session is null || (change.Session is not null && change.Session != session)) return;
         if (change.Epoch != epoch)
         {
+            if (desktopSubscribed) throw InvalidResponse("change-epoch");
             FailPreviews(InvalidResponse("change-epoch"));
             home?.Writer.TryWrite(null);
             Resync?.Invoke();
             return;
         }
         if (change.Sequence <= sequence) return;
+        if (live && desktopSubscribed && !changes.Writer.TryWrite(change))
+            throw InvalidResponse("desktop-changes");
         switch (change.Event)
         {
             case EventLibrary when change.Session is null:
@@ -811,8 +810,6 @@ internal sealed class PickerEngine : IDisposable
             case EventPeek or EventSuggestion or EventPreview when change.Session == session:
                 PublishChange(change);
                 break;
-            default:
-                return;
         }
         sequence = change.Sequence;
     }

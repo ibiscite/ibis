@@ -66,7 +66,6 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
 fn picker(s: &mut Session<'_>, file: &str) -> Value {
     use shell_methods::*;
     let language = Language::English;
-    let key = Fingerprint::of_bytes(b"invented PDF");
     let exercise = s.request::<PracticeOpen>(json!({"language":language})).unwrap();
     assert!(exercise["state"]["query"].as_str().unwrap().is_empty());
     let practice = s
@@ -125,21 +124,34 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
     let why = s.request::<WhyFormat>(json!({"revision":revision})).unwrap();
     assert_eq!(why["title"], "Why This Format?");
     let row = json!({"revision":revision,"item":item});
-    let mut peek = s.request::<Peek>(row.clone()).unwrap();
+    let subscription = s.run(ShellMethod::ChangesSubscribe, json!({}));
+    let pending = s.request::<Peek>(row.clone()).unwrap();
+    assert_eq!(pending["pending"], true);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while peek["pending"] == true {
-        assert!(Instant::now() < deadline);
+    let peek = loop {
+        if let Some(peek) = s.connection.drain_changes().into_iter().find_map(|change| {
+            if let ibis_core::contract::events::Event::Peek {
+                item: completed, peek, ..
+            } = change.event
+            {
+                assert_eq!(json!(change.session), subscription["session"]);
+                assert_eq!(json!(change.revision), revision);
+                assert_eq!(json!(completed), item);
+                return Some(json!(peek));
+            }
+            None
+        }) {
+            break peek;
+        }
+        assert!(Instant::now() < deadline, "Peek did not finish on its subscription");
         std::thread::sleep(Duration::from_millis(2));
-        peek = s.run(ShellMethod::Peek, row.clone());
-    }
+    };
     assert_eq!(peek["citation"]["text"], preview["text"]);
     let drag = s.request::<Drag>(row).unwrap();
     let shelf = s.run(ShellMethod::Drag, json!({"revision":revision}));
     for payload in [drag, shelf] {
         snapshot(&payload, json!({"text":preview["text"],"html":null,"rtf":null}));
     }
-    let place = s.request::<PdfPlace>(json!({"key":key,"page":3})).unwrap();
-    snapshot(&place, json!({"key":key,"page":3}));
     let forms = s
         .request::<Forms>(json!({"item":0,"ticket":preview["ticket"],"content_hash":preview["content_hash"]}))
         .unwrap();
@@ -221,8 +233,8 @@ fn preview_cases(s: &mut Session<'_>) {
     let open = s
         .request::<PreviewOpen>(json!({"target":{"kind":"key","key":"lantern"}}))
         .unwrap();
-    assert!(open["pending"].is_u64());
-    s.run(ShellMethod::PreviewCancel, json!({"job":open["pending"]}));
+    assert_eq!(open["kind"], "started");
+    s.run(ShellMethod::PreviewCancel, json!({"job":open["job"]}));
     // A cancelled view cannot serve even a well-formed request. Closing
     // again is safe if the shell and the worker finish at the same time.
     let page = json!({"doc":1,"page":1});
@@ -238,10 +250,14 @@ fn preview_cases(s: &mut Session<'_>) {
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
     }
-    assert_eq!(s.request::<PreviewClose>(json!({"doc":1})).unwrap(), json!({}));
+    assert_eq!(
+        s.request::<PreviewClose>(json!({"doc":1})).unwrap(),
+        json!({"kind":"empty"})
+    );
 }
 
 fn job(s: &mut Session<'_>, file: &str, work: Value) -> Value {
+    s.run(ShellMethod::ChangesSubscribe, json!({}));
     let mut reply = s.run(
         ShellMethod::HomeStart,
         json!({"language":Language::English,"library_file":file,"work":work}),
@@ -250,7 +266,13 @@ fn job(s: &mut Session<'_>, file: &str, work: Value) -> Value {
     while reply["running"] == true {
         assert!(Instant::now() < deadline, "{reply}");
         std::thread::sleep(Duration::from_millis(2));
-        reply = s.run(ShellMethod::HomePoll, json!({"id":reply["id"]}));
+        for change in s.connection.drain_changes() {
+            if let ibis_core::contract::events::Event::Job { job } = change.event
+                && json!(job.id) == reply["id"]
+            {
+                reply = json!(job);
+            }
+        }
     }
     assert!(!reply["result"].is_null(), "{reply}");
     reply["result"].take()

@@ -191,9 +191,10 @@ impl Notices {
             return;
         }
         let scoped = change.session.is_some() && change.session == cursor.session;
+        let sequence = change.sequence;
         let notice = match change.event {
             Event::Preview { job, ref reply } if scoped && job == change.revision => {
-                cursor.sequence = change.sequence;
+                cursor.sequence = sequence;
                 if let Some(done) = &self.completions {
                     let _ = done.send(Some((job, reply.clone())));
                 }
@@ -209,12 +210,16 @@ impl Notices {
             Event::Resync {} if change.session.is_none() || scoped => Notice::Resync,
             Event::Delivery { .. } if scoped => {
                 // Delivery's live grant and final receipt have their own reply IDs.
-                cursor.sequence = change.sequence;
+                cursor.sequence = sequence;
                 return;
             }
-            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } if scoped =>
-                Notice::Worker(Box::new(change)),
-            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } | Event::WordSuggestion { .. }
+            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } if scoped => {
+                Notice::Worker(Box::new(change))
+            }
+            Event::Editor { .. }
+            | Event::AiAdditions { .. }
+            | Event::Update { .. }
+            | Event::WordSuggestion { .. }
             | Event::Job { .. }
             | Event::Opened { .. }
             | Event::Library { .. }
@@ -225,7 +230,7 @@ impl Notices {
             | Event::Peek { .. }
             | Event::Suggestion { .. } => return,
         };
-        cursor.sequence = change.sequence;
+        cursor.sequence = sequence;
         if !matches!(notice, Notice::Worker(_)) {
             let kind = std::mem::discriminant(&notice);
             self.pending.retain(|old| std::mem::discriminant(old) != kind);
@@ -440,7 +445,10 @@ impl Channel {
         let router = lock(&self.relay.router);
         let route = router.channels.get(&self.number).ok_or_else(broken)?;
         let mut notices = lock(route.notices.as_ref().ok_or_else(broken)?);
-        Ok(notices.completions.get_or_insert_with(|| broadcast::channel(64).0).subscribe())
+        Ok(notices
+            .completions
+            .get_or_insert_with(|| broadcast::channel(64).0)
+            .subscribe())
     }
 
     pub fn turn(&self, id: Option<u64>, frame: Value, until: Instant) -> io::Result<Value> {

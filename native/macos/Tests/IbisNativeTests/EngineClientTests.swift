@@ -8,12 +8,10 @@ final class EngineClientTests: XCTestCase {
     @MainActor
     func testHeldWordWritePrecedesItsMatchingReceipt() async throws {
         let fixture = try Fixture()
-        let helper = fixture.root.appendingPathComponent("private-picker")
-        try "#!/bin/sh\nexec '\(fixture.binary.path)' __picker_stdio\n".write(to: helper, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        try fixture.identifyDaemon()
         let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
         let document = fixture.root.appendingPathComponent("invented-document")
-        let client = EngineClient(binary: helper, configuration: fixture.configuration,
+        let client = EngineClient(binary: fixture.binary, configuration: fixture.configuration,
                                   frontApp: { "com.microsoft.Word" }, insertWord: { _, _ in
             // The claim must already be durable and still uncertain at insertion.
             guard let data = try? Data(contentsOf: ledger),

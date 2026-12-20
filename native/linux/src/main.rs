@@ -809,7 +809,9 @@ impl PickerApplication {
                 })
                 .await;
                 if let Ok(Ok((_process, mut stream))) = connected {
-                    let Some(mut changes) = stream.changes.take() else { return };
+                    let Some(mut changes) = stream.changes.take() else {
+                        return;
+                    };
                     'subscription: while let Some(notices) = changes.recv().await {
                         for notice in notices {
                             let change = match notice {
@@ -817,15 +819,15 @@ impl PickerApplication {
                                 engine::Notice::Resync => break 'subscription,
                                 _ => continue,
                             };
-                        let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) else {
-                            return;
-                        };
-                        match change.event {
-                            Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
-                            Event::AiAdditions { state } => tray::set_ai_additions(&state),
-                            Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
-                            _ => {}
-                        }
+                            let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) else {
+                                return;
+                            };
+                            match change.event {
+                                Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
+                                Event::AiAdditions { state } => tray::set_ai_additions(&state),
+                                Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -1284,7 +1286,7 @@ enum Input {
     /// The engine's formatted citation and entry for the reference Peek shows.
     Peek(ItemRef, u64),
     PreviewTurn(
-        u32,
+        u64,
         &'static str,
         serde_json::Value,
         tokio::sync::oneshot::Sender<preview_client::Result>,

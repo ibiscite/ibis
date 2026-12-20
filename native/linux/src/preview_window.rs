@@ -3,8 +3,8 @@ use crate::{design, preview_client::Client, preview_page::Page, word, word_with}
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::preview::{
-    PreviewAnchor, PreviewRect, PreviewSelection as Selection, PreviewEffect as Effect, PreviewHit as Hit, PreviewPageReply as PageMeta, PreviewPlace,
-    PreviewReply as Reply, PreviewShortcut as Shortcut,
+    PreviewAnchor, PreviewEffect as Effect, PreviewHit as Hit, PreviewPageReply as PageMeta, PreviewPlace, PreviewRect,
+    PreviewReply as Reply, PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
 use serde_json::{Value, json};
@@ -234,7 +234,7 @@ pub fn peek(
                 && preview.show_tile(clip, bytes)
                 && let Some(view) = slot.upgrade().filter(|_| current())
             {
-                preview.show_marks(marks);
+                preview.show_marks(Vec::new(), marks);
                 view.append(&preview.widget);
             }
         }

@@ -483,6 +483,7 @@ fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bo
         UpdatesRequest::SetChannel { .. } => checks,
         UpdatesRequest::Install {} => memory.release.is_none(),
         _ => false,
+    }
 }
 
 /// One worker per settings owner, independent of the number of windows.
@@ -864,7 +865,6 @@ mod tests {
             state(&memory(Some(found.clone()), None), Some(1), true).0,
             UpdatesState::Ready
         );
-        // A failed install must never hand the cached package back for launch.
         let failed = result(
             &memory(Some(found.clone()), None),
             Some(1),
@@ -873,10 +873,9 @@ mod tests {
             true,
             UpdateChannel::Stable,
             Some(Problem::Mismatch),
-        )
-        .with_file(Some("invented.deb".into()));
+        );
         assert_eq!(failed.state, UpdatesState::Failed);
-        assert!(failed.file.is_none() && failed.menu_label.is_none());
+        assert!(!failed.restart && failed.menu_label.is_none());
         // Once installed, the same release is no longer offered.
         assert_eq!(
             state(&memory(Some(found.clone()), None), Some(found.build), false).0,

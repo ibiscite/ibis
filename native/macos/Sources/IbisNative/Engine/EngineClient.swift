@@ -108,13 +108,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
-        }
-    }
-
     func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
         try await onQueue {
             let link = try self.connect(restoring: false)
@@ -931,26 +924,6 @@ final class EngineClient: @unchecked Sendable {
         if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
-        }
-    }
-
-    private func waitForChange<T>(_ body: @escaping @Sendable (EngineChannel, Bool) throws -> T) async throws -> T {
-        let wait = EngineWait()
-        do {
-            let reply = try await withTaskCancellationHandler {
-                try await onQueue {
-                    let reconnecting = self.socket?.peerIsOpen != true
-                    let link = try self.connect(restoring: false)
-                    try wait.attach(link)
-                    defer { wait.detach() }
-                    return try body(link, reconnecting)
-                }
-            } onCancel: { wait.cancel() }
-            try Task.checkCancellation()
-            return reply
-        } catch {
-            try Task.checkCancellation()
-            throw error
         }
     }
 

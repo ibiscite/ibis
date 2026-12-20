@@ -510,11 +510,19 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         panic!("Expected a document report");
     };
     // The finding carries its own fix; the typo's finding carries none.
-    let action = report.findings.iter().filter_map(|finding| finding.action.as_ref())
-        .find(|action| matches!(action.target, HomeTarget::Add { .. })).expect("Expected Add");
-    let HomeTarget::Add { file, entries } = &action.target else { unreachable!() };
+    let action = report
+        .findings
+        .iter()
+        .filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Add { .. }))
+        .expect("Expected Add");
+    let HomeTarget::Add { file, entries, .. } = &action.target else {
+        unreachable!()
+    };
     assert_eq!(Path::new(file), refs);
-    let [entry] = entries.as_slice() else { panic!("Expected one entry") };
+    let [entry] = entries.as_slice() else {
+        panic!("Expected one entry")
+    };
     let (key, item) = (&entry.key, &entry.item);
     assert_eq!(key, "vale2026lantern");
     assert!(item.key.ends_with("lantern2026"));
