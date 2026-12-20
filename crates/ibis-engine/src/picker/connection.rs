@@ -582,7 +582,10 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        self.changes.as_ref().unwrap().drain_workers(events)
+        self.changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default()
     }
 
     fn preview_turn(

@@ -1693,7 +1693,9 @@ impl PickerSession {
             self.delivered();
             let _ = self.search(engine);
         }
-        self.take_suggestion();
+        if self.wake.is_none() {
+            self.take_suggestion();
+        }
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
