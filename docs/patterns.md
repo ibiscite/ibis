@@ -15,7 +15,7 @@ system and what Ibis does today.
 | Write into the front app | Put text on the clipboard, send Cmd+V, put the old clipboard back; terminals get a copy | Same with `SendInput` Ctrl+V | Remote desktop portal for the key press | All three; restore is the rule |
 | System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | GNOME done; Mac and Windows on the ideas list |
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
-| First run | Welcome: seven pages in three parts (Set up, Practice, Make it yours), two columns, one fixed size that fits 1280x720 at any scale, never scrolls; only Practice can be skipped | Same | Same | Welcome on all three |
+| First run | Resizable Welcome window with named progress and scrolling content | Same | Same | Shared step order and actions |
 | Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
@@ -24,10 +24,9 @@ system and what Ibis does today.
 
 ## Interface patterns
 
-How each system's own apps do the everyday parts of a window. Use the named
-control first; draw your own only when the system has none, and add the row.
-The Mac is a reference for behaviour, not for components: each app uses its
-own system's control for the same job.
+The engine owns task order, meaning and outcomes. Each system chooses the
+presentation that fits the available space and the person's preferences.
+See the [control tables](#native-control-tables) and [review checklist](#design-review-checklist).
 
 ### Picker (launcher panel)
 
@@ -46,14 +45,14 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   no button is accented.
 - Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
   primary one is first and destructive ones are marked.
-- Rows are two lines (title, then people and venue) with a fixed trailing
-  column. Every row has the same height.
+- Give the title, byline and match reason room to wrap. Keep the named row
+  actions available through Commands.
 - The selection is the system accent as a tint: blue with each system's
-  default accent, scarlet with Settings > Accent > Ibis or a grey accent.
+  default accent, scarlet with Settings > Accent > Ibis only. Respect a grey system accent.
 - Hover changes colour only. Nothing changes size, weight or position on hover,
   focus or click; controls that appear on hover fade in a reserved space.
-- The panel keeps a fixed size; only the list scrolls. A band that appears
-  (a notice, the preview) never squeezes the list below three rows.
+- Aim for three complete results when space allows. Keep Search and delivery
+  stable and follow the [collapse order](design/layout.md#collapse-order).
 - The citation being built rests as a card above the footer. Clicking it (or
   Citation Details) opens it downward: the card rises under Search and its
   references or the page editor take the results' place; a second click,
@@ -61,7 +60,7 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   down at rest, up while open; screen readers hear expanded or collapsed).
 - The format button in the footer opens the format chooser in the panel
   itself, over the results: a search, the formats grouped by kind with a check
-  on the current one, and beside them a live sample (an invented sentence with
+  on the current one, and beside or below them a live sample (an invented sentence with
   the citation, and its reference-list entry) for the highlighted format.
   Escape, the button again or a choice closes it and returns to Search.
 
@@ -219,7 +218,7 @@ essential lives only in a tooltip.
 
 | Part | macOS 26 | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
-| Window | Sidebar of panes, SwiftUI `Form` (grouped) | `NavigationView` left, a page of `SettingsCard`s, width held near 1000 px | `AdwPreferencesDialog` or a split view of `AdwPreferencesPage`s |
+| Window | Sidebar of panes, SwiftUI `Form` (grouped) | `NavigationView` Auto with `SettingsCard`s | `AdwPreferencesDialog` or a split view of `AdwPreferencesPage`s |
 | A group | `Section` with a header | BodyStrong header over cards | `AdwPreferencesGroup` |
 | A switch, choice or button | Trailing `Toggle`, `Picker`, button | `SettingsCard` with the control at the end | `AdwSwitchRow`, `AdwComboRow`, `AdwActionRow` with a suffix |
 | More options (closed) | `DisclosureGroup` at the page foot | `SettingsExpander`, one level only | `AdwExpanderRow` at the page foot |
@@ -357,12 +356,9 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
    results list and Peek's text sit on a standard background; glass is for
    controls, navigation, menus and popovers, and gives way to the system's
    Reduce Transparency and Increase Contrast.
-9. **Text size scales everything together.** Smaller and Larger multiply text,
-   rows, the search field and icons in controls by the same factor (0.85, 1.5),
-   and the window grows to fit; nothing else changes. The system's own text
-   scaling (up to 225 % on Windows) is followed too: rows have minimum heights
-   and wrap rather than clip, trailing row buttons move into Commands
-   when narrow, and the picker never outgrows the work area; it scrolls.
+9. **Measure at the chosen text size.** Native font settings and the Ibis
+   preference both apply. Wrap, collapse and scroll within the work area.
+   Preserve the focused control, its value and any error.
 10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
     easing, off with Reduce Motion. Nothing moves the layout.
 
@@ -401,6 +397,119 @@ Each keeps its key and its place in Commands, so the buttons are a mouse
 shortcut, never the only way. They are not configurable: a row is a fixed
 grid and the same three meanings everywhere teach faster than a choice would.
 
+## Native or standard first. Custom only with a written reason.
+
+Use the system or host control, symbol, service or dialog for the job. Let it own focus, keyboard input, accessibility, contrast, motion, placement and permission prompts. For shared machinery, use the standard library or a maintained, compatible implementation of the relevant standard. Keep action meaning, eligibility, consent and outcomes in the engine. Keep OS calls and drawing in the native adapters. A shared behavior can have three different native presentations.
+
+Before adding custom drawing, a simulated control, a platform protocol implementation or a second parser, add a short exception here. Give it a stable ID, exact source symbol and platform, the alternative and its official documentation, the observed gap, the smallest custom part, the fallback, the test and the condition for removing it. A visual preference alone is insufficient. Revisit exceptions when deployment targets or dependencies change. Never use an exception to bypass a system refusal or add a parity gap.
+
+Use this rule for host controls, pickers, sharing, notifications, credentials,
+shortcut portals, autostart and search. Check high contrast before applying an
+accent override. Preserve system keyboard focus, including in Search.
+
+### Custom exceptions
+
+Place `ibis-exception ID` immediately before the named declaration. One row
+covers one boundary. The test reference is an exact file and test function.
+Run `scripts/dev.sh verify BASE` to compare with the integration branch.
+Existing unreviewed boundaries need review when changed. Keep licensed icons
+in the exact source and digest inventory in `brand/icons/SOURCES.json` with
+`brand/icons/LICENSE-phosphor`. No blanket vendor or plugin exemptions.
+
+| ID | Platform | Source | Symbol | Alternative and official documentation | Observed gap | Custom part | Fallback | Test | Remove when |
+|---|---|---|---|---|---|---|---|---|---|
+| WIN-FOOTER | Windows | native/windows/IbisPicker/PickerWindow.Look.cs | PickerFooter | [CommandBar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) | Overflow sends actions into a menu and loses the visible delivery target on a narrow picker | Measure and wrap native buttons in reading order with separate leading and trailing alignment | One native button per line, keyboard shortcuts remain active | crates/ibis-engine/tests/design_scale.rs#native_text_can_reflow | A stock panel can wrap both groups while preserving focus and the default action |
+
+## Design review checklist
+
+Review like a UX researcher, not a checker. For every element and variant, answer:
+
+1. Does form follow function? Is this the right primitive in the right place, showing the right information in the right way?
+2. What other component, pattern or design system could we have used? Why not that one? Name it and link the platform guideline.
+3. What works, and why?
+4. Edge cases: empty, one item, thousands of items, long titles and non-Latin text, missing PDF, offline, no Zotero, errors, slow responses.
+5. Screen sizes: small laptop, narrow window, large monitor, large text and zoom.
+6. Customizability: what can a user change, and should they be able to?
+7. What it means for each kind of user: new, occasional, power user, keyboard-only, screen-reader, low vision, people without Zotero.
+8. Navigation: does it make the app easier or harder to get around? How many steps for the common task?
+9. Practicality: is it quick for the real task, or decorative?
+10. Native feel on this system; and what is shared vs. distinct across Windows, GNOME and the Mac.
+11. Consistency and combination: can it merge with another feature or pattern to reduce surface area? Does it stay consistent with the rest of Ibis?
+12. Recommendation, with the next experiment worth trying.
+
+## Native control tables
+
+The first entry in each cell is the pick. A slash introduces an available alternative. A lone entry is the only candidate retained for that job. Prefer a shared native control family when it fits all three. Use the same concept and label with the closest equivalents otherwise. W uses WinUI 3 and Fluent, G uses GTK 4 and libadwaita, M uses SwiftUI and AppKit. SettingsCard and SettingsExpander are Windows Community Toolkit controls.
+
+### Windows and navigation
+
+| Element | Windows control | GNOME control | Mac control | Why |
+|---|---|---|---|---|
+| Ibis and Settings destinations | NavigationView Auto / TabView | AdwNavigationSplitView + AdwSidebar / AdwViewStack | NavigationSplitView + List / TabView | Frequent switching, room for named files |
+| Detail and Back | Frame / nested NavigationViewItem | AdwNavigationView / GtkStack | NavigationStack / sheet | One path, restore focus |
+| Picker | Window + AppWindow, tool-window style / Flyout | AdwWindow / GtkPopover | NSPanel / NSPopover | Keyboard launch without anchor |
+| Peek or inspector | SplitView / Flyout | AdwOverlaySplitView / AdwDialog | inspector / NSPopover | Follows selection, folds over content when narrow |
+| Reader | Window + AppWindow / TabView | AdwApplicationWindow / AdwTabView | NSWindow / WindowGroup | Keep open independently |
+| Toolbar | CommandBar + AppBarButton / MenuBar | AdwToolbarView + AdwHeaderBar / bottom bar | toolbar + ToolbarItem / NSToolbar | Native overflow and dragging |
+| Welcome steps | Frame + TextBlock / PipsPager | AdwNavigationView + GtkLabel / AdwCarousel | NavigationStack + Text / TabView | Named step and progress without custom dots |
+
+### Lists and settings
+
+| Element | Windows control | GNOME control | Mac control | Why |
+|---|---|---|---|---|
+| Search with existing results | TextBox / AutoSuggestBox | GtkSearchEntry / GtkEntry | NSSearchField / searchable | One focused field, no second suggestion list |
+| Short and long result lists | ListView / ItemsRepeater | GtkListView / GtkListBox | List / NSTableView | Native selection, recycling and keyboard access |
+| Multi-select | ListView Multiple / checkboxes | GtkMultiSelection / GtkCheckButton | List(selection:) / Toggle | Select many without a drag |
+| Settings page and group | ScrollViewer + SettingsCard / Grid | AdwPreferencesPage + AdwPreferencesGroup / AdwPreferencesDialog | Form + Section / NSGridView | System wrapping and alignment |
+| More options | SettingsExpander / Expander | AdwExpanderRow / GtkExpander | DisclosureGroup / NSButton disclosure style | One level, exposes expanded state |
+| Citation disclosure | Expander / ToggleButton | GtkExpander / GtkToggleButton | DisclosureGroup / NSButton | Whole labelled summary opens details |
+
+### Actions and choices
+
+| Element | Windows control | GNOME control | Mac control | Why |
+|---|---|---|---|---|
+| Run, default or icon | Button / AppBarButton | GtkButton / AdwButtonRow | Button / NSButton | Accent only the current affirmative action |
+| Immediate on/off | ToggleSwitch / CheckBox | AdwSwitchRow / GtkSwitch | Toggle(.switch) / NSSwitch | Applies now |
+| Include in a pending set | CheckBox / ToggleButton | GtkCheckButton / GtkToggleButton | Toggle(.checkbox) / NSButton | Commit with the set |
+| Two choices, or short comparison | RadioButtons / Toolkit Segmented | grouped GtkCheckButton / AdwToggleGroup | Picker(.radioGroup) / segmented Picker | Read both before choosing, stack on wrap |
+| Compact single choice, 3+ | ComboBox / ListBox | AdwComboRow in forms, GtkDropDown elsewhere / grouped checks | Picker(.menu) / NSPopUpButton | Closed value names the selection |
+| Long or rich choice | TextBox + ListView / AutoSuggestBox | GtkSearchEntry + GtkListView / searchable AdwComboRow | NSSearchField + List / NSComboBox | Show sample, current value and search together |
+| Commands and shortcuts | ListView + KeyboardAccelerator / MenuFlyout | GtkListView + GtkShortcutLabel / GtkPopoverMenu | List + keyboardShortcut / NSMenu | Searchable actions with real bindings |
+| More, row and submenu | MenuFlyout + MenuFlyoutSubItem / CommandBarFlyout | GtkMenuButton + GtkPopoverMenu / GtkPopover | Menu + contextMenu / NSMenu | Same ordered actions for mouse, key and touch |
+| Checked menu choice | RadioMenuFlyoutItem / ToggleMenuFlyoutItem | stateful GAction + GMenu / grouped checks | Picker in Menu / NSMenuItem state | Distinguish current from highlighted |
+
+### Editing and reading
+
+| Element | Windows control | GNOME control | Mac control | Why |
+|---|---|---|---|---|
+| Text, notes | TextBox single or multiline / RichEditBox | AdwEntryRow, GtkTextView / GtkEntry | TextField, TextEditor / NSTextView | Text editing, selection and Undo |
+| Secret | PasswordBox | AdwPasswordEntryRow / GtkPasswordEntry | SecureField / NSSecureTextField | Never prefill, use OS credential store |
+| Page labels | TextBox / NumberBox | GtkEntry / GtkSpinButton | TextField / Stepper | Roman and duplicate labels need text |
+| Reading aids switcher | RadioButtons / ComboBox | AdwToggleGroup / GtkDropDown | Picker(.segmented) / Picker(.menu) | Show comparable panes together, compact choice when narrow |
+| PDF canvas | ScrollViewer + Image / ScrollView | GtkScrolledWindow + GtkPicture / GtkDrawingArea | NSScrollView + NSView / ScrollView | Same PDFium tiles, native scroll, text and selection overlays |
+| Outline and thumbnails | TreeView, ListView / GridView | GtkTreeListModel + GtkListView / GtkGridView | OutlineGroup + List / NSOutlineView | Preserve outline hierarchy and current page |
+| File and citation drop | UIElement.Drop + DataPackage / clipboard | GtkDropTarget / paste | dropDestination / NSDraggingDestination | Same validation as Open and Paste |
+| Source and result links | HyperlinkButton / Hyperlink | GtkLinkButton / GtkLabel link | Link / NSTextView with links | Ordinary system link handling |
+| Files and folders | FileOpenPicker, FileSavePicker, FolderPicker / common dialogs | GtkFileDialog open, save, select_folder | NSOpenPanel, NSSavePanel / fileImporter | System permission and overwrite UI |
+
+### Messages and review
+
+| Element | Windows control | GNOME control | Mac control | Why |
+|---|---|---|---|---|
+| Review or Share | ContentDialog / in-page detail | AdwDialog / navigation page | sheet / detail | Bounded transaction attached to origin, long edits use detail |
+| Irreversible confirmation | ContentDialog | AdwAlertDialog | confirmationDialog / NSAlert | Native order and safe Cancel |
+| Busy | ProgressBar / ProgressRing | GtkProgressBar / AdwSpinner | ProgressView / NSProgressIndicator | Show amount only if known |
+| Blocked or empty | StackPanel + TextBlock + Button / InfoBar | AdwStatusPage / boxed row | ContentUnavailableView / Label | One recovery, inline in compact picker |
+| Persistent status | InfoBar / TextBlock | AdwBanner / ActionRow | inline Label + Button / safeAreaInset | Lasts while true |
+| Receipt and Undo | inline InfoBar / TextBlock | AdwToastOverlay + AdwToast / inline label | inline Label + Button / HUD panel | Transient event, inline in picker |
+| Status menu | Shell_NotifyIcon + popup menu | optional AppIndicator + GMenu equivalent | MenuBarExtra / NSStatusItem | Desktop integration, never the sole entry |
+
+Guidelines checked online 19 December 2026. The choices above apply them to Ibis.
+
+- Microsoft’s [NavigationView](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview) adapts the pane. Use [CommandBar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) for overflow, [combo boxes](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/combo-box) for compact one-line choices, [SettingsCard](https://learn.microsoft.com/en-us/dotnet/communitytoolkit/windows/settingscontrols/settingscard) for preferences and [InfoBar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/infobar) for status.
+- GNOME recommends [sidebars](https://developer.gnome.org/hig/patterns/nav/sidebars.html) for switching, [utility panes](https://developer.gnome.org/hig/patterns/containers/utility-panes.html) for supporting tools, [drop-downs](https://developer.gnome.org/hig/patterns/controls/drop-downs.html) for three or more choices and [toasts](https://developer.gnome.org/hig/patterns/feedback/toasts.html) for events. Follow [scaling](https://developer.gnome.org/hig/guidelines/adaptive.html) and [keyboard](https://developer.gnome.org/hig/guidelines/keyboard.html) guidance.
+- Apple distinguishes [panels](https://developer.apple.com/design/human-interface-guidelines/panels) for quick access from anchored [popovers](https://developer.apple.com/design/human-interface-guidelines/popovers). Use hideable [sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars), [standard toolbar items](https://developer.apple.com/design/human-interface-guidelines/toolbars) and [pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) for a selected value. A shortcut panel over another app is an Ibis-specific use of NSPanel.
+
 ## One product by construction
 
 Consistency that depends on remembering breaks; consistency that a build or a
@@ -414,10 +523,10 @@ case fails to build until all three show it.
 | Words, in every language | `locales/*.ftl` | Catalogue tests and generation checks for literal native lookups |
 | Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
-| Welcome's pages, parts, row budgets and keys | `declaration::onboarding` | Same |
+| Welcome's steps, parts and keys | `declaration::onboarding` | Same |
 | Help (and where feedback goes) | `declaration::help` | Order test in the engine, exhaustive `HelpCommand` handling and five-language native menu tests |
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
-| Sizes shared across systems | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
+| Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
 | What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
 
