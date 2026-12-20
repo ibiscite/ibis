@@ -57,11 +57,7 @@ public sealed partial class PickerWindow
                     args.Cancel = true;
                     return;
                 }
-                args.Data.SetText(payload.Text);
-                if (payload.Html is { } html)
-                    args.Data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                if (payload.Rtf is { } rtf)
-                    args.Data.SetRtf(rtf);
+                SetCitationContent(args.Data, payload);
                 args.Data.RequestedOperation = DataPackageOperation.Copy;
             }
             catch (PickerRequestException)
@@ -78,6 +74,15 @@ public sealed partial class PickerWindow
                 deferral.Complete();
             }
         });
+    }
+
+    private static void SetCitationContent(DataPackage package, PickerDragResult payload)
+    {
+        package.SetText(payload.Text);
+        if (payload.Html is { } html)
+            package.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+        if (payload.Rtf is { } rtf)
+            package.SetRtf(rtf);
     }
 
     private void TrackRowMenu(ListViewItem container)
@@ -137,10 +142,8 @@ public sealed partial class PickerWindow
         rowMenu.Items.Clear();
         foreach (var id in new[] { PickerActionId.Toggle, PickerActionId.Page, PickerActionId.Peek })
             if (Action(id) is { Enabled: true } action)
-                rowMenu.Items.Add(CommandItem(action));
+                rowMenu.Items.Add(CommandItem(action, item));
         rowMenu.Items.Add(new MenuFlyoutSeparator());
-        if (Action(PickerActionId.Copy) is { Enabled: true } copy)
-            rowMenu.Items.Add(CommandItem(copy));
         var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item))?.Commands ?? [];
         foreach (var command in commands)
             rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, item))));

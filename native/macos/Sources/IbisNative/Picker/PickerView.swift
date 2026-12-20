@@ -266,8 +266,8 @@ private struct SearchTools: View {
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .disabled(!store.canRun(id))
-                    .help(action.label + key)
-                    .accessibilityLabel(action.label)
+                    .help(action.description + key)
+                    .accessibilityLabel(action.accessibleName)
                 }
             }
         }
@@ -522,9 +522,9 @@ private struct PickerPaletteRow: View {
         .lineLimit(1)
         .pickerRow(fill: highlighted ? MacLayout.selection(isKey) : .clear, compact: true)
         .contentShape(Rectangle())
-        .help(action.refusal?.text ?? "")
+        .help(action.refusal?.text ?? action.description)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(action.label)
+        .accessibilityLabel(action.accessibleName)
         .accessibilityHint(action.refusal?.text ?? key ?? "")
         .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
     }

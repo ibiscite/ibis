@@ -23,7 +23,10 @@ try
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
-    await engine.ActAsync(new PickerIntentType("lantern"), token);
+    var found = await engine.ActAsync(new PickerIntentType("lantern"), token);
+    var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
+    if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
+        throw new Exception("The toggle request lost the displayed reference.");
     await engine.ActAsync(new PickerIntentOpenPalette(), token);
     var palette = await engine.ActAsync(new PickerIntentType("open reference"), token);
     var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);

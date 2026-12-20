@@ -72,19 +72,13 @@ extension PickerStore {
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: toggleHighlighted()
-        case .page: edit(highlight.flatMap { isAdded($0) ? $0 : nil })
+        case .page: edit(action(command)?.editItem)
         case .citationDetails: openCitationDetails()
         case .peek:
             togglePeek()
             panel?.focusPeekWhenReady()
-        case .quickLookPdf:
-            guard let highlight else { return false }
-            send(.rowAction(action: .quickLookPdf, item: highlight))
         case .format: openFormatMenu()
         case .whyFormat: openWhyFormat()
-        case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
-        case .undo: undo()
-        case .redo: redo()
         case .startOver: startOver()
         case .reopenLast:
             send(.reopenLast)
@@ -103,7 +97,6 @@ extension PickerStore {
             guard settled else { return false }
             panel?.openHome?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
         case .openSource: panel?.openSource()
-        case .openReference, .openAtPage, .revealInZotero: return false
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -115,15 +108,15 @@ extension PickerStore {
             if inPalette { send(.closePalette) }
             else { send(.openPalette) }
             focusSearch()
-        case .sortRelevance: send(.sort(sort: .relevance))
-        case .sortYear: send(.sort(sort: .year))
-        case .sortDateAdded: send(.sort(sort: .dateAdded))
         case .keyboardHelp: keyboardHelpOpen.toggle()
-        case .largerPicker: send(.toggleLargerPicker)
         case .practice: startPractice()
-        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .openReference, .openAtPage, .revealInZotero, .quickLookPdf,
+             .keepOrder, .undo, .redo, .sortRelevance, .sortYear, .sortDateAdded, .largerPicker,
+             .lookupOnline, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup:
-            send(.online(command: command))
+            guard let intent = action(command)?.intent else { return false }
+            send(intent)
+        case .enableOnlineLookup: send(.online(command: command))
         case .copyOnlineResult:
             if let notice = engineNotice, notice.kind == .onlineResult {
                 return copyText(notice.text)
@@ -180,6 +173,7 @@ extension PickerStore {
         let succeeded = switch effect {
         case .run, .preview: true
         case .copy(let text): copyText(text)
+        case .copyCitation(let content): copyCitation(content)
         case let .open(page, uri): openPickerLink(uri, at: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
@@ -191,6 +185,20 @@ extension PickerStore {
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
+    }
+
+    private func copyCitation(_ content: PickerDragResult) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(content.text, forType: .string)
+        if let html = content.html { item.setString(html, forType: .html) }
+        if let rtf = content.rtf { item.setData(Data(rtf.utf8), forType: .rtf) }
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard board.writeObjects([item]) else { return false }
+        if showCopyReceipt {
+            didReceiveDelivery?(PickerWords.text(.copiedPaste), .copied(reason: nil), showCopiedText ? content.text : nil)
+        }
+        return true
     }
 
     private func openPickerLink(_ uri: String, at page: UInt64?) -> Bool {

@@ -43,8 +43,8 @@ use ibis_core::contract::picker::{
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
     PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
     PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
-    PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction, PickerRowMenu, PickerSection, PickerSectionKind,
-    PickerShelf, PickerState, PickerStayRule, RecentCopy, TrayLibraryCommand,
+    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
+    PickerState, PickerStayRule, RecentCopy, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -3330,35 +3330,34 @@ impl Picker {
                         if self.close_details() {
                             continue;
                         }
-                        if let Some(entry) = self.entries.borrow().last() {
+                        let actions = self.row_actions.borrow();
+                        let target = actions
+                            .iter()
+                            .find(|action| action.id == command)
+                            .and_then(|action| action.edit_item.as_ref());
+                        if let Some(entry) = self.entries.borrow().iter().find(|entry| Some(&entry.row.id) == target) {
                             self.pending
                                 .borrow_mut()
                                 .push_front(Input::EditReference(entry.row.id.clone(), entry.occurrence));
                         }
                         continue;
                     }
-                    PickerActionId::Undo => Turn::Edit(PickerIntent::Undo),
-                    PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
-                    PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
                     PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
-                    PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
-                        sort: ibis_core::contract::picker::PickerSort::Relevance,
-                    }),
-                    PickerActionId::SortYear => Turn::Edit(PickerIntent::Sort {
-                        sort: ibis_core::contract::picker::PickerSort::Year,
-                    }),
-                    PickerActionId::SortDateAdded => Turn::Edit(PickerIntent::Sort {
-                        sort: ibis_core::contract::picker::PickerSort::DateAdded,
-                    }),
-                    PickerActionId::KeepOrder => {
-                        let Some(on) = self.ordering.get() else { continue };
-                        Turn::Edit(PickerIntent::KeepOrder { on: !on })
-                    }
                     PickerActionId::KeepOpen => Turn::Edit(PickerIntent::SetKeepOpen {
                         on: !self.keep_open.get(),
                     }),
-                    _ => continue,
+                    _ => {
+                        let actions = self.row_actions.borrow();
+                        let Some(intent) = actions
+                            .iter()
+                            .find(|action| action.id == command && action.enabled)
+                            .and_then(|action| action.intent.as_deref())
+                        else {
+                            continue;
+                        };
+                        Turn::Edit(intent.clone())
+                    }
                 },
                 Input::ShowRowMenu(expected) => {
                     if self.accept_row_input.get()
@@ -4903,6 +4902,10 @@ impl Picker {
                 self.run_effect_command(action);
                 true
             }
+            PickerEffect::CopyCitation { content } => {
+                let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
+                self.search.clipboard().set_content(Some(&data)).is_ok()
+            }
             PickerEffect::Copy { text } => {
                 self.search.clipboard().set_text(&text);
                 true
@@ -5249,21 +5252,15 @@ impl Picker {
         });
     }
 
-    fn run_row_action(self: &Rc<Self>, action: PickerRowAction) {
-        let item = self.highlighted.borrow().clone();
-        if let Some(item) = item {
-            self.enqueue(Input::Edit(PickerIntent::RowAction { item, action }));
-        }
-    }
-
     /// Run one engine command chosen from Actions, as its key would.
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
+            CopyOnlineResult | EnableOnlineLookup => self.enqueue(Input::Online(command)),
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
-            | ReferenceList => self.enqueue(Input::Command(command)),
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | QuickLookPdf | OpenReference | OpenAtPage
+            | RevealInZotero | LargerPicker | Page | Undo | Redo | KeepOrder | StartOver | ReopenLast
+            | SortRelevance | SortYear | SortDateAdded | ReferenceList => self.enqueue(Input::Command(command)),
             Toggle => {
                 if self.palette.borrow().is_none() && !self.practice.get() {
                     self.enqueue(Input::Edit(PickerIntent::ToggleHighlighted));
@@ -5277,7 +5274,6 @@ impl Picker {
                 }
             }
             Peek => self.toggle_peek(),
-            QuickLookPdf => self.run_row_action(PickerRowAction::QuickLookPdf),
             // Opens or folds the citation, as clicking its shelf does.
             CitationDetails => {
                 if self.details_button.is_visible() {
@@ -5306,7 +5302,6 @@ impl Picker {
             LargerText => self.step_text_size(1),
             SmallerText => self.step_text_size(-1),
             ResetTextSize => self.save_text_size(TextSize::Default),
-            EnableOnlineLookup => self.enqueue(Input::Online(command)),
             RowMenu => {
                 // A keyboard request follows any queued navigation. Commands
                 // must restore the same underlying reference before opening.
@@ -5356,7 +5351,6 @@ impl Picker {
                 }
             }
             KeepOpen => self.enqueue(Input::Command(KeepOpen)),
-            LargerPicker => self.enqueue(Input::Edit(PickerIntent::ToggleLargerPicker {})),
             CitedSinceOpening => {
                 let _ = self.search.activate_action("app.cited-since-opening", None);
             }
@@ -5376,20 +5370,6 @@ impl Picker {
                     self.commands.grab_focus();
                 }
             }
-            OpenReference => {
-                let action = self.highlighted.borrow().as_ref().and_then(|item| {
-                    self.row_menus
-                        .borrow()
-                        .iter()
-                        .find(|menu| menu.items.contains(item))
-                        .and_then(ibis_engine::picker::open_reference_action)
-                });
-                if let Some(action) = action {
-                    self.run_row_action(action);
-                }
-            }
-            OpenAtPage => self.run_row_action(PickerRowAction::OpenAtPage),
-            RevealInZotero => self.run_row_action(PickerRowAction::RevealInZotero),
             ResetPosition => {
                 // A fresh native surface asks the compositor to apply its initial
                 // placement again. Keep the GTK tree, draft and delivery target.
@@ -5428,8 +5408,8 @@ impl Picker {
             let action = actions.iter().find(|action| action.id == *id && action.enabled);
             tool.set_visible(empty && action.is_some());
             if let Some(action) = action {
-                tool.set_tooltip_text(Some(&action.label));
-                tool.update_property(&[gtk::accessible::Property::Label(&action.label)]);
+                tool.set_tooltip_text(Some(&action.description));
+                tool.update_property(&[gtk::accessible::Property::Label(&action.accessible_name)]);
             }
         }
     }
@@ -6727,18 +6707,11 @@ mod tests {
         ));
         picker.run_command(PickerActionId::Library);
         assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
-        let item = invented_row("2024").id;
-        picker.highlighted.replace(Some(item.clone()));
-        for (command, expected) in [
-            (PickerActionId::QuickLookPdf, PickerRowAction::QuickLookPdf),
-            (PickerActionId::OpenAtPage, PickerRowAction::OpenAtPage),
-            (PickerActionId::RevealInZotero, PickerRowAction::RevealInZotero),
-        ] {
-            picker.run_command(command);
-            assert!(
-                matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::RowAction {item: target, action})) if *action == expected && *target == item)
-            );
-        }
+        picker.run_command(PickerActionId::QuickLookPdf);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Command(PickerActionId::QuickLookPdf))
+        ));
         picker.search.set_text("lantern gardens");
         window.present();
         let surface = window.surface().unwrap();

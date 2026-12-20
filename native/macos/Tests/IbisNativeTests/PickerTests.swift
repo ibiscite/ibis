@@ -303,7 +303,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.entry(added.row.id)?.details.suffix, " under glass")
         store.remove(try XCTUnwrap(store.added.last?.target))
         try await eventually { store.settled && store.added.count == 1 }
-        store.undo()
+        store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
 
         // Escape clears references not yet delivered, so they never reach the next citation;
@@ -339,7 +339,7 @@ final class PickerTests: XCTestCase {
         store.remove(first)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertEqual(store.editingTarget, second)
-        store.undo()
+        store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.entry(first)?.details.locator?.value, "12")
         XCTAssertEqual(store.entry(second)?.details.locator?.value, "24")
