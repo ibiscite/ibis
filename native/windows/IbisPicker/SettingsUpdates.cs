@@ -264,7 +264,7 @@ internal sealed class SettingsUpdates
     private static PickerEngine Engine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
         interfaceLanguage: SettingsDeclaration.Language);
 
-    internal static void Changed(UpdatesResult result, Action<string?> offer)
+    internal static void Changed(UpdatesResult result, bool idle, Action<string?> offer)
     {
         if (Managed())
         {
@@ -272,6 +272,11 @@ internal sealed class SettingsUpdates
             return;
         }
         offer(result.MenuLabel);
+        if (result.Restart && idle)
+        {
+            Relaunch();
+            return;
+        }
         var visible = BackgroundResult;
         visible?.Invoke(result);
         if (visible is not null || !HasUnattendedOffer(result) || result.Version == notifiedVersion)

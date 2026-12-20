@@ -24,7 +24,12 @@ public sealed partial class PickerWindow
                         await RefreshTrayAsync(client, tray);
                     }
                     if (change is EventUpdate update)
-                        SettingsUpdates.Changed(update.Result, label => { if (notificationArea is { } area) area.UpdateLabel = label; });
+                    {
+                        bool idle = !AppWindow.IsVisible && settingsWindow is null && welcomeWindow is null &&
+                            ibisWindow is null && pickerPreview is null && !editorDelivering && editorRequest is null;
+                        SettingsUpdates.Changed(update.Result, idle,
+                            label => { if (notificationArea is { } area) area.UpdateLabel = label; });
+                    }
                     if (change is not EventEditor reply)
                         continue;
                     if (!editorDelivering && editorRequest is { } previous && previous != reply.Request)

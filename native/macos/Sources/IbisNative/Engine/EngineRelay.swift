@@ -236,31 +236,6 @@ final class EngineChannel: EngineLink, @unchecked Sendable {
     var peerIsOpen: Bool { relay.peerIsOpen(id) }
 }
 
-/// Cancellation of an isolated long wait releases its channel even while its
-/// caller's ordered queue is blocked on the reply.
-final class EngineWait: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
-    private weak var link: EngineChannel?
-
-    func attach(_ link: EngineChannel) throws {
-        try lock.withLock {
-            guard !cancelled else { throw CancellationError() }
-            self.link = link
-        }
-    }
-
-    func detach() { lock.withLock { link = nil } }
-
-    func cancel() {
-        let link = lock.withLock {
-            cancelled = true
-            return self.link
-        }
-        link?.cancel()
-    }
-}
-
 struct EngineChangeCursor {
     let epoch: UInt64
     let session: String?

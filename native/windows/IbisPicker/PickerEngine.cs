@@ -126,6 +126,12 @@ internal sealed class PickerEngine : IDisposable
     public Task<ChangeSnapshot> SubscribeAsync(string? resume, CancellationToken cancellation) =>
         CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Resume: resume), cancellation);
 
+    internal Task EnsureSubscribedAsync(CancellationToken cancellation)
+    {
+        lock (Gate)
+            return session is null ? SubscribeAsync(null, cancellation) : Task.CompletedTask;
+    }
+
     // One reader and one ordered writer for all windows. A cancelled turn
     // retires its channel, leaving unrelated sessions and held writes alive.
     private sealed class Relay

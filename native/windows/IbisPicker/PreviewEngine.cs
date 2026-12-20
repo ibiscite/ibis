@@ -44,7 +44,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
         await turn(async client =>
         {
             token.ThrowIfCancellationRequested();
-            await client.SubscribeAsync(null, token);
+            await client.EnsureSubscribedAsync(token);
             owner = client;
             reply = await client.CallAsync(method, parameters, CancellationToken.None);
         });
