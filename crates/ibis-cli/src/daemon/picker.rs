@@ -187,12 +187,12 @@ pub(super) fn private(host: &crate::headless::Host, profile: &str, paste: bool) 
 /// Both the warm relay and a private picker own the same endpoint fence.
 #[derive(Default)]
 pub(super) struct Lease {
-    pending: Option<(Value, Instant, Option<std::fs::File>)>,
+    pending: Option<(Value, Instant, bool, Option<std::fs::File>)>,
 }
 
 impl Lease {
     pub(super) fn limit(&self) -> Option<Instant> {
-        self.pending.as_ref().map(|(_, until, _)| *until)
+        self.pending.as_ref().map(|(_, until, ..)| *until)
     }
 
     pub(super) fn deadline(&self, start: Instant, class: Deadline) -> Instant {
@@ -200,17 +200,20 @@ impl Lease {
         self.limit().map_or(until, |limit| limit.min(until))
     }
 
-    pub(super) fn hold(&mut self, id: Value, lock: Option<std::fs::File>) {
+    pub(super) fn hold(&mut self, id: Value, field: bool, lock: Option<std::fs::File>) {
         let until = Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration();
-        self.pending = Some((id, until, lock));
+        self.pending = Some((id, until, field, lock));
     }
 
     pub(super) fn matches(&self, method: ShellMethod, params: &Value) -> bool {
         method == ShellMethod::DeliveryReceipt
-            && self
-                .pending
-                .as_ref()
-                .is_some_and(|(id, _, _)| *id == params["delivery"])
+            && self.pending.as_ref().is_some_and(|(id, _, field, _)| {
+                *id == params["delivery"]
+                    && serde_json::from_value::<ibis_core::contract::picker::PickerDeliveryReceiptRequest>(
+                        params.clone(),
+                    )
+                    .is_ok_and(|request| connection::held_effect(*field, request.effect))
+            })
     }
 
     pub(super) fn finish(&mut self) {
@@ -373,7 +376,7 @@ fn serve(
                 }
             };
             if ack == DeliveryAck::Held {
-                lease.hold(request.params["delivery"].clone(), fence.take());
+                lease.hold(request.params["delivery"].clone(), grant.word.is_some(), fence.take());
             }
             Ok(ack)
         })?;

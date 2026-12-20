@@ -469,7 +469,8 @@ fn a_client_waits_for_a_retiring_engine_to_release_its_lease() {
         let file = std::fs::File::open(&start)?;
         match file.try_lock() {
             Err(std::fs::TryLockError::WouldBlock) => Ok(()),
-            _ => Err(std::io::ErrorKind::WouldBlock.into()),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
+            Ok(()) => Err(std::io::ErrorKind::WouldBlock.into()),
         }
     })
     .unwrap();
@@ -2633,7 +2634,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(bibliography.contains("Invented Lantern") && bibliography.contains("Invented Bridge"));
     transcripts.push(("picker-deliver", held));
     transcripts.push(("picker-delivery-receipt", shell_turn(engine, "picker/delivery-receipt", json!({
-        "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"paste-sent"},"attempted_paste":true,"target_label":"Invented Writer","language":"en-US"
+        "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null},"attempted_paste":false,"language":"en-US"
     }))));
 
     // The library changes on disk after the preview was made.
@@ -3755,6 +3756,11 @@ fn reenter_word(home: &Home, mode: &str) {
     write_frame(&mut shell.input, &json!("held")).unwrap();
     let other = shell.reply("picker/delivery-receipt", word_receipt(&"e".repeat(32)));
     assert_eq!(other["error"]["data"]["code"], "bad-input");
+    let mut unrelated = word_receipt(WORD_ID);
+    unrelated["effect"] = json!({"outcome":"paste-sent"});
+    let invalid = shell.reply("picker/delivery-receipt", unrelated);
+    assert_eq!(invalid["error"]["data"]["code"], "bad-input", "{invalid}");
+    assert_eq!(word_outcome(home)["outcome"], "unknown");
     let (mut rival, mut another) = word_turn(home, "__picker_stdio");
     another["delivery"] = json!("f".repeat(32));
     assert_eq!(
@@ -4226,8 +4232,14 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
                 "attempted_paste":false,"language":"en-US"
             })
         };
-        let other = picker.call("picker/delivery-receipt", receipt(&"f".repeat(32)));
-        assert!(other["copied_text"].is_null());
+        let mut wrong = receipt(&id);
+        wrong["effect"] = json!({"outcome":"paste-sent"});
+        assert_eq!(
+            picker.reply("picker/delivery-receipt", wrong)["error"]["data"]["code"],
+            "bad-input"
+        );
+        let other = picker.reply("picker/delivery-receipt", receipt(&"f".repeat(32)));
+        assert_eq!(other["error"]["data"]["code"], "bad-input");
         let result = picker.call("picker/delivery-receipt", receipt(&id));
         assert_eq!(result["show"], show);
         assert_eq!(
@@ -4238,8 +4250,8 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
                 Value::Null
             }
         );
-        let repeated = picker.call("picker/delivery-receipt", receipt(&id));
-        assert!(repeated["copied_text"].is_null());
+        let repeated = picker.reply("picker/delivery-receipt", receipt(&id));
+        assert_eq!(repeated["error"]["data"]["code"], "bad-input");
     }
     picker.close();
 }

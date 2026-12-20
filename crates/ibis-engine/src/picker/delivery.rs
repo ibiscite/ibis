@@ -5,7 +5,8 @@ use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
-    PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
+    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
+    PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{
@@ -232,6 +233,58 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
             Some(CopyReason::NoPermission | CopyReason::AccessibilityRequired)
         ))
     .then_some(PickerFix::AllowPaste)
+}
+
+/// The pane can insert either a field or plain text. Only the former can
+/// report a confirmed field insertion. Both can lose their host reply.
+pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
+    match effect {
+        DeliveryEffect::WordInserted {} => field,
+        DeliveryEffect::PasteSent {} => !field,
+        DeliveryEffect::WriteFailed {}
+        | DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::WordField,
+        } => true,
+        _ => false,
+    }
+}
+
+/// Keep the facts of the grant until its one matching receipt. The desktop
+/// can report its clipboard result, but cannot upgrade an unconfirmed send.
+pub(super) enum Expected {
+    Held(bool),
+    Sent(DestinationSend, bool),
+    Clipboard(DeliveryAction),
+    Failed,
+}
+
+impl Expected {
+    pub(super) fn from_grant(grant: &PickerDeliverResult, ack: DeliveryAck) -> Self {
+        if let Some(send) = grant.destination_send {
+            return Self::Sent(send, ack == DeliveryAck::Written);
+        }
+        match ack {
+            DeliveryAck::Held => Self::Held(grant.word.is_some()),
+            DeliveryAck::Written => Self::Clipboard(grant.plan.action),
+            DeliveryAck::Declined => Self::Failed,
+        }
+    }
+
+    pub(super) fn accepts(&self, effect: DeliveryEffect) -> bool {
+        match *self {
+            Self::Held(field) => held_effect(field, effect),
+            Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
+            Self::Failed => effect == DeliveryEffect::WriteFailed {},
+            Self::Clipboard(action) => match effect {
+                DeliveryEffect::Copied { .. } => true,
+                DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
+                DeliveryEffect::Unknown { uncertainty } => {
+                    action == DeliveryAction::Paste && uncertainty != PasteUncertainty::WordField
+                }
+                _ => false,
+            },
+        }
+    }
 }
 
 pub(super) fn receipt(
@@ -615,6 +668,35 @@ mod tests {
         .0
         .unwrap();
         received.unwrap()
+    }
+
+    #[test]
+    fn only_the_granted_destination_can_confirm_an_insertion() {
+        let sent = |send, copied| DeliveryEffect::DestinationSent { send, copied };
+        for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
+            for copied in [false, true] {
+                let grant = Expected::Sent(send, copied);
+                assert!(grant.accepts(sent(send, copied)));
+                assert!(!grant.accepts(sent(send, !copied)));
+                assert_eq!(
+                    grant.accepts(sent(DestinationSend::Confirmed, copied)),
+                    send == DestinationSend::Confirmed
+                );
+                assert!(!grant.accepts(DeliveryEffect::PasteSent {}));
+            }
+        }
+        for field in [false, true] {
+            let held = Expected::Held(field);
+            assert_eq!(held.accepts(DeliveryEffect::WordInserted {}), field);
+            assert_eq!(held.accepts(DeliveryEffect::PasteSent {}), !field);
+            assert!(held.accepts(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::WordField
+            }));
+            assert!(!held.accepts(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::PartialInput
+            }));
+            assert!(held.accepts(DeliveryEffect::WriteFailed {}));
+        }
     }
 
     #[test]

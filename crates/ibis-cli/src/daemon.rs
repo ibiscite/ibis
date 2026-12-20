@@ -929,7 +929,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
                 if reply["result"]["editor"].is_object() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                lease.hold(params["delivery"].clone(), lock);
+                lease.hold(params["delivery"].clone(), reply["result"]["word"].is_object(), lock);
                 relay.lost = relay.forward(&serde_json::to_value(ack)?, until).is_err();
             } else {
                 relay.forward(&serde_json::to_value(ack)?, until)?;

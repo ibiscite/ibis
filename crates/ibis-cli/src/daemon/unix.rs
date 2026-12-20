@@ -347,14 +347,16 @@ mod tests {
         // Word still owns permission to write. Even after the relay notices
         // the loss, an unrelated receipt must not let a successor through.
         let mut document = Vec::new();
-        for (turn, delivery) in [(2, "d".repeat(32)), (3, id)] {
+        for (turn, delivery) in [(2, "d".repeat(32)), (3, id.clone()), (4, id)] {
             assert!(address.lock("delivery").unwrap().is_none());
-            if turn == 3 {
+            if turn == 4 {
                 document.push("Vale");
             }
+            let effect = if turn == 3 { "paste-sent" } else { "word-inserted" };
             picker
                 .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
-                                "params":{"delivery":delivery,"effect":{"outcome":"word-inserted"}}}))
+                                "params":{"delivery":delivery,"effect":{"outcome":effect},
+                                          "attempted_paste":false,"language":"en-US"}}))
                 .unwrap();
             let reply = picker.receive::<Value>().unwrap();
             assert_eq!(reply["error"]["data"]["code"], "source-unavailable");

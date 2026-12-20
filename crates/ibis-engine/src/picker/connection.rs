@@ -2,6 +2,7 @@
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
 use super::announcements::Change;
+pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
 use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
@@ -457,7 +458,7 @@ pub struct Connection<'a> {
     history_document: Option<PickerHistoryDocument>,
     site: Option<AppId>,
     session: PickerSession,
-    pending: Option<(DeliveryId, Instant, Delivered)>,
+    pending: Option<(Instant, Delivered)>,
     /// The shell asks for each citation preview after the rows (`rows_first`).
     rows_first: bool,
     home: crate::home::Session,
@@ -489,7 +490,7 @@ pub struct Connection<'a> {
     editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
-    last_delivery: Option<(DeliveryId, String)>,
+    last_delivery: Option<(DeliveryId, delivery::Expected, String)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -825,17 +826,20 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
-                let ack = if let Some((id, until, _)) = &self.pending {
-                    if *id != request.delivery {
-                        return Err(ErrorCode::BadInput.into());
-                    }
+                let Some((id, expected, _)) = &self.last_delivery else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                if *id != request.delivery || !expected.accepts(request.effect) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let ack = if let Some((until, _)) = &self.pending {
                     if Instant::now() >= *until {
                         return Err(ErrorCode::TimedOut.into());
                     }
                     crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some((_, _, delivered)) = self.pending.take() {
+                    if let Some((_, delivered)) = self.pending.take() {
                         match request.effect {
                             DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
                             DeliveryEffect::Unknown { .. } => {
@@ -850,30 +854,22 @@ impl<'a> Connection<'a> {
                         }
                     }
                     DeliveryAck::Held
+                } else if matches!(expected, delivery::Expected::Failed) {
+                    DeliveryAck::Declined
                 } else {
                     DeliveryAck::Written
                 };
-                let observed = self
-                    .last_delivery
-                    .as_ref()
-                    .is_some_and(|(id, _)| *id == request.delivery);
-                let delivered_text = if observed {
-                    if let Some(changes) = &self.changes {
-                        changes.delivery(request.delivery.clone(), ack, Some(request.effect));
-                    }
-                    self.last_delivery.take().map(|(_, text)| text)
-                } else {
-                    None
-                };
+                if let Some(changes) = &self.changes {
+                    changes.delivery(request.delivery.clone(), ack, Some(request.effect));
+                }
+                let delivered_text = self.last_delivery.take().map(|(_, _, text)| text);
                 let receipt = delivery::receipt(
                     crate::SYSTEM,
                     request,
                     &self.owner().view().settings.portable,
                     delivered_text,
                 );
-                if observed {
-                    self.session.set_receipt(&receipt);
-                }
+                self.session.set_receipt(&receipt);
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
@@ -2580,9 +2576,11 @@ impl<'a> Connection<'a> {
                 if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                if accepted != DeliveryAck::Declined {
-                    delivered_text = Some(result.text.clone());
-                }
+                delivered_text = Some((
+                    delivery.clone(),
+                    delivery::Expected::from_grant(&result, accepted),
+                    result.text.clone(),
+                ));
                 if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
                     citation_text = Some(SystemCitation {
                         text: result.text,
@@ -2614,6 +2612,7 @@ impl<'a> Connection<'a> {
                     self.keep();
                 }
                 let ack = copied?;
+                self.last_delivery = delivered_text;
                 if let Some(changes) = &self.changes {
                     changes.delivery(delivery.clone(), ack, None);
                 }
@@ -2642,10 +2641,8 @@ impl<'a> Connection<'a> {
                         name: self.session.captured_name().map(str::to_owned),
                         document: self.history_document.clone(),
                     };
-                    self.last_delivery = delivered_text.map(|text| (delivery.clone(), text));
                     if ack == DeliveryAck::Held {
                         self.pending = Some((
-                            delivery,
                             Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration(),
                             delivered,
                         ));
