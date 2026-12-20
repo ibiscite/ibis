@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Thin tests of the Writer adapter. Run with a Python that imports UNO."""
+# Run with a Python that imports UNO.
 from pathlib import Path
 import sys
 import unittest

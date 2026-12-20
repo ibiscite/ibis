@@ -743,9 +743,11 @@ mod tests {
         tests::act(
             &mut session,
             &engine,
-            serde_json::json!({"intent":"type","query":"lanterns 7"}),
+            serde_json::json!({"intent":"type","query":"vale p12"}),
         );
         let before = tests::act(&mut session, &engine, serde_json::json!({"intent":"add"}));
+        assert_eq!(before.citation.len(), 1);
+        assert!(before.citation[0].added && before.citation[0].details.locator.is_some());
         session.end_editor(tests::scope("apa"));
         let after = session.refresh(&engine);
         assert!(!session.is_editor() && !session.keeps_draft());
