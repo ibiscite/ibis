@@ -1,22 +1,28 @@
 //! One list of outputs (#1260): each has one id and one name, says what it
 //! writes, and lists exactly the forms the engine writes for it.
 #![cfg(test)]
+use crate::support::properties;
 use ibis_core::contract::*;
-use ibis_engine::{Cancellation, Engine, outputs};
+use ibis_engine::{Cancellation, Engine, SearchResult, outputs, request::SearchRequest};
+use proptest::{prelude::*, test_runner::TestRunner};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The invented article each example is written for, under the key `key`.
 fn engine() -> (Engine, ItemRef) {
-    sample(false, false)
+    sample(&[])
 }
 
-fn engine_with_doi(doi: bool) -> (Engine, ItemRef) {
-    sample(doi, true)
+fn engine_with_doi() -> (Engine, ItemRef) {
+    sample(&[
+        ("DOI", "10.1000/invented"),
+        ("PMID", "999001234"),
+        ("URL", "https://example.org/study"),
+    ])
 }
 
-fn sample(doi: bool, url: bool) -> (Engine, ItemRef) {
+fn sample(identifiers: &[(&str, &str)]) -> (Engine, ItemRef) {
     let id = ItemRef {
         library: LibraryId::digest(b"synthetic-outputs"),
         key: "key".into(),
@@ -26,12 +32,8 @@ fn sample(doi: bool, url: bool) -> (Engine, ItemRef) {
         "volume": "4", "author": [{"family": "García", "given": "Ana"}], "issued": {"date-parts": [[2021]]}
     }))
     .unwrap();
-    if url {
-        csl.insert("URL".into(), json!("https://example.org/study"));
-    }
-    if doi {
-        csl.insert("DOI".into(), json!("10.1000/invented"));
-        csl.insert("PMID".into(), json!("999001234"));
+    for &(field, value) in identifiers {
+        csl.insert(field.into(), json!(value));
     }
     let snapshot = Snapshot::new(vec![LibraryObject::Record(Record {
         added_at: None,
@@ -123,7 +125,7 @@ fn every_output_has_one_id_and_one_name() {
 #[test]
 fn each_example_is_what_the_engine_writes() {
     let (engine, id) = engine();
-    let (template_engine, template_id) = sample(false, true);
+    let (template_engine, template_id) = sample(&[("URL", "https://example.org/study")]);
     let mut wrong = vec![];
     for output in outputs::outputs() {
         let (engine, id) = if matches!(output.output, OutputSpec::Template { .. }) {
@@ -199,7 +201,7 @@ fn an_unknown_id_is_refused_and_a_stored_one_fails_closed() {
 #[test]
 fn partial_record_shares_keep_checked_text_but_never_bypass_representation_checks() {
     use ibis_engine::DispatchResult;
-    let (engine, id) = engine_with_doi(true);
+    let (engine, id) = engine_with_doi();
     let mut missing = id.clone();
     missing.key = "absent".into();
     let output = preset("doi-links");
@@ -255,7 +257,7 @@ fn template_prefers_doi_and_uses_the_same_output_for_app_and_site_preferences() 
     use ibis_core::destination::{AppId, System};
     use ibis_engine::settings::Settings;
 
-    let (engine, id) = engine_with_doi(true);
+    let (engine, id) = engine_with_doi();
     let mut settings = Settings::default();
     let browser = AppId {
         system: System::Macos,
@@ -278,42 +280,51 @@ fn template_prefers_doi_and_uses_the_same_output_for_app_and_site_preferences() 
     assert_eq!(cite.text, "[Synthetic sleep study](https://doi.org/10.1000/invented)");
 }
 
-#[test]
-fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
-    use ibis_engine::request::SearchRequest;
+fn search(engine: &Engine, query: &str) -> SearchResult {
+    engine
+        .search(
+            &SearchRequest {
+                display: None,
+                context: None,
+                query: query.into(),
+                limit: 5,
+                libraries: None,
+                tag: None,
+                collection: None,
+                interpret_locator: false,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap()
+}
 
-    let (engine, id) = engine_with_doi(true);
-    let search = |query: &str| {
-        engine
-            .search(
-                &SearchRequest {
-                    display: None,
-                    context: None,
-                    query: query.into(),
-                    limit: 5,
-                    libraries: None,
-                    tag: None,
-                    collection: None,
-                    interpret_locator: false,
-                },
-                &Cancellation::default(),
-            )
-            .unwrap()
-    };
-    for identifier in [
-        "PMID:999001234",
-        "https://example.org/study",
-        "HTTPS://EXAMPLE.ORG/study",
-        "doi:10.1000/INVENTED",
-        "https://doi.org/10.1000/INVENTED",
-    ] {
-        let result = search(identifier);
-        assert_eq!(result.hits.len(), 1, "{identifier}");
-        assert_eq!(result.hits[0].item.object.id(), &id);
-        let list = result.list.unwrap();
-        assert!(list.missing.is_empty());
-        assert!(list.public_links.is_empty());
+proptest! {
+    #![proptest_config(properties::config(16))]
+
+    #[test]
+    fn pasted_identifiers_match_held_records(suffix in "[a-z][a-z0-9]{0,11}", pmid in 999_000_000..1_000_000_000u32) {
+        let doi = format!("10.1000/invented-{suffix}");
+        let url = format!("https://example.org/study-{suffix}");
+        let (engine, id) = sample(&[("DOI", &doi), ("PMID", &pmid.to_string()), ("URL", &url)]);
+        let upper_doi = doi.to_ascii_uppercase();
+        for identifier in [
+            format!("PMID:{pmid}"),
+            url,
+            format!("HTTPS://EXAMPLE.ORG/study-{suffix}"),
+            format!("doi:{upper_doi}"),
+            format!("https://doi.org/{upper_doi}"),
+        ] {
+            let result = search(&engine, &identifier);
+            prop_assert_eq!(result.hits.len(), 1, "{}", identifier);
+            prop_assert_eq!(result.hits[0].item.object.id(), &id, "{}", identifier);
+            prop_assert!(result.list.is_some_and(|list| list.missing.is_empty() && list.public_links.is_empty()), "{identifier}");
+        }
     }
+}
+
+#[test]
+fn unheld_public_identifiers_offer_resolver_links() {
+    let (engine, _) = engine();
     for (identifier, link) in [
         ("RFC 999999", "https://www.rfc-editor.org/rfc/rfc999999.html"),
         (
@@ -333,12 +344,12 @@ fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
         ("ISBN 978-0-000-00000-2", "https://openlibrary.org/isbn/9780000000002"),
         ("https://example.org/invented", "https://example.org/invented"),
     ] {
-        let result = search(identifier);
+        let result = search(&engine, identifier);
         assert!(result.hits.is_empty(), "{identifier}");
         assert_eq!(result.list.unwrap().public_links, [link], "{identifier}");
     }
-    assert!(search("http://localhost/private").list.is_none());
-    assert!(search("https://name@example.org/hidden").list.is_none());
+    assert!(search(&engine, "http://localhost/private").list.is_none());
+    assert!(search(&engine, "https://name@example.org/hidden").list.is_none());
 }
 
 #[test]
@@ -383,30 +394,27 @@ fn wikipedia_writes_cs1_authors_named_refs_and_short_footnotes() {
         cite("wikipedia-ref", None).text,
         format!("<ref name=\"van Gogh2021\">{full}</ref>")
     );
-    let page = |value: &str| {
-        Some(Locator {
-            term: LocatorTerm::Page,
-            value: value.into(),
-        })
-    };
-    let sfn = cite("wikipedia-sfn", page("12"));
-    assert_eq!(sfn.text, "{{sfn|van Gogh|Invented Survey Group|Lin|2021|p=12}}");
-    assert!(sfn.losses.is_empty(), "{:?}", sfn.losses);
-    assert_eq!(
-        cite("wikipedia-sfn", page("12-14")).text,
-        "{{sfn|van Gogh|Invented Survey Group|Lin|2021|pp=12-14}}"
-    );
-    assert_eq!(
-        cite(
-            "wikipedia-sfn",
-            Some(Locator {
-                term: LocatorTerm::Chapter,
-                value: "3".into()
-            })
+    TestRunner::new(properties::config(12))
+        .run(
+            &(1..1000, 1..20, prop::sample::select(&['-', '–', ',', '&'][..])),
+            |(first, length, separator)| {
+                let pages = format!("{first}{separator}{}", first + length);
+                for (term, value, field) in [
+                    (LocatorTerm::Page, first.to_string(), format!("p={first}")),
+                    (LocatorTerm::Page, pages.clone(), format!("pp={pages}")),
+                    (LocatorTerm::Chapter, length.to_string(), format!("loc=ch. {length}")),
+                ] {
+                    let sfn = cite("wikipedia-sfn", Some(Locator { term, value }));
+                    prop_assert_eq!(
+                        sfn.text,
+                        format!("{{{{sfn|van Gogh|Invented Survey Group|Lin|2021|{field}}}}}")
+                    );
+                    prop_assert!(sfn.losses.is_empty(), "{:?}", sfn.losses);
+                }
+                Ok(())
+            },
         )
-        .text,
-        "{{sfn|van Gogh|Invented Survey Group|Lin|2021|loc=ch. 3}}"
-    );
+        .unwrap();
 }
 
 #[test]
