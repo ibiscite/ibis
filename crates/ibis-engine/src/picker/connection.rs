@@ -784,7 +784,7 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
-                if let Some((id, until, _)) = &self.pending {
+                let ack = if let Some((id, until, _)) = &self.pending {
                     if *id != request.delivery {
                         return Err(ErrorCode::BadInput.into());
                     }
@@ -794,9 +794,6 @@ impl<'a> Connection<'a> {
                     crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some(changes) = &self.changes {
-                        changes.delivery(id.clone(), DeliveryAck::Held, Some(request.effect));
-                    }
                     if let Some((_, _, delivered)) = self.pending.take() {
                         match request.effect {
                             DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
@@ -811,12 +808,18 @@ impl<'a> Connection<'a> {
                             }
                         }
                     }
-                }
+                    DeliveryAck::Held
+                } else {
+                    DeliveryAck::Written
+                };
                 let observed = self
                     .last_delivery
                     .as_ref()
                     .is_some_and(|(id, _)| *id == request.delivery);
                 let delivered_text = if observed {
+                    if let Some(changes) = &self.changes {
+                        changes.delivery(request.delivery.clone(), ack, Some(request.effect));
+                    }
                     self.last_delivery.take().map(|(_, text)| text)
                 } else {
                     None
