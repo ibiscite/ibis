@@ -24,7 +24,7 @@ export function pickerEdit(event, screen, text) {
  * theirs: the pane sends what the person does, one turn at a time and in
  * order, and draws the state each turn returns.
  */
-export function pickerSession(opening, call, unavailable, { follow, now = () => performance.now() } = {}) {
+export function pickerSession(opening, call, unavailable, { follow, suggestions = true, now = () => performance.now() } = {}) {
   let session = crypto.randomUUID();
   let frames = 0;
   let opened = null;
@@ -85,7 +85,7 @@ export function pickerSession(opening, call, unavailable, { follow, now = () => 
             latestState = opened.state.revision;
             changed(opened.state);
           }
-        } else if (event.kind === "suggestion" && event.opening === opened?.revision) {
+        } else if (suggestions && event.kind === "suggestion" && event.opening === opened?.revision) {
           const state = await act({ intent: "presentation", presentation: { word_pane: true } });
           if (!signal.aborted && state.revision === latestState) changed(state);
         }

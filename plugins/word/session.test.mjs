@@ -100,6 +100,25 @@ test("one stream stays idle, delivers split frames and ignores superseded openin
   session.close();
 });
 
+test("a Docs sidebar never asks for a Word suggestion", async () => {
+  const sent = [];
+  const call = async (_, { frame }) => {
+    sent.push(frame.method);
+    return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
+  };
+  const event = { kind: "suggestion", opening: 1 };
+  const body = new ReadableStream({ start(stream) {
+    stream.enqueue(new TextEncoder().encode(JSON.stringify({ epoch: 1, sequence: 1, event }) + "\n"));
+  } });
+  const session = pickerSession(() => ({}), call, "unavailable", {
+    follow: async () => new Response(body), suggestions: false,
+  });
+  await session.open();
+  await new Promise(setImmediate);
+  session.close();
+  assert.deepEqual(sent, ["library/open"]);
+});
+
 test("the pane releases the turn before writing, then reports the same delivery", async () => {
   for (const outcome of ["word-inserted", "write-failed", "unknown"]) {
     const events = [];

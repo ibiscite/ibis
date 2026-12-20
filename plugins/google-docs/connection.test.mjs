@@ -115,7 +115,8 @@ test("a paired sidebar searches an isolated library and delivers a real field th
       traffic.push(params?.frame?.method ?? method);
       if (params?.acknowledge) events.push(params.acknowledge);
       if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
-      if (params?.frame?.method === "library/open") sessions.add(params.session);
+      // Count attached sessions. An opening refused with 401 never attaches.
+      if (method === "changes") sessions.add(params.session);
       return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
     },
   });

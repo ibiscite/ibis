@@ -201,6 +201,7 @@ async function openSidebar() {
   session = pickerSession(() => ({
     language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
   }), rpc, words.unavailable, {
+    suggestions: false,
     follow: (session, signal) => post("/rpc", { method: "changes", params: { session } }, signal),
   });
   session.onLibraryChange(render, failed);
