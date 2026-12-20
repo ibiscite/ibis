@@ -951,7 +951,6 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   const [added] = notices;
   assert.equal(added.text, "Added \u2068@lin2025\u2069 to \u2068My References.bib\u2069. Undo");
   await added.links[0].click();
-  await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(await readFile(library, "utf8"), before);
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
 });
