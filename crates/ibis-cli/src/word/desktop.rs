@@ -807,23 +807,9 @@ mod windows {
 
     /// PowerShell's `-EncodedCommand`: the script as base64 of its UTF-16LE bytes.
     fn encoded(script: &str) -> String {
-        const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
         let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let word = chunk
-                .iter()
-                .enumerate()
-                .fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
-            for index in 0..4 {
-                if index <= chunk.len() {
-                    out.push(char::from(ALPHABET[(word >> (18 - 6 * index) & 63) as usize]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
+        STANDARD.encode(bytes)
     }
 
     impl Word {

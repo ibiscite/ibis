@@ -2,6 +2,11 @@
 //! the file's path from the `.bib` file's folder as `relativePath`, written
 //! plainly or inside a keyed archive. Only that path is read.
 
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+};
+
 /// Encoded bytes read from one field at most.
 const MAX_FIELD: usize = 64 * 1024;
 /// Objects one property list may hold.
@@ -11,7 +16,11 @@ pub(crate) const MAX_FILES: usize = 64;
 
 /// The file a `bdsk-file-N` value names, as a path from the library's folder.
 pub(crate) fn relative_path(value: &str) -> Option<String> {
-    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact: String = value
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(MAX_FIELD + 1)
+        .collect();
     if compact.len() > MAX_FIELD {
         return None;
     }
@@ -158,27 +167,8 @@ fn refs(bytes: &[u8], at: usize, count: usize, ref_size: usize) -> Option<Vec<us
 }
 
 fn base64(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32)
-    };
-    let text = text.trim_end_matches('=').as_bytes();
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    for chunk in text.chunks(4) {
-        let mut bits = 0u32;
-        for (index, c) in chunk.iter().enumerate() {
-            bits |= value(*c)? << (18 - 6 * index);
-        }
-        let bytes = bits.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    Some(out)
+    let decoder = if text.ends_with('=') { STANDARD } else { STANDARD_NO_PAD };
+    decoder.decode(text).ok()
 }
 
 #[cfg(test)]
@@ -246,5 +236,20 @@ mod tests {
         let absolute = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii("/x.pdf")]);
         assert_eq!(relative_path(&encode(&absolute)), None);
         assert_eq!(relative_path("bm90IGEgcGxpc3Q="), None);
+    }
+
+    #[test]
+    fn bibdesk_base64_allows_missing_padding_and_rejects_malformed_groups() {
+        for (bytes, expected) in [("YQ==", b"a".as_slice()), ("YWI=", b"ab"), ("YWJj", b"abc")] {
+            assert_eq!(base64(bytes).as_deref(), Some(expected));
+            assert_eq!(base64(bytes.trim_end_matches('=')).as_deref(), Some(expected));
+        }
+        for malformed in ["Y", "YQ=", "YQ===", "Y=Q=", "YR==", "YQ==YQ=="] {
+            assert_eq!(base64(malformed), None, "{malformed}");
+        }
+        let plain = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii("x.pdf")]);
+        let wrapped = encode(&plain).trim_end_matches('=').replace('Y', "Y \n");
+        assert_eq!(relative_path(&wrapped).as_deref(), Some("x.pdf"));
+        assert_eq!(relative_path(&"A".repeat(MAX_FIELD + 1)), None);
     }
 }

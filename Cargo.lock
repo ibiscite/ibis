@@ -1109,6 +1109,7 @@ dependencies = [
 name = "ibis"
 version = "0.3.13"
 dependencies = [
+ "base64",
  "clap",
  "console",
  "httparse",
@@ -1178,6 +1179,7 @@ dependencies = [
 name = "ibis-engine"
 version = "0.3.13"
 dependencies = [
+ "base64",
  "encoding_rs",
  "flate2",
  "fluent-bundle",
@@ -1273,6 +1275,7 @@ dependencies = [
 name = "ibis-sources"
 version = "0.3.13"
 dependencies = [
+ "base64",
  "biblatex",
  "flate2",
  "getrandom 0.4.3",

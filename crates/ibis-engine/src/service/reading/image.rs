@@ -2,6 +2,7 @@
 //! resolved as `read` resolves it; the platform's page helper draws the page.
 use super::*;
 use crate::request::PageImageRequest;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ibis_sources::pdf::{DEFAULT_PAGE_IMAGE_WIDTH, PAGE_IMAGE_WIDTHS};
 
 /// One PDF page drawn as a PNG.
@@ -71,7 +72,7 @@ impl Engine {
             pdf_page: request.pdf_page,
             width: image.width,
             height: image.height,
-            png_base64: base64(&image.png),
+            png_base64: STANDARD.encode(&image.png),
         };
         ensure_budget(&result)?;
         Ok(health::Checked {
@@ -79,23 +80,4 @@ impl Engine {
             value: result,
         })
     }
-}
-
-pub(super) fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let word = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |word, (index, byte)| word | u32::from(*byte) << (16 - 8 * index));
-        for index in 0..4 {
-            out.push(if index <= chunk.len() {
-                char::from(ALPHABET[(word >> (18 - 6 * index) & 63) as usize])
-            } else {
-                '='
-            });
-        }
-    }
-    out
 }
