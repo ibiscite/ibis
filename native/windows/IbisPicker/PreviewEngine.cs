@@ -59,12 +59,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
             {
                 try
                 {
-                    await Call(EngineMethods.PreviewCancel, new(started.Job), CancellationToken.None);
-                    var obsolete = await completion.WaitAsync(TimeSpan.FromSeconds(5));
-                    if (obsolete is PreviewWireReplyOpen { Value: not null } opened)
-                        await Close(opened.Value.Doc, CancellationToken.None);
-                    if (obsolete is PreviewWireReplyTile { Value: not null } tile && parameters is PreviewWireTileRequest request)
-                        await Call(EngineMethods.PreviewRelease, new(request.Doc, tile.Value.Lease), CancellationToken.None);
+                    // Cancel also retires an open or tile that crossed this request on the pipe.
+                    await Empty(EngineMethods.PreviewCancel, new(started.Job), CancellationToken.None);
+                    await completion.WaitAsync(TimeSpan.FromSeconds(5));
                 }
                 catch (Exception cleanup) when (PickerWindow.IsEngineError(cleanup) ||
                     cleanup is OperationCanceledException or TimeoutException) { }
@@ -120,7 +117,8 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
         {
             token.ThrowIfCancellationRequested();
             if (doc.Doc == 0 || doc.Pages == 0 || doc.Anchor is null || doc.Anchor.Place is null ||
-                doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages)
+                doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages || doc.Pages > uint.MaxValue ||
+                doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
             return new(doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, Place(doc.Anchor.Place), doc.RequestedMissing,

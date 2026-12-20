@@ -163,6 +163,11 @@ struct PreviewClient: Sendable {
             opening: request.peek == nil && request.handoff == nil, document: nil)
         guard case .open(let value) = try Self.check(reply), value.doc != 0
         else { throw PreviewClientError.invalidReply }
+        guard value.pages <= UInt64(UInt32.max), value.anchor.place.page > 0,
+              value.anchor.place.page <= value.pages, value.anchor.hit.map({ $0.place == value.anchor.place }) ?? true else {
+            await close(PreviewDocumentHandle(id: value.doc, generation: generation))
+            throw PreviewClientError.invalidReply
+        }
         return PreviewDocumentInfo(value, generation: generation)
     }
 
@@ -181,6 +186,9 @@ struct PreviewClient: Sendable {
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewPageInfo {
         guard case .page(let value) = try await request(PreviewPageMethod.self, PreviewWirePageRequest(doc: doc.id, page: UInt64(number)), document: doc)
         else { throw PreviewClientError.invalidReply }
+        guard value.page == UInt64(number), value.width > 0, value.height > 0 else {
+            throw PreviewClientError.invalidReply
+        }
         return PreviewPageInfo(value)
     }
 
