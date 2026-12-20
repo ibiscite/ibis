@@ -196,8 +196,16 @@ def check_home_document(window, frame, document, out, appearance):
     original = document.read_bytes()
     for label, expected in [(actions[-1], original.replace(b"clouds2052", b"clouds2025")),
                             (check.say("picker-undo"), original)]:
-        control = check.wait(lambda: check.named(frame, label, pyatspi.ROLE_PUSH_BUTTON), label)
-        check.tab_to(control, label, window=check.output("xdotool", "getwindowname", window))
+        check.output("xdotool", "windowactivate", "--sync", window)
+
+        def focus():
+            control = check.named(frame, label, pyatspi.ROLE_PUSH_BUTTON)
+            if control is not None and control.getState().contains(pyatspi.STATE_FOCUSED):
+                return True
+            check.key("Tab")
+            return False
+
+        check.wait(focus, f"keyboard focus on {label}")
         check.click(frame, label)
         check.wait(lambda: document.read_bytes() == expected, f"the manuscript after {label}")
     check.wait(missing, "the original finding after Undo")
@@ -533,22 +541,16 @@ def check_citation_history(settings, cited, window, out, appearance):
                                      if check.plain(node.name) == history
                                      and node.getState().contains(pyatspi.STATE_CHECKED)), None),
                         "Citation history was not on")
-    button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
-                        "Clear citation history had no accessible button")
     check.output("xdotool", "windowactivate", "--sync", window)
     picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
-    rows = []
-    for node in check.walk(settings):
-        if check.plain(node.name) != clear or not node.getState().contains(pyatspi.STATE_SHOWING):
-            continue
-        # The title and accessible button can both contribute labels to one row.
-        while node is not None and node.getRole() != pyatspi.ROLE_LIST_ITEM:
-            node = node.parent
-        if node is not None and node not in rows:
-            rows.append(node)
-    assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
+    clear_button = check.say("settings-clear-button")
+    # The search opens the detail page. The parent may still be in the accessibility tree.
+    rows = [node for node in check.walk(settings)
+            if node.getRole() == pyatspi.ROLE_LIST_ITEM and check.plain(node.name) == clear
+            and check.named(node, clear_button, pyatspi.ROLE_PUSH_BUTTON)]
+    assert len(rows) == 1, f"expected one Clear citation history action row, found {len(rows)}"
 
-    check.click(button, clear)
+    press_button(rows[0], clear_button)
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
                and not check.named(cited, check.say("settings-project-bibliography")),
                "Clear did not refresh the empty Cited view")
