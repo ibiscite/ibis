@@ -238,6 +238,13 @@ macro_rules! rows {
         }
         impl Method {
             pub const ALL: [Self; [$($name),*].len()] = [$(Self::$variant),*];
+            /// Function items have distinct types, even for identical signatures.
+            /// Check their identities before generation, including re-exported aliases.
+            pub fn handler_id(self) -> std::any::TypeId {
+                match self {
+                    $(Self::$variant => std::any::Any::type_id(&$handler),)*
+                }
+            }
             pub const fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name,)*

@@ -124,7 +124,10 @@ export function contractShapes(methods) {
     return tags.length === 1 ? tags[0] : undefined;
   }
 
+  const names = new Set();
   const calls = methods.map(({ method, turn, deadline, deadline_ms: deadlineMs, docs, params, result, error, ack }) => {
+    if (names.has(method)) throw new Error(`duplicate shell method ${method}`);
+    names.add(method);
     if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
     if (!error) throw new Error(`${method} needs a refusal schema`);
     if (!deadline || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) throw new Error(method + " needs a deadline");
