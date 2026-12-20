@@ -16,6 +16,14 @@ const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
 
+test("Writer detects the Ubuntu LibreOffice and Python UNO packages", {
+  skip: process.platform !== "linux" || !!process.env.LIBREOFFICE_PROGRAM
+    || spawnSync("/usr/bin/python3", ["-c", "import uno"]).status !== 0
+    || spawnSync("/usr/bin/soffice", ["--version"]).status !== 0,
+}, () => {
+  assert.ok(office, "the system Writer should run the round trips");
+});
+
 test("the headless runner prints Writer catalogue errors without starting LibreOffice", async () => {
   const english = await readFile(new URL("../../locales/en-US.ftl", import.meta.url), "utf8");
   const result = spawnSync(process.execPath, [runner, "read"], { encoding: "utf8", windowsHide: true });
@@ -30,7 +38,7 @@ function citation(field) {
 }
 
 for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", true]]) {
-  test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with bundled Python is absent" }, async (t) => {
+  test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
     const folder = await mkdtemp(join(tmpdir(), "ibis-writer-test-"));
     t.after(() => rm(folder, { recursive: true, force: true }));
     const config = join(folder, "ibis-config");

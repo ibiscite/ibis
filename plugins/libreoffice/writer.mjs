@@ -12,7 +12,13 @@ export function libreOffice() {
     : "/opt/libreoffice/program");
   const python = join(directory, process.platform === "win32" ? "python.exe" : "python");
   const soffice = join(directory, process.platform === "win32" ? "soffice.com" : "soffice");
-  return existsSync(python) && existsSync(soffice) ? { python, soffice } : null;
+  if (existsSync(python) && existsSync(soffice)) return { python, soffice };
+  // Ubuntu packages the UNO bridge for the distribution's Python.
+  if (!process.env.LIBREOFFICE_PROGRAM && process.platform === "linux"
+      && existsSync("/usr/bin/soffice") && existsSync("/usr/lib/python3/dist-packages/uno.py")) {
+    return { python: "/usr/bin/python3", soffice: "/usr/bin/soffice" };
+  }
+  return null;
 }
 
 async function main() {

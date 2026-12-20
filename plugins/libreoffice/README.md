@@ -47,7 +47,7 @@ style. A notes style inserts citations in Writer footnotes.
 Close the document in Writer before running a command. Each command opens the
 file headlessly with its own temporary LibreOffice profile. Successful changes
 are saved to the file in place. The runner needs Node, `ibis` and LibreOffice
-with its bundled Python. Set `IBIS` if the command is outside your PATH. On
+with Python UNO. On Ubuntu install `libreoffice-writer` and `python3-uno`. Set `IBIS` if the command is outside your PATH. On
 Windows the runner looks in LibreOffice’s standard `program` folder. Set
 `LIBREOFFICE_PROGRAM` to the directory containing `soffice` and bundled Python
 for a different installation.
@@ -75,5 +75,5 @@ cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
 The check creates its own BibTeX library, Writer documents and Ibis config in a
 temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
-refreshes write zero fields. It skips when LibreOffice with bundled Python is
+refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.
