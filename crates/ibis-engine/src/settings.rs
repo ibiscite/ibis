@@ -708,7 +708,7 @@ pub struct Device {
     pub computer: Option<String>,
     /// The folder copy from another computer that this one last applied or
     /// kept its own settings over, so it is offered once.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "backup_seen_fingerprint", skip_serializing_if = "Option::is_none")]
     pub backup_seen: Option<ibis_core::contract::Fingerprint>,
 }
 
@@ -2097,6 +2097,21 @@ mod tests {
             Err(SettingsError::Invalid(_))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap_or_default(), "{ not json");
+    }
+
+    #[test]
+    fn settings_with_an_old_backup_origin_still_load() {
+        let directory = dir("backup-origin");
+        let path = directory.path().join("settings.json");
+        fs::write(
+            &path,
+            r#"{"schema_version":2,"output":"apa","backup_seen":{"computer":"invented","saved_at":100}}"#,
+        )
+        .unwrap();
+        let loaded = load(&path);
+        let saved = loaded.cites().unwrap();
+        assert_eq!(saved.portable.output.as_deref(), Some("apa"));
+        assert!(saved.device.backup_seen.is_none());
     }
 
     #[test]
