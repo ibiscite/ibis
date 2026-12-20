@@ -107,31 +107,36 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
                 SourceError::InvalidData
             }
         })?;
-    let limited = items.len() > crate::MAX_LIBRARY_RECORDS;
     let nonempty = !items.is_empty();
-    let spans = item_spans(text);
-    let mut result = ParsedLibrary::default();
-    let candidates = Candidates::collect(
-        items.into_iter().take(crate::MAX_LIBRARY_RECORDS).enumerate(),
-        |(index, raw)| {
-            let line = match input {
-                Input::Request { .. } => Some(index + 2),
-                Input::Library => spans.get(index).map(|(_, _, line)| *line),
-            };
-            let mut fields = object_fields(raw.get());
-            if matches!(input, Input::Request { keys: false })
-                && let Ok(fields) = &mut fields
-            {
-                fields.remove("citation-key");
+    let (mut counted, mut line) = (0, 1);
+    let mut rows = items.into_iter().enumerate().map(|(index, raw)| {
+        let location = match input {
+            Input::Request { .. } => index + 2,
+            Input::Library => {
+                // RawValue borrows this exact occurrence, even when neighbours are identical.
+                let start = raw.get().as_ptr() as usize - text.as_ptr() as usize;
+                line += text[counted..start].matches('\n').count();
+                counted = start;
+                line
             }
-            let native_ids = fields
-                .as_ref()
-                .map(|fields| native_ids(fields, input))
-                .unwrap_or_default();
-            let claims = native_ids.iter().map(|id| (format!("record:{id}"), line)).collect();
-            (claims, (raw, line, fields, native_ids))
-        },
-    );
+        };
+        (raw, Some(location))
+    });
+    let mut result = ParsedLibrary::default();
+    let candidates = Candidates::collect(rows.by_ref().take(crate::MAX_LIBRARY_RECORDS), |(raw, line)| {
+        let mut fields = object_fields(raw.get());
+        if matches!(input, Input::Request { keys: false })
+            && let Ok(fields) = &mut fields
+        {
+            fields.remove("citation-key");
+        }
+        let native_ids = fields
+            .as_ref()
+            .map(|fields| native_ids(fields, input))
+            .unwrap_or_default();
+        let claims = native_ids.iter().map(|id| (format!("record:{id}"), line)).collect();
+        (claims, (raw, line, fields, native_ids))
+    });
     let mut duplicates = Vec::new();
     for (raw, line, fields, native_ids) in candidates.finish(&mut result.duplicate_keys, &mut duplicates) {
         let warnings_before = result.warnings.len();
@@ -285,16 +290,9 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
         return Err(SourceError::InvalidData);
     }
     result.warnings.extend(duplicates);
-    if limited {
+    if let Some((_, line)) = rows.next() {
         result.cut_short = true;
-        result.warnings.push(SourceWarning {
-            code: WarningCode::WorkLimit,
-            line: spans.get(crate::MAX_LIBRARY_RECORDS).map(|(_, _, line)| *line),
-            key: None,
-            entry: None,
-            cause: None,
-            field: None,
-        });
+        result.warnings.push(SourceWarning::at(WarningCode::WorkLimit, line));
     }
     Ok(result)
 }
@@ -612,57 +610,29 @@ fn valid_date(value: &Value) -> bool {
     })
 }
 
-/// Locate already-validated top-level array items without searching for their
-/// values (which may repeat). The scan is linear and never recurses.
-fn item_spans(text: &str) -> Vec<(usize, usize, usize)> {
-    let mut spans = Vec::new();
-    let (mut depth, mut line) = (0_usize, 1_usize);
-    let (mut quoted, mut escaped) = (false, false);
-    let mut start = None;
-    for (index, byte) in text.bytes().enumerate() {
-        if spans.len() > crate::MAX_LIBRARY_RECORDS {
-            break;
-        }
-        if !quoted && depth == 1 && start.is_none() && !byte.is_ascii_whitespace() && byte != b']' {
-            start = Some((index, line));
-        }
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-        } else {
-            match byte {
-                b'"' => quoted = true,
-                b',' if depth == 1 => {
-                    if let Some((start, line)) = start.take() {
-                        spans.push((start, index, line));
-                    }
-                }
-                b']' if depth == 1 => {
-                    if let Some((start, line)) = start.take() {
-                        spans.push((start, index, line));
-                    }
-                    depth -= 1;
-                }
-                b'[' | b'{' => depth += 1,
-                b']' | b'}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-        }
-        if byte == b'\n' {
-            line += 1;
-        }
-    }
-    spans
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_items_have_distinct_lines_after_nested_values() {
+        let id = LibraryId::digest(b"duplicate-lines");
+        let text = r#"[
+          {"id":"ok","type":"book",
+           "title":"escaped \" ] , [","vendor":[{}]},
+          {"id":"same","type":"book"},
+          {"id":"same","type":"book"}
+        ]"#
+        .replace('\n', "\r\n");
+        let loaded = load_str(&id, &text).unwrap();
+        assert_eq!(loaded.records.len(), 1);
+        let lines: Vec<_> = loaded.duplicate_keys["same"].iter().map(|w| w.line).collect();
+        assert_eq!(lines, [Some(4), Some(5)]);
+        assert_eq!(
+            load_str(&id, &format!("{text} false")).err(),
+            Some(SourceError::InvalidData)
+        );
+    }
 
     #[test]
     fn raw_adapter_records_keep_record_positions_and_drop_undeclared_keys() {
