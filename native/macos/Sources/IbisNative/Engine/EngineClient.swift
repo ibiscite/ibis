@@ -166,33 +166,25 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
-        try await onQueue {
-            do {
-                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
-                                     restoring: false)
-            } catch {
-                self.socket = nil
-                throw error
-            }
-        }
-    }
+    private var desktop: AsyncThrowingStream<Event, Error>.Continuation?
 
-    func closeEditorWait() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
-    }
-
-    func waitForAiAdditions(after generation: UInt64) async throws -> AiAdditionsWatchResult {
+    func desktopChanges() async throws -> AsyncThrowingStream<Event, Error> {
         try await onQueue {
-            let request = WatchRequest(after: self.socket == nil ? 0 : generation)
             let link = try self.connect(restoring: false)
-            // A replacement daemon's generations belong to a different stream.
-            return try self.homeTurn(SystemAiAdditionsWatchMethod.self, request, on: link)
+            let snapshot = try self.homeTurn(ChangesSubscribeMethod.self, Subscribe(desktop: true, resume: nil), on: link)
+            let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
+            self.desktop = continuation
+            for change in snapshot.changes { continuation.yield(change.event) }
+            return stream
         }
     }
 
-    func closeAiAdditionsWatch() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
+    func closeDesktop() async {
+        try? await onQueue(cancellable: false) {
+            self.desktop?.finish()
+            self.desktop = nil
+            self.socket = nil
+        }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -221,10 +213,21 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private func libraryChanged(_ frame: Result<Data, Error>, generation: UInt64) {
-        struct Change: Decodable { let method: String; let params: PickerOpenResult }
-        guard generation == linkGeneration, let loading else { return }
+        guard generation == linkGeneration else { return }
+        if let desktop {
+            struct Notice: Decodable { let method: String; let params: Change }
+            do {
+                let notice = try decoder.decode(Notice.self, from: frame.get())
+                guard notice.method == "ibis/changed" else { throw LinkError.invalidFrame }
+                if case .resync = notice.params.event { throw LinkError.changed }
+                if case .dropped = desktop.yield(notice.params.event) { throw LinkError.changed }
+            } catch { desktop.finish(throwing: error) }
+            return
+        }
+        struct LibraryNotice: Decodable { let method: String; let params: PickerOpenResult }
+        guard let loading else { return }
         do {
-            let change = try decoder.decode(Change.self, from: frame.get())
+            let change = try decoder.decode(LibraryNotice.self, from: frame.get())
             guard change.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
             let opened = change.params
             guard opened.revision == loading.revision else { return }

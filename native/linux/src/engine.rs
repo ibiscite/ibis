@@ -1,6 +1,7 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
+use ibis_core::contract::events::{Change, Subscribe};
 use ibis_core::contract::home::{
     HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
     HomeStartRequest, HomeWork,
@@ -8,11 +9,10 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerDragRequest,
-    PickerDragResult, PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
-    PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, RecentCopy, ShellError,
+    PickerDragResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult,
+    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
+    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, RecentCopy, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
@@ -66,7 +66,14 @@ impl Process {
             .stderr(Stdio::null());
         let child = Process(Arc::new(Mutex::new(command.spawn()?)));
         let (changed, changes) = events::unbounded_channel();
+        let (desktop, events) = events::channel(16);
         let pipe = protocol::PipeClient::observing(child.0.clone(), move |mut frame| {
+            if frame.get("id").is_none() && frame["method"] == "ibis/changed" {
+                if let Ok(change) = serde_json::from_value(frame["params"].take()) {
+                    let _ = desktop.blocking_send(change);
+                }
+                return None;
+            }
             if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
                 if let Ok(opened) = serde_json::from_value(frame["params"].take()) {
                     let _ = changed.send(opened);
@@ -78,6 +85,7 @@ impl Process {
         let mut stream = Stream {
             pipe,
             changes: Some(changes),
+            events,
             grant_until: None,
             id: 0,
             editor: None,
@@ -129,14 +137,8 @@ impl Drop for Process {
     }
 }
 
-/// Stop an engine process that a blocked worker thread still holds, as Ibis quits.
-pub fn terminate(id: u32) {
-    if let Some(pid) = rustix::process::Pid::from_raw(id as i32) {
-        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-    }
-}
-
 pub struct Stream {
+    pub events: events::Receiver<Change>,
     pipe: protocol::PipeClient,
     grant_until: Option<Instant>,
     pub changes: Option<events::UnboundedReceiver<Box<PickerOpenResult>>>,
@@ -161,7 +163,6 @@ pub enum Turn {
         app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
-    ReadAiAdditions,
     CopyRecent(RecentCopy, Option<String>),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
@@ -218,7 +219,6 @@ pub enum Reply {
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
-    AiAdditions(Box<AiAdditionState>),
     Recent(SystemCitation),
 }
 
@@ -316,7 +316,6 @@ impl Stream {
                     _ => Err(io::ErrorKind::InvalidData.into()),
                 }
             }
-            Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Box::new)
@@ -602,8 +601,12 @@ impl Stream {
         result
     }
 
-    pub fn wait_for_editor(&mut self, after: u64) -> io::Result<PickerEditorWaitResult> {
-        self.call::<shell_methods::EditorWait>(&PickerEditorWaitRequest { after })
+    pub fn subscribe(&mut self) -> io::Result<Vec<Change>> {
+        self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+            desktop: true,
+            resume: None,
+        })
+        .map(|s| s.changes)
     }
 
     pub fn acknowledge(
@@ -841,7 +844,9 @@ mod tests {
                 "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
                 "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
                 "library/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
-                "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
+                "changes/subscribe" => {
+                    decode::<ibis_core::contract::events::ChangeSnapshot>(reply.clone(), *id).map(drop)
+                }
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),

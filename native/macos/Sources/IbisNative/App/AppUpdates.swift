@@ -207,13 +207,13 @@ final class UpdateStatus: ObservableObject {
     /// Whether Ibis downloads and installs new versions by itself.
     var automatic: Bool {
         get { committedAutomatic }
-        set { if newValue != committedAutomatic { setAutomatic(newValue) } }
+        set { if !updatingPolicy, newValue != committedAutomatic { setAutomatic(newValue) } }
     }
 
     /// The release channel the updater follows.
     var channel: String {
         get { committedChannel }
-        set { if newValue != committedChannel { setChannel(newValue) } }
+        set { if !updatingPolicy, newValue != committedChannel { setChannel(newValue) } }
     }
 
     /// Menus that show the updater rebuild when it changes.

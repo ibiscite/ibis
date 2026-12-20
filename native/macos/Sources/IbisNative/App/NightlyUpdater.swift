@@ -92,11 +92,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
                 let policy = try await engine.updates(request)
                 applyPolicy(policy)
                 status.reportPolicyFailure(false)
-                if !started {
-                    if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
-                    try updater.start()
-                    started = true
-                }
+                try startIfNeeded()
                 if checkAfter {
                     if !beginCheck(manual: true), !updater.sessionInProgress {
                         status.notFound(lastChecked: updater.lastUpdateCheckDate)
@@ -111,6 +107,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
                 // Reread once to reconcile and leave Check Now available for retry.
                 if let stored = try? await engine.updates(.read) {
                     applyPolicy(stored)
+                    do { try startIfNeeded() } catch { staged.failed(error) }
                 } else {
                     updater.automaticallyChecksForUpdates = false
                     updater.automaticallyDownloadsUpdates = false
@@ -119,6 +116,13 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
                 status.reportPolicyFailure(true)
             }
         }
+    }
+
+    private func startIfNeeded() throws {
+        guard !started else { return }
+        if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
+        try updater.start()
+        started = true
     }
 
     private func applyPolicy(_ policy: UpdatesResult) {
@@ -198,9 +202,9 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
             guard (try? await center.requestAuthorization(options: [.alert])) == true,
                   (foundReply != nil || staged.isStaged), !staged.restarting, !NSApp.isActive else { return }
             let content = UNMutableNotificationContent()
-            content.title = PickerWords.text(.checkForUpdates)
+            content.title = PickerWords.text(.updateOfferTitle)
             content.body = staged.isStaged ? PickerWords.text(.noticeRestartAction)
-                : SettingsDeclaration.text("settings-updates-install")
+                : PickerWords.text(.updateOfferBody)
             try? await center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
         }
     }
@@ -323,7 +327,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
-        clearAlert()
+        if !staged.isStaged && foundReply == nil { clearAlert() }
         installRequested = false
         checkingManually = false
         staged.finished(error: error)

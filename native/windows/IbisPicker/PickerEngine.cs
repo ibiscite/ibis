@@ -102,8 +102,20 @@ internal sealed class PickerEngine : IDisposable
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
-    public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
+    private readonly Channel<Change> changes = Channel.CreateBounded<Change>(16);
+
+    public async IAsyncEnumerable<Event> DesktopChanges([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+    {
+        var snapshot = await CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Desktop: true), cancellation);
+        foreach (var change in snapshot.Changes)
+            yield return change.Event;
+        await foreach (var change in changes.Reader.ReadAllAsync(cancellation))
+        {
+            if (change.Event is EventResync)
+                yield break;
+            yield return change.Event;
+        }
+    }
 
     /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
     public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>
@@ -152,9 +164,6 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
-
-    public Task<AiAdditionsWatchResult> WatchAiAdditionsAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SystemAiAdditionsWatch, new WatchRequest(after), cancellation);
 
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
@@ -484,6 +493,14 @@ internal sealed class PickerEngine : IDisposable
                 byte[] frame = await ReadFrameAsync(CancellationToken.None);
                 using var document = JsonDocument.Parse(frame);
                 var root = document.RootElement;
+                if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var notice)
+                    && notice.GetString() == "ibis/changed")
+                {
+                    var change = root.GetProperty("params").Deserialize(EngineReader.For<Change>());
+                    if (change is null || !changes.Writer.TryWrite(change))
+                        throw InvalidResponse("change");
+                    continue;
+                }
                 if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var method)
                     && method.GetString() == "ibis/libraryChanged")
                 {
@@ -507,6 +524,7 @@ internal sealed class PickerEngine : IDisposable
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
             loading?.TrySetException(new IOException(SettingsDeclaration.Text("disconnected"), error));
+            changes.Writer.TryComplete(new IOException(SettingsDeclaration.Text("disconnected"), error));
             replies.Writer.TryComplete(error);
         }
     }

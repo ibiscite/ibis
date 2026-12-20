@@ -8,8 +8,6 @@ final class AiAdditions: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
     private let engine: EngineClient
-    private let watcher: EngineClient
-    private var watching: Task<Void, Never>?
     private var pageRead: Task<Void, Never>?
     private var receiptTask: Task<Void, Never>?
     private var confirmationTask: Task<Void, Never>?
@@ -21,37 +19,16 @@ final class AiAdditions: ObservableObject {
 
     init(engine: EngineClient) {
         self.engine = engine
-        watcher = engine.separateConnection()
     }
 
-    func start(updateMenu: @escaping (String, Int) -> Void,
-               confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
-        guard watching == nil else { return }
-        watching = Task { [weak self, watcher] in
-            var generation: UInt64 = 0
-            while !Task.isCancelled {
-                do {
-                    let reply = try await watcher.waitForAiAdditions(after: generation)
-                    guard let self, !Task.isCancelled else { break }
-                    generation = reply.generation
-                    guard let next = reply.snapshot else { continue }
-                    firstPage = next
-                    updateMenu(next.label, Int(next.count))
-                    refreshPage()
-                    showNextReceipt()
-                    showNextConfirmation(confirm)
-                } catch {
-                    guard !Task.isCancelled else { break }
-                    generation = 0
-                    try? await Task.sleep(for: .seconds(2))
-                }
-            }
-            await watcher.closeAiAdditionsWatch()
-        }
+    func changed(_ next: AiAdditionState, confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
+        firstPage = next
+        refreshPage()
+        showNextReceipt()
+        showNextConfirmation(confirm)
     }
 
     func stop() {
-        watching?.cancel()
         pageRead?.cancel()
         receiptTask?.cancel()
         confirmationTask?.cancel()

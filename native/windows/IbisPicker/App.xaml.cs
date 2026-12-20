@@ -31,7 +31,7 @@ public partial class App : Application
     {
         void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
-            if (args.Argument == SettingsUpdates.NotificationAction)
+            if (SettingsUpdates.OpensSettings(args.Argument))
                 window.DispatcherQueue.TryEnqueue(window.ShowUpdateSettings);
         }
 
@@ -64,7 +64,7 @@ public partial class App : Application
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             return activation.Kind == ExtendedActivationKind.AppNotification
                 && activation.Data is AppNotificationActivatedEventArgs args
-                && args.Argument == SettingsUpdates.NotificationAction;
+                && SettingsUpdates.OpensSettings(args.Argument);
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {

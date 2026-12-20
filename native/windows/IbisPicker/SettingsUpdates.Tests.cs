@@ -1,5 +1,6 @@
 #if DEBUG
 using System.Text.Json;
+using Microsoft.Windows.AppNotifications;
 
 namespace IbisPicker;
 
@@ -18,6 +19,11 @@ internal static class SettingsUpdatesTests
             || SettingsUpdates.HasUnattendedOffer(offer with { Available = false, ManagedBy = "MSIX" })
             || SettingsUpdates.HasUnattendedOffer(offer with { Checks = false }))
             throw new InvalidOperationException("The generated updater reply did not respect update ownership.");
+
+        if (!SettingsUpdates.OpensSettings("action=updates") || SettingsUpdates.OpensSettings("action=install")
+            || SettingsUpdates.CanNotify(AppNotificationSetting.DisabledForApplication)
+            || !SettingsUpdates.CanNotify(AppNotificationSetting.Enabled))
+            throw new InvalidOperationException("Notification denial and activation must be respected.");
 
         List<UpdatesRequest> sent = [];
         UpdatesResult? shown = null;

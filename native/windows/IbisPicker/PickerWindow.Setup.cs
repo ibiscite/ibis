@@ -182,8 +182,6 @@ public sealed partial class PickerWindow
     {
         Clipboard.ContentChanged += ClipboardChanged;
         _ = WatchSetup(libraries: false, closing.Token);
-        if (notificationArea is { } tray)
-            _ = WatchTrayAi(tray);
     }
 
     private void ClipboardChanged(object? sender, object args) =>
@@ -263,34 +261,6 @@ public sealed partial class PickerWindow
                     return;
                 if (!libraries && error is PickerRequestException refusal)
                     ShowSettingsReadProblem(refusal.Error.Text);
-                if (!await RetryWatch(cancellation))
-                    return;
-            }
-        }
-    }
-
-    private async Task WatchTrayAi(NotificationArea tray)
-    {
-        var cancellation = closing.Token;
-        while (!cancellation.IsCancellationRequested)
-        {
-            try
-            {
-                using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                    interfaceLanguage: SettingsDeclaration.Language);
-                ulong generation = 0;
-                while (!cancellation.IsCancellationRequested)
-                {
-                    var update = await watcher.WatchAiAdditionsAsync(generation, cancellation);
-                    generation = update.Generation;
-                    if (cancellation.IsCancellationRequested || update.Snapshot is not { } state)
-                        continue;
-                    tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
-                    await RefreshTrayAsync(watcher, tray);
-                }
-            }
-            catch (Exception error) when (IsEngineError(error))
-            {
                 if (!await RetryWatch(cancellation))
                     return;
             }

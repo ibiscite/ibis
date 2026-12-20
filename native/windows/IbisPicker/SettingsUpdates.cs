@@ -20,14 +20,21 @@ internal sealed class SettingsUpdates
     private ToggleSwitch? checks;
     private Action<string>? showChannel;
     private readonly List<SettingsCard> choiceCards = [];
-    private readonly bool managed = WindowsLoginItem.HasPackageIdentity();
+    private readonly bool managed = Managed();
+
+    private static bool Managed()
+    {
+        try { return WindowsLoginItem.HasPackageIdentity(); }
+        catch (System.ComponentModel.Win32Exception) { return true; }
+    }
     private UpdatesResult? shown;
     private bool busy;
     private bool applying;
     private string? problem;
     private static event Action<UpdatesResult>? BackgroundResult;
     private static string? notifiedVersion;
-    internal const string NotificationAction = "action=updates";
+    internal static bool OpensSettings(string? argument) => argument == "action=updates";
+    internal static bool CanNotify(AppNotificationSetting setting) => setting == AppNotificationSetting.Enabled;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
     private static string Text(string id, string value) => SettingsDeclaration.Text(id, value);
@@ -152,8 +159,11 @@ internal sealed class SettingsUpdates
         }
         try
         {
-            using var engine = Engine();
-            var result = await Request(request, command => engine.UpdatesAsync(command, CancellationToken.None),
+            var result = await Request(request, async command =>
+            {
+                using var engine = Engine();
+                return await engine.UpdatesAsync(command, CancellationToken.None);
+            },
                 Show, error => problem = error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
             if (result?.Restart == true && request is UpdatesRequestInstall)
                 Relaunch();
@@ -255,7 +265,7 @@ internal sealed class SettingsUpdates
 
     internal static void Changed(UpdatesResult result, Action<string?> offer)
     {
-        if (WindowsLoginItem.HasPackageIdentity())
+        if (Managed())
         {
             offer(null);
             return;
@@ -277,7 +287,7 @@ internal sealed class SettingsUpdates
 
     internal static void Notify(AppNotificationManager manager)
     {
-        if (manager.Setting != AppNotificationSetting.Enabled)
+        if (!CanNotify(manager.Setting))
             return;
         manager.Show(new AppNotificationBuilder()
             .AddArgument("action", "updates")

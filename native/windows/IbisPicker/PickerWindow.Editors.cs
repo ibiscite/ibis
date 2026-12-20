@@ -5,23 +5,29 @@ public sealed partial class PickerWindow
     private string? editorRequest;
     private bool editorDelivering;
 
-    private async Task WaitForEditors()
+    private async Task ObserveDesktop()
     {
         while (!closing.IsCancellationRequested)
         {
             try
             {
-                // An independent ordered stream keeps the long poll out of the picker queue.
-                using var waiting = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
                     interfaceLanguage: SettingsDeclaration.Language);
-                ulong generation = 0;
                 string? shown = null;
-                while (!closing.IsCancellationRequested)
+                await foreach (var change in client.DesktopChanges(closing.Token))
                 {
-                    var reply = await waiting.WaitForEditorAsync(generation, closing.Token);
-                    var changed = generation != reply.Generation;
-                    generation = reply.Generation;
-                    if (changed && !editorDelivering && editorRequest is { } previous && previous != reply.Request)
+                    if (closing.IsCancellationRequested)
+                        return;
+                    if (change is EventAiAdditions { State: var state } && notificationArea is { } tray)
+                    {
+                        tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
+                        await RefreshTrayAsync(client, tray);
+                    }
+                    if (change is EventUpdate update)
+                        SettingsUpdates.Changed(update.Result, label => { if (notificationArea is { } area) area.UpdateLabel = label; });
+                    if (change is not EventEditor reply)
+                        continue;
+                    if (!editorDelivering && editorRequest is { } previous && previous != reply.Request)
                         HidePopup();
                     if (reply.Request is { } request && shown != request && editorRequest is null && !running &&
                         settingsWindow is null && welcomeWindow is null && !choosingLibraryFile &&
@@ -41,7 +47,7 @@ public sealed partial class PickerWindow
                     return;
                 if (editorRequest is not null)
                     HidePopup();
-                await Task.Delay(TimeSpan.FromSeconds(2));
+                if (!await RetryWatch(closing.Token)) return;
             }
         }
     }

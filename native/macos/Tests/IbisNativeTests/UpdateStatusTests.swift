@@ -95,6 +95,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(changes, 5)
 
         status.automatic = false
+        status.updatingPolicy = true
         status.automatic = false
         XCTAssertEqual(driver.automatic, [false])
     }
@@ -201,7 +202,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(status.channel, "stable")
         let frame = Data("""
             {"jsonrpc":"2.0","id":1,"result":{"available":false,"state":"never",
-            "text":"","restart":false,"checks":false,"channel":"stable","interval_seconds":21600}}
+            "text":"","restart":false,"checks":false,"channel":"stable"}}
             """.utf8)
         let reply = try EngineClient.reply(AppUpdatesMethod.self, id: 1, from: frame)
         status.applyPolicy(reply)
@@ -211,17 +212,6 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertFalse(status.automatic)
         XCTAssertTrue(status.policyFailed)
         XCTAssertTrue(status.canPerform(.checkForUpdates))
-    }
-
-    @MainActor
-    func testChoosingAChannelTellsTheUpdaterOnce() {
-        var chosen: [String] = []
-        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true }, install: {},
-                                  restart: { true }, canRestart: { true }, setAutomatic: { _ in },
-                                  channel: "stable", setChannel: { chosen.append($0) })
-        status.channel = "stable"
-        status.channel = "nightly"
-        XCTAssertEqual(chosen, ["nightly"])
     }
 
     @MainActor

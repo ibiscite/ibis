@@ -5,7 +5,7 @@ import XCTest
 
 final class EditorRequestsTests: XCTestCase {
     @MainActor
-    func testEditorWaitAndDeliveryUseTheRequestedFormat() async throws {
+    func testEditorSubscriptionAndDeliveryUseTheRequestedFormat() async throws {
         let fixture = try Fixture()
         let port = try localPort()
         try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
@@ -20,8 +20,7 @@ final class EditorRequestsTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let waiting = engine.separateConnection()
-        let idle = try await waiting.waitForEditor(after: 0)
-        XCTAssertNil(idle.request)
+        _ = try await waiting.desktopChanges()
         let status = try await engine.readSettings()
         let address = try XCTUnwrap(status.editorEndpoint.address)
         var url = try XCTUnwrap(URLComponents(string: address))

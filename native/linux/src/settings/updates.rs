@@ -176,6 +176,8 @@ impl Updates {
         if self.busy.replace(true) {
             return;
         }
+        self.checks.set_sensitive(false);
+        self.channel.set_sensitive(false);
         let installing = matches!(request, UpdatesRequest::Install {});
         let waiting = match (
             &request,
@@ -197,14 +199,28 @@ impl Updates {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 let (_relay, mut stream) = Process::start()?;
-                stream.updates(&request)
+                let result = stream.updates(&request);
+                let saved = if result.is_err()
+                    && matches!(
+                        request,
+                        UpdatesRequest::SetChecks { .. } | UpdatesRequest::SetChannel { .. }
+                    ) {
+                    Process::start()
+                        .ok()
+                        .and_then(|(_relay, mut stream)| stream.updates(&UpdatesRequest::Read {}).ok())
+                } else {
+                    None
+                };
+                Ok::<_, std::io::Error>((result, saved))
             })
             .await;
             let Some(updates) = updates.upgrade() else { return };
             updates.busy.set(false);
+            updates.checks.set_sensitive(true);
+            updates.channel.set_sensitive(true);
             updates.each(|status| status.press.set_sensitive(true));
             match result {
-                Ok(Ok(result)) => {
+                Ok(Ok((Ok(result), _))) => {
                     let ready = result
                         .file
                         .clone()
@@ -216,7 +232,16 @@ impl Updates {
                         install(&file, &status.press);
                     }
                 }
-                _ => updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed"))),
+                failed => {
+                    let saved = match failed {
+                        Ok(Ok((_, Some(saved)))) => Some(saved),
+                        _ => updates.shown.borrow().clone(),
+                    };
+                    if let Some(saved) = saved {
+                        updates.show(saved);
+                    }
+                    updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
+                }
             }
         });
     }
@@ -250,7 +275,7 @@ impl Updates {
         };
         let label = word(match result.state {
             UpdatesState::Available => "settings-updates-install",
-            UpdatesState::Ready => "settings-updates-restart",
+            UpdatesState::Ready => "settings-updates-install",
             _ => "settings-updates-check-now",
         });
         self.each(|status| {
@@ -287,45 +312,18 @@ fn install(file: &str, near: &impl IsA<gtk::Widget>) {
     gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(window.as_ref(), None::<&gio::Cancellable>, |_| ());
 }
 
-/// Check in the background a few times a day, and say once per version
-/// when a newer one is out. The engine skips the request while the last
-/// check is fresh or checks are off.
-pub fn watch(app: &adw::Application) {
-    let told = Rc::new(RefCell::new(None::<String>));
-    let check = glib::clone!(
-        #[weak]
-        app,
-        #[strong]
-        told,
-        move || {
-            let told = Rc::clone(&told);
-            glib::spawn_future_local(async move {
-                let result = gio::spawn_blocking(|| {
-                    let (_relay, mut stream) = Process::start()?;
-                    stream.updates(&UpdatesRequest::Check { now: false })
-                })
-                .await;
-                let Ok(Ok(result)) = result else { return };
-                crate::tray::set_update(result.menu_label.clone());
-                let Some(version) = result.version.filter(|_| result.state == UpdatesState::Available) else {
-                    return;
-                };
-                if told.borrow().as_deref() == Some(version.as_str()) {
-                    return;
-                }
-                let say = |id| ibis_engine::catalogue::say(None, id, &[("value", version.as_str())]);
-                let notification = gio::Notification::new(&say("updates-available-title"));
-                notification.set_body(Some(&say("updates-available-body")));
-                notification.set_default_action("app.settings");
-                app.send_notification(Some("ibis-update"), &notification);
-                told.replace(Some(version));
-            });
-        }
-    );
-    // Not at once: the first minutes after login belong to the person.
-    glib::timeout_add_seconds_local_once(120, check.clone());
-    glib::timeout_add_seconds_local(ibis_engine::updates::FRESH_SECONDS as u32, move || {
-        check();
-        glib::ControlFlow::Continue
-    });
+/// The engine owns the schedule. Activation opens the native settings action.
+pub fn changed(app: &adw::Application, result: &UpdatesResult, told: &mut Option<String>) {
+    crate::tray::set_update(result.menu_label.clone());
+    if result.checks
+        && result.state == UpdatesState::Available
+        && let Some(version) = &result.version
+        && told.as_ref() != Some(version)
+    {
+        let notification = gio::Notification::new(&word("app-update-offer-title"));
+        notification.set_body(Some(&word("updates-available-body")));
+        notification.set_default_action("app.settings");
+        app.send_notification(Some("ibis-update"), &notification);
+        *told = Some(version.clone());
+    }
 }

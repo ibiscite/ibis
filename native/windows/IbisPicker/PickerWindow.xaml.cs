@@ -107,7 +107,7 @@ public sealed partial class PickerWindow : Window
         if (connectServices)
         {
             StartSettingsWatch();
-            _ = WaitForEditors();
+            _ = ObserveDesktop();
             _ = LoadPreviewKeys();
         }
     }
