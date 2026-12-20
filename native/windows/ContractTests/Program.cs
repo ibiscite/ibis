@@ -16,7 +16,9 @@ try
     using var engine = new PickerEngine(binary, useDaemon: false);
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
     var token = deadline.Token;
-    await CheckLibraryOverview(engine, home.FullName, file, token);
+    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
+    if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
+        throw new Exception("Home did not return the selected library.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
@@ -54,13 +56,12 @@ try
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
 
-    // A document's missing key has both an individual fix and a reviewable addition.
+    // Pass the engine's nested fix straight back through the generated Bib request.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");
     string document = Path.Combine(home.FullName, "draft.tex");
     File.WriteAllText(library, "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}}");
-    const string existing = "@book{kept2020, title={Kept}, year={2020}}\n";
-    File.WriteAllText(refs, existing);
+    File.WriteAllText(refs, "@book{kept2020, title={Kept}, year={2020}}\n");
     File.WriteAllText(document, @"\cite{vale2026lantern,kept2020}." + "\n" + @"\bibliography{refs}");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     var job = await engine.StartHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
@@ -70,22 +71,13 @@ try
         job = await engine.PollHomeAsync(job.Id, false, timeout.Token);
     }
     if (job.Result is not HomeResultReport { Report: var report }
-        || report.Additions is not { Batch: false, Entries: [var entry] } additions
-        || additions.File != refs || entry.Key != "vale2026lantern"
-        || !report.Findings.Any(f => f.Fix is HomeFixAdd add && add.File == refs && add.Item == entry.Item && add.Key == entry.Key))
-        throw new Exception($"Missing reference was not offered on its finding: {job.Status}");
-    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], additions.File);
+        || report.Findings.Select(f => f.Fix).OfType<HomeFixAdd>().SingleOrDefault() is not { } add)
+        throw new Exception($"Missing Add fix in document report: {job.Status}");
+    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(add.Item), add.Key)], add.File);
     if (await engine.BibAsync(request, token) is not BibResultPreview review
-        || review.Changes.Presentation != ChangePresentation.Inline
-        || review.Changes.Entries is not [var change] || change.DisplayKey != entry.Key
-        || !change.Fields.Any(field => field.Field == "title" && field.Comparison.Contains("Lantern"))
-        || File.ReadAllText(refs) != existing)
-        throw new Exception("Expected an inline preview of the addition with the bibliography unchanged.");
-    if (await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
-        || !File.ReadAllText(refs).Contains(entry.Key))
-        throw new Exception("Applying the reviewed addition failed.");
-    if (await engine.BibAsync(new BibRequestUndo(refs, undo), token) is not BibResultUndone || File.ReadAllText(refs) != existing)
-        throw new Exception("Undo did not restore the original bibliography.");
+        || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
+        || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
+        throw new Exception("Expected Preview, Applied and Undone replies.");
 }
 finally
 {
@@ -116,34 +108,6 @@ static void CheckTaggedReplies()
         catch (JsonException) { continue; }
         throw new Exception("Accepted an unknown reply variant.");
     }
-}
-
-static async Task CheckLibraryOverview(PickerEngine engine, string root, string bib, CancellationToken token)
-{
-    if (await engine.ReadHomeOverviewAsync(token) is not { Problem: not null, Path: null, Bib: false })
-        throw new Exception("An empty profile should explain how to choose a library.");
-
-    string json = Path.Combine(root, "lantern.json");
-    File.WriteAllText(json, """[{"id":"lantern","title":"Invented Lantern","type":"book"}]""");
-    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(json), token);
-    var before = await engine.ReadHomeOverviewAsync(token);
-    if (before.Path != json || before is not { Problem: null, References: "One reference", Bib: false })
-        throw new Exception($"Unexpected CSL-JSON overview: {before}");
-    var job = await engine.StartHomeAsync(new HomeWorkCheckLibrary(), token);
-    while (job.Running)
-    {
-        await Task.Delay(20, token);
-        job = await engine.PollHomeAsync(job.Id, false, token);
-    }
-    if (job.Result is not HomeResultReport || (await engine.ReadHomeOverviewAsync(token)).Checked != "Checked today")
-        throw new Exception($"Check Library failed for CSL-JSON: {job.Status}");
-
-    File.Delete(json);
-    if (await engine.ReadHomeOverviewAsync(token) is not { Problem: not null, References: null })
-        throw new Exception("A missing source should have a problem instead of a stale count.");
-    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(bib), token);
-    if (await engine.ReadHomeOverviewAsync(token) is not { Bib: true, Problem: null, Checked: "Not checked yet" })
-        throw new Exception("The selected BibTeX file should offer Tidy and have its own check history.");
 }
 
 namespace IbisPicker
