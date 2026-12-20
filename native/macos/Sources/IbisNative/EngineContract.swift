@@ -650,15 +650,7 @@ enum HomeStartMethod: PickerRPC {
     typealias Reply = HomeJobState
 }
 
-/// Read progress or the final result on the connection that started a job.
-enum HomePollMethod: PickerRPC {
-    static let name = "home/poll"
-    static let deadlineMs = 20000
-    typealias Parameters = HomeJobRequest
-    typealias Reply = HomeJobState
-}
-
-/// Stop the running job at its next cancellation point.
+/// Cancel a window job on the connection that started it.
 enum HomeCancelMethod: PickerRPC {
     static let name = "home/cancel"
     static let deadlineMs = 20000
@@ -726,7 +718,6 @@ let pickerMethods: [any PickerRPC.Type] = [
     HomeModelMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
-    HomePollMethod.self,
     HomeCancelMethod.self,
 ]
 
@@ -1619,7 +1610,8 @@ enum Event: Codable, Hashable, Sendable {
     case editor(request: String?)
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
-    case suggestion(opening: UInt64)
+    case wordSuggestion(opening: UInt64)
+    case job(job: HomeJobState)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
     case preview(job: UInt64, reply: PreviewWireReply)
     case peek(includePdf: Bool, item: ItemRef, peek: PickerPeek)
@@ -1637,10 +1629,10 @@ enum Event: Codable, Hashable, Sendable {
         case request = "request"
         case state = "state"
         case result = "result"
+        case job = "job"
         case ack = "ack"
         case delivery = "delivery"
         case effect = "effect"
-        case job = "job"
         case reply = "reply"
         case includePdf = "include_pdf"
         case item = "item"
@@ -1657,7 +1649,8 @@ enum Event: Codable, Hashable, Sendable {
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
-        case "suggestion": self = .suggestion(opening: try container.decode(UInt64.self, forKey: .opening))
+        case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
+        case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
         case "preview": self = .preview(job: try container.decode(UInt64.self, forKey: .job), reply: try container.decode(PreviewWireReply.self, forKey: .reply))
         case "peek": self = .peek(includePdf: try container.decode(Bool.self, forKey: .includePdf), item: try container.decode(ItemRef.self, forKey: .item), peek: try container.decode(PickerPeek.self, forKey: .peek))
@@ -1691,9 +1684,12 @@ enum Event: Codable, Hashable, Sendable {
         case let .update(result):
             try container.encode("update", forKey: .kind)
             try container.encode(result, forKey: .result)
-        case let .suggestion(opening):
-            try container.encode("suggestion", forKey: .kind)
+        case let .wordSuggestion(opening):
+            try container.encode("word-suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
+        case let .job(job):
+            try container.encode("job", forKey: .kind)
+            try container.encode(job, forKey: .job)
         case let .delivery(ack, delivery, effect):
             try container.encode("delivery", forKey: .kind)
             try container.encode(ack, forKey: .ack)
@@ -4492,6 +4488,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
     let forms: [CitationForm]
+    let heldReturn: UInt64?
     let highlight: ItemRef?
     let keepOrder: Bool
     let palette: PickerPalette?
@@ -4519,6 +4516,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case formatHeld = "format_held"
         case formatScope = "format_scope"
         case forms = "forms"
+        case heldReturn = "held_return"
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case palette = "palette"
@@ -7223,6 +7221,18 @@ enum ZoteroRead: String, Codable, Hashable, Sendable {
 }
 
 extension PickerIntent {
+    var isPassive: Bool {
+        switch self {
+        case .preview: true
+        case .noticeContext: true
+        case .presentation: true
+        case .inputUsed: true
+        case .noticeInteraction: true
+        case .refreshNotice: true
+        case .noticeFeedback(.shown, _, _): true
+        default: false
+        }
+    }
     func replacesAdjacent(_ earlier: PickerIntent) -> Bool {
         switch (self, earlier) {
         case (.type, .type): true
