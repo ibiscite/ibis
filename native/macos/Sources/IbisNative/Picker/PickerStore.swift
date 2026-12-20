@@ -377,7 +377,9 @@ final class PickerStore: ObservableObject {
     @discardableResult
     func copyText(_ text: String, receipt: String = PickerWords.text(.copiedPaste)) -> Bool {
         guard withUtf8(text, { ibis_native_copy_text($0) }) else { return false }
-        didReceiveDelivery?(receipt, .copied(reason: nil), text)
+        if showCopyReceipt {
+            didReceiveDelivery?(receipt, .copied(reason: nil), showCopiedText ? text : nil)
+        }
         return true
     }
     func dismissClientProblem() { failure = nil }
@@ -1715,7 +1717,6 @@ final class PickerStore: ObservableObject {
             .return(refusal: refusal, shown: action, shownReason: shown?.reason)
         }
         let writeCitation = toEditor ? nil : beginCitationWrite()
-        var copied = bibliography ? preview.entry?.text : preview.text
         let attempt = UUID()
         let wordDestination = self.wordDestination
         delivery = attempt
@@ -1742,9 +1743,6 @@ final class PickerStore: ObservableObject {
                     } else {
                         // Word may take it as a live citation: the clipboard waits.
                         if grant.word != nil {
-                            // A fallback needs the full explanation, even when the
-                            // system only copies and the usual copy pill is off.
-                            copied = nil
                             receipt = WordPane.held
                         } else {
                             receipt = writeCitation?(grant) ?? 0
@@ -1783,16 +1781,20 @@ final class PickerStore: ObservableObject {
                     default: break
                     }
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
-                    let text = [result.text, projectDeliveryNotice].compactMap { $0 }.joined(separator: " ")
-                    if case .copied = result.effect, willReopen {
-                        copyReceiptSpoken = showCopyReceipt || copied == nil
-                        if projectDeliveryNotice != nil || result.fix != nil || copied == nil {
-                            didReceiveDelivery?(text, result.effect, copied)
-                        } else if showCopyReceipt {
-                            NoticeHUD.announce(text)
+                    if result.show {
+                        let text = [result.text, projectDeliveryNotice].compactMap { $0 }.joined(separator: " ")
+                        if case .copied = result.effect, willReopen {
+                            copyReceiptSpoken = true
+                            if projectDeliveryNotice != nil || result.fix != nil {
+                                didReceiveDelivery?(text, result.effect, nil)
+                            } else {
+                                NoticeHUD.announce([text, result.copiedText].compactMap { $0 }.joined(separator: " "))
+                            }
+                        } else {
+                            didReceiveDelivery?(text, result.effect, projectDeliveryNotice == nil ? result.copiedText : nil)
                         }
-                    } else {
-                        didReceiveDelivery?(text, result.effect, copied)
+                    } else if let projectDeliveryNotice {
+                        didReceiveDelivery?(projectDeliveryNotice, result.effect, nil)
                     }
                     didDeliver?()
                     if result.fix == .allowPaste {

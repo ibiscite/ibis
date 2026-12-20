@@ -1112,6 +1112,7 @@ impl PickerApplication {
                                     owner.live_shortcut.borrow().as_deref(),
                                     owner.shortcut_status.borrow().as_deref(),
                                 );
+                                welcome.apply_login_default_once();
                                 owner.start_shortcut(&app, welcome.window());
                             } else {
                                 window.present(token.as_deref());
@@ -1424,8 +1425,8 @@ struct Picker {
     welcome: OnceCell<settings::Welcome>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
-    /// When the other computer saved the backup-folder settings this Ibis last said are waiting.
-    told_newer_settings: Cell<Option<u64>>,
+    /// The backup copy this Ibis last said was waiting.
+    told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
     file: RefCell<Option<String>>,
     editor: RefCell<Option<String>>,
     editor_delivering: Cell<bool>,
@@ -2701,7 +2702,12 @@ impl Picker {
         let Some(offer) = state.backup_folder.as_ref().and_then(|folder| folder.offer.as_ref()) else {
             return;
         };
-        if self.told_newer_settings.replace(Some(offer.saved_at)) == Some(offer.saved_at) {
+        if self
+            .told_newer_settings
+            .replace(Some(offer.copy_fingerprint.clone()))
+            .as_ref()
+            == Some(&offer.copy_fingerprint)
+        {
             return;
         }
         if let Some(app) = gio::Application::default() {
@@ -3900,21 +3906,27 @@ impl Picker {
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
                         let reopened = same_presentation && hid && (accepted || sent) && picker.reopen_pinned();
-                        if same_presentation
-                            && hid
-                            && let Some(receipt) = receipt
-                            && (grant.project_notice.is_some()
-                                || ((!reopened || !matches!(receipt.effect, DeliveryEffect::Copied { .. }))
-                                    && !matches!(receipt.effect, DeliveryEffect::PasteSent {})))
-                            && let Some(app) = gio::Application::default()
-                        {
-                            let notice = gio::Notification::new(&word("picker-native-app"));
-                            let text = joined(
-                                [&receipt.text, grant.project_notice.as_deref().unwrap_or_default()],
-                                " ",
-                            );
-                            notice.set_body(Some(&text));
-                            app.send_notification(Some("delivery"), &notice);
+                        if same_presentation && let Some(receipt) = receipt {
+                            let project = grant.project_notice.as_deref();
+                            let show = receipt.show && !matches!(receipt.effect, DeliveryEffect::PasteSent {});
+                            if hid
+                                && (project.is_some() || (show && !reopened))
+                                && let Some(app) = gio::Application::default()
+                            {
+                                let notice = gio::Notification::new(&word("picker-native-app"));
+                                let text = joined(
+                                    [
+                                        if receipt.show { &receipt.text } else { "" },
+                                        project.unwrap_or_default(),
+                                    ],
+                                    " ",
+                                );
+                                let text = joined([&text, receipt.copied_text.as_deref().unwrap_or_default()], "\n");
+                                notice.set_body(Some(&text));
+                                app.send_notification(Some("delivery"), &notice);
+                            } else if show && !matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
+                                picker.receipt.show(&receipt.text, false);
+                            }
                         }
                         picker.stream.set(Some(stream));
                         picker.next();
@@ -4217,6 +4229,9 @@ impl Picker {
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {
+                            view.rejected_preference();
+                        }
+                        if let Some(view) = picker.welcome.get() {
                             view.rejected_preference();
                         }
                     } else if choosing_library {

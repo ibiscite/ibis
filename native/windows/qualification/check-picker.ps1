@@ -305,6 +305,13 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $toggle = $null
             $exactFocus = $focused -and $focused.Current.Name -ceq $ReviewQuery.target -and
                 $focused.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)
+            $targetControl = $null
+            if ($ReviewQuery.targetControl) {
+                $name = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $ReviewQuery.targetControl)
+                $isToggle = [System.Windows.Automation.PropertyCondition]::new($a::IsTogglePatternAvailableProperty, $true)
+                $condition = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($name, $isToggle))
+                $targetControl = $root.FindFirst($descendants, $condition)
+            }
             $pane = Find-Id 'PART_PaneToggleButton'
             $heading = Find-Id 'PageTitle'
             return @{ page = $heading.Current.Name; suggestion = $suggestion
@@ -314,6 +321,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       paneFocused = [bool]($pane -and $pane.Current.HasKeyboardFocus)
                       searchVisible = [bool]($edit -and -not $edit.Current.IsOffscreen)
                       searchFocused = [bool]($edit -and $edit.Current.HasKeyboardFocus)
+                      targetPresent = [bool]$targetControl
+                      targetEnabled = [bool]($targetControl -and $targetControl.Current.IsEnabled)
                       targetFocused = [bool]($exactFocus -and -not $focused.Current.IsOffscreen)
                       toggle = $(if ($exactFocus) { $toggle.Current.ToggleState.ToString() }) }
         }

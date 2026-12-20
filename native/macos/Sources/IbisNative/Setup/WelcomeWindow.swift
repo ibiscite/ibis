@@ -205,7 +205,7 @@ private struct WelcomeView: View {
     /// The engine is still opening Zotero after Use Zotero was pressed.
     private var openingZotero: Bool { setup.openingZotero && model.busy }
 
-    private var mayContinue: Bool { (setup.sample || libraries.saved != nil) && !model.busy && !libraries.isReplacing }
+    private var mayContinue: Bool { !model.busy && !libraries.isReplacing }
 
     /// The engine's pages, in its order.
     private var steps: [OnboardingStepId] { declaration.steps.map(\.id) }
@@ -550,7 +550,8 @@ private struct WelcomeView: View {
                    subtitle: text(declaration.zoteroWebLine), action: zoteroWeb)
             choice(declaration.create, icon: Image(systemName: "doc.badge.plus").imageScale(.large),
                    subtitle: text("settings-welcome-create-line"), action: create)
-            choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large), selected: setup.sample,
+            choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large),
+                   selected: setup.sample || (model.saved?.sampleSelected ?? (libraries.saved == nil)),
                    subtitle: text("settings-welcome-sample-line"), action: chooseSample)
             if model.previousNightlyZotero == .available, libraries.saved == nil {
                 choice(PickerWords.text(.usePreviousZotero), icon: Image(systemName: "clock.arrow.circlepath").imageScale(.large)) {
@@ -592,16 +593,17 @@ private struct WelcomeView: View {
     /// helps, then what most people never need, named and left off.
     @ViewBuilder private var recommendedSettings: some View {
         let bundle = declaration.recommended
-        let state = model.saved?.recommended
+        let outcomes = model.saved?.recommended
+        let state = loginItem.recommendedState(outcomes)
         Section {
-            Toggle(isOn: Binding(get: { state.map { $0.state != .off } ?? true },
+            Toggle(isOn: Binding(get: { state != .off },
                                  set: { on in
                                      model.apply(.useRecommended(on: on))
                                      // Open at Login is the system's, so the app flips it with the rest.
                                      if loginItem.status.canToggle { loginItem.setEnabled(on) }
                                  })) {
                 Text(text(bundle.title))
-                Text(state?.state == .customised ? state?.text ?? "" : text(bundle.line))
+                Text(state == .customised ? outcomes?.customisedText ?? "" : text(bundle.line))
             }
             .toggleStyle(.switch)
         }

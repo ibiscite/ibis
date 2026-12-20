@@ -1,7 +1,12 @@
 use super::*;
 use crate::{Compositor, application_id, portal, shortcut::Parent};
 
-pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw::Window) -> adw::ActionRow {
+pub fn row(
+    declared: &Row,
+    words: &BTreeMap<&'static str, String>,
+    window: &adw::Window,
+    report: Rc<dyn Fn(Option<bool>)>,
+) -> adw::ActionRow {
     let row = action_row(declared, words);
     let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
     row.add_suffix(&switch);
@@ -10,6 +15,8 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
     let pending = Rc::new(Cell::new(false));
     let help = words[declared.help_line].clone();
     window.connect_map(glib::clone!(
+        #[strong]
+        report,
         #[weak]
         switch,
         #[strong]
@@ -32,6 +39,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
             state.set(on);
             switch.set_active(on);
             switch.set_state(on);
+            report(Some(on));
         }
     ));
     switch.connect_state_set(glib::clone!(
@@ -59,6 +67,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
                 help.clone(),
             );
             let surface = window.surface();
+            let report = report.clone();
             glib::spawn_future_local(async move {
                 let answer = request(surface, enabled, &help).await;
                 let message = match answer {
@@ -76,6 +85,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
                 switch.set_state(state.get());
                 pending.set(false);
                 switch.set_sensitive(true);
+                report(message.is_none().then_some(state.get()));
             });
             glib::Propagation::Stop
         }

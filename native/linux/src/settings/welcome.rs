@@ -1,6 +1,6 @@
 use super::*;
 use crate::layout_tokens::{WELCOME_COLUMN, WELCOME_HEIGHT, WELCOME_WIDTH};
-use ibis_core::contract::settings::{WritingPlace, ZoteroPresence};
+use ibis_core::contract::settings::{RecommendedState, SettingsRecommendedState, WritingPlace, ZoteroPresence};
 use ibis_engine::settings::declaration::{OnboardingFactId, OnboardingPart, OnboardingStepId, OnboardingTip};
 
 /// Welcome: the engine's seven pages in three parts, the same on every
@@ -16,11 +16,37 @@ pub struct Welcome {
     pub library: LibraryRow,
     shortcut: adw::ActionRow,
     preferences: Vec<Rc<PreferenceRow>>,
-    /// The recommended settings' one switch, and whether the engine is setting it.
-    recommended: adw::SwitchRow,
-    recommended_line: String,
-    confirming: Rc<Cell<bool>>,
+    recommendation: Rc<Recommendation>,
+    login_switch: Option<gtk::Switch>,
     pages: Rc<Pages>,
+}
+
+struct Recommendation {
+    row: adw::SwitchRow,
+    line: String,
+    confirming: Rc<Cell<bool>>,
+    outcomes: RefCell<Option<SettingsRecommendedState>>,
+    login: Cell<Option<bool>>,
+}
+
+impl Recommendation {
+    fn show(&self) {
+        let outcomes = self.outcomes.borrow();
+        let Some(outcomes) = outcomes.as_ref() else { return };
+        let state = match self.login.get() {
+            Some(true) => outcomes.login_on,
+            Some(false) => outcomes.login_off,
+            None => outcomes.login_unconfirmed,
+        };
+        self.confirming.set(true);
+        self.row.set_active(state != RecommendedState::Off);
+        self.confirming.set(false);
+        self.row.set_subtitle(if state == RecommendedState::Customised {
+            &outcomes.customised_text
+        } else {
+            &self.line
+        });
+    }
 }
 
 /// What the pages and their navigation share.
@@ -297,6 +323,13 @@ impl Welcome {
             .active(true)
             .build();
         let confirming = Rc::new(Cell::new(false));
+        let recommendation = Rc::new(Recommendation {
+            row: recommended.clone(),
+            line: text(bundle.line),
+            confirming: confirming.clone(),
+            outcomes: RefCell::default(),
+            login: Cell::new(None),
+        });
         // Open at Login is the system's, so the app flips its switch with the rest.
         let login_switch: Rc<RefCell<Option<gtk::Switch>>> = Rc::default();
         recommended.connect_active_notify(glib::clone!(
@@ -478,7 +511,14 @@ impl Welcome {
                             key: ibis_engine::settings::declaration::Native::LoginItem,
                         } = row.binding
                         {
-                            let shown = login::row(row, words, &window);
+                            let weak = Rc::downgrade(&recommendation);
+                            let report = Rc::new(move |actual| {
+                                if let Some(view) = weak.upgrade() {
+                                    view.login.set(actual);
+                                    view.show();
+                                }
+                            });
+                            let shown = login::row(row, words, &window, report);
                             login_switch.replace(shown.activatable_widget().and_downcast::<gtk::Switch>());
                             group.append(&shown);
                         } else if let Some(shown) = PreferenceRow::new(row, words, select_preference.clone()) {
@@ -586,9 +626,8 @@ impl Welcome {
             library,
             shortcut,
             preferences,
-            recommended_line: text(onboarding.recommended.line),
-            recommended,
-            confirming,
+            recommendation,
+            login_switch: login_switch.borrow().clone(),
             pages,
         }
     }
@@ -606,6 +645,20 @@ impl Welcome {
 
     pub fn window(&self) -> &adw::Window {
         &self.window
+    }
+
+    pub fn apply_login_default_once(&self) {
+        let Some(switch) = &self.login_switch else { return };
+        if std::env::var_os("IBIS_TEST_PROFILE").is_some() {
+            return;
+        }
+        // Use the normal portal request. A denial or later opt-out must survive relaunch.
+        let folder = glib::user_state_dir().join(crate::application_id());
+        if std::fs::create_dir_all(&folder).is_ok()
+            && std::fs::File::create_new(folder.join("login-default-applied")).is_ok()
+        {
+            switch.set_active(true);
+        }
     }
 
     pub fn is_visible(&self) -> bool {
@@ -653,15 +706,15 @@ impl Welcome {
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
-        // Customised still reads as on, and says so under the switch.
-        self.confirming.set(true);
-        self.recommended
-            .set_active(state.recommended.state != ibis_core::contract::settings::RecommendedState::Off);
-        self.confirming.set(false);
-        // A mix of its settings and the person's own says so in place of the line.
-        let customised = state.recommended.state == ibis_core::contract::settings::RecommendedState::Customised;
-        self.recommended
-            .set_subtitle(if customised { &state.recommended.text } else { &self.recommended_line });
+        self.recommendation.outcomes.replace(Some(state.recommended.clone()));
+        self.recommendation.show();
+    }
+
+    pub fn rejected_preference(&self) {
+        for preference in &self.preferences {
+            preference.reject();
+        }
+        self.recommendation.show();
     }
 
     pub fn unavailable(&self) {

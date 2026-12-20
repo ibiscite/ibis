@@ -1160,7 +1160,9 @@ public sealed partial record DeliveryPlan(
 public sealed partial record DeliveryReceipt(
     [property: JsonPropertyName("counts_for_login"), JsonRequired] bool CountsForLogin,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
+    [property: JsonPropertyName("show"), JsonRequired] bool Show,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("copied_text")] string? CopiedText = null,
     [property: JsonPropertyName("fix")] PickerFix? Fix = null);
 
 [JsonConverter(typeof(DensityConverter))]
@@ -5167,8 +5169,10 @@ public sealed partial record SettingsChangeRequestUndoReset(
     [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetBackupFolder(
     [property: JsonPropertyName("folder")] string? Folder = null) : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestApplyFolderBackup : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestKeepMySettings : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestApplyFolderBackup(
+    [property: JsonPropertyName("identity"), JsonRequired] string Identity) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestKeepMySettings(
+    [property: JsonPropertyName("identity"), JsonRequired] string Identity) : SettingsChangeRequest;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsDetailActionNavigate), "navigate")]
@@ -5419,6 +5423,8 @@ public sealed partial record SettingsFolderChange(
 
 public sealed partial record SettingsFolderOffer(
     [property: JsonPropertyName("changes"), JsonRequired] SettingsFolderChange[] Changes,
+    [property: JsonPropertyName("copy_fingerprint"), JsonRequired] string CopyFingerprint,
+    [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("saved_at"), JsonRequired] ulong SavedAt,
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
@@ -5717,8 +5723,10 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsRecommendedState(
-    [property: JsonPropertyName("state"), JsonRequired] RecommendedState State,
-    [property: JsonPropertyName("text"), JsonRequired] string Text);
+    [property: JsonPropertyName("customised_text"), JsonRequired] string CustomisedText,
+    [property: JsonPropertyName("login_off"), JsonRequired] RecommendedState LoginOff,
+    [property: JsonPropertyName("login_on"), JsonRequired] RecommendedState LoginOn,
+    [property: JsonPropertyName("login_unconfirmed"), JsonRequired] RecommendedState LoginUnconfirmed);
 
 public sealed partial record SettingsResult(
     [property: JsonPropertyName("about_links"), JsonRequired] AboutLink[] AboutLinks,
@@ -5738,6 +5746,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
+    [property: JsonPropertyName("sample_selected"), JsonRequired] bool SampleSelected,
     [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
     [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,

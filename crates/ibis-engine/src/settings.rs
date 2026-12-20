@@ -27,7 +27,7 @@ mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
 pub mod writings;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -595,10 +595,10 @@ pub struct Portable {
     pub paste: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online_actions: Option<bool>,
-    /// The online services switched on; each also needs Online actions. Like
-    /// Online actions, they stay out of backups.
-    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub online_services: std::collections::BTreeSet<ibis_core::contract::settings::OnlineService>,
+    /// The online services switched on. An absent selection uses the basic
+    /// lookups. An empty selection disables every service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub online_services: Option<BTreeSet<ibis_core::contract::settings::OnlineService>>,
     /// The email Unpaywall asks for. It is sent only to Unpaywall, and never
     /// leaves in a backup or in diagnostics.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -709,7 +709,7 @@ pub struct Device {
     /// The folder copy from another computer that this one last applied or
     /// kept its own settings over, so it is offered once.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub backup_seen: Option<backup::Origin>,
+    pub backup_seen: Option<ibis_core::contract::Fingerprint>,
 }
 
 /// The most libraries `attachment_text` may name.
@@ -778,23 +778,24 @@ impl Portable {
         self.online_actions.unwrap_or_else(online_default)
     }
 
-    /// The online services switched on. Until Online actions is first set,
-    /// the basic lookups are on, as Online actions is.
-    pub fn online_services(&self) -> std::collections::BTreeSet<ibis_core::contract::settings::OnlineService> {
-        if self.online_actions.is_none() && self.online_services.is_empty() {
+    /// The selected services, independent of the Online actions switch.
+    pub fn online_services(&self) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
+        self.online_services.clone().unwrap_or_else(|| {
             ibis_core::contract::settings::OnlineService::LOOKUP
                 .into_iter()
                 .collect()
-        } else {
-            self.online_services.clone()
-        }
+        })
     }
 
     /// Writes down the online defaults in force, so a change to one service
     /// keeps the others as they were.
-    pub fn settle_online(&mut self) {
-        self.online_services = self.online_services();
+    pub fn edit_online_services(&mut self) -> &mut BTreeSet<ibis_core::contract::settings::OnlineService> {
         self.online_actions = Some(self.online_actions());
+        self.online_services.get_or_insert_with(|| {
+            ibis_core::contract::settings::OnlineService::LOOKUP
+                .into_iter()
+                .collect()
+        })
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are
@@ -887,7 +888,7 @@ impl Default for Portable {
             recent_citations: None,
             learn_search: None,
             online_actions: None,
-            online_services: std::collections::BTreeSet::new(),
+            online_services: None,
             unpaywall_email: None,
         }
     }

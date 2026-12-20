@@ -42,6 +42,7 @@ public sealed partial class WelcomeWindow : Window
     /// <summary>The recommended settings' one switch and its card.</summary>
     private readonly ToggleSwitch recommended = new() { IsOn = true, OnContent = "", OffContent = "" };
     private CommunityToolkit.WinUI.Controls.SettingsCard? recommendedCard;
+    private bool? loginOn;
     private bool confirming;
     private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
     private FontIcon? zoteroCheck, fileCheck, zoteroWebCheck, sampleCheck;
@@ -81,7 +82,12 @@ public sealed partial class WelcomeWindow : Window
             ShowLibraryChoices();
             Update();
         };
-        Closed += (_, _) => Rows.Close();
+        WindowsLoginItem.Changed += LoginChanged;
+        Closed += (_, _) =>
+        {
+            WindowsLoginItem.Changed -= LoginChanged;
+            Rows.Close();
+        };
         Show(0);
     }
 
@@ -345,20 +351,32 @@ public sealed partial class WelcomeWindow : Window
         fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
         zoteroWebCheck!.Visibility = Rows.Saved is { ZoteroWeb.Length: > 0 } && !sampling
             ? Visibility.Visible : Visibility.Collapsed;
-        sampleCheck!.Visibility = sampling ? Visibility.Visible : Visibility.Collapsed;
+        sampleCheck!.Visibility = sampling || (Rows.Saved?.SampleSelected ?? true) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LoginChanged(WindowsLoginItem.State actual)
+    {
+        loginOn = actual.Reason == "startupChangeFailed" ? null : actual.IsOn;
+        ShowRecommended();
     }
 
     /// <summary>Shows the bundle as the engine reads it: customised still reads as on, and says so.</summary>
     private void ShowRecommended()
     {
-        if (Rows.Saved?.Recommended is not { } state)
+        if (Rows.Saved?.Recommended is not { } outcomes)
             return;
+        var state = loginOn switch
+        {
+            true => outcomes.LoginOn,
+            false => outcomes.LoginOff,
+            null => outcomes.LoginUnconfirmed,
+        };
         confirming = true;
-        recommended.IsOn = state.State != RecommendedState.Off;
+        recommended.IsOn = state != RecommendedState.Off;
         confirming = false;
         if (recommendedCard is { } card)
-            card.Description = state.State == RecommendedState.Customised
-                ? state.Text : SettingsDeclaration.Text(Words.Recommended.Line);
+            card.Description = state == RecommendedState.Customised
+                ? outcomes.CustomisedText : SettingsDeclaration.Text(Words.Recommended.Line);
     }
 
     /// <summary>The first citation's steps: each number turns into a tick as it happens.</summary>

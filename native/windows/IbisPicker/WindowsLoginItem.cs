@@ -25,6 +25,26 @@ internal static class WindowsLoginItem
     private static readonly SemaphoreSlim Gate = new(1, 1);
     internal static event Action<State>? Changed;
 
+    // Record the first request, never the OS setting. A refusal or later opt-out sticks.
+    internal static async Task ApplyDefaultOnceAsync()
+    {
+        if (Environment.GetEnvironmentVariable("IBIS_TEST_PROFILE") is not null)
+            return;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Ibis");
+            const string applied = "OpenAtLoginDefaultApplied";
+            if (key.GetValue(applied) is not null)
+                return;
+            key.SetValue(applied, 1, RegistryValueKind.DWord);
+        }
+        catch (Exception error) when (StartupAccessFailed(error))
+        {
+            return;
+        }
+        await UpdateAsync(true);
+    }
+
     internal static async Task UpdateAsync(bool? requested = null)
     {
         await Gate.WaitAsync();

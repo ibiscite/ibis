@@ -2383,6 +2383,7 @@ fn picker_words_reject_transport_diagnostics() {
 
 #[test]
 fn delivery_receipts_name_the_effect_and_the_platform_key() {
+    let preferences = settings::Portable::default();
     let copied = |system, reason, app: Option<&str>| {
         let text = receipt(
             system,
@@ -2395,6 +2396,8 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 word_refused: false,
                 word_automation_denied: false,
             },
+            &preferences,
+            None,
         )
         .text;
         crate::catalogue::unmarked(&text)
@@ -2419,6 +2422,8 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             word_refused: false,
             word_automation_denied: false,
         },
+        &preferences,
+        None,
     );
     assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
     let uncertain = receipt(
@@ -2434,6 +2439,8 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             word_refused: false,
             word_automation_denied: false,
         },
+        &preferences,
+        None,
     );
     assert_eq!(
         crate::catalogue::unmarked(&uncertain.text),
@@ -2442,7 +2449,84 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
 }
 
 #[test]
+fn copy_receipt_switches_control_confirmation_and_preview_independently() {
+    let citation = "(Vale, 2024)";
+    for show_copy_receipt in [false, true] {
+        for show_copied_text in [false, true] {
+            let preferences = settings::Portable {
+                show_copy_receipt: Some(show_copy_receipt),
+                show_copied_text: Some(show_copied_text),
+                ..settings::Portable::default()
+            };
+            let decide = |effect, attempted_paste| {
+                receipt(
+                    System::Macos,
+                    PickerDeliveryReceiptRequest {
+                        delivery: "a".repeat(32).try_into().unwrap(),
+                        effect,
+                        target_label: Some("Invented Writer".into()),
+                        attempted_paste,
+                        language: Language::English,
+                        word_refused: false,
+                        word_automation_denied: false,
+                    },
+                    &preferences,
+                    Some(citation.into()),
+                )
+            };
+
+            for reason in [None, Some(CopyReason::PasteOff)] {
+                let copied = decide(DeliveryEffect::Copied { reason }, false);
+                assert_eq!(copied.show, show_copy_receipt);
+                assert_eq!(
+                    copied.copied_text.as_deref(),
+                    (show_copy_receipt && show_copied_text).then_some(citation)
+                );
+                assert!(copied.counts_for_login);
+            }
+
+            let denied = decide(
+                DeliveryEffect::Copied {
+                    reason: Some(CopyReason::NoPermission),
+                },
+                true,
+            );
+            assert!(denied.fix == Some(PickerFix::AllowPaste));
+            assert!(denied.show);
+            assert!(denied.copied_text.is_none());
+            assert!(!denied.counts_for_login);
+
+            for (effect, attempted_paste) in [
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::TargetChanged),
+                    },
+                    false,
+                ),
+                (
+                    DeliveryEffect::Unknown {
+                        uncertainty: PasteUncertainty::PartialInput,
+                    },
+                    true,
+                ),
+                (DeliveryEffect::WriteFailed {}, false),
+                (DeliveryEffect::PasteSent {}, true),
+            ] {
+                let result = decide(effect, attempted_paste);
+                assert!(result.show, "{effect:?}");
+                assert!(result.copied_text.is_none(), "{effect:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn word_automation_refused_by_macos_offers_its_setting() {
+    let preferences = settings::Portable {
+        show_copy_receipt: Some(false),
+        show_copied_text: Some(false),
+        ..settings::Portable::default()
+    };
     let fallback = |system| {
         receipt(
             system,
@@ -2455,9 +2539,12 @@ fn word_automation_refused_by_macos_offers_its_setting() {
                 word_refused: true,
                 word_automation_denied: true,
             },
+            &preferences,
+            None,
         )
     };
     let denied = fallback(System::Macos);
+    assert!(denied.show);
     assert!(denied.fix == Some(PickerFix::AllowAutomation));
     assert!(denied.text.contains("Automation"), "{}", denied.text);
     assert!(fallback(System::Windows).fix.is_none());

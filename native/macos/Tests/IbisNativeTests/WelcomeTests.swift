@@ -41,6 +41,7 @@ final class WelcomeTests: XCTestCase {
         let engine = fixture.client()
         let fresh = try await engine.readSettings()
         XCTAssertTrue(WelcomeWindow.isFirstRun(fresh))
+        XCTAssertTrue(fresh.sampleSelected)
 
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var applied = 0
@@ -55,6 +56,7 @@ final class WelcomeTests: XCTestCase {
         let saved = try await engine.chooseLibrary(fixture.library)
         welcome.didSave(saved)
         XCTAssertFalse(WelcomeWindow.isFirstRun(saved))
+        XCTAssertFalse(saved.sampleSelected)
 
         let window = try XCTUnwrap(welcome.window)
         welcome.cancelOperation(nil)
