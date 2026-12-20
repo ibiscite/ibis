@@ -2,7 +2,9 @@ using System.Text.Json;
 using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
-string binary = Path.GetFullPath(args.FirstOrDefault() ?? "target/debug/ibis.exe");
+CheckTaggedReplies();
+string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
+string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
 foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA" })
@@ -88,6 +90,32 @@ try
 finally
 {
     home.Delete(recursive: true);
+}
+
+static void CheckTaggedReplies()
+{
+    // Exercise the generated reader directly, including an array of findings with its own tag.
+    static string Report(string outcome, string fix) => $$$"""
+        {"cancellable":false,"id":1,"running":false,"status":"Done","result":{
+          "report":{"files":[],"message":"Check","findings":[
+            {"document":"draft.tex","kind":"citation","text":"Rename","fix":{
+              "after":"new","before":"old","from":"old","label":"Rename","line":1,"to":"new","fix":"{{{fix}}}"}}
+          ]},"outcome":"{{{outcome}}}"}}
+        """;
+    var job = JsonSerializer.Deserialize(Report("report", "rename"), EngineMethods.HomePoll.Reply);
+    if (job?.Result is not HomeResultReport { Report.Findings: [{ Fix: HomeFixRename { From: "old", To: "new" } }] })
+        throw new Exception("Expected a nested rename with both tags last.");
+
+    foreach (string json in new[] { """{"outcome":"checked","findings":[]}""", """{"findings":[],"outcome":"checked"}""" })
+        if (JsonSerializer.Deserialize(json, EngineMethods.BibRun.Reply) is not BibResultChecked { Findings: [] })
+            throw new Exception("The position of the result tag changed the reply.");
+
+    foreach (string invalid in new[] { Report("unknown", "rename"), Report("report", "unknown") })
+    {
+        try { JsonSerializer.Deserialize(invalid, EngineMethods.HomePoll.Reply); }
+        catch (JsonException) { continue; }
+        throw new Exception("Accepted an unknown reply variant.");
+    }
 }
 
 static async Task CheckLibraryOverview(PickerEngine engine, string root, string bib, CancellationToken token)
