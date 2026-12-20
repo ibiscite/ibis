@@ -931,7 +931,7 @@ impl PickerSession {
             Toggle { item } => self.toggle(&item),
             ToggleHighlighted => {
                 if self.palette_input().is_none()
-                    && let Some(item) = self.highlight.clone()
+                    && let Some(item) = self.reference_target().map(|row| row.id.clone())
                 {
                     self.toggle(&item);
                 }
@@ -2002,7 +2002,7 @@ impl PickerSession {
                     .iter()
                     .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
             }),
-            highlight: self.highlight.as_ref(),
+            keep_order: self.keep_order,
             reference: self.reference_target(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),

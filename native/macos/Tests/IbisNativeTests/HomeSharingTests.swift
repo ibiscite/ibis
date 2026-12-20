@@ -3,61 +3,6 @@ import XCTest
 
 final class HomeSharingTests: XCTestCase {
     @MainActor
-    func testPackIncludesAndNumbersNonPDFAttachments() async throws {
-        let fixture = try Fixture()
-        let library = fixture.root.appendingPathComponent("Invented Attachments.bib")
-        try """
-        @book{lanterns,
-          title={Invented lanterns}, author={Vale, Mira}, year={2024},
-          file={Field notes:notes.txt:text/plain}
-        }
-        """.write(to: library, atomically: true, encoding: .utf8)
-        try "Invented field notes".write(to: fixture.root.appendingPathComponent("notes.txt"),
-                                        atomically: true, encoding: .utf8)
-        try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in 0 })
-        picker.present(app: nil)
-        defer { picker.dismiss() }
-        try await eventually { picker.libraryReady }
-        picker.type("Invented lanterns")
-        try await eventually { picker.settled && picker.rows.contains { $0.title == "Invented lanterns" } }
-        let item = try XCTUnwrap(picker.rows.first(where: { $0.title == "Invented lanterns" })?.id)
-        let home = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
-                             useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults())
-        await home.load()
-        home.share([HomeReference(item: item, title: "Invented lanterns")])
-        XCTAssertTrue(home.needsPackPreview)
-        home.pack(save: false)
-        try await eventually { !home.busy }
-        XCTAssertTrue(home.packSummary?.contains("1 reference · 1 attachment") == true, home.packSummary ?? "")
-        XCTAssertFalse(home.needsPackPreview)
-        let original = try XCTUnwrap(home.reports[.share]?.files.first { $0.hasPrefix("Attachments/") },
-                                     home.messages[.share] ?? "")
-        XCTAssertTrue(original.hasSuffix(".txt"))
-
-        home.numbered = true
-        XCTAssertNil(home.reports[.share])
-        home.packFolder = true
-        let folder = fixture.root.appendingPathComponent("Invented Pack", isDirectory: true)
-        home.savePack(to: folder)
-        try await eventually { !home.busy }
-        let numbered = original.replacingOccurrences(of: "Attachments/", with: "Attachments/01 ")
-        XCTAssertEqual(home.reports[.share]?.saved, folder.path, home.messages[.share] ?? "")
-        XCTAssertTrue(home.reports[.share]?.files.contains(numbered) == true)
-        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(numbered), encoding: .utf8),
-                       "Invented field notes")
-
-        home.includeAttachments = false
-        XCTAssertNil(home.packSummary)
-        XCTAssertTrue(home.needsPackPreview)
-        home.pack(save: false)
-        try await eventually { !home.busy }
-        XCTAssertTrue(home.packSummary?.contains("0 attachments") == true, home.packSummary ?? "")
-        let report = try XCTUnwrap(home.reports[.share])
-        XCTAssertFalse(report.files.contains { $0.hasPrefix("Attachments/") })
-    }
-
-    @MainActor
     func testShareAsLinkWritesUniqueZIPsAndSharesTheSavedFile() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

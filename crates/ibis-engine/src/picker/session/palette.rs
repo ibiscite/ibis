@@ -1,7 +1,6 @@
 use super::*;
 
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
-use ibis_core::citable::CitableFields;
 use ibis_core::search::normalize;
 use std::num::NonZeroU32;
 
@@ -10,67 +9,49 @@ impl PickerSession {
         use PickerActionId as Action;
         use PickerIntent as Intent;
 
-        let Some((action, command)) = item
+        let Some((action, effect)) = item
             .or(self.palette_highlight.as_ref())
             .and_then(|id| self.palette_commands.get(id))
             .cloned()
         else {
             return Ok(self.state(engine));
         };
+        let selected = self.reference_target().map(|row| row.id.clone());
         self.close_palette(engine)?;
+        if self.reference_target().map(|row| &row.id) != selected.as_ref() {
+            return Ok(self.state(engine));
+        }
 
-        let (intent, feedback) = match action {
-            Action::Toggle => {
-                let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
-                let feedback = if self.added_index(&item, None).is_some() {
-                    "palette-removed"
-                } else {
-                    "palette-added"
-                };
-                (Intent::Toggle { item }, feedback)
-            }
-            Action::KeepOrder => (
-                Intent::KeepOrder { on: !self.keep_order },
-                if self.keep_order {
-                    "palette-style-order"
-                } else {
-                    "palette-your-order"
-                },
-            ),
-            Action::Undo => (Intent::Undo, "palette-undone"),
-            Action::Redo => (Intent::Redo, "palette-redone"),
-            Action::StartOver => (Intent::StartOver, "palette-started-over"),
-            Action::ClearSearch => (Intent::ClearSearch, "palette-cleared"),
-            Action::SortRelevance | Action::SortYear | Action::SortDateAdded => {
-                let sort = match action {
-                    Action::SortYear => PickerSort::Year,
-                    Action::SortDateAdded => PickerSort::DateAdded,
-                    _ => PickerSort::Relevance,
-                };
-                return self.act(engine, Intent::Sort { sort });
-            }
-            Action::DismissNotice if self.online.notice(self.language, &[]).is_some() => {
-                (Intent::DismissOnlineResult, "palette-dismissed")
-            }
-            action if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
-                return self.act(engine, Intent::Online { command: action });
-            }
-            action => {
-                self.palette_feedback = match action {
-                    Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
-                    _ => {
-                        let label = crate::catalogue::say(self.language, crate::keys::label_id(action), &[]);
-                        Some(crate::catalogue::say(
-                            self.language,
-                            "palette-running",
-                            &[("action", label.trim_end_matches('…'))],
-                        ))
-                    }
-                };
-                let mut state = self.state(engine);
-                state.effect = Some(command);
-                return Ok(state);
-            }
+        let dismiss = action == Action::DismissNotice && self.online.notice(self.language, &[]).is_some();
+        let Some(intent) = crate::keys::intent(action, selected.as_ref(), self.keep_order)
+            .or_else(|| dismiss.then_some(Intent::DismissOnlineResult))
+        else {
+            self.palette_feedback = match action {
+                Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
+                _ => {
+                    let label = crate::catalogue::say(self.language, crate::keys::label_id(action), &[]);
+                    Some(crate::catalogue::say(
+                        self.language,
+                        "palette-running",
+                        &[("action", label.trim_end_matches('…'))],
+                    ))
+                }
+            };
+            let mut state = self.state(engine);
+            state.effect = Some(effect);
+            return Ok(state);
+        };
+        let feedback = match &intent {
+            Intent::Toggle { item } if self.added_index(item, None).is_some() => "palette-removed",
+            Intent::Toggle { .. } => "palette-added",
+            Intent::KeepOrder { on: false } => "palette-style-order",
+            Intent::KeepOrder { on: true } => "palette-your-order",
+            Intent::Undo => "palette-undone",
+            Intent::Redo => "palette-redone",
+            Intent::StartOver => "palette-started-over",
+            Intent::ClearSearch => "palette-cleared",
+            Intent::DismissOnlineResult => "palette-dismissed",
+            _ => return self.act(engine, intent),
         };
         let mut state = self.act(engine, intent)?;
         self.palette_feedback = Some(crate::catalogue::say(self.language, feedback, &[]));
@@ -114,17 +95,7 @@ impl Links {
             let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
                 return None;
             };
-            let fields = CitableFields::new(record.csl.to_map());
-            fields
-                .plain()
-                .get("URL")
-                .and_then(serde_json::Value::as_str)
-                .filter(|url| {
-                    (url.starts_with("https://") || url.starts_with("http://"))
-                        && ibis_core::summary::website_host(url).is_some()
-                })
-                .map(str::to_owned)
-                .or_else(|| fields.doi().map(|doi| doi.as_str().to_owned()))
+            super::row_menu::link(record)
         };
         let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
         Self {
@@ -285,8 +256,14 @@ pub(super) fn sections(
     sections
 }
 
+pub(in crate::picker) fn command_id(action: PickerActionId) -> ItemRef {
+    ItemRef {
+        library: LibraryId::digest(b"picker actions"),
+        key: format!("{action:?}"),
+    }
+}
+
 pub(super) fn row(action: &PickerAction) -> PickerRow {
-    let key = format!("{:?}", action.id);
     let details = action.refusal.as_ref().map(|reason| reason.text.clone()).or_else(|| {
         action
             .keys
@@ -294,10 +271,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
             .map(|key| crate::keys::Binding::from(key).to_string())
     });
     PickerRow {
-        id: ItemRef {
-            library: LibraryId::digest(b"picker actions"),
-            key,
-        },
+        id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),
         authors: Vec::new(),

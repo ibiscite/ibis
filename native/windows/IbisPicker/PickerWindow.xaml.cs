@@ -65,7 +65,6 @@ public sealed partial class PickerWindow : Window
         AutomationProperties.SetName(FormatChooser, FormatLabel.Text);
         ActionsButton.Content = SettingsDeclaration.Text("actionsTitle");
         AutomationProperties.SetName(ActionsButton, (string)ActionsButton.Content);
-        Hint(ActionsButton, null, "Ctrl+K");
         CopyCitation.Content = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
         ConfigurePopup(connectServices);
@@ -520,9 +519,7 @@ public sealed partial class PickerWindow : Window
             return;
         button.Content = action.Label;
         button.IsEnabled = action.Enabled;
-        AutomationProperties.SetName(button, action.Label);
-        string? key = PickerKeys.Shown(action);
-        ToolTipService.SetToolTip(button, key is null ? null : $"{action.Label} ({key})");
+        Hint(button, action);
     }
 
     /// <summary>Alt with a click copies instead of pasting, as the button's tooltip says.</summary>
@@ -591,6 +588,11 @@ public sealed partial class PickerWindow : Window
     {
         switch (effect)
         {
+            case PickerEffectCopyCitation citation:
+                var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                SetCitationContent(package, citation.Content);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+                break;
             case PickerEffectCopy copy:
                 CopyText(copy.Text);
                 break;

@@ -194,6 +194,7 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
         assert!(!answer.edits[0].code.contains("Changed synthetic title"));
         let bibliography = &answer.edits[1].text;
         assert!(bibliography.contains(title), "{style}: {bibliography}");
+        assert!(!bibliography.to_lowercase().contains("changed synthetic title"));
         Ok(())
     };
     render(&engine, FieldsApp::Word, "ieee", 0, "Synthetic signals")?;

@@ -40,15 +40,6 @@ pub use words::{
     PluginWord, WordPaneWords, google_docs_words, obsidian_words, shell_words, system_words, word_pane_words,
 };
 
-/// The direct command uses the same order as the palette's resolved link:
-/// the PDF in its reader, the web page, then the library item.
-pub fn open_reference_action(menu: &PickerRowMenu) -> Option<PickerRowAction> {
-    use PickerRowAction::*;
-    [OpenPdfInZotero, OpenPdf, OpenLink, RevealInZotero]
-        .into_iter()
-        .find(|action| menu.commands.iter().any(|command| command.id == *action))
-}
-
 fn native_destination(id: &str) -> AppId {
     AppId {
         system: crate::SYSTEM,

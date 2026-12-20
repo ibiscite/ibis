@@ -251,7 +251,7 @@ pub struct PickerDragRequest {
     pub item: Option<ItemRef>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerDragResult {
     pub text: String,
     pub html: Option<String>,
@@ -883,7 +883,6 @@ pub struct PickerScreen {
     pub format_name: String,
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
-    pub copy_short_title: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -971,6 +970,8 @@ pub struct PickerRowCommand {
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerRowAction {
+    /// Copy just this reference, in the current format, as dragging this row would.
+    CopyCitation,
     CopyKey,
     CopyDoi,
     CopyBibtex,
@@ -1016,6 +1017,9 @@ pub enum PickerEffect {
     },
     Copy {
         text: String,
+    },
+    CopyCitation {
+        content: PickerDragResult,
     },
     Open {
         uri: String,
@@ -1212,6 +1216,15 @@ impl PickerActionId {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAction {
     pub id: PickerActionId,
+    /// The bound engine edit, when the command does not need native handling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Box<PickerIntent>>,
+    /// The citation entry to edit. Explicit occurrence controls keep their own target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_item: Option<ItemRef>,
+    pub short_label: String,
+    pub description: String,
+    pub accessible_name: String,
     pub label: String,
     pub group: Option<String>,
     pub enabled: bool,
@@ -1291,7 +1304,7 @@ pub struct PickerEntry {
     pub note: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "intent", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerIntent {
     /// The search field changed.

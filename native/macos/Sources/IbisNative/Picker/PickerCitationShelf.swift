@@ -87,7 +87,9 @@ struct PickerCitationShelf: View {
         .contextMenu {
             if store.canOpenCitationDetails, !store.citationDetailsOpen, store.highlight == nil,
                let target = store.screen?.rowMenuTarget {
-                ReferenceMenu(store: store, item: target)
+                Menu(store.title(.rowMenu)) {
+                    ReferenceMenu(store: store, item: target)
+                }
                 Divider()
             }
             if store.canOpenCitationDetails, let preview {

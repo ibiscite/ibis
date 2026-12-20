@@ -2823,12 +2823,31 @@ struct PersonName: Codable, Hashable, Sendable {
 }
 
 struct PickerAction: Codable, Hashable, Sendable {
+    let accessibleName: String
+    let description: String
+    let editItem: ItemRef?
     let enabled: Bool
     let group: String?
     let id: PickerActionId
+    let intent: PickerIntent?
     let keys: [PickerKeyChord]
     let label: String
     let refusal: PickerStatus?
+    let shortLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case accessibleName = "accessible_name"
+        case description = "description"
+        case editItem = "edit_item"
+        case enabled = "enabled"
+        case group = "group"
+        case id = "id"
+        case intent = "intent"
+        case keys = "keys"
+        case label = "label"
+        case refusal = "refusal"
+        case shortLabel = "short_label"
+    }
 }
 
 enum PickerActionId: String, Codable, Hashable, Sendable {
@@ -3119,6 +3138,7 @@ struct PickerEditorWaitResult: Codable, Hashable, Sendable {
 enum PickerEffect: Codable, Hashable, Sendable {
     case run(action: PickerActionId)
     case copy(text: String)
+    case copyCitation(content: PickerDragResult)
     case open(page: UInt64?, uri: String)
     case preview(item: ItemRef, printed: String?)
     case quickLook(uris: [String])
@@ -3129,6 +3149,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case effect = "effect"
         case action = "action"
         case text = "text"
+        case content = "content"
         case page = "page"
         case uri = "uri"
         case item = "item"
@@ -3142,6 +3163,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .effect) {
         case "run": self = .run(action: try container.decode(PickerActionId.self, forKey: .action))
         case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
+        case "copy-citation": self = .copyCitation(content: try container.decode(PickerDragResult.self, forKey: .content))
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
@@ -3160,6 +3182,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case let .copy(text):
             try container.encode("copy", forKey: .effect)
             try container.encode(text, forKey: .text)
+        case let .copyCitation(content):
+            try container.encode("copy-citation", forKey: .effect)
+            try container.encode(content, forKey: .content)
         case let .open(page, uri):
             try container.encode("open", forKey: .effect)
             try container.encodeIfPresent(page, forKey: .page)
@@ -3403,7 +3428,7 @@ struct PickerHistoryDocument: Codable, Hashable, Sendable {
     let name: String
 }
 
-enum PickerIntent: Encodable, Hashable, Sendable {
+enum PickerIntent: Codable, Hashable, Sendable {
     case type(query: String)
     case openPalette
     case closePalette
@@ -3488,6 +3513,61 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case decision = "decision"
         case file = "file"
         case destination = "destination"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .intent) {
+        case "type": self = .type(query: try container.decode(String.self, forKey: .query))
+        case "open-palette": self = .openPalette
+        case "close-palette": self = .closePalette
+        case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
+        case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
+        case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
+        case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
+        case "highlight": self = .highlight(item: try container.decode(ItemRef.self, forKey: .item))
+        case "move": self = .move(step: try container.decode(Int64.self, forKey: .step))
+        case "preview": self = .preview
+        case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen))
+        case "add": self = .add
+        case "reopen-last": self = .reopenLast
+        case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
+        case "cite-suggestion": self = .citeSuggestion
+        case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item))
+        case "toggle-highlighted": self = .toggleHighlighted
+        case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
+        case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
+        case "reorder": self = .reorder(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence), step: try container.decode(Int64.self, forKey: .step))
+        case "details": self = .details(details: try container.decode(PickerDetails.self, forKey: .details), item: try container.decode(ItemRef.self, forKey: .item), keepSearch: try container.decodeIfPresent(Bool.self, forKey: .keepSearch), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
+        case "keep-order": self = .keepOrder(on: try container.decode(Bool.self, forKey: .on))
+        case "use-format": self = .useFormat(id: try container.decodeIfPresent(String.self, forKey: .id))
+        case "undo": self = .undo
+        case "redo": self = .redo
+        case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command))
+        case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
+        case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
+        case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
+        case "confirm-lookup": self = .confirmLookup(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
+        case "cancel-lookup-preview": self = .cancelLookupPreview
+        case "dismiss-online-result": self = .dismissOnlineResult
+        case "clear-search": self = .clearSearch
+        case "clear-draft": self = .clearDraft
+        case "set-keep-open": self = .setKeepOpen(on: try container.decode(Bool.self, forKey: .on))
+        case "toggle-larger-picker": self = .toggleLargerPicker
+        case "refresh-notice": self = .refreshNotice
+        case "notice-interaction": self = .noticeInteraction(id: try container.decode(UInt64.self, forKey: .id), paused: try container.decode(Bool.self, forKey: .paused))
+        case "reference-list": self = .referenceList
+        case "run-palette": self = .runPalette(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
+        case "notice-context": self = .noticeContext(completedDeliveries: try container.decodeIfPresent(UInt64.self, forKey: .completedDeliveries), crashReport: try container.decodeIfPresent(UInt64.self, forKey: .crashReport), offers: try container.decode([NoticePrompt].self, forKey: .offers))
+        case "input-used": self = .inputUsed(action: try container.decodeIfPresent(PickerActionId.self, forKey: .action), mouse: try container.decode(Bool.self, forKey: .mouse))
+        case "presentation": self = .presentation(presentation: try container.decode(PickerPresentation.self, forKey: .presentation))
+        case "notice-feedback": self = .noticeFeedback(feedback: try container.decode(NoticeFeedback.self, forKey: .feedback), opening: try container.decode(UInt64.self, forKey: .opening), prompt: try container.decode(NoticePrompt.self, forKey: .prompt))
+        case "assistant-output": self = .assistantOutput(decision: try container.decode(PickerOutputDecision.self, forKey: .decision), file: try container.decodeIfPresent(String.self, forKey: .file), id: try container.decode(Fingerprint.self, forKey: .id))
+        case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item))
+        case "dismiss": self = .dismiss
+        case "start-over": self = .startOver
+        default: throw DecodingError.dataCorruptedError(forKey: .intent, in: container, debugDescription: "Unknown PickerIntent")
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -4081,6 +4161,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case quickLookPdf = "quick-look-pdf"
     case addLookupBibtex = "add-lookup-bibtex"
     case addLookupZotero = "add-lookup-zotero"
+    case copyCitation = "copy-citation"
     case openLink = "open-link"
     case openPdf = "open-pdf"
     case openPdfInZotero = "open-pdf-in-zotero"
@@ -4134,7 +4215,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let actions: [PickerAction]
     let addition: PickerAddition?
     let chosenLabel: String?
-    let copyShortTitle: String
     let deliveryPlan: DeliveryPlan
     let empty: PickerEmpty?
     let emptySearchHint: String?
@@ -4176,7 +4256,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case actions = "actions"
         case addition = "addition"
         case chosenLabel = "chosen_label"
-        case copyShortTitle = "copy_short_title"
         case deliveryPlan = "delivery_plan"
         case empty = "empty"
         case emptySearchHint = "empty_search_hint"

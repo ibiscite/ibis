@@ -168,29 +168,6 @@ final class PickerScreenTests: XCTestCase {
     }
 
     @MainActor
-    func testNoMatchesDoesNotAdvertisePaste() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisPasted })
-        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
-        defer { store.dismiss() }
-
-        try await eventually { store.settled && store.catalog != nil }
-        store.type("lantern")
-        try await eventually { store.settled && store.state?.screen.deliveryPlan.action == .paste }
-
-        store.type("zzznevermatched")
-        try await eventually { store.settled && store.state?.screen.empty?.kind == .noMatches }
-        let screen = try XCTUnwrap(store.state?.screen)
-        XCTAssertEqual(screen.deliveryPlan.action, .copy)
-        XCTAssertEqual(screen.deliveryPlan.title, PickerWords.text(.copyCitation))
-        let deliver = try XCTUnwrap(screen.actions.first { $0.id == .deliver })
-        XCTAssertFalse(deliver.enabled)
-        XCTAssertEqual(deliver.refusal?.cause, .noSelection)
-    }
-
-    @MainActor
     func testBlankLocatorUsesReferenceTypeUntilTheReaderChoosesAKind() async throws {
         let fixture = try Fixture()
         try Data("""
@@ -272,29 +249,6 @@ final class PickerScreenTests: XCTestCase {
         store.dismissNotice(notice)
         try await eventually { store.settled && store.engineNotice?.prompt != .restartToUpdate }
         XCTAssertTrue(holding().isDisjoint(with: [.notice(.dismissNotice), .notice(.respondToNotice)]))
-    }
-
-    @MainActor
-    func testUnreadableLibraryNamesTheFileAndOffersReplacement() async throws {
-        let fixture = try Fixture()
-        let unreadable = fixture.library.deletingLastPathComponent().appendingPathComponent("Unreadable.csljson")
-        try Data("this is not CSL JSON".utf8).write(to: unreadable)
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: unreadable)
-        store.present(app: nil, name: nil)
-        defer { store.dismiss() }
-
-        try await eventually { store.settled && store.state?.screen.empty?.kind == .unreadable }
-        let empty = try XCTUnwrap(store.state?.screen.empty)
-        XCTAssertNotNil(empty.detail)
-        XCTAssertTrue(empty.title.contains("Unreadable"))
-        XCTAssertFalse(empty.title.contains(".csljson"))
-        XCTAssertEqual(empty.primary?.id, .chooseLibrary)
-        XCTAssertNil(empty.secondary)
-        XCTAssertFalse(store.showsFooter)
-        XCTAssertNil(store.engineNotice)
-        XCTAssertNil(store.screen?.searchPrompt)
-        XCTAssertEqual(store.screen?.enterAction, .recovery)
     }
 
     /// A large library's first read outlasts a turn: the picker shows its

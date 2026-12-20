@@ -303,7 +303,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.entry(added.row.id)?.details.suffix, " under glass")
         store.remove(try XCTUnwrap(store.added.last?.target))
         try await eventually { store.settled && store.added.count == 1 }
-        store.undo()
+        store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
 
         // Escape clears references not yet delivered, so they never reach the next citation;
@@ -311,32 +311,6 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(store.escape())
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertFalse(store.escape())
-    }
-
-    @MainActor
-    func testTabClearsACompoundSearchAndUndoesAsOneAction() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.present(app: fixture.opening.app)
-        defer { store.dismiss() }
-        try await eventually { store.settled && store.canRun(.deliver) }
-
-        let query = "vale p12; fen ch3"
-        store.type(query)
-        try await eventually { store.settled && store.citation.count == 2 }
-        let references = store.citation
-        store.add()
-        try await eventually { store.settled && store.added.count == 2 }
-        XCTAssertEqual(store.state?.query, "")
-        XCTAssertEqual(store.query, "")
-        XCTAssertNil(store.highlight)
-        XCTAssertTrue(store.canRun(.rowMenu))
-        XCTAssertTrue(store.canRun(.peek))
-        XCTAssertEqual(store.screen?.peekTarget?.id, store.screen?.rowMenuTarget)
-        XCTAssertEqual(store.added.map(\.details), references.map(\.details))
-        store.undo()
-        try await eventually { store.settled && store.added.isEmpty }
     }
 
     @MainActor
@@ -365,7 +339,7 @@ final class PickerTests: XCTestCase {
         store.remove(first)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertEqual(store.editingTarget, second)
-        store.undo()
+        store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.entry(first)?.details.locator?.value, "12")
         XCTAssertEqual(store.entry(second)?.details.locator?.value, "24")

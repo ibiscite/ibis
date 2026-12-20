@@ -354,7 +354,7 @@ final class PickerStore: ObservableObject {
     }
 
     var deliveryShortTitle: String {
-        (optionHeld ? screen?.copyShortTitle : screen?.deliveryPlan.shortTitle) ?? ""
+        action(optionHeld ? .copy : .deliver)?.shortLabel ?? ""
     }
 
     var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
@@ -442,7 +442,7 @@ final class PickerStore: ObservableObject {
             if let status = notice.status {
                 runFix(status.fix, target: status.item.map { CitationTarget(item: $0, occurrence: status.occurrence) })
             }
-        case .undo: undo()
+        case .undo: send(.undo)
         case .respond:
             if let output = notice.assistantOutput {
                 reviewAssistantOutput(output)
@@ -1500,12 +1500,6 @@ final class PickerStore: ObservableObject {
     func repeatReference(_ target: CitationTarget) {
         if let occurrence = entry(target)?.occurrence { send(.repeat(occurrence: occurrence)) }
     }
-    func undo() {
-        send(.undo)
-    }
-    func redo() {
-        send(.redo)
-    }
 
     func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
         try await engine.previewFormat(request)
@@ -1524,7 +1518,6 @@ final class PickerStore: ObservableObject {
         guard settled, screen?.preview?.entry != nil else { return }
         deliverCitation(copyOnly: false, shown: screen?.deliveryPlan, bibliography: true)
     }
-    func keepOrder(_ on: Bool) { send(.keepOrder(on: on)) }
 
     /// A reference's details as the popover shows them: what was last sent
     /// while its reply is on the way, else what the engine holds.

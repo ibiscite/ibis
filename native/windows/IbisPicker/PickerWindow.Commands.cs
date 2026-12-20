@@ -95,7 +95,7 @@ public sealed partial class PickerWindow
         palette = state?.Palette;
         ShowSearchPrompt();
         ShowBands();
-        Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
+        Hint(ActionsButton, Action(PickerActionId.Actions));
         if (Action(PickerActionId.Actions) is { } actions)
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
@@ -105,8 +105,9 @@ public sealed partial class PickerWindow
             string tip = key is null ? deliver.Label : $"{deliver.Label} ({key})";
             if (Action(PickerActionId.Copy) is { } copy && copy.Label != deliver.Label)
             {
-                string copyKey = PickerKeys.Shown(copy) ?? "Alt+click";
-                tip += $"\n{SettingsDeclaration.Text("copyInstead")} ({copyKey})";
+                string? copyKey = PickerKeys.Shown(copy);
+                tip += $"\n{SettingsDeclaration.Text("copyInstead")}";
+                if (copyKey is not null) tip += $" ({copyKey})";
             }
             ToolTipService.SetToolTip(CopyCitation, tip);
         }
@@ -134,7 +135,7 @@ public sealed partial class PickerWindow
             button.IsEnabled = CanRun(id);
             button.IsTabStop = shown;
             if (action is not null)
-                Hint(button, action, "");
+                Hint(button, action);
         }
     }
 
@@ -144,13 +145,14 @@ public sealed partial class PickerWindow
             Run(id, button);
     }
 
-    private static void Hint(Button button, PickerAction? action, string fallback)
+    private static void Hint(Button button, PickerAction? action)
     {
-        string key = action is null ? fallback : PickerKeys.Shown(action) ?? "";
-        string label = action?.Label ?? AutomationProperties.GetName(button);
-        AutomationProperties.SetName(button, label);
+        if (action is null)
+            return;
+        string key = PickerKeys.Shown(action) ?? "";
+        AutomationProperties.SetName(button, action.AccessibleName);
         AutomationProperties.SetAcceleratorKey(button, key);
-        ToolTipService.SetToolTip(button, key.Length == 0 ? label : $"{label} ({key})");
+        ToolTipService.SetToolTip(button, key.Length == 0 ? action.Description : $"{action.Description} ({key})");
     }
 
     private PickerAction? Action(PickerActionId id) => screen?.Actions.FirstOrDefault(action => action.Id == id);
@@ -171,6 +173,13 @@ public sealed partial class PickerWindow
     /// <summary>The command itself, as its key runs it.</summary>
     private void Execute(PickerActionId id, Control? origin = null)
     {
+        if (Action(id) is { Enabled: true, Intent: { } intent } && !Practicing)
+        {
+            SubmitAct(intent, clearSearch: intent is PickerIntentStartOver or PickerIntentClearSearch);
+            if (intent is PickerIntentStartOver or PickerIntentClearSearch)
+                Search.Focus(FocusState.Programmatic);
+            return;
+        }
         switch (id)
         {
             case PickerActionId.Settings:
@@ -189,16 +198,6 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.OpenSource:
                 OpenSource(openedLibrary?.File);
-                break;
-            case PickerActionId.OpenReference:
-            case PickerActionId.OpenAtPage:
-            case PickerActionId.RevealInZotero:
-                // Only the palette knows the reference behind a command row and the typed page.
-                if (palette?.Action == id && shownState?.Highlight is { } command)
-                    SubmitAct(new PickerIntentRunPalette(command));
-                else if (palette is null && shownState?.Highlight is { } item && id != PickerActionId.OpenReference)
-                    SubmitAct(new PickerIntentRowAction(id == PickerActionId.OpenAtPage
-                        ? PickerRowAction.OpenAtPage : PickerRowAction.RevealInZotero, item));
                 break;
             case PickerActionId.FocusFooter:
                 FooterTarget()?.Focus(FocusState.Keyboard);
@@ -254,13 +253,10 @@ public sealed partial class PickerWindow
             case PickerActionId.RowMenu:
                 ShowTargetRowMenu();
                 break;
-            case PickerActionId.Toggle when palette is null:
-                SubmitAct(new PickerIntentToggleHighlighted());
-                break;
             case PickerActionId.Page:
                 // The same key folds the open citation away again.
                 if (!CloseDetails())
-                    EditDetails();
+                    EditDetails(Action(id)?.EditItem);
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
@@ -269,38 +265,13 @@ public sealed partial class PickerWindow
                 // Opens or folds the citation, as clicking its shelf does.
                 CitationPreviewClicked(CitationPreviewButton, new RoutedEventArgs());
                 break;
-            case PickerActionId.KeepOrder when shownState is { } state:
-                SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
-                break;
             case PickerActionId.ClearSearch when Practicing:
                 Search.Text = "";
-                break;
-            case PickerActionId.ClearSearch:
-                ClearSearch();
-                break;
-            case PickerActionId.Undo:
-                SubmitAct(new PickerIntentUndo());
-                break;
-            case PickerActionId.Redo:
-                SubmitAct(new PickerIntentRedo());
-                break;
-            case PickerActionId.StartOver:
-                SubmitAct(new PickerIntentStartOver(), clearSearch: true);
-                Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.ReopenLast:
                 SubmitAct(new PickerIntentReopenLast());
                 Search.Focus(FocusState.Programmatic);
                 break;
-            case PickerActionId.LookupOnline:
-            case PickerActionId.RetractionCheck:
-            case PickerActionId.FindFreeCopy:
-            case PickerActionId.DeadLinkCheck:
-            case PickerActionId.ArchiveLink:
-            case PickerActionId.SaveArchiveLink:
-            case PickerActionId.AddLookupBibtex:
-            case PickerActionId.AddLookupZotero:
-            case PickerActionId.UndoLookup:
             case PickerActionId.EnableOnlineLookup:
                 SubmitAct(new PickerIntentOnline(id));
                 break;
@@ -309,23 +280,11 @@ public sealed partial class PickerWindow
                 if (notice is { Dismissible: true, Prompt: null, AssistantOutput: null } result)
                     CopyText(result.Text);
                 break;
-            case PickerActionId.SortRelevance:
-                SubmitAct(new PickerIntentSort(PickerSort.Relevance));
-                break;
-            case PickerActionId.SortYear:
-                SubmitAct(new PickerIntentSort(PickerSort.Year));
-                break;
-            case PickerActionId.SortDateAdded:
-                SubmitAct(new PickerIntentSort(PickerSort.DateAdded));
-                break;
             case PickerActionId.AddReference:
                 if (string.IsNullOrWhiteSpace(Search.Text))
                     OpenAddReference();
                 else
                     SubmitAct(new PickerIntentLookupText(Search.Text));
-                break;
-            case PickerActionId.QuickLookPdf when shownState?.Highlight is { } pdf:
-                OpenPreviewFor(pdf);
                 break;
             case PickerActionId.ResetPosition:
                 PlacePopup(Handle);
@@ -349,9 +308,6 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.ReferenceList:
                 SubmitAct(new PickerIntentReferenceList());
-                break;
-            case PickerActionId.LargerPicker:
-                SubmitAct(new PickerIntentToggleLargerPicker());
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -436,7 +392,7 @@ public sealed partial class PickerWindow
     {
         if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
-        if (!Practicing && !opening && !InputPending && shownState?.Highlight is { } previewItem &&
+        if (!Practicing && !opening && !InputPending && screen?.RowMenuTarget is { } previewItem &&
             previewKeys.FirstOrDefault(key => key.Id == "open-preview") is { } preview &&
             PickerKeys.Has([preview.Key], pressed))
         {
@@ -672,15 +628,6 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
-        // Run an explicit link by its displayed command row. When input is still
-        // pending, Enter must wait for the engine to resolve the updated query.
-        if (!InputPending && searchRefusal is null && Search.Text == inputQuery &&
-            screen?.EnterAction == PickerEnterAction.RunPalette &&
-            palette?.Action is PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero)
-        {
-            Run(palette.Action.Value, origin);
-            return;
-        }
         long input = inputRevision;
         long source = libraryRevision;
         var seen = InputPending ? null : shownState?.Highlight;
@@ -748,7 +695,7 @@ public sealed partial class PickerWindow
             actionsMenu.ShowAt(ActionsButton);
     }
 
-    private MenuFlyoutItem CommandItem(PickerAction action)
+    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null)
     {
         MenuFlyoutItem item = action.Id switch
         {
@@ -761,7 +708,7 @@ public sealed partial class PickerWindow
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         RunAfterMenu(item, () =>
         {
-            if (CanRun(action.Id))
+            if (CanRun(action.Id) && (reference is null || screen?.RowMenuTarget == reference))
                 Run(action.Id);
         });
         return item;
