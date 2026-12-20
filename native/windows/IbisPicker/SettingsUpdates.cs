@@ -6,9 +6,7 @@ using System.Diagnostics;
 
 namespace IbisPicker;
 
-/// <summary>Windows updates. The engine asks GitHub, downloads the new version, checks its hash and puts its
-/// files into this app's folder; Ibis then starts again in the new version. Nothing downloads or installs
-/// until the person presses Install and Relaunch.</summary>
+/// <summary>Draw the engine's offer and hand a verified update to its replacement child.</summary>
 internal sealed class SettingsUpdates
 {
     private sealed record StatusRow(SettingsCard Card, TextBlock State, Button Press, HyperlinkButton Notes);
@@ -167,7 +165,8 @@ internal sealed class SettingsUpdates
         });
         foreach (var status in statuses)
         {
-            status.Card.Visibility = result.Available ? Visibility.Visible : Visibility.Collapsed;
+            status.Card.Visibility = result.Available || result.ManagedBy != null ? Visibility.Visible : Visibility.Collapsed;
+            status.Press.Visibility = result.Available ? Visibility.Visible : Visibility.Collapsed;
             status.State.Text = result.Text.Replace("{IBIS_VALUE}", when);
             status.Press.Content = label;
             status.Press.Style = result.State is UpdatesState.Available or UpdatesState.Ready
@@ -182,10 +181,12 @@ internal sealed class SettingsUpdates
     /// <summary>Start the new version once this one has quit: it waits for this process, then takes over.</summary>
     internal static void Relaunch()
     {
-        Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "IbisPicker.exe"))
+        Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ibis.exe"))
         {
             UseShellExecute = false,
-            ArgumentList = { App.AfterArgument, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetTempPath(),
+            ArgumentList = { "__apply_update", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         });
         Application.Current.Exit();
     }
@@ -193,12 +194,11 @@ internal sealed class SettingsUpdates
     private static PickerEngine Engine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
         interfaceLanguage: SettingsDeclaration.Language);
 
-    /// <summary>Check in the background a few times a day; say once per version, from the notification area,
-    /// when a newer one is out. The engine skips the request while the last check is fresh or checks are off.</summary>
-    internal static void Watch(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Action<string> notify,
+    internal static void Watch(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Func<bool> idle,
         Action<string?> offer)
     {
-        string? told = null;
+        timer = dispatcher.CreateTimer();
+        timer.IsRepeating = false;
         async void Check()
         {
             try
@@ -206,30 +206,26 @@ internal sealed class SettingsUpdates
                 using var engine = Engine();
                 var result = await engine.UpdatesAsync(new UpdatesRequestCheck(false), CancellationToken.None);
                 offer(result.MenuLabel);
-                if (result.State == UpdatesState.Available && result.Version is { } version && version != told)
+                if (!result.Available)
+                    return;
+                if (result.Restart && idle())
                 {
-                    told = version;
-                    notify(result.Text);
+                    Relaunch();
+                    return;
                 }
+                timer.Interval = TimeSpan.FromSeconds(result.IntervalSeconds);
             }
             catch (Exception error) when (error is IOException or OperationCanceledException
                 or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or UnauthorizedAccessException)
             {
-                // Settings shows why when the person looks; a background check stays quiet.
+                // Retry a transient failure to reach the engine.
             }
+            timer.Start();
         }
-        var first = dispatcher.CreateTimer();
-        first.Interval = TimeSpan.FromMinutes(2);
-        first.IsRepeating = false;
-        first.Tick += (_, _) => Check();
-        first.Start();
-        var again = dispatcher.CreateTimer();
-        again.Interval = TimeSpan.FromHours(6);
-        again.Tick += (_, _) => Check();
-        again.Start();
-        timers = [first, again];
+        timer.Tick += (_, _) => Check();
+        timer.Interval = TimeSpan.FromMinutes(2);
+        timer.Start();
     }
 
-    // Held so the timers live as long as the app.
-    private static Microsoft.UI.Dispatching.DispatcherQueueTimer[] timers = [];
+    private static Microsoft.UI.Dispatching.DispatcherQueueTimer timer = null!;
 }

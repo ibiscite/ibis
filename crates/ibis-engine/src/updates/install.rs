@@ -16,7 +16,7 @@ impl Installation {
     pub fn here() -> Option<Self> {
         let package = Package::here()?;
         let (key, relative) = match package {
-            Package::WindowsZip => ("LOCALAPPDATA", "Programs/Ibis"),
+            Package::WindowsZip => ("LOCALAPPDATA", r"Programs\Ibis"),
             Package::LinuxZip => ("HOME", ".local/lib/ibis"),
         };
         let base = PathBuf::from(env::var_os(key)?);
@@ -145,8 +145,8 @@ impl Installation {
         }
     }
 
-    pub fn remove(&self) -> Result<(), Problem> {
-        self.remove_with(|on| self.register(on))
+    pub fn remove(&self, quit: bool) -> Result<(), Problem> {
+        self.remove_with(|on| register(&self.app, on, quit).map_err(Problem::from))
     }
 
     fn remove_with(&self, registration: impl Fn(bool) -> Result<(), Problem>) -> Result<(), Problem> {
@@ -165,7 +165,7 @@ impl Installation {
     }
 
     pub fn register(&self, install: bool) -> Result<(), Problem> {
-        register(&self.app, install)?;
+        register(&self.app, install, false)?;
         Ok(())
     }
 }
@@ -197,11 +197,12 @@ fn powershell() -> Command {
 }
 
 #[cfg(windows)]
-fn register(app: &Path, install: bool) -> io::Result<()> {
+fn register(app: &Path, install: bool, quit: bool) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     let status = powershell()
         .creation_flags(0x08000000)
         .env("IBIS_APP", app)
+        .env("IBIS_REMOVE_RUNNING", if quit { "1" } else { "0" })
         .env("IBIS_REGISTER", if install { "1" } else { "0" })
         .arg(include_str!("../../../../native/windows/package/register.ps1"))
         .status()?;
@@ -212,7 +213,7 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn register(app: &Path, install: bool) -> io::Result<()> {
+fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
     use std::os::unix::fs::symlink;
     let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
     let bin = home.join(".local/bin");
@@ -247,7 +248,7 @@ fn register(app: &Path, install: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Self-extracting setup: the executable carries the release ZIP unchanged.
+/// Self-extracting setup: the executable carries the same files as the release ZIP.
 pub fn setup() -> Result<(), Problem> {
     let install = Installation::here().ok_or(Problem::Invalid("missing profile"))?;
     let fresh = !install.app.exists();

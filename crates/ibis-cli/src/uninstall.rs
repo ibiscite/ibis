@@ -159,14 +159,14 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
     steps
 }
 
-fn apply(step: &mut Step, home: Option<&Home>, repair: bool) {
+fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
     let done = match step.kind {
         Kind::Installation => Installation::running()
             .and_then(|install| {
                 if repair {
                     install.register(true)
                 } else {
-                    install.remove()
+                    install.remove(quit)
                 }
                 .ok()
             })
@@ -262,7 +262,7 @@ pub(super) fn run<R: BufRead, E: Write>(
                 // Keep the uninstaller available for a retry.
                 break;
             }
-            apply(step, home.as_ref(), repair);
+            apply(step, home.as_ref(), repair, !args.contains_id("plan"));
             failed |= step.outcome == "failed";
         }
     }

@@ -105,6 +105,13 @@ public partial class App : Application
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
         string previewPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Preview";
+        if (Environment.GetEnvironmentVariable("IBIS_TEST_PROFILE") == "1")
+        {
+            var profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
+            var suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile)));
+            name += "." + suffix;
+            previewPipe += "." + suffix;
+        }
         // Create the event first so a second launch can signal during window construction.
         using var summon = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Summon");
         using var instance = new Mutex(false, name);
@@ -181,6 +188,14 @@ public partial class App : Application
         var window = new PickerWindow();
         _ = GoogleDocs.ServeAsync();
         var dispatcher = window.DispatcherQueue;
+        // Installed apps runs the CLI outside this process. Only the copy
+        // being removed is asked to quit, including a hidden tray instance.
+        using var identity = WindowsIdentity.GetCurrent();
+        var remove = new EventWaitHandle(false, EventResetMode.AutoReset,
+            $@"Local\org.ibiscite.Ibis.Remove.{identity.User!.Value}.{Environment.ProcessId}");
+        var removal = ThreadPool.RegisterWaitForSingleObject(remove,
+            (_, _) => dispatcher.TryEnqueue(() => Exit()), null, Timeout.Infinite, executeOnlyOnce: true);
+        window.Closed += (_, _) => { removal.Unregister(null); remove.Dispose(); };
         var listener = ThreadPool.RegisterWaitForSingleObject(summon,
             (_, _) => dispatcher.TryEnqueue(() => window.Summon()), null, Timeout.Infinite, executeOnlyOnce: false);
         window.Closed += (_, _) => listener.Unregister(null);
@@ -195,5 +210,10 @@ public partial class App : Application
             window.OpenPreviewArgument(preview);
         else if (!startup)
             window.Summon();
+        if (Environment.GetEnvironmentVariable("IBIS_CONFIRM_START") == "1")
+        {
+            Environment.SetEnvironmentVariable("IBIS_CONFIRM_START", null);
+            dispatcher.TryEnqueue(() => File.WriteAllText(Path.Combine(AppContext.BaseDirectory, ".ibis-started"), ""));
+        }
     }
 }

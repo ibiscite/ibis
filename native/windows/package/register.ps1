@@ -1,6 +1,6 @@
 # The engine passes the per-user folder as data, including spaces and quotes.
 $ErrorActionPreference = 'Stop'
-$app = $env:IBIS_APP
+$app = [IO.Path]::GetFullPath($env:IBIS_APP)
 $picker = Join-Path $app 'IbisPicker.exe'
 $install = $env:IBIS_REGISTER -eq '1'
 $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
@@ -36,6 +36,18 @@ if ($install) {
         $key.Close()
     }
 } else {
+    if ($env:IBIS_REMOVE_RUNNING -eq '1') {
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        foreach ($process in (Get-Process -Name IbisPicker -ErrorAction SilentlyContinue)) {
+            if ($process.Path -ne $picker) { continue }
+            $event = $null
+            if ([Threading.EventWaitHandle]::TryOpenExisting("Local\org.ibiscite.Ibis.Remove.$sid.$($process.Id)", [ref]$event)) {
+                $event.Set() | Out-Null
+                $event.Dispose()
+                if (!$process.WaitForExit(15000)) { throw 'Quit Ibis and try again.' }
+            }
+        }
+    }
     if (Test-Path -LiteralPath $link) {
         $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
         if ($shortcut.TargetPath -eq $picker) { Remove-Item -LiteralPath $link }
