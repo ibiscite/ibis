@@ -12,6 +12,7 @@ mod csl;
 pub use csl::{CompactName, Csl, CslRef};
 pub mod diagnostics;
 pub mod envelope;
+pub mod events;
 pub mod home;
 mod language;
 pub mod model;

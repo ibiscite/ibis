@@ -1,0 +1,57 @@
+//! Snapshots and subsequent ID-less ibis/changed notifications.
+use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
+use super::settings::Preferences;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Subscribe {
+    /// Opaque capability from a previous native snapshot. Only completed
+    /// delivery statuses survive disconnect, never drafts or live handles.
+    pub resume: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct ChangeSnapshot {
+    pub epoch: u64,
+    pub sequence: u64,
+    pub session: Option<String>,
+    /// Current values through sequence, in publication order.
+    pub changes: Vec<Change>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Change {
+    pub epoch: u64,
+    pub sequence: u64,
+    pub session: Option<String>,
+    pub revision: u64,
+    pub event: Event,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Event {
+    /// Public library state contains no paths, identifiers or document data.
+    Library {
+        libraries: usize,
+        objects: usize,
+    },
+    Settings {
+        preferences: Preferences,
+        pause_ai: bool,
+        readable: bool,
+    },
+    Opened {
+        opening: Arc<PickerOpenResult>,
+    },
+    Delivery {
+        delivery: DeliveryId,
+        ack: DeliveryAck,
+        effect: Option<DeliveryEffect>,
+    },
+    /// Call changes/subscribe again. Never replay an outstanding write.
+    Resync {},
+}
