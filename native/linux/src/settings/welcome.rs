@@ -486,6 +486,10 @@ impl Welcome {
                     for row in &onboarding.integrations {
                         if let Control::Integration { app } = row.control {
                             group.add(&integration_row(app, row, words, &window));
+                        } else if let Control::Action { button } = row.control
+                            && let Binding::OpenLink { url } = row.binding
+                        {
+                            group.add(&link_row(row, words, url, button));
                         }
                     }
                     let title = text(onboarding.integrations_title);

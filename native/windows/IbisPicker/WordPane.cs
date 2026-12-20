@@ -14,6 +14,7 @@ internal static class WordPane
     private static readonly string Program = Path.Combine(AppContext.BaseDirectory, "ibis.exe");
     private static readonly object Gate = new();
     private static Process? server;
+    private static Task started = Task.CompletedTask;
 
     internal static void StartServer()
     {
@@ -38,7 +39,12 @@ internal static class WordPane
                 start.ArgumentList.Add(LanguageConverter.Wire(SettingsDeclaration.Language));
                 // The redirected input stays open while the app runs.
                 server = Process.Start(start);
-                if (server is { } child) _ = WatchServerAsync(child);
+                if (server is { } child)
+                {
+                    var startup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    started = startup.Task;
+                    _ = WatchServerAsync(child, startup);
+                }
             }
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
                 or InvalidOperationException)
@@ -48,7 +54,16 @@ internal static class WordPane
         }
     }
 
-    private static async Task WatchServerAsync(Process child)
+    internal static Task StartAndWaitAsync()
+    {
+        lock (Gate)
+        {
+            StartServer();
+            return started;
+        }
+    }
+
+    private static async Task WatchServerAsync(Process child, TaskCompletionSource signal)
     {
         string? status = null;
         try
@@ -64,6 +79,7 @@ internal static class WordPane
                 await output.ReadBlockAsync(body.AsMemory(), startup.Token);
                 status = JsonSerializer.Deserialize<string>(new string(body));
             }
+            signal.TrySetResult();
             if (status == "unavailable") return;
             if (status == "ready") await child.WaitForExitAsync();
         }
@@ -72,6 +88,7 @@ internal static class WordPane
         {
             // A stopped or superseded child is checked under Gate below.
         }
+        finally { signal.TrySetResult(); }
         await Task.Delay(TimeSpan.FromSeconds(5));
         lock (Gate)
         {
