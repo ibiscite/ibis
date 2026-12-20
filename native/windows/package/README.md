@@ -60,6 +60,49 @@ run the packager with the version you intend to submit.
 
 The package is written to `store/Ibis-Windows.msix`.
 
+## PowerToys Command Palette
+
+The full MSIX registers IbisPalette with the Windows package catalog. The ZIP
+includes the same server and a separate **unsigned** identity package.
+Sign that identity with the trusted Ibis publisher before distribution.
+Extracting the ZIP alone does not register anything. To opt in with a signed
+ZIP identity, keep the extracted folder in place and run Windows PowerShell.
+
+```powershell
+$folder = (Resolve-Path .\Ibis).ProviderPath
+Add-AppxPackage -Path (Join-Path $folder IbisPalette.msix) -ExternalLocation $folder
+```
+
+Use one installation at a time. Enable the Ibis extension in PowerToys.
+In Ibis Settings > Libraries > PowerToys Command Palette, choose a library.
+Open Ibis inside Command Palette and type at least two characters. No library
+is shared by default. Clear a checkmark to revoke access. Before moving or
+removing a ZIP install, remove just its registration with
+`Get-AppxPackage -Name Ibiscite.Ibis.Palette | Remove-AppxPackage`.
+For a full MSIX, uninstall the app normally.
+
+### Qualify both installations
+
+On a disposable Windows account with no Ibis installation, run the catalog
+check separately for each trusted, signed candidate. The check installs the
+package, verifies discovery, removes it and checks the catalog again.
+It also works without PowerToys installed. Run the picker check in an
+unlocked session with the staged binaries. It uses a temporary profile.
+
+```powershell
+$check = ".\native\windows\qualification\check-command-palette.ps1"
+& $check -Package "$folder\IbisPalette.msix" -ZipDirectory $folder
+& $check -Package ".\store\Ibis-Windows.msix"
+python -B native/windows/qualification/check-picker.py "$folder\IbisPicker.exe" --command-palette
+```
+
+For each channel, reinstall with PowerToys running. Choose only the invented
+sample library. Check no hits before granting access, search for Vale and
+open a result with Ibis closed, then another with it running. Revoke access
+with a result still visible. Selecting it must leave the picker unchanged.
+Remove the package and reload Command Palette. Confirm Ibis is gone and
+the sample file remains.
+
 ## Check an MSIX upgrade candidate
 
 Compare the previous and candidate packages before the Windows 11 install
