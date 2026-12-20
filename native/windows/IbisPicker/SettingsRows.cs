@@ -286,8 +286,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     SettingsButtonCommand.RepairIbis => () => Maintain(MaintenanceAction.Repair),
                     SettingsButtonCommand.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
                     SettingsButtonCommand.ReloadLibrary => reloadLibrary,
-                    SettingsButtonCommand.OpenPage => throw new InvalidOperationException("Missing page target"),
-                    SettingsButtonCommand.OpenLanguageSettings => throw new InvalidOperationException("macOS only"),
+                    SettingsButtonCommand.OpenPage or SettingsButtonCommand.OpenLanguageSettings =>
+                        throw new InvalidOperationException(actionKey.ToString()),
                 };
                 var button = Button(Text(action.Button), run);
                 // The settings file's actions wait until the file has been read.
