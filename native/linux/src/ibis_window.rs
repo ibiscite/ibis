@@ -11,11 +11,11 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeFix, HomeJobState, HomeLibraryOverview, HomeModel,
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeModel,
     HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
-use ibis_engine::request::{BibRequest, CitedAs, ItemSelector};
+use ibis_engine::request::BibRequest;
 use ibis_engine::write::bibtools::BibResult;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -23,6 +23,8 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
+
+mod findings;
 
 /// What the window asks of the rest of Ibis.
 pub struct Hooks {
@@ -329,6 +331,7 @@ impl IbisWindow {
         if self.0.library_file.borrow().as_ref() != file.as_ref() {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
+            self.0.overview.take();
         }
     }
 
@@ -809,11 +812,22 @@ impl Home {
         }
     }
 
-    fn reveal(&self, path: &str) {
+    fn launch_result(self: &Rc<Self>) -> impl FnOnce(Result<(), glib::Error>) + 'static {
+        let home = self.clone();
+        let destination = self.section.get();
+        move |result| {
+            if result.is_err() {
+                home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-request-failed"));
+                home.render();
+            }
+        }
+    }
+
+    fn reveal(self: &Rc<Self>, path: &str) {
         gtk::FileLauncher::new(Some(&gio::File::for_path(path))).open_containing_folder(
             Some(&self.window),
             gio::Cancellable::NONE,
-            |_| {},
+            self.launch_result(),
         );
     }
 
@@ -873,6 +887,18 @@ impl Home {
                 return;
             }
             let library = home.library_file.borrow().clone();
+            if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
+                let library = library.clone();
+                match home.call(move |stream| stream.home_overview(library)).await {
+                    Ok(overview) => {
+                        home.overview.replace(Some(overview));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                    Err(_) => {
+                        home.overview.take();
+                    }
+                }
+            }
             let start = work.clone();
             let mut answer = home.call(move |stream| stream.home_start(library, start)).await;
             let mut selected = false;
@@ -986,16 +1012,11 @@ impl Home {
                 }
             }
             HomeResult::Open { uri } => {
-                let home = self.clone();
-                gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, move |opened| {
-                    if opened.is_err() {
-                        home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-request-failed"));
-                        home.render();
-                    }
-                });
+                gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeResult::Library { path, message } => {
                 self.library_file.replace(Some(path.clone()));
+                self.overview.take();
                 (self.hooks.use_library)(path);
                 say(message);
                 self.overview_stale.set(true);
@@ -1024,64 +1045,17 @@ impl Home {
         }
     }
 
-    /// The library, when it is a `.bib` file Ibis may tidy.
-    fn bib_file(&self) -> Option<PathBuf> {
-        let file = self.library_file.borrow().clone().or_else(|| {
-            let overview = self.overview.borrow();
-            overview.as_ref().filter(|overview| overview.bib).and_then(|overview| overview.path.clone())
-        });
-        let path = PathBuf::from(file.as_deref()?);
-        path.extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("bib"))
-            .then_some(path)
-    }
-
-    /// Tidy the `.bib`: journal names and protected capitals, shown first.
-    fn tidy_library(self: &Rc<Self>) {
-        let Some(path) = self.bib_file() else { return };
+    fn preview_library_tool(self: &Rc<Self>, path: String, tidy: bool, files: bool, pdfs: bool) {
+        let path = PathBuf::from(path);
         self.preview(None, None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
-            journals: true,
-            capitals: true,
+            journals: tidy,
+            capitals: tidy,
             sort: false,
-            files: false,
-            pdfs: false,
-            set: Vec::new(),
-            apply,
-        });
-    }
-
-    /// Rename the `.bib`'s attached files after their references, shown first.
-    fn rename_files(self: &Rc<Self>) {
-        let Some(path) = self.bib_file() else { return };
-        self.preview(None, None, move |apply| BibRequest::Fix {
-            path: path.clone(),
-            keys: None,
-            documents: Vec::new(),
-            journals: false,
-            capitals: false,
-            sort: false,
-            files: true,
-            pdfs: false,
-            set: Vec::new(),
-            apply,
-        });
-    }
-
-    /// Save free PDFs beside the `.bib` and attach them, shown first.
-    fn free_pdfs(self: &Rc<Self>) {
-        let Some(path) = self.bib_file() else { return };
-        self.preview(None, None, move |apply| BibRequest::Fix {
-            path: path.clone(),
-            keys: None,
-            documents: Vec::new(),
-            journals: false,
-            capitals: false,
-            sort: false,
-            files: false,
-            pdfs: true,
+            files,
+            pdfs,
             set: Vec::new(),
             apply,
         });
@@ -1418,19 +1392,13 @@ impl Home {
                 row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
                 library.add(&row);
             } else {
-                // Check Library reports what to fix; Tidy File shows its changes first.
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&overview.checked).as_str())
                     .build();
-                if overview.bib {
-                    let tidy = gtk::Button::builder().label(&words.tidy_file).valign(gtk::Align::Center).build();
-                    self.on_click(&tidy, |home| home.tidy_library());
-                    row.add_suffix(&tidy);
-                }
-                let check = gtk::Button::builder().label(&words.check_library).valign(gtk::Align::Center).build();
-                self.on_click(&check, |home| home.run(HomeWork::CheckLibrary {}));
-                row.add_suffix(&check);
                 library.add(&row);
+            }
+            if !overview.actions.is_empty() {
+                library.add(&self.library_tools(overview));
             }
         } else {
             library.add(&adw::ActionRow::builder().child(&gtk::Spinner::builder().spinning(true).build()).build());
@@ -1482,6 +1450,18 @@ impl Home {
         self.page.append(&documents);
     }
 
+    fn library_tools(self: &Rc<Self>, overview: &HomeLibraryOverview) -> adw::WrapBox {
+        let tools = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .margin_top(design::GAP_GROUP)
+            .build();
+        for action in &overview.actions {
+            tools.append(&self.home_action(action, None));
+        }
+        tools
+    }
+
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
         if let Some(document) = self.document.borrow().as_ref() {
@@ -1490,14 +1470,13 @@ impl Home {
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
             group.add(&row);
             self.page.append(&group);
-            let line = buttons();
-            let check = button(&words.check_document, true);
-            self.on_click(&check, |home| {
-                if let Some(path) = home.document.borrow().as_ref().map(|document| document.path.clone()) {
-                    home.run(HomeWork::CheckDocument { path });
-                }
-            });
-            line.append(&check);
+            let line = adw::WrapBox::builder()
+                .child_spacing(design::GAP_RELATED)
+                .line_spacing(design::GAP_RELATED)
+                .build();
+            for action in &document.actions {
+                line.append(&self.home_action(action, None));
+            }
             line.append(&Self::export_menu(&words.export_references, words, "document"));
             self.export_actions(actions, "document", |home, format| home.export_document(format));
             if document.finish_extension.is_some() {
@@ -1591,48 +1570,14 @@ impl Home {
 
     fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
-        if let Some(file) = self.bib_file() {
-            let name = file
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
+        if let Some(overview) = self.overview.borrow().as_ref().filter(|overview| !overview.actions.is_empty()) {
             let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(&name).as_str())
+                .title(glib::markup_escape_text(&overview.name).as_str())
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
-            // Four buttons beside the name crushed it on a narrow window, so they wrap below it.
-            let tools = adw::WrapBox::builder()
-                .child_spacing(6)
-                .line_spacing(6)
-                .margin_top(design::GAP_GROUP)
-                .build();
-            let tidy = gtk::Button::builder()
-                .label(&words.tidy_file)
-                .valign(gtk::Align::Center)
-                .build();
-            self.on_click(&tidy, |home| home.tidy_library());
-            tools.append(&tidy);
-            let rename = gtk::Button::builder()
-                .label(&words.rename_files)
-                .valign(gtk::Align::Center)
-                .build();
-            self.on_click(&rename, |home| home.rename_files());
-            tools.append(&rename);
-            let free = gtk::Button::builder()
-                .label(&words.free_pdfs)
-                .valign(gtk::Align::Center)
-                .build();
-            self.on_click(&free, |home| home.free_pdfs());
-            tools.append(&free);
-            let check = gtk::Button::builder()
-                .label(&words.check_library)
-                .valign(gtk::Align::Center)
-                .build();
-            self.on_click(&check, |home| home.run(HomeWork::CheckLibrary {}));
-            tools.append(&check);
             let group = adw::PreferencesGroup::new();
             group.add(&row);
-            group.add(&tools);
+            group.add(&self.library_tools(overview));
             self.page.append(&group);
         }
         if let Some(review) = self.inline_review(model, None) {
@@ -1882,151 +1827,5 @@ impl Home {
         self.on_click(&save, |home| home.pack());
         line.append(&save);
         self.page.append(&line);
-    }
-
-    fn report(self: &Rc<Self>, model: &HomeModel, report: &HomeReport) {
-        let words = &model.words;
-        self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let line = buttons();
-        let message = label(&report.message);
-        message.set_hexpand(true);
-        line.append(&message);
-        if let Some(path) = report.saved.clone() {
-            let reveal = button(&words.reveal_file, false);
-            reveal.set_valign(gtk::Align::Center);
-            self.on_click(&reveal, move |home| home.reveal(&path));
-            line.append(&reveal);
-        }
-        self.page.append(&line);
-        if let Some(note) = &report.note {
-            self.page.append(&label(note));
-        }
-        if let Some(additions) = report.additions.as_deref().filter(|offered| offered.batch)
-            && let Some(document) = self.document.borrow().as_ref()
-        {
-            let path = document.path.clone();
-            let file = PathBuf::from(&additions.file);
-            let entries: Vec<_> = additions
-                .entries
-                .iter()
-                .map(|entry| CitedAs {
-                    key: entry.key.clone(),
-                    item: ItemSelector::Id(entry.item.clone()),
-                })
-                .collect();
-            let keys = entries
-                .iter()
-                .map(|entry| entry.key.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(&file.file_name().unwrap_or_default().to_string_lossy()).as_str())
-                .subtitle(glib::markup_escape_text(&keys).as_str())
-                .build();
-            let batch = button(&words.review_changes, false);
-            batch.set_valign(gtk::Align::Center);
-            self.on_click(&batch, move |home| {
-                let (file, entries) = (file.clone(), entries.clone());
-                home.preview(None, Some(path.clone()), move |apply| BibRequest::Add {
-                    path: file.clone(),
-                    entries: entries.clone(),
-                    apply,
-                });
-            });
-            row.add_suffix(&batch);
-            let group = adw::PreferencesGroup::new();
-            group.add(&row);
-            self.page.append(&group);
-            if let Some(review) = self.inline_review(model, None) {
-                self.page.append(&review);
-            }
-        }
-        if !report.findings.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            for (index, finding) in report.findings.iter().enumerate() {
-                let row = adw::ActionRow::builder()
-                    .title(glib::markup_escape_text(&finding.text).as_str())
-                    .title_selectable(true)
-                    .build();
-                if let Some(location) = &finding.location {
-                    row.set_subtitle(&glib::markup_escape_text(location));
-                }
-                // A library check's finding may name a page, such as a free copy, and no document.
-                if let Some(link) = finding.link.clone() {
-                    let open = gtk::Button::builder()
-                        .icon_name("adw-external-link-symbolic")
-                        .valign(gtk::Align::Center)
-                        .tooltip_text(&link)
-                        .css_classes(["flat"])
-                        .build();
-                    open.update_property(&[gtk::accessible::Property::Label(&finding.text)]);
-                    self.on_click(&open, move |home| {
-                        gtk::UriLauncher::new(&link).launch(Some(&home.window), gio::Cancellable::NONE, |_| {});
-                    });
-                    row.add_suffix(&open);
-                }
-                if let Some(review) = self.inline_review(model, Some(index)) {
-                    group.add(&row);
-                    review.set_margin_top(design::GAP_RELATED);
-                    review.set_margin_bottom(design::GAP_RELATED);
-                    review.set_margin_start(design::GAP_GROUP);
-                    review.set_margin_end(design::GAP_GROUP);
-                    group.add(&adw::PreferencesRow::builder().child(&review).build());
-                    continue;
-                }
-                if let Some(HomeFix::Add { label, file, key, item }) = finding.fix.clone() {
-                    let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
-                    let document = finding.document.clone();
-                    self.on_click(&fix, move |home| {
-                        let (file, key, item) = (file.clone(), key.clone(), item.clone());
-                        home.preview(Some(index), Some(document.clone()), move |apply| BibRequest::Add {
-                            path: PathBuf::from(&file),
-                            entries: vec![CitedAs {
-                                key: key.clone(),
-                                item: ItemSelector::Id(item.clone()),
-                            }],
-                            apply,
-                        });
-                    });
-                    row.add_suffix(&fix);
-                } else if let Some(HomeFix::Rename {
-                    label,
-                    line,
-                    from,
-                    to,
-                    before,
-                    after,
-                }) = finding.fix.clone()
-                {
-                    // The one change, before and after, as a two-line diff under the finding.
-                    let place = finding.location.clone().map(|location| location + "\n").unwrap_or_default();
-                    row.set_subtitle(&glib::markup_escape_text(&format!("{place}− {before}\n+ {after}")));
-                    let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
-                    let path = finding.document.clone();
-                    self.on_click(&fix, move |home| {
-                        home.run(HomeWork::RenameKey {
-                            path: path.clone(),
-                            line,
-                            from: from.clone(),
-                            to: to.clone(),
-                        });
-                    });
-                    row.add_suffix(&fix);
-                } else if !finding.document.is_empty() {
-                    let open = gtk::Button::builder()
-                        .label(&words.open_document)
-                        .valign(gtk::Align::Center)
-                        .build();
-                    let document = finding.document.clone();
-                    self.on_click(&open, move |home| home.reveal(&document));
-                    row.add_suffix(&open);
-                }
-                group.add(&row);
-            }
-            self.page.append(&group);
-        }
-        for file in &report.files {
-            self.page.append(&label(file));
-        }
     }
 }
