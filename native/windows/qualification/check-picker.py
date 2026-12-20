@@ -41,6 +41,15 @@ def load_driver():
     return module
 
 
+def profile_environment(profile, *, shots=False):
+    """Isolate discovery as well as saved settings, as in the engine's test homes."""
+    env = dict(os.environ, IBIS_TEST_PROFILE="shots" if shots else "1")
+    env.pop("IBIS_PSEUDO_LANGUAGE", None)
+    for name in ("IBIS_CONFIG_DIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+        env[name] = profile
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
@@ -64,8 +73,9 @@ def main():
 
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
+    require_picker_closed()
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
+        environment = profile_environment(profile)
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
         if args.bibliography:
             subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
@@ -75,21 +85,25 @@ def main():
 
 
 def save_fixture(cli, fixture, environment):
-    # Send the same settings request as Choose Library in WinUI.
+    change_settings(cli, environment, operation="choose-file", file=str(fixture))
+
+
+def change_settings(cli, environment, **params):
+    # Use WinUI's private settings request so no CLI daemon outlives the profile.
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
-                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+                          "params": params}).encode("utf-8")
     saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
                            input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
                            capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     header, _, body = saved.stdout.partition(b"\r\n\r\n")
     if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
-        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+        raise AssertionError(f"The engine did not return a settings reply (exit {saved.returncode})")
     try:
         reply = json.loads(body)
     except ValueError:
-        raise AssertionError("The engine returned an invalid library selection reply") from None
+        raise AssertionError("The engine returned an invalid settings reply") from None
     if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
-        raise AssertionError("The engine did not save the invented library")
+        raise AssertionError(f"The engine refused the fixture's {params['operation']} request")
 
 
 def run_picker(executable, environment, *, bibliography=False):
@@ -417,7 +431,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
+        print("UIA verified Settings showed the opening shortcut, Replace Library, and the paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")
@@ -526,7 +540,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "") and last.get("selected") == [] and
              last.get("preview") == "[@muller2019]", "Tab to keep only the shelf citation active")
         send_checked(lambda: press(CTRL, 0x4B), "")
-        wait(lambda: focused(snapshot(), "") and not last.get("preview"), "Commands over the shelf")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands over the shelf")
         send_checked(lambda: driver.text("reference actions"), "")
         wait(lambda: focused(snapshot(), "reference actions") and last.get("selected") == ["Reference Actions"],
              "Reference Actions selected in Commands")

@@ -864,6 +864,10 @@ impl View {
             }
             Action::Cite | Action::CiteSelection | Action::CopyWithCitation => {}
         }
+        // A printed page can only complete a citation for a library reference.
+        let Some(item) = info.source.reference.clone() else {
+            return Ok(json!({"kind":"none"}));
+        };
         let (first, last) = selection.map_or_else(
             || {
                 let other = act.from_page.unwrap_or(page);
@@ -882,9 +886,6 @@ impl View {
         let locator = Locator {
             term: LocatorTerm::Page,
             value,
-        };
-        let Some(item) = info.source.reference.clone() else {
-            return Ok(json!({"kind":"none"}));
         };
         check_snapshot(&info.source)?;
         if info.source.library_revision.as_ref() != Some(&cx.engine.reader_generation(&item.library)?) {
@@ -1175,4 +1176,36 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
     result.push(' ');
     result.push_str(body);
     Some(result)
+}
+
+#[test]
+fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("invented.pdf");
+    std::fs::write(&file, b"%PDF-invented").unwrap();
+    let engine = Engine::new().unwrap();
+    let (source, bytes) = engine
+        .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
+        .unwrap();
+    let mut view = View {
+        info: Some(Arc::new(PreviewDocument {
+            source,
+            revision: Fingerprint::of_bytes(&bytes),
+            pages: 1,
+            first: Err(RenderError::Page),
+            at: None,
+        })),
+        ..View::default()
+    };
+    let mut cx = Context {
+        engine: &engine,
+        picker: None,
+        places: None,
+        library: None,
+        profile: None,
+        output: None,
+        output_locale: None,
+    };
+    let cite = decode(json!({"action": "cite", "page": 1})).unwrap();
+    assert_eq!(view.act(cite, &mut cx).unwrap(), json!({"kind": "none"}));
 }

@@ -334,14 +334,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.fixes[0].key, "fen2025");
     assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
     let words = Words(Language::default());
-    assert_eq!(
-        report.note.unwrap(),
-        format!(
-            "{} {}",
-            words.get("review-offline"),
-            words.get("reason-online-actions-off")
-        )
-    );
+    assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
 
 #[test]

@@ -1,7 +1,6 @@
 """Check the WinUI format popover's sample pages, highlights, and dismissal."""
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -304,8 +303,7 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
-                environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-                environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+                environment = check.profile_environment(profile)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):
                     subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
@@ -316,9 +314,7 @@ def main():
                 fixture = Path(profile) / "format-preview.csljson"
                 fixture.write_text(json.dumps(records), encoding="utf-8")
                 check.save_fixture(cli, fixture, environment)
-                subprocess.run([str(cli), "projects", "create", "Field Guide", "--format", "pandoc"],
-                               cwd=cli.parent, env=environment, check=True, capture_output=True, timeout=20,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                check.change_settings(cli, environment, operation="save-project", name="Field Guide", format="pandoc")
                 show_window(driver, document, DOCUMENT_TITLE)
                 exercise(app, environment, module, driver, args.shots.resolve() / theme if args.shots else None)
 
