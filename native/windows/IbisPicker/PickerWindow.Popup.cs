@@ -71,8 +71,6 @@ public sealed partial class PickerWindow
             UseOpeningShortcut(OpeningShortcut.Default);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
-            SettingsUpdates.Watch(dispatcher, message => notificationArea?.Notify(message),
-                label => { if (notificationArea is { } area) area.UpdateLabel = label; });
         }
     }
 

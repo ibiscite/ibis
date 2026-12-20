@@ -122,6 +122,8 @@ public sealed partial class PickerWindow
         UpdateLibraryWatch();
     }
 
+    internal void ShowUpdateSettings() => ShowSettingsPage(SettingsPageId.General);
+
     private void OpenSettings(Control? origin = null)
     {
         if (closing.IsCancellationRequested)

@@ -145,7 +145,7 @@ internal static class WindowsLoginItem
     private static bool StartupAccessFailed(Exception error) => error is COMException or Win32Exception
         or IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException or ArgumentException;
 
-    private static bool HasPackageIdentity()
+    internal static bool HasPackageIdentity()
     {
         const int insufficientBuffer = 122;
         const int noPackage = 15700;

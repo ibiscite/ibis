@@ -1,5 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 using System.Security.Principal;
 
 namespace IbisPicker;
@@ -10,6 +12,65 @@ public partial class App : Application
     private readonly EventWaitHandle summon;
     private readonly string? previewPipe;
     private readonly PreviewLaunch? preview;
+    private AppNotificationManager? updateNotifications;
+
+    internal void NotifyUpdate()
+    {
+        try
+        {
+            if (updateNotifications is { } manager)
+                SettingsUpdates.Notify(manager);
+        }
+        catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
+        {
+            // Settings and the tray retain the update offer.
+        }
+    }
+
+    private bool RegisterUpdateNotifications(PickerWindow window)
+    {
+        void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
+        {
+            if (args.Argument == SettingsUpdates.NotificationAction)
+                window.DispatcherQueue.TryEnqueue(window.ShowUpdateSettings);
+        }
+
+        try
+        {
+            var manager = AppNotificationManager.Default;
+            manager.NotificationInvoked += Invoked;
+            try
+            {
+                manager.Register();
+            }
+            catch
+            {
+                manager.NotificationInvoked -= Invoked;
+                throw;
+            }
+            updateNotifications = manager;
+            window.Closed += (_, _) =>
+            {
+                updateNotifications = null;
+                manager.NotificationInvoked -= Invoked;
+                try
+                {
+                    manager.Unregister();
+                }
+                catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
+                {
+                }
+            };
+            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+            return activation.Kind == ExtendedActivationKind.AppNotification
+                && activation.Data is AppNotificationActivatedEventArgs args
+                && args.Argument == SettingsUpdates.NotificationAction;
+        }
+        catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
+        {
+            return false;
+        }
+    }
 
     private App(bool startup, EventWaitHandle summon, string? previewPipe = null, PreviewLaunch? preview = null)
     {
@@ -72,12 +133,15 @@ public partial class App : Application
             Start(_ => new App(false, signal) { checkPickerCommands = true });
             return;
         }
-        if (args is ["--check-tray-menu"])
+        if (args is ["--check-tray-menu"] or ["--check-updates"])
         {
             try
             {
                 WinRT.ComWrappersSupport.InitializeComWrappers();
-                NotificationArea.CheckMenu();
+                if (args[0] == "--check-updates")
+                    SettingsUpdatesTests.Check();
+                else
+                    NotificationArea.CheckMenu();
             }
             catch (Exception error)
             {
@@ -191,7 +255,10 @@ public partial class App : Application
                 request => dispatcher.TryEnqueue(() => window.OpenPreviewArgument(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
-        if (preview is not null)
+        bool openedFromUpdate = RegisterUpdateNotifications(window);
+        if (openedFromUpdate)
+            window.ShowUpdateSettings();
+        else if (preview is not null)
             window.OpenPreviewArgument(preview);
         else if (!startup)
             window.Summon();

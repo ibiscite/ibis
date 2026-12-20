@@ -1,5 +1,8 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using System.Diagnostics;
@@ -17,9 +20,14 @@ internal sealed class SettingsUpdates
     private ToggleSwitch? checks;
     private Action<string>? showChannel;
     private readonly List<SettingsCard> choiceCards = [];
+    private readonly bool managed = WindowsLoginItem.HasPackageIdentity();
     private UpdatesResult? shown;
     private bool busy;
     private bool applying;
+    private string? problem;
+    private static event Action<UpdatesResult>? BackgroundResult;
+    private static string? notifiedVersion;
+    internal const string NotificationAction = "action=updates";
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
     private static string Text(string id, string value) => SettingsDeclaration.Text(id, value);
@@ -37,7 +45,17 @@ internal sealed class SettingsUpdates
         card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { notes, press } };
         statuses.Add(new StatusRow(card, state, press, notes));
         // Settings builds its pages once, so the state is read each time the page shows.
-        card.Loaded += (_, _) => _ = Ask(new UpdatesRequestRead());
+        if (managed)
+            card.Visibility = Visibility.Collapsed;
+        else
+        {
+            card.Loaded += (_, _) =>
+            {
+                BackgroundResult += Receive;
+                _ = Ask(new UpdatesRequestRead());
+            };
+            card.Unloaded += (_, _) => BackgroundResult -= Receive;
+        }
         return press;
     }
 
@@ -52,6 +70,8 @@ internal sealed class SettingsUpdates
         };
         card.Content = checks = toggle;
         choiceCards.Add(card);
+        if (managed)
+            card.Visibility = Visibility.Collapsed;
         return toggle;
     }
 
@@ -93,11 +113,15 @@ internal sealed class SettingsUpdates
         AutomationProperties.SetName(control, label);
         card.Content = control;
         choiceCards.Add(card);
+        if (managed)
+            card.Visibility = Visibility.Collapsed;
         return control;
     }
 
     private void Pressed()
     {
+        if (managed || busy)
+            return;
         if (shown is { Restart: true })
             Relaunch();
         else if (shown?.State is UpdatesState.Available or UpdatesState.Ready)
@@ -108,9 +132,12 @@ internal sealed class SettingsUpdates
 
     private async Task Ask(UpdatesRequest request)
     {
-        if (busy)
+        if (managed || busy)
             return;
         busy = true;
+        problem = null;
+        foreach (var card in choiceCards)
+            card.IsEnabled = false;
         string waiting = request switch
         {
             UpdatesRequestInstall when shown?.Version is { } version => Text("settings-updates-downloading", version),
@@ -121,28 +148,61 @@ internal sealed class SettingsUpdates
         {
             if (waiting.Length > 0)
                 status.State.Text = waiting;
-            status.Press.IsEnabled = waiting.Length == 0;
+            status.Press.IsEnabled = false;
         }
         try
         {
             using var engine = Engine();
-            var result = await engine.UpdatesAsync(request, CancellationToken.None);
-            Show(result);
-            if (result.Restart)
+            var result = await Request(request, command => engine.UpdatesAsync(command, CancellationToken.None),
+                Show, error => problem = error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
+            if (result?.Restart == true && request is UpdatesRequestInstall)
                 Relaunch();
         }
-        catch (Exception error) when (error is IOException or OperationCanceledException or System.ComponentModel.Win32Exception
-            or System.Text.Json.JsonException or UnauthorizedAccessException)
+        catch (Exception error) when (RequestFailed(error))
         {
-            foreach (var status in statuses)
-                status.State.Text = error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed");
+            problem ??= error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed");
         }
         finally
         {
             busy = false;
+            if (problem is not null && shown is { } state)
+                Show(state);
+            foreach (var card in choiceCards)
+                card.IsEnabled = shown is not null;
             foreach (var status in statuses)
+            {
                 status.Press.IsEnabled = true;
+                if (problem is { } failure)
+                    status.State.Text = failure;
+            }
         }
+    }
+
+    internal static async Task<UpdatesResult?> Request(UpdatesRequest request, Func<UpdatesRequest, Task<UpdatesResult>> send,
+        Action<UpdatesResult> show, Action<Exception> report)
+    {
+        try
+        {
+            var result = await send(request);
+            show(result);
+            return result;
+        }
+        catch (Exception error) when (RequestFailed(error))
+        {
+            report(error);
+            if (request is UpdatesRequestSetChecks or UpdatesRequestSetChannel)
+                show(await send(new UpdatesRequestRead()));
+            return null;
+        }
+    }
+
+    private static bool RequestFailed(Exception error) => error is IOException or OperationCanceledException
+        or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or UnauthorizedAccessException;
+
+    private void Receive(UpdatesResult result)
+    {
+        if (!busy)
+            Show(result);
     }
 
     private void Show(UpdatesResult result)
@@ -168,7 +228,7 @@ internal sealed class SettingsUpdates
         foreach (var status in statuses)
         {
             status.Card.Visibility = result.Available ? Visibility.Visible : Visibility.Collapsed;
-            status.State.Text = result.Text.Replace("{IBIS_VALUE}", when);
+            status.State.Text = problem ?? result.Text.Replace("{IBIS_VALUE}", when);
             status.Press.Content = label;
             status.Press.Style = result.State is UpdatesState.Available or UpdatesState.Ready
                 ? (Style)Application.Current.Resources["AccentButtonStyle"]
@@ -193,43 +253,36 @@ internal sealed class SettingsUpdates
     private static PickerEngine Engine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
         interfaceLanguage: SettingsDeclaration.Language);
 
-    /// <summary>Check in the background a few times a day; say once per version, from the notification area,
-    /// when a newer one is out. The engine skips the request while the last check is fresh or checks are off.</summary>
-    internal static void Watch(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Action<string> notify,
-        Action<string?> offer)
+    internal static void Changed(UpdatesResult result, Action<string?> offer)
     {
-        string? told = null;
-        async void Check()
+        if (WindowsLoginItem.HasPackageIdentity())
         {
-            try
-            {
-                using var engine = Engine();
-                var result = await engine.UpdatesAsync(new UpdatesRequestCheck(false), CancellationToken.None);
-                offer(result.MenuLabel);
-                if (result.State == UpdatesState.Available && result.Version is { } version && version != told)
-                {
-                    told = version;
-                    notify(result.Text);
-                }
-            }
-            catch (Exception error) when (error is IOException or OperationCanceledException
-                or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or UnauthorizedAccessException)
-            {
-                // Settings shows why when the person looks; a background check stays quiet.
-            }
+            offer(null);
+            return;
         }
-        var first = dispatcher.CreateTimer();
-        first.Interval = TimeSpan.FromMinutes(2);
-        first.IsRepeating = false;
-        first.Tick += (_, _) => Check();
-        first.Start();
-        var again = dispatcher.CreateTimer();
-        again.Interval = TimeSpan.FromHours(6);
-        again.Tick += (_, _) => Check();
-        again.Start();
-        timers = [first, again];
+        offer(result.MenuLabel);
+        var visible = BackgroundResult;
+        visible?.Invoke(result);
+        if (visible is not null || !HasUnattendedOffer(result) || result.Version == notifiedVersion)
+            return;
+        notifiedVersion = result.Version;
+        (Application.Current as App)?.NotifyUpdate();
     }
 
-    // Held so the timers live as long as the app.
-    private static Microsoft.UI.Dispatching.DispatcherQueueTimer[] timers = [];
+    internal static bool HasUnattendedOffer(UpdatesResult result) =>
+        result is { Available: true, ManagedBy: null, Checks: true, State: UpdatesState.Available, Version: not null };
+
+    internal static bool NotificationUnavailable(Exception error) =>
+        error is COMException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or FileNotFoundException;
+
+    internal static void Notify(AppNotificationManager manager)
+    {
+        if (manager.Setting != AppNotificationSetting.Enabled)
+            return;
+        manager.Show(new AppNotificationBuilder()
+            .AddArgument("action", "updates")
+            .AddText(Text("updateOfferTitle"))
+            .AddText(Text("updateOfferBody"))
+            .BuildNotification());
+    }
 }
