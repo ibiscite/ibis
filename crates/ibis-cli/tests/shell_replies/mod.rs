@@ -15,9 +15,8 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionsWatchResult, IntegrationRequest, IntegrationResult, MaintenanceRequest, MaintenanceResult,
-    SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange,
-    SystemReferenceChanged,
+    IntegrationRequest, IntegrationResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest,
+    SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -177,7 +176,6 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Hello => decode::<PickerHelloRequest, PickerHelloResult>(turn),
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
-                ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
                 ShellMethod::LibraryWatch => decode::<WatchRequest, LibraryWatchResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
@@ -216,7 +214,6 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
-                ShellMethod::AiAdditionsWatch => decode::<WatchRequest, AiAdditionsWatchResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
                 ShellMethod::Integration => decode::<IntegrationRequest, IntegrationResult>(turn),

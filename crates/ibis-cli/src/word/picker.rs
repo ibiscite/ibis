@@ -21,13 +21,32 @@ struct Shell {
     child: Arc<Mutex<Child>>,
     pipe: PipeClient,
     grant: Option<Instant>,
-    change: Arc<Mutex<Option<Subscription>>>,
+    changes: Option<Changes>,
     used: Instant,
 }
 
-struct Subscription {
-    revision: u64,
-    changed: mpsc::Receiver<Value>,
+pub(super) type Changes = mpsc::Receiver<Value>;
+
+/// Close-delimited NDJSON. No keepalives and no deadline between changes.
+pub(super) fn stream(
+    output: &mut impl std::io::Write,
+    changes: Changes,
+    cors: &str,
+    allowed: impl Fn() -> bool,
+) -> std::io::Result<()> {
+    write!(
+        output,
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: application/x-ndjson\r\nX-Content-Type-Options: nosniff\r\n{cors}\r\n"
+    )?;
+    output.flush()?;
+    for change in changes {
+        if !allowed() {
+            break;
+        }
+        writeln!(output, "{change}")?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 impl Shell {
@@ -50,42 +69,44 @@ impl Shell {
             .stderr(Stdio::null())
             .spawn()?;
         let child = Arc::new(Mutex::new(child));
-        let change = Arc::new(Mutex::new(None));
-        let pending = change.clone();
-        let mut notify: Option<(u64, mpsc::Sender<Value>)> = None;
-        let pipe = PipeClient::observing(child.clone(), move |frame| {
-            if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
-                if let Some((revision, sender)) = notify.take() {
-                    if frame["params"]["revision"].as_u64() == Some(revision) {
-                        let _ = sender.send(frame);
-                    } else {
-                        notify = Some((revision, sender));
+        let (send, changes) = mpsc::sync_channel(8);
+        let mut notify = Some(send);
+        let pipe = PipeClient::observing(child.clone(), move |mut frame| {
+            if frame.get("id").is_some() {
+                return Some(frame);
+            }
+            // Only forward the pane's own view, never preferences, grants,
+            // receipts, or the resume capability of its underlying relay.
+            if frame["method"] == "ibis/changed" {
+                let change = &mut frame["params"];
+                match change["event"]["kind"].as_str() {
+                    Some("opened" | "suggestion") if change["session"].is_string() => {
+                        change.as_object_mut()?.remove("session");
+                        if notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err()) {
+                            notify = None;
+                        }
                     }
-                }
-                return None;
-            }
-            // Register before publishing the opening so a fast completion is retained.
-            if let Some(revision) = frame["result"]["revision"].as_u64()
-                && frame["result"]["libraries"].is_array()
-            {
-                notify = None;
-                let mut slot = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                *slot = None;
-                if frame["result"]["libraries"][0]["condition"] == "loading" {
-                    let (sender, changed) = mpsc::channel();
-                    *slot = Some(Subscription { revision, changed });
-                    notify = Some((revision, sender));
+                    Some("resync") => notify = None,
+                    _ => {}
                 }
             }
-            Some(frame)
+            None
         })?;
-        Ok(Self {
+        let mut shell = Self {
             pipe,
             child,
-            change,
+            changes: Some(changes),
             used: Instant::now(),
             grant: None,
-        })
+        };
+        let request = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe","params":{}});
+        if !shell
+            .turn(request, true)
+            .is_some_and(|reply| reply["result"]["session"].is_string())
+        {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(shell)
     }
 
     fn turn(&mut self, frame: Value, answered: bool) -> Option<Value> {
@@ -140,15 +161,6 @@ impl Shells {
     /// `None` when the pane's session cannot go on; the pane opens again.
     pub(crate) fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
-        // One outstanding HTTP subscription per opening, outside the shell
-        // lock. Superseding the opening drops its sender and ends this call.
-        if let Some(revision) = params.get("libraryChanged").and_then(Value::as_u64) {
-            let slot = self.shell(session, false)?.lock().ok()?.change.clone();
-            let Some(subscription) = slot.lock().ok()?.take_if(|s| s.revision == revision) else {
-                return Some(Value::Null);
-            };
-            return Some(subscription.changed.recv().unwrap_or(Value::Null));
-        }
         let (mut frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if frame.is_object() => (frame.clone(), true),
             (None, Some(ack)) => {
@@ -168,13 +180,38 @@ impl Shells {
                 presentation.insert("word_pane".into(), Value::Bool(true));
             }
         }
+        if frame["method"] == "changes/subscribe" {
+            return None;
+        }
         let shell = self.shell(session, opening)?;
+        let started = crate::mcp::operation_start();
         let reply = shell.lock().ok()?.turn(frame, answered);
+        crate::mcp::operation_status(
+            started,
+            "picker",
+            match &reply {
+                None => "disconnected",
+                Some(frame) if frame.get("error").is_some() => "refused",
+                Some(_) => "ok",
+            },
+        );
         if reply.is_none() {
             // The engine ended: the pane's next opening starts another.
             self.lock().remove(session);
         }
         reply
+    }
+
+    pub(super) fn follow(&self, params: &Value) -> Result<Changes, super::Refusal> {
+        let changes = || {
+            let session = params.get("session")?.as_str()?;
+            self.shell(session, false)?.lock().ok()?.changes.take()
+        };
+        changes().ok_or_else(|| super::refuse(super::FORBIDDEN, "picker"))
+    }
+
+    pub(super) fn revoke(&self) {
+        self.lock().clear();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Mutex<Shell>>>> {
@@ -249,13 +286,15 @@ mod tests {
         };
         let opened = call(1, "library/open", json!({"app":null,"file":library,"language":"en-US"}));
         assert!(opened["result"]["state"].is_object(), "{opened}");
+        let changes = shells.follow(&json!({"session":session})).ok().unwrap();
+        assert!(shells.follow(&json!({"session":session})).is_err());
+        assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
         if opened["result"]["libraries"][0]["condition"] == "loading" {
-            let revision = &opened["result"]["revision"];
-            let changed = shells
-                .call(&json!({"session":session, "libraryChanged":revision}))
-                .unwrap();
-            assert_eq!(changed["params"]["revision"], *revision);
+            let changed = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(changed["event"]["opening"]["revision"], opened["result"]["revision"]);
+            assert!(changed.get("session").is_none());
         }
+        assert!(matches!(changes.try_recv(), Err(mpsc::TryRecvError::Empty)));
         let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
         assert!(typed["result"]["screen"]["preview"]["ticket"].is_string(), "{typed}");
         assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());

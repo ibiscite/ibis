@@ -29,9 +29,8 @@ final class AppUpdates {
         return .current(staged: updater.isStaged)
     }
 
-    func start(engine: EngineClient) {
-        guard let updater else { return }
-        Task { await updater.start(engine: engine) }
+    func start(engine: EngineClient, openSettings: @escaping () -> Void) {
+        updater?.start(engine: engine, openSettings: openSettings)
     }
     #else
     var restarting: Bool { false }
@@ -40,7 +39,7 @@ final class AppUpdates {
     var releaseNotes: NSAttributedString? { nil }
     var diagnostics: UpdateFacts? { nil }
 
-    func start(engine: EngineClient) {}
+    func start(engine: EngineClient, openSettings: @escaping () -> Void) {}
     #endif
 }
 
@@ -200,14 +199,23 @@ final class UpdateStatus: ObservableObject {
     }
 
     @Published private(set) var phase: Phase
+    @Published private(set) var policyFailed = false
+    @Published var updatingPolicy = false
+    @Published private var committedAutomatic: Bool
+    @Published private var committedChannel: String
+
     /// Whether Ibis downloads and installs new versions by itself.
-    @Published var automatic: Bool {
-        didSet { if automatic != oldValue { setAutomatic(automatic) } }
+    var automatic: Bool {
+        get { committedAutomatic }
+        set { if !updatingPolicy, newValue != committedAutomatic { setAutomatic(newValue) } }
     }
-    /// The release channel the updater follows: `stable` or `nightly`.
-    @Published var channel: String {
-        didSet { if channel != oldValue { setChannel(channel) } }
+
+    /// The release channel the updater follows.
+    var channel: String {
+        get { committedChannel }
+        set { if !updatingPolicy, newValue != committedChannel { setChannel(newValue) } }
     }
+
     /// Menus that show the updater rebuild when it changes.
     var changed: () -> Void = {}
 
@@ -224,14 +232,24 @@ final class UpdateStatus: ObservableObject {
          restart: @escaping () -> Bool, canRestart: @escaping () -> Bool, setAutomatic: @escaping (Bool) -> Void,
          channel: String = "stable", setChannel: @escaping (String) -> Void = { _ in }) {
         self.phase = phase
-        self.automatic = automatic
-        self.channel = channel
+        self.committedAutomatic = automatic
+        self.committedChannel = channel
         self.setChannel = setChannel
         self.check = check
         self.install = install
         self.restart = restart
         self.canRestart = canRestart
         self.setAutomatic = setAutomatic
+    }
+
+    func reportPolicyFailure(_ failed: Bool) {
+        policyFailed = failed
+        if failed, phase.version == nil { move(to: .failed) }
+    }
+
+    func applyPolicy(_ policy: UpdatesResult) {
+        committedAutomatic = policy.checks
+        committedChannel = policy.channel.rawValue
     }
 
     // MARK: What Sparkle reports
@@ -251,7 +269,7 @@ final class UpdateStatus: ObservableObject {
 
     func ready(version: String) { move(to: .ready(version: version)) }
 
-    func notFound(lastChecked: Date) { move(to: .idle(lastChecked: lastChecked)) }
+    func notFound(lastChecked: Date?) { move(to: .idle(lastChecked: lastChecked)) }
 
     /// A failure Sparkle reports; "no update" and a refused check are not failures.
     func failed(_ error: (any Error)?) {
@@ -301,7 +319,8 @@ final class UpdateStatus: ObservableObject {
     }
 
     func canPerform(_ action: SettingsAction) -> Bool {
-        switch (action, phase) {
+        if action == .checkForUpdates, updatingPolicy { return false }
+        return switch (action, phase) {
         case (.checkForUpdates, .idle), (.checkForUpdates, .failed), (.installUpdate, .available): true
         case (.restartToUpdate, .ready): canRestart()
         default: false

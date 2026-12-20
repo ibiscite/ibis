@@ -1,6 +1,6 @@
 import Foundation
 
-/// Waits on its own channel so editor traffic cannot hold a picker turn.
+/// One desktop subscription for the editor endpoint and AI review menu.
 @MainActor
 final class EditorRequests {
     private let engine: EngineClient
@@ -15,31 +15,32 @@ final class EditorRequests {
         self.ended = ended
     }
 
-    func start() {
+    func start(additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in }) {
         guard task == nil else { return }
         task = Task { [engine, open, ended] in
-            var generation: UInt64 = 0
             var shown: String?
             while !Task.isCancelled {
                 do {
-                    let reply = try await engine.waitForEditor(after: generation)
-                    guard !Task.isCancelled else { break }
-                    generation = reply.generation
-                    if let previous = shown, previous != reply.request {
-                        ended(previous)
-                        shown = nil
+                    for try await event in try await engine.desktopChanges() {
+                        guard !Task.isCancelled else { break }
+                        switch event {
+                        case let .editor(request):
+                            if let previous = shown, previous != request {
+                                ended(previous)
+                                shown = nil
+                            }
+                            if let request, shown == nil, open(request) { shown = request }
+                        case let .aiAdditions(state): additions(state)
+                        default: break
+                        }
                     }
-                    if let request = reply.request, shown == nil, open(request) { shown = request }
                 } catch {
-                    guard !Task.isCancelled else { break }
                     if let shown { ended(shown) }
                     shown = nil
-                    generation = 0
-                    let pause: Duration = error is EngineClient.Rejected ? .seconds(60) : .seconds(2)
-                    try? await Task.sleep(for: pause)
                 }
+                await engine.closeDesktop()
+                if !Task.isCancelled { try? await Task.sleep(for: .seconds(2)) }
             }
-            await engine.closeEditorWait()
         }
     }
 

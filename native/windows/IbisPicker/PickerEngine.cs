@@ -291,8 +291,22 @@ internal sealed class PickerEngine : IDisposable
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
-    public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
+    private volatile bool desktopSubscribed;
+    private readonly Channel<Change> changes = Channel.CreateBounded<Change>(16);
+
+    public async IAsyncEnumerable<Event> DesktopChanges([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+    {
+        desktopSubscribed = true;
+        var snapshot = await CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Desktop: true), cancellation);
+        foreach (var change in snapshot.Changes)
+            yield return change.Event;
+        await foreach (var change in changes.Reader.ReadAllAsync(cancellation))
+        {
+            if (change.Event is EventResync)
+                yield break;
+            yield return change.Event;
+        }
+    }
 
     /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
     public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>
@@ -338,9 +352,6 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
-
-    public Task<AiAdditionsWatchResult> WatchAiAdditionsAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SystemAiAdditionsWatch, new WatchRequest(after), cancellation);
 
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
@@ -688,6 +699,10 @@ internal sealed class PickerEngine : IDisposable
             var change = frame.GetProperty("params").Deserialize(EngineReader.For<Change>())
                 ?? throw InvalidResponse("change");
             Apply(change);
+            if (desktopSubscribed && (change.Session == session || change.Session is null) &&
+                (change.Event is EventResync || (change.Epoch == epoch && change.Sequence == sequence)) &&
+                !changes.Writer.TryWrite(change))
+                throw InvalidResponse("desktop-changes");
             return;
         }
         if (frame.TryGetProperty("method", out _) || !pending.TryGetValue(id.GetInt32(), out var turn)
@@ -812,6 +827,7 @@ internal sealed class PickerEngine : IDisposable
             FailPreviews(error);
             foreach (var turn in pending.Values) turn.Reply.TrySetException(error);
             pending.Clear();
+            changes.Writer.TryComplete(error);
             disconnected.TrySetResult();
         }
     }

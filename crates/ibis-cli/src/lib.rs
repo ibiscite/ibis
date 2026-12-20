@@ -2015,6 +2015,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         return Ok(Execution::Result(local(sources::keep(&backend, matches)?), None));
     }
     if name == "mcp" {
+        let started = mcp::operation_start();
         if let Backend::Remote(remote) = &backend {
             // A lost relay falls back with a fresh selection in Resume.
             remote.lock().unwrap_or_else(std::sync::PoisonError::into_inner).here = None;
@@ -2052,6 +2053,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
+        if let Some(started) = started {
+            let status = match &result {
+                Ok(()) => "ok",
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => "disconnected",
+                Err(_) => "error",
+            };
+            let _ = write_stream(errors, mcp::operation_line(started, "mcp", status).as_bytes());
+        }
         return Ok(Execution::Stdio(match result {
             Ok(()) => ExitCode::Ok,
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::Ok,

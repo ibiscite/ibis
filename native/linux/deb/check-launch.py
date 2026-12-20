@@ -231,11 +231,10 @@ def prove():
             if fresh_nightly:
                 recover_missing_library(desktop, title, selection)
 
-            # The daemon can finish a 15-second editor wait after the relay
-            # quits. Its 60 seconds of idle time start after the last request.
+            # Allow five seconds beyond the daemon’s 60-second idle timeout.
             print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",
                   flush=True)
-            deadline = time.monotonic() + 80
+            deadline = time.monotonic() + 65
             while (pids := installed_processes()) and time.monotonic() < deadline:
                 time.sleep(0.25)
             assert not pids, f"installed processes still running after the engine idle timeout: {pids}"

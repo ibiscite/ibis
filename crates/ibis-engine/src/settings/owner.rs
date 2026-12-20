@@ -57,13 +57,6 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
         }
         state.changes.settings.advance();
         if state.view.as_ref().is_none_or(|old| {
-            old.settings.device.pause_ai != view.settings.device.pause_ai
-                || old.settings.device.ai_grants != view.settings.device.ai_grants
-                || old.problem.is_some() != view.problem.is_some()
-        }) {
-            state.changes.ai.advance();
-        }
-        if state.view.as_ref().is_none_or(|old| {
             old.settings.portable.library != view.settings.portable.library
                 || old.settings.device.zotero_profile != view.settings.device.zotero_profile
                 || old.problem.is_some() != view.problem.is_some()
@@ -161,6 +154,7 @@ pub struct Owner {
     /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
+    pub(crate) updates: crate::updates::Scheduler,
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -491,6 +485,7 @@ impl Owner {
             watch,
             writes: Arc::default(),
             reset: Mutex::default(),
+            updates: Default::default(),
         }
     }
 
@@ -568,7 +563,6 @@ impl Owner {
         let changes = self.changes();
         changes.settings.wake();
         changes.libraries.wake();
-        changes.ai.wake();
     }
     /// Call `published` when a turn or an outside edit changes the loaded view.
     /// One listener; a later call replaces it, and closing drops it.

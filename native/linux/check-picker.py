@@ -239,7 +239,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     key(close_key)
                 assert app.wait(timeout=5) == 0
                 wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
-                     "quitting left a picker relay running", seconds=20)
+                     "quitting left a picker relay running", seconds=5)
                 if restart:
                     assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
             finally:

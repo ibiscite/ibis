@@ -24,7 +24,7 @@ export function pickerEdit(event, screen, text) {
  * theirs: the pane sends what the person does, one turn at a time and in
  * order, and draws the state each turn returns.
  */
-export function pickerSession(opening, call, unavailable, { now = () => performance.now() } = {}) {
+export function pickerSession(opening, call, unavailable, { follow, suggestions = true, now = () => performance.now() } = {}) {
   let session = crypto.randomUUID();
   let frames = 0;
   let opened = null;
@@ -51,22 +51,59 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
     if (method === "picker/act") latestState = reply.result.revision;
     return reply.result;
   }
-  // The HTTP bridge holds one subscription, independently of ordered turns.
-  // A keystroke answered after the change already includes the new rows.
+  // One bounded response stream per pane. Changes wait behind earlier
+  // input and never spend a delivery grant or repeat a write.
+  let controller;
+  function close() {
+    controller?.abort();
+    controller = null;
+    opened = null;
+    session = crypto.randomUUID();
+  }
+  async function listen(signal) {
+    const response = await follow(session, signal);
+    if (!response.ok || !response.body) throw Error(unavailable);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "", sequence = 0, epoch;
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) throw Error(unavailable);
+      pending += value;
+      let end;
+      while ((end = pending.indexOf("\n")) >= 0) {
+        const change = JSON.parse(pending.slice(0, end));
+        pending = pending.slice(end + 1);
+        epoch ??= change.epoch;
+        if (change.epoch !== epoch || !(change.sequence > sequence)) throw Error(unavailable);
+        sequence = change.sequence;
+        await queue;
+        if (signal.aborted) return;
+        const event = change.event;
+        if (event.kind === "opened" && event.opening.revision === opened?.revision) {
+          opened = event.opening;
+          if (opened.state.revision > latestState) {
+            latestState = opened.state.revision;
+            changed(opened.state);
+          }
+        } else if (suggestions && event.kind === "word-suggestion" && event.opening === opened?.revision) {
+          const state = await act({ intent: "presentation", presentation: { word_pane: true } });
+          if (!signal.aborted && state.revision === latestState) changed(state);
+        }
+      }
+      if (pending.length > 16 * 1024 * 1024) throw Error(unavailable);
+    }
+  }
   async function open(params) {
     const first = await send("library/open", params);
     latestState = first.state.revision;
-    if (first.libraries[0]?.condition === "loading") {
-      void call("picker", { session, libraryChanged: first.revision }).then(async (frame) => {
+    if (follow && !controller) {
+      controller = new AbortController();
+      const { signal } = controller;
+      void listen(signal).catch(async error => {
         await queue;
-        if (opened !== first) return;
-        const next = frame?.params;
-        if (!next) throw new Error(unavailable);
-        if (frame.method !== "ibis/libraryChanged" || next.revision !== first.revision) return;
-        opened = next;
-        if (next.state.revision > latestState) changed(next.state);
-      }).catch((error) => {
-        if (opened === first) failed(error);
+        if (signal.aborted) return;
+        close();
+        failed(error);
       });
     }
     return first;
@@ -79,8 +116,7 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
       return await work();
     } catch (error) {
       if (error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
-        opened = null;
-        session = crypto.randomUUID();
+        close();
       }
       throw error;
     }
@@ -105,6 +141,7 @@ export function pickerSession(opening, call, unavailable, { now = () => performa
   }
   const act = (intent) => enqueue((input) => send("picker/act", input), intent);
   return {
+    close,
     onLibraryChange(render, error) {
       changed = render;
       failed = error;

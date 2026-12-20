@@ -129,7 +129,6 @@ pub enum Turn {
     },
     ReadSettings,
     ResyncChanges,
-    ReadAiAdditions,
     CopyRecent(RecentAction, Option<String>),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
@@ -185,7 +184,6 @@ pub enum Reply {
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
-    AiAdditions(Box<AiAdditionState>),
     Recent(SystemCitation),
 }
 
@@ -283,7 +281,6 @@ impl Stream {
                     _ => Err(io::ErrorKind::InvalidData.into()),
                 }
             }
-            Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ResyncChanges => {
                 self.subscribe()?;
                 Ok(Reply::ChangesResynced)
@@ -547,6 +544,13 @@ impl Stream {
         Ok(reply)
     }
 
+    pub fn subscribe_desktop(&mut self) -> io::Result<()> {
+        let _: ChangeSnapshot =
+            self.call::<shell_methods::ChangesSubscribe>(&Subscribe { desktop: true, ..Subscribe::default() })?;
+        self.subscribed = true;
+        Ok(())
+    }
+
     pub fn preview_turn(&mut self, method: &'static str, params: Value) -> crate::preview_client::Result {
         if !self.subscribed {
             self.subscribe()?;
@@ -584,8 +588,12 @@ impl Stream {
         result
     }
 
-    pub fn wait_for_editor(&mut self, after: u64) -> io::Result<PickerEditorWaitResult> {
-        self.call::<shell_methods::EditorWait>(&PickerEditorWaitRequest { after })
+    pub fn subscribe(&mut self) -> io::Result<Vec<Change>> {
+        self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+            desktop: true,
+            resume: None,
+        })
+        .map(|s| s.changes)
     }
 
     pub fn acknowledge(
@@ -814,7 +822,9 @@ mod tests {
                 "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
                 "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
                 "library/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
-                "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
+                "changes/subscribe" => {
+                    decode::<ibis_core::contract::events::ChangeSnapshot>(reply.clone(), *id).map(drop)
+                }
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),

@@ -719,9 +719,6 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
-    if let Some(editors) = host.editors.get() {
-        editors.wake();
-    }
     host.wake_picker_watches();
     drop(
         clients

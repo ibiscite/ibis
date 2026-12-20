@@ -605,12 +605,22 @@ impl PickerSession {
         self.chosen = None;
     }
 
-    pub(super) fn read_suggestion(&mut self, engine: &Engine, format: Option<String>) -> bool {
+    pub(super) fn read_suggestion(
+        &mut self,
+        engine: &Engine,
+        format: Option<String>,
+        change: Option<suggestion::Completion>,
+    ) -> bool {
         self.suggestion_format = Some(format);
-        self.start_suggestion(engine, Vec::new())
+        self.start_suggestion(engine, Vec::new(), change)
     }
 
-    fn start_suggestion(&mut self, engine: &Engine, titles: Vec<String>) -> bool {
+    fn start_suggestion(
+        &mut self,
+        engine: &Engine,
+        titles: Vec<String>,
+        change: Option<suggestion::Completion>,
+    ) -> bool {
         if self.query.is_empty()
             && let Some(format) = self.suggestion_format.clone()
         {
@@ -623,6 +633,7 @@ impl PickerSession {
                 selection,
                 titles,
                 self.wake.clone(),
+                change,
             );
         }
         self.suggestion_read.is_some()
@@ -642,7 +653,7 @@ impl PickerSession {
         if titles.is_empty() || self.suggestion_card.is_some() || self.word_pane() {
             return;
         }
-        self.start_suggestion(engine, titles);
+        self.start_suggestion(engine, titles, None);
     }
 
     pub(super) fn take_suggestion(&mut self) -> Option<(u64, Option<PickerSuggestion>)> {

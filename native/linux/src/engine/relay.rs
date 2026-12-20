@@ -210,7 +210,10 @@ impl Notices {
                 cursor.sequence = change.sequence;
                 return;
             }
-            Event::Opened { .. }
+            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } if scoped =>
+                Notice::Worker(Box::new(change)),
+            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } | Event::WordSuggestion { .. }
+            | Event::Opened { .. }
             | Event::Library { .. }
             | Event::Settings { .. }
             | Event::Resync {}

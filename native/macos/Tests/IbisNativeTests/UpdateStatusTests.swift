@@ -95,6 +95,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(changes, 5)
 
         status.automatic = false
+        status.updatingPolicy = true
         status.automatic = false
         XCTAssertEqual(driver.automatic, [false])
     }
@@ -191,14 +192,26 @@ final class UpdateStatusTests: XCTestCase {
     }
 
     @MainActor
-    func testChoosingAChannelTellsTheUpdaterOnce() {
-        var chosen: [String] = []
-        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true }, install: {},
-                                  restart: { true }, canRestart: { true }, setAutomatic: { _ in },
-                                  channel: "stable", setChannel: { chosen.append($0) })
-        status.channel = "stable"
+    func testGeneratedPolicyReplyReconcilesFailedChannelChangeWithoutWritingAgain() throws {
+        var requests: [String] = []
+        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true },
+                                  install: {}, restart: { true }, canRestart: { true },
+                                  setAutomatic: { _ in XCTFail("Reconciliation must not write checks") },
+                                  channel: "stable", setChannel: { requests.append($0) })
         status.channel = "nightly"
-        XCTAssertEqual(chosen, ["nightly"])
+        XCTAssertEqual(status.channel, "stable")
+        let frame = Data("""
+            {"jsonrpc":"2.0","id":1,"result":{"available":false,"state":"never",
+            "text":"","restart":false,"checks":false,"channel":"stable"}}
+            """.utf8)
+        let reply = try EngineClient.reply(AppUpdatesMethod.self, id: 1, from: frame)
+        status.applyPolicy(reply)
+        status.reportPolicyFailure(true)
+        XCTAssertEqual(requests, ["nightly"])
+        XCTAssertEqual(status.channel, "stable")
+        XCTAssertFalse(status.automatic)
+        XCTAssertTrue(status.policyFailed)
+        XCTAssertTrue(status.canPerform(.checkForUpdates))
     }
 
     @MainActor

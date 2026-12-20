@@ -300,11 +300,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             _ = StatusItemDrop(button: button) { [weak self] in self?.dropOnBird($0) == true }
         }
         if ReviewState.requested == nil {
-            aiAdditions.start(updateMenu: { [weak self] label, count in
-                self?.statusMenu.updateAiAdditions(label: label, count: count)
-            }, confirm: { [weak self] request in
-                await self?.confirmAiAddition(request)
-            })
             settingsUpdates = Task { [weak self, engine] in
                 while !Task.isCancelled {
                     do {
@@ -316,10 +311,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            statusUpdates = Task { [weak self] in
-                while !Task.isCancelled {
-                    await self?.refreshStatus()
-                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            editorRequests.start { [weak self] state in
+                self?.statusUpdates?.cancel()
+                self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
+                self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
+                self?.aiAdditions.changed(state) { [weak self] request in
+                    await self?.confirmAiAddition(request)
                 }
             }
         }
@@ -385,11 +382,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start(engine: engine)
+            updates.start(engine: engine) { [weak self] in self?.showSettings() }
             IntegrationPane.start(engine: engine.separateConnection())
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
-            editorRequests.start()
             store.offerCrashReport(CrashReports.latest())
         }
     }

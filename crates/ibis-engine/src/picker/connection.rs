@@ -12,6 +12,7 @@ use crate::recents::{List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActionResult, SystemCitation};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -446,7 +447,7 @@ pub struct Connection<'a> {
     services: Services<'a>,
     access: Access<'a>,
     settings: PathBuf,
-    changes: Option<crate::events::Subscription>,
+    changes: Option<Arc<crate::events::Subscription>>,
     engine: Engine,
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
@@ -489,9 +490,10 @@ pub struct Connection<'a> {
     /// The library an opening still waits for.
     loading: Option<Loading>,
     editor: Option<editors::Request>,
-    waiting_for_editors: Option<Attached>,
+    editor_listener: Option<Attached>,
     last_delivery: Option<(DeliveryId, String)>,
     ai_files: Option<watches::Files>,
+    ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
 }
 
@@ -538,9 +540,10 @@ impl<'a> Connection<'a> {
             found: Arc::default(),
             loading: None,
             editor: None,
-            waiting_for_editors: None,
+            editor_listener: None,
             last_delivery: None,
             ai_files: None,
+            ai_dirty: Arc::default(),
             library_files: None,
         })
     }
@@ -585,10 +588,20 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        self.changes
-            .as_ref()
-            .map(|changes| changes.drain_workers(events))
-            .unwrap_or_default()
+        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        if self.ai_files.is_some() {
+            let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
+            if settings && let Some(editors) = self.editors() {
+                editors.refresh();
+            }
+            if self.ai_dirty.swap(false, Ordering::AcqRel) || settings {
+                self.refresh_additions();
+                if let Some(changes) = &self.changes {
+                    pending.extend(changes.drain());
+                }
+            }
+        }
+        pending
     }
 
     fn preview_turn(
@@ -862,12 +875,30 @@ impl<'a> Connection<'a> {
                 if let Some(changes) = &self.changes {
                     return Ok(changes.snapshot());
                 }
-                let changes = self
-                    .owner()
-                    .subscribe(request.resume, self.services.wake_changes.clone())?;
+                let owner = self.owner();
+                let changes = Arc::new(owner.subscribe(request.resume, self.services.wake_changes.clone())?);
+                if request.desktop {
+                    let dirty = self.ai_dirty.clone();
+                    let wake = self.services.wake_changes.clone();
+                    self.ai_files = Some(
+                        watches::Files::new(
+                            move || {
+                                if !dirty.swap(true, Ordering::AcqRel) {
+                                    wake();
+                                }
+                            },
+                            true,
+                        )
+                        .map_err(|_| ErrorCode::SourceUnavailable)?,
+                    );
+                    self.editor_listener = self.editors().map(|editors| editors.attach(&changes));
+                    owner.updates.listen(&owner, &changes);
+                }
                 self.session.wake = Some(self.services.wake_changes.clone());
                 self.preview.subscribe(self.services.wake_changes.clone());
-                Ok(self.changes.insert(changes).snapshot())
+                self.changes = Some(changes.clone());
+                self.refresh_additions();
+                Ok(changes.snapshot())
             }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
@@ -952,22 +983,12 @@ impl<'a> Connection<'a> {
                 Ok(ProjectUndoResult { undone, message })
             }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| {
-                let result = self.open(request)?;
-                self.preview_picker_open = true;
                 if let Some(changes) = &self.changes {
                     changes.clear_opening();
                 }
+                let result = self.open(request)?;
+                self.preview_picker_open = true;
                 Ok(result)
-            }),
-            ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
-                let Access::Warm { draining, .. } = self.access else {
-                    return Err(ErrorCode::Usage.into());
-                };
-                let editors = self.editors().ok_or(ErrorCode::Usage)?;
-                if self.waiting_for_editors.is_none() {
-                    self.waiting_for_editors = Some(editors.attach());
-                }
-                Ok(editors.wait(request.after, draining))
             }),
             ShellMethod::LibraryWatch => {
                 answer::<shell_methods::LibraryWatch>(params, |request| self.watch_libraries(request.after))
@@ -1054,9 +1075,6 @@ impl<'a> Connection<'a> {
                     .transpose()?;
                 Ok(SettingsWatchResult { generation, snapshot })
             }),
-            ShellMethod::AiAdditionsWatch => {
-                answer::<shell_methods::AiAdditionsWatch>(params, |request| self.watch_ai_additions(request.after))
-            }
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // The zotero.org key goes to the password store, never the settings file.
@@ -1360,7 +1378,8 @@ impl<'a> Connection<'a> {
         };
         let mut paths: Vec<_> = chosen(&owner.view()).into_iter().collect();
         if self.library_files.is_none() {
-            self.library_files = watches::Files::new(changes.clone(), false).ok();
+            let signal = changes.clone();
+            self.library_files = watches::Files::new(move || signal.advance(), false).ok();
             if let Some(files) = &mut self.library_files {
                 files.bind(paths.clone(), false);
             }
@@ -1386,29 +1405,15 @@ impl<'a> Connection<'a> {
         Ok(LibraryWatchResult { generation, snapshot })
     }
 
-    fn watch_ai_additions(
-        &mut self,
-        after: u64,
-    ) -> Result<ibis_core::contract::system_actions::AiAdditionsWatchResult, EngineError> {
-        use ibis_core::contract::system_actions::AiAdditionsWatchResult;
-        let changes = self.owner().changes().ai.clone();
-        let store = crate::write::Proposals::beside(&self.settings);
-        if self.ai_files.is_none() {
-            self.ai_files = watches::Files::new(changes.clone(), true).ok();
-        }
-        if let Some(files) = &mut self.ai_files {
-            files.bind([store.dir().to_owned()], true);
-        }
-        let generation = self.watch(&changes, after, ShellMethod::AiAdditionsWatch);
-        let snapshot = if generation != after {
-            if let Some(files) = &mut self.ai_files {
-                files.bind([store.dir().to_owned()], true);
-            }
-            Some(crate::write::review_state(&self.settings, self.language, 0)?)
-        } else {
-            None
+    fn refresh_additions(&mut self) {
+        let (Some(files), Some(changes)) = (&mut self.ai_files, &self.changes) else {
+            return;
         };
-        Ok(AiAdditionsWatchResult { generation, snapshot })
+        let store = crate::write::Proposals::beside(&self.settings);
+        files.bind([store.dir().to_owned()], true);
+        if let Ok(state) = crate::write::review_state(&self.settings, self.language, 0) {
+            changes.view(Event::AiAdditions { state: Arc::new(state) });
+        }
     }
 
     fn editors(&self) -> Option<Arc<Editors>> {
@@ -1627,7 +1632,7 @@ impl<'a> Connection<'a> {
         };
         let loading = matches!(library, Library::Loading);
         let source = selection.as_ref().map(|selection| &selection.source);
-        let result = self.finish_open(source, library, &mut opening, false);
+        let result = self.finish_open(source, library, &mut opening, None);
         if let Some(pending) = self.loading.as_mut().filter(|_| join) {
             pending.opening = opening;
             pending.revision = result.revision;
@@ -1757,8 +1762,7 @@ impl<'a> Connection<'a> {
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
         let library = self.take_up(selection, completion.read, whole);
-        let mut result = self.finish_open(Some(&source), library, &mut opening, true);
-        result.revision = revision;
+        let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
         if let Some(changes) = &self.changes {
             changes.opened(result);
             return None;
@@ -1826,7 +1830,7 @@ impl<'a> Connection<'a> {
         source: Option<&settings::LibrarySetting>,
         library: Library,
         opening: &mut Opening,
-        completing: bool,
+        completing: Option<u64>,
     ) -> PickerOpenResult {
         let (read, degraded) = match library {
             Library::Read { error, degraded } => (super::LibraryRead::Read(error), degraded),
@@ -1883,7 +1887,7 @@ impl<'a> Connection<'a> {
                 }
                 let ready = pending.ready();
                 pending.reference_list = reference_list;
-                if completing {
+                if completing.is_some() {
                     session.complete_library(engine, pending, resume.filter(|_| ready))
                 } else {
                     session.open(
@@ -1897,6 +1901,9 @@ impl<'a> Connection<'a> {
                 }
             },
         );
+        if let Some(revision) = completing {
+            result.revision = revision;
+        }
         let ready = result
             .libraries
             .iter()
@@ -1950,7 +1957,12 @@ impl<'a> Connection<'a> {
                     .find(|app| !ibis_core::destination::finds_in_app(app));
                 crate::format::choose(saved, last.as_ref()).id
             };
-            result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
+            let change = self
+                .changes
+                .as_ref()
+                .filter(|_| word_pane)
+                .map(|s| (Arc::downgrade(s), result.revision));
+            result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format, change);
         }
         self.session
             .announcements

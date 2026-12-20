@@ -128,6 +128,13 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
+        }
+    }
+
     func homeModel(_ language: Language) async throws -> HomeModel {
         try await onQueue {
             try self.read(HomeModelMethod.self, HomeReadRequest(language: language), restoring: false)
@@ -195,25 +202,26 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
-        try await waitForChange { link, reconnecting in
-            try self.homeTurn(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: reconnecting ? 0 : generation), on: link)
+    private var desktop: AsyncThrowingStream<Event, Error>.Continuation?
+
+    func desktopChanges() async throws -> AsyncThrowingStream<Event, Error> {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            let snapshot = try self.exchange(ChangesSubscribeMethod.self, Subscribe(desktop: true, resume: nil), on: link)
+            self.changeCursor = EngineChangeCursor(snapshot)
+            let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
+            self.desktop = continuation
+            for change in snapshot.changes { continuation.yield(change.event) }
+            return stream
         }
     }
 
-    func closeEditorWait() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
-    }
-
-    func waitForAiAdditions(after generation: UInt64) async throws -> AiAdditionsWatchResult {
-        try await waitForChange { link, reconnecting in
-            let request = WatchRequest(after: reconnecting ? 0 : generation)
-            return try self.homeTurn(SystemAiAdditionsWatchMethod.self, request, on: link)
+    func closeDesktop() async {
+        try? await onQueue(cancellable: false) {
+            self.desktop?.finish()
+            self.desktop = nil
+            self.socket = nil
         }
-    }
-
-    func closeAiAdditionsWatch() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -296,6 +304,16 @@ final class EngineClient: @unchecked Sendable {
         guard generation == linkGeneration else { return }
         do {
             let frame = try frame.get()
+            if let desktop, var cursor = changeCursor {
+                let notice = try decoder.decode(Notification<Change>.self, from: frame)
+                guard notice.method == "ibis/changed", notice.params.epoch == cursor.epoch else { throw LinkError.changed }
+                if cursor.accept(notice.params) {
+                    changeCursor = cursor
+                    if case .resync = notice.params.event { throw LinkError.changed }
+                    if case .dropped = desktop.yield(notice.params.event) { throw LinkError.changed }
+                }
+                return
+            }
             if changeCursor != nil {
                 guard let socket else { return }
                 let notice = try decoder.decode(Notification<Change>.self, from: frame)
@@ -321,6 +339,8 @@ final class EngineClient: @unchecked Sendable {
             resetChanges(error)
             settingsListener?.finish(throwing: error)
             settingsListener = nil
+            desktop?.finish(throwing: error)
+            desktop = nil
         }
     }
 

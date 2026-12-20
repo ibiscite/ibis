@@ -18,10 +18,6 @@ export class TimedOut extends Error {
 /** The response body belongs to the turn too. Abort a stalled fetch even
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
-  if (method === "picker" && params.libraryChanged !== undefined) {
-    const response = await send();
-    return { response, answer: await response.json() };
-  }
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
     : method === "placement" ? "fields" : method;
   const ms = budget ?? deadlineMs[name];

@@ -150,7 +150,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "abou
   "deliverySentCopyFailed", "deliveryAppUnconfirmedCopyFailed", "requestFailed", "done", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
-  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed",
+  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed", "updateOfferTitle", "updateOfferBody",
   "searchFromScreen", "snipNoText", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
   "aiAdded", "aiKeep", "aiRemove", "aiKeepAll", "aiReviewPrevious", "aiReviewNext", "aiConfirmAdd", "aiDontAdd", "aiAuthorizeZotero",
   "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",

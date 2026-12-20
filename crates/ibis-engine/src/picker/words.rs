@@ -136,6 +136,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("practiceResult", "picker-native-practice-result"),
         ("loginOfferTurnOn", "picker-native-login-offer-turn-on"),
         ("loginOfferNotNow", "picker-native-login-offer-not-now"),
+        ("updateOfferTitle", "app-update-offer-title"),
+        ("updateOfferBody", "updates-available-body"),
         ("noticeRestartAction", "picker-native-notice-restart-action"),
         ("dismissNotice", "picker-native-notice-dismiss"),
         ("chooseTitle", "picker-native-choose-title"),

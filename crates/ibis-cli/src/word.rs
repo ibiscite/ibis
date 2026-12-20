@@ -832,13 +832,21 @@ fn connection(socket: TcpStream, port: u16, libraries: &Libraries<'_>, tls: &Arc
     };
     let tls = ServerConnection::new(Arc::clone(tls)).map_err(io::Error::other)?;
     let mut stream = BufReader::new(StreamOwned::new(tls, socket));
-    let response = response(&mut stream, port, libraries);
+    let mut changes = None;
+    let response = response(&mut stream, port, libraries, &mut changes);
     let output = stream.get_mut();
     match response {
         Ok(Some((kind, body))) => send(output, "200 OK", kind, &body)?,
-        Ok(None) => return Ok(()),
+        Ok(None) => {
+            if let Some(changes) = changes {
+                picker::stream(output, changes, "Cross-Origin-Resource-Policy: same-origin\r\n", || {
+                    true
+                })?;
+            } else {
+                return Ok(());
+            }
+        }
         Err(refused) => {
-            eprintln!("ibis word refused {}", refused.kind);
             send(
                 output,
                 refused.status,
@@ -973,7 +981,12 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
     Ok(data)
 }
 
-fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
+fn response(
+    reader: &mut impl io::BufRead,
+    port: u16,
+    libraries: &Libraries<'_>,
+    changes: &mut Option<picker::Changes>,
+) -> Result<Option<Response>, Refusal> {
     let Some(head) = read_head(reader)? else {
         return Ok(None);
     };
@@ -1014,6 +1027,10 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
         return Err(refuse("409 Conflict", "restarted"));
     }
     let call = json_body(reader, &request)?;
+    if call["method"] == "changes" {
+        *changes = Some(libraries.shells.follow(&call["params"])?);
+        return Ok(None);
+    }
     let data = pane_call(libraries, &call)?;
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;

@@ -172,6 +172,8 @@ impl Updates {
         if self.busy.replace(true) {
             return;
         }
+        self.checks.set_sensitive(false);
+        self.channel.set_sensitive(false);
         let waiting = match (
             &request,
             self.shown.borrow().as_ref().and_then(|shown| shown.version.clone()),
@@ -192,21 +194,44 @@ impl Updates {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 let (_relay, mut stream) = Process::start()?;
-                stream.updates(&request)
+                let result = stream.updates(&request);
+                let saved = if result.is_err()
+                    && matches!(
+                        request,
+                        UpdatesRequest::SetChecks { .. } | UpdatesRequest::SetChannel { .. }
+                    ) {
+                    Process::start()
+                        .ok()
+                        .and_then(|(_relay, mut stream)| stream.updates(&UpdatesRequest::Read {}).ok())
+                } else {
+                    None
+                };
+                Ok::<_, std::io::Error>((result, saved))
             })
             .await;
             let Some(updates) = updates.upgrade() else { return };
             updates.busy.set(false);
+            updates.checks.set_sensitive(true);
+            updates.channel.set_sensitive(true);
             updates.each(|status| status.press.set_sensitive(true));
             match result {
-                Ok(Ok(result)) => {
+                Ok(Ok((Ok(result), _))) => {
                     let restart_failed = result.restart && !relaunch();
                     updates.show(result);
                     if restart_failed {
                         updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
                     }
                 }
-                _ => updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed"))),
+                failed => {
+                    let saved = match failed {
+                        Ok(Ok((_, Some(saved)))) => Some(saved),
+                        _ => updates.shown.borrow().clone(),
+                    };
+                    if let Some(saved) = saved {
+                        updates.show(saved);
+                    }
+                    updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
+                }
             }
         });
     }
@@ -240,7 +265,7 @@ impl Updates {
         };
         let label = word(match result.state {
             UpdatesState::Available => "settings-updates-install",
-            UpdatesState::Ready => "settings-updates-restart",
+            UpdatesState::Ready => "settings-updates-install",
             _ => "settings-updates-check-now",
         });
         self.each(|status| {
@@ -287,30 +312,21 @@ fn relaunch() -> bool {
     true
 }
 
-pub fn watch(app: &adw::Application) {
-    schedule(app, 120);
-}
-
-fn schedule(app: &adw::Application, seconds: u32) {
-    let weak = app.downgrade();
-    glib::timeout_add_seconds_local_once(seconds, move || {
-        let Some(app) = weak.upgrade() else { return };
-        glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(|| {
-                let (_relay, mut stream) = Process::start()?;
-                stream.updates(&UpdatesRequest::Check { now: false })
-            })
-            .await;
-            let Ok(Ok(result)) = result else {
-                return schedule(&app, ibis_engine::updates::FRESH_SECONDS as u32);
-            };
-            crate::tray::set_update(result.menu_label);
-            if result.restart && !app.windows().iter().any(|window| window.is_visible()) && relaunch() {
-                return;
-            }
-            if result.available {
-                schedule(&app, result.interval_seconds as u32);
-            }
-        });
-    });
+/// The engine owns the schedule. Activation opens the native settings action.
+pub fn changed(app: &adw::Application, result: &UpdatesResult, told: &mut Option<String>) {
+    crate::tray::set_update(result.menu_label.clone());
+    if result.restart && !app.windows().iter().any(|window| window.is_visible()) && relaunch() {
+        return;
+    }
+    if result.checks
+        && result.state == UpdatesState::Available
+        && let Some(version) = &result.version
+        && told.as_ref() != Some(version)
+    {
+        let notification = gio::Notification::new(&word("app-update-offer-title"));
+        notification.set_body(Some(&word("updates-available-body")));
+        notification.set_default_action("app.settings");
+        app.send_notification(Some("ibis-update"), &notification);
+        *told = Some(version.clone());
+    }
 }
