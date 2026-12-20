@@ -241,7 +241,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     ibis_core::contract::home::HomeLibraryOverview,
                 >(turn),
                 ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
-                ShellMethod::HomePoll | ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
+                ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(

@@ -88,6 +88,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
+    held_return: Option<(u64, Option<ItemRef>)>,
     query: String,
     last_search: String,
     palette_source_query: String,
@@ -292,7 +293,17 @@ impl PickerSession {
         }
         self.forget_preview();
         self.entries.clear();
-        self.refresh(engine)
+        let mut state = self.refresh(engine);
+        if let Some((press, seen)) = self.held_return.take() {
+            state.held_return = Some(press);
+            // A reload can leave a snapshot visible. Respect its seen row,
+            // but never run a recovery button or command that just appeared.
+            state.deliver = self.opening.ready()
+                && Self::can_enter(&state, seen)
+                && state.screen.preview.is_some()
+                && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
+        }
+        state
     }
 
     fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
@@ -511,6 +522,7 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        self.held_return = None;
         self.surface.close();
         self.notices.shown(None, Instant::now());
         self.clear_suggestion();
@@ -578,6 +590,7 @@ impl PickerSession {
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.held_return = None;
         self.prepared_reference_list = None;
         self.revision += 1;
         self.format_previews.clear();
@@ -767,6 +780,7 @@ impl PickerSession {
     /// change withdraws the shown ticket, so the citation is drawn again even
     /// when it reads the same.
     pub fn set_scope(&mut self, engine: &Engine, scope: PickerFormatScope) -> PickerState {
+        self.held_return = None;
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
@@ -796,7 +810,31 @@ impl PickerSession {
         Ok(None)
     }
 
+    fn can_enter(state: &PickerState, seen: Option<ItemRef>) -> bool {
+        state.citation_decided || (seen.is_some() && seen == state.highlight)
+    }
+
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        if !intent.is_passive()
+            && !matches!(
+                intent,
+                PickerIntent::Enter {
+                    clicked: None,
+                    page: None,
+                    ..
+                }
+            )
+        {
+            self.held_return = None;
+        }
+    }
+
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        self.observe_input(&intent);
+        self.apply_intent(engine, intent)
+    }
+
+    pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
         for prompt in notice::learned(&intent) {
             self.notice_memory.retire(prompt);
@@ -926,6 +964,19 @@ impl PickerSession {
                 }
             }
             Preview => {}
+            Enter {
+                seen,
+                clicked: None,
+                page: None,
+                ..
+            } if self.opening.loading() && self.palette_input().is_none() => {
+                let mut state = self.state(engine);
+                if self.held_return.is_none() {
+                    self.held_return = Some((state.revision, seen));
+                    state.held_return = Some(state.revision);
+                }
+                return Ok(state);
+            }
             Enter {
                 seen,
                 clicked,
@@ -2238,6 +2289,7 @@ impl PickerSession {
             effect: None,
             citation: entries,
             citation_decided,
+            held_return: None,
             deliver: false,
             keep_order,
             can_keep_order: self.can_keep_order(),

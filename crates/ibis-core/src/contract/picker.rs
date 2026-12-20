@@ -1487,6 +1487,32 @@ adjacent_picker_inputs! {
     Presentation as "presentation" [],
 }
 
+// Native queues must also distinguish edits from background replies while
+// a Return is in flight. Generate their match from the same Rust patterns.
+macro_rules! passive_picker_inputs {
+    ($($variant:ident $( { $field:ident : $kind:ident :: $value:ident } )?),+ $(,)?) => {
+        impl PickerIntent {
+            pub const PASSIVE_INPUTS: &[(&str, &[(&str, &str)])] = &[
+                $((stringify!($variant), &[$((stringify!($field), stringify!($value)))?])),+
+            ];
+
+            pub fn is_passive(&self) -> bool {
+                matches!(self, $(Self::$variant { $($field: $kind::$value,)? .. })|+)
+            }
+        }
+    };
+}
+
+passive_picker_inputs! {
+    Preview,
+    NoticeContext,
+    Presentation,
+    InputUsed,
+    NoticeInteraction,
+    RefreshNotice,
+    NoticeFeedback { feedback: NoticeFeedback::Shown },
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerEnterPage {
@@ -1567,6 +1593,11 @@ pub struct PickerState {
     /// cites no highlighted row the engine only guessed (a closest or typo
     /// match, or one tied with the next) that the person did not choose.
     pub citation_decided: bool,
+    /// The revision of an Enter held during a library read. Appears on
+    /// acceptance and once on the matching completion. Only that press's
+    /// live native target may use the completion, never a replayed snapshot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_return: Option<u64>,
     /// The answer to `enter`: deliver this reply's citation now.
     pub deliver: bool,
     pub keep_order: bool,

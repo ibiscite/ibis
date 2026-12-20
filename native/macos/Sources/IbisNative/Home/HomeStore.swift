@@ -129,8 +129,7 @@ final class HomeStore: ObservableObject {
     var didAppendProject: ((ProjectAppendUndo) -> Void)?
     private let engine: EngineClient
     private let defaults: PreferenceStore
-    private let startHome: (HomeStartRequest) async throws -> HomeJobState
-    private let pollHome: (UInt64, Bool) async throws -> HomeJobState
+    private let startHome: (HomeStartRequest) async throws -> EngineClient.HomeJobs
     private let noteRecentDocument: (URL) -> Void
     private let zenodoTokens: any ZenodoTokenStore
     private let fileSharing = FileSharingPicker()
@@ -143,7 +142,6 @@ final class HomeStore: ObservableObject {
     private var referenceSearch: LibraryEngine?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
-    private var cancelRequested = false
     private var pendingDocument: (url: URL, checkOnline: Bool)?
     private var pendingCitedScope: Bool?
     private var copyToken: UInt32 = 0
@@ -194,15 +192,13 @@ final class HomeStore: ObservableObject {
          openZenodoSettings: @escaping () -> Void = {},
          defaults: PreferenceStore = UserDefaults.standard,
          zenodoTokens: any ZenodoTokenStore = ZenodoKeychain(),
-         startHome: ((HomeStartRequest) async throws -> HomeJobState)? = nil,
-         pollHome: ((UInt64, Bool) async throws -> HomeJobState)? = nil,
+         startHome: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil,
          noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
         self.defaults = defaults
         includeAttachments = defaults.object(forKey: Self.pdfsKey) as? Bool ?? true
         includeReferenceFiles = defaults.object(forKey: Self.referenceFilesKey) as? Bool ?? false
         self.startHome = startHome ?? engine.startHome
-        self.pollHome = pollHome ?? engine.homeJob
         self.noteRecentDocument = noteRecentDocument ?? { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
         self.zenodoTokens = zenodoTokens
         self.libraryFile = libraryFile
@@ -270,7 +266,9 @@ final class HomeStore: ObservableObject {
         sharing = true
     }
 
-    func cancel() { cancelRequested = true }
+    func cancel() {
+        if let job, job.cancellable { engine.cancelHome(job.id) }
+    }
 
     func close() {
         task?.cancel()
@@ -772,26 +770,25 @@ final class HomeStore: ObservableObject {
         let destination = section ?? self.section
         reviewing = nil
         busy = true
-        cancelRequested = false
         job = nil
         messages[destination] = nil
         let source = libraryFile
-        task = Task { [weak self, startHome, pollHome] in
+        task = Task { [weak self, startHome] in
             do {
                 let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
-                var answer = try await startHome(request)
-                while true {
+                for try await answer in try await startHome(request) {
                     try Task.checkCancellation()
                     if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
                         self?.setDocument(opened)
                     }
-                    guard answer.running else { break }
+                    if !answer.running {
+                        self?.complete(answer, work: work, section: destination,
+                                       checkOnlineAfterChoosing: checkOnlineAfterChoosing, onReport: onReport)
+                        return
+                    }
                     self?.job = answer
-                    try await Task.sleep(for: .milliseconds(220))
-                    answer = try await pollHome(answer.id, self?.cancelRequested == true && answer.cancellable)
                 }
-                self?.complete(answer, work: work, section: destination,
-                               checkOnlineAfterChoosing: checkOnlineAfterChoosing, onReport: onReport)
+                throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 messages[destination] = problem(error)

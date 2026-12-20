@@ -21,6 +21,7 @@ struct NativeTextField: NSViewRepresentable {
     var register: (NSTextField) -> Void = { _ in }
     var clicked: (() -> Void)?
     var command: ((Selector) -> Bool)?
+    var composing: (() -> Void)?
     let change: (String) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
@@ -99,7 +100,7 @@ struct NativeTextField: NSViewRepresentable {
         }
         field.placeholderString = placeholder
         field.setAccessibilityLabel(label.isEmpty ? placeholder : label)
-        if field.stringValue != text {
+        if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             field.stringValue = text
             if let editor = field.currentEditor() {
                 editor.string = text
@@ -230,8 +231,9 @@ struct NativeTextField: NSViewRepresentable {
         }
 
         func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField, !composing(field) else { return }
-            parent.change(field.stringValue)
+            guard let field = notification.object as? NSTextField else { return }
+            if composing(field) { parent.composing?() }
+            else { parent.change(field.stringValue) }
         }
 
         private func composing(_ field: NSTextField) -> Bool {

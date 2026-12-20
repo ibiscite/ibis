@@ -1022,9 +1022,7 @@ rows! {
         /// The number of proposals waiting for approval.
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart Review, turn: Change, deadline: Change }
-        /// Read progress or the final result on the connection that started a job.
-        HomePoll "home/poll": HomeJobRequest => HomeJobState { turn: Change, deadline: Change }
-        /// Stop the running job at its next cancellation point.
+        /// Cancel a window job on the connection that started it.
         HomeCancel "home/cancel": HomeJobRequest => HomeJobState { turn: Change, deadline: Change }
     }
 }

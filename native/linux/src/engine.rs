@@ -516,6 +516,11 @@ impl Stream {
 
     /// Start an Ibis window job on this connection.
     pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
+        if self.changes.is_none() {
+            let changes = self.channel.changes()?;
+            self.subscribe()?;
+            self.changes = Some(changes);
+        }
         self.call::<shell_methods::HomeStart>(&HomeStartRequest {
             language: catalogue::language(),
             library_file,
@@ -523,14 +528,8 @@ impl Stream {
         })
     }
 
-    /// The job's progress or result; with cancel, ask it to stop first.
-    pub fn home_job(&mut self, id: u64, cancel: bool) -> io::Result<HomeJobState> {
-        let request = HomeJobRequest { id };
-        if cancel {
-            self.call::<shell_methods::HomeCancel>(&request)
-        } else {
-            self.call::<shell_methods::HomePoll>(&request)
-        }
+    pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
+        self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
     }
 
     fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
@@ -567,7 +566,7 @@ impl Stream {
         Ok((reply, replies))
     }
 
-    fn subscribe(&mut self) -> io::Result<()> {
+    pub fn subscribe(&mut self) -> io::Result<()> {
         let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
         self.subscribed = true;
         Ok(())
@@ -586,14 +585,6 @@ impl Stream {
             self.channel.close();
         }
         result
-    }
-
-    pub fn subscribe(&mut self) -> io::Result<Vec<Change>> {
-        self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
-            desktop: true,
-            resume: None,
-        })
-        .map(|s| s.changes)
     }
 
     pub fn acknowledge(

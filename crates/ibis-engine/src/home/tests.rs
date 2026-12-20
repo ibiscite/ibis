@@ -1,5 +1,7 @@
 use super::*;
+use ibis_core::contract::events::Event;
 use std::fs;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
@@ -9,6 +11,8 @@ struct Fixture {
     settings: PathBuf,
     library: PathBuf,
     jobs: Session,
+    changes: Arc<Subscription>,
+    ready: mpsc::Receiver<()>,
 }
 
 impl Fixture {
@@ -19,7 +23,15 @@ impl Fixture {
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         fs::write(&library, LIBRARY).unwrap();
+        let (wake, ready) = mpsc::channel();
+        let changes = crate::events::Feed::default()
+            .subscribe(None, move || {
+                let _ = wake.send(());
+            })
+            .unwrap();
         Self {
+            changes: Arc::new(changes),
+            ready,
             _folder: folder,
             settings,
             library,
@@ -32,7 +44,7 @@ impl Fixture {
     }
 
     fn run(&mut self, work: HomeWork) -> HomeJobState {
-        let mut job = self
+        let job = self
             .jobs
             .start(
                 HomeStartRequest {
@@ -43,16 +55,27 @@ impl Fixture {
                 Self::engine,
                 self.settings.clone(),
                 None,
+                self.changes.clone(),
             )
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while job.running {
-            assert!(Instant::now() < deadline, "The window job did not finish");
-            std::thread::sleep(Duration::from_millis(5));
-            job = self.jobs.job(job.id, false).unwrap();
+        self.wait_for(job.id, |state| !state.running)
+    }
+
+    fn wait_for(&self, id: u64, until: impl Fn(&HomeJobState) -> bool) -> HomeJobState {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.ready
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("missing job event");
+            for change in self.changes.drain() {
+                if let Event::Job { job } = change.event
+                    && job.id == id
+                    && until(&job)
+                {
+                    return (*job).clone();
+                }
+            }
         }
-        assert!(!job.cancellable);
-        job
     }
 
     fn report(&mut self, work: HomeWork) -> HomeReport {
@@ -66,6 +89,71 @@ impl Fixture {
     fn path(&self, name: &str) -> String {
         self.library.with_file_name(name).to_str().unwrap().to_owned()
     }
+}
+
+#[test]
+fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
+    let mut fixture = Fixture::new();
+    let session = &mut fixture.jobs;
+    // Hold a check at its first progress notification. Finish it explicitly
+    // after each transition, independent of the OS scheduler.
+    let changes = fixture.changes.clone();
+    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true);
+    let document = |name: &str| HomeDocument {
+        path: name.into(),
+        name: name.into(),
+        finish_extension: None,
+    };
+    let late = |worker: &Progress| {
+        worker.phase(|job| job.opened_document = Some(document("stale.md")));
+        assert!(changes.drain().is_empty(), "an invalidated worker published progress");
+        worker.finish(
+            Ok(HomeResult::Document {
+                document: document("stale.md"),
+            }),
+            None,
+        );
+    };
+    session.next = 1;
+    session.state.recover_lock().last = Some(pending(1));
+    let worker = Progress {
+        id: 1,
+        session: Arc::downgrade(&session.state),
+    };
+    worker.phase(|job| job.opened_document = Some(document("first.md")));
+    session.cancel(1).unwrap();
+    changes.drain();
+    late(&worker);
+    let snapshot = changes.snapshot();
+    let Event::Job { job } = &snapshot.changes[0].event else {
+        panic!()
+    };
+    assert!(!job.running && job.result.is_none());
+    assert_eq!(job.opened_document.as_ref().unwrap().path, "first.md");
+    assert_eq!(job.status, "Cancelled.");
+
+    session.next = 2;
+    let old = pending(2);
+    let token = old.cancel.clone();
+    session.state.recover_lock().last = Some(old);
+    let worker = Progress {
+        id: 2,
+        session: Arc::downgrade(&session.state),
+    };
+    let path = fixture.path("second.md");
+    let selected = fixture.run(HomeWork::ChooseDocument { path: path.clone() });
+    assert!(token.is_cancelled());
+    assert!(fixture.jobs.cancel(2).is_err());
+    late(&worker);
+    assert!(changes.drain().is_empty());
+    let snapshot = changes.snapshot();
+    let Event::Job { job } = &snapshot.changes[0].event else {
+        panic!()
+    };
+    assert_eq!(job.id, selected.id);
+    assert!(matches!(&job.result, Some(HomeResult::Document { document }) if document.path == path));
+    fixture.jobs.clear();
+    assert!(changes.snapshot().changes.is_empty());
 }
 
 #[test]
@@ -296,22 +384,14 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
             || Ok(Engine::new()?.with_document_reader(program)),
             fixture.settings.clone(),
             None,
+            fixture.changes.clone(),
         )
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while job.running && !job.status.contains("Checking citations") {
-        assert!(Instant::now() < deadline, "The check did not start");
-        std::thread::sleep(Duration::from_millis(5));
-        job = fixture.jobs.job(job.id, false).unwrap();
-    }
+    job = fixture.wait_for(job.id, |job| job.status.contains("Checking citations"));
     assert!(job.running && job.cancellable);
     assert_eq!(job.opened_document.as_ref().unwrap().path, path);
-    job = fixture.jobs.job(job.id, true).unwrap();
-    while job.running {
-        assert!(Instant::now() < deadline, "The check did not cancel");
-        std::thread::sleep(Duration::from_millis(5));
-        job = fixture.jobs.job(job.id, false).unwrap();
-    }
+    fixture.jobs.cancel(job.id).unwrap();
+    job = fixture.wait_for(job.id, |job| !job.running);
     assert!(job.result.is_none());
     assert_eq!(job.status, "Cancelled.");
     assert_eq!(job.opened_document.unwrap().path, path);
@@ -356,6 +436,156 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
+}
+
+#[test]
+fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
+    use crate::method::ShellMethod;
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    use crate::request::{BibRequest, CitedAs, ItemSelector};
+    use crate::write::bibtools::BibResult;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let refs = fixture.path("refs.bib");
+    let existing = "@book{kept2020, title={Kept}, year={2020}}\n";
+    fs::write(&refs, existing).unwrap();
+    let path = fixture.path("draft.tex");
+    let manuscript = "\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n";
+    fs::write(&path, manuscript).unwrap();
+
+    let owner = Arc::new(settings::Owner::open(fixture.settings.clone()));
+    let settings = |_| Arc::clone(&owner);
+    let (wake, ready) = mpsc::channel();
+    let services = Services {
+        engine: &|| Ok(Engine::new()?.with_documents_in_process()),
+        settings: &settings,
+        histories: &Histories::default(),
+        problems: &crate::diagnostics::Problems::default(),
+        checks: &Checks::default(),
+        wake_changes: Arc::new(move || {
+            let _ = wake.send(());
+        }),
+        library_changed: Arc::new(|_| {}),
+    };
+    let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
+    let turn = |connection: &mut Connection, method, params| match connection
+        .answer(method, &params, |_| unreachable!())
+        .unwrap()
+    {
+        Turned::Reply(reply) => reply.unwrap(),
+        _ => panic!("Expected a reply to {method:?}"),
+    };
+    let snapshot = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
+    let mut run = |work| {
+        let started: HomeJobState = serde_json::from_value(turn(
+            &mut connection,
+            ShellMethod::HomeStart,
+            json!(HomeStartRequest {
+                language: Language::default(),
+                library_file: Some(fixture.library.to_str().unwrap().into()),
+                work,
+            }),
+        ))
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            ready
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("Home never signalled progress or completion");
+            for change in connection.drain_changes() {
+                if let Event::Job { job } = change.event {
+                    assert_eq!(json!(change.session), snapshot["session"]);
+                    assert_eq!(change.revision, started.id);
+                    assert_eq!(job.id, started.id);
+                    let job = Arc::unwrap_or_clone(job);
+                    if !job.running {
+                        return job.result.unwrap_or_else(|| panic!("{}", job.status));
+                    }
+                }
+            }
+        }
+    };
+    let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
+        panic!("Expected a document report");
+    };
+    // The finding carries its own fix; the typo's finding carries none.
+    let action = report.findings.iter().filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Add { .. })).expect("Expected Add");
+    let HomeTarget::Add { file, entries } = &action.target else { unreachable!() };
+    assert_eq!(Path::new(file), refs);
+    let [entry] = entries.as_slice() else { panic!("Expected one entry") };
+    let (key, item) = (&entry.key, &entry.item);
+    assert_eq!(key, "vale2026lantern");
+    assert!(item.key.ends_with("lantern2026"));
+    // A follow-up job can run while the document report remains visible.
+    assert!(matches!(
+        run(HomeWork::ReviewBibliography {
+            items: vec![item.clone()],
+            style: None,
+        }),
+        HomeResult::Bibliography { .. }
+    ));
+
+    let mut add = |apply| {
+        serde_json::from_value(turn(
+            &mut connection,
+            ShellMethod::Bib,
+            json!(BibRequest::Add {
+                path: file.into(),
+                entries: vec![CitedAs {
+                    key: key.clone(),
+                    item: ItemSelector::Id(item.clone()),
+                }],
+                apply,
+                revision: Some(action.revision),
+            }),
+        ))
+        .unwrap()
+    };
+    let BibResult::Preview(preview) = add(None) else {
+        panic!("Expected an Add preview");
+    };
+    assert_eq!(
+        preview.changes.presentation,
+        ibis_core::contract::change::ChangePresentation::Inline
+    );
+    assert_eq!(preview.changes.entries[0].key, *key);
+    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), LIBRARY);
+
+    // An edit in the source library cannot replace the reference in the preview.
+    let edited_library = LIBRARY.replace("An Invented Lantern", "A Different Work");
+    fs::write(&fixture.library, &edited_library).unwrap();
+    assert!(matches!(add(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    let after = fs::read_to_string(&refs).unwrap();
+    assert!(after.starts_with(existing), "{after}");
+    assert!(after.contains("{vale2026lantern,"), "{after}");
+    assert!(after.contains("An Invented Lantern"), "{after}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
+
+    turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    assert!(matches!(
+        connection
+            .answer(ShellMethod::HomeCancel, &json!({"id":2}), |_| unreachable!())
+            .unwrap(),
+        Turned::Reply(Err(_))
+    ));
+    turn(
+        &mut connection,
+        ShellMethod::Open,
+        json!({"language":"en-US","file":fixture.library}),
+    );
+    let resumed = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
+    assert!(
+        resumed["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["event"]["kind"] != "job")
+    );
 }
 
 #[test]
@@ -429,6 +659,12 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
         BibResult::Undone {}
     ));
     assert_eq!(fs::read_to_string(&refs).unwrap(), "");
+
+    // Even a failed read of a new selection must retire the old report's fixes.
+    let other = fixture.path("missing.md");
+    let replaced = fixture.run(HomeWork::OpenDocument { path: other.clone() });
+    assert_eq!(replaced.opened_document.unwrap().path, other);
+    assert!(fixture.jobs.addition_engine(&add(None)).is_none());
 }
 
 #[test]

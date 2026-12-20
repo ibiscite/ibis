@@ -298,6 +298,7 @@ public sealed partial class PickerWindow : Window
             Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
             if ((shownState is null || opened.State.Revision > shownState.Revision) && opened.State.Query == inputQuery)
                 ApplyReply(opened.State, source, inputRevision);
+            FinishHeldReturn();
             UpdateSettingsRows();
             if (welcomeWindow is not null || settingsWindow is not null)
                 Enqueue(current => ReadSetupSettings(current));
@@ -372,13 +373,31 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
     }
 
-    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => composing = true;
+    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
+    {
+        composing = true;
+        // Even a cancelled composition retires a Return already in flight.
+        heldReturn = null;
+        if (!InputPending)
+            shownInputRevision++;
+        inputRevision++;
+    }
 
     // The committed text searches once the composition ends; TextChanged may come before or after.
     private void CompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
         composing = false;
-        DispatcherQueue.TryEnqueue(() => QueryChanged(Search, null));
+        long source = libraryRevision, input = inputRevision;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (composing || input != inputRevision || source != libraryRevision)
+                return;
+            // A cancelled composition may have hidden the previous input's reply.
+            if (!formatOpen && Search.Text == inputQuery && InputPending && !Practicing)
+                Enqueue(client => Act(client, new PickerIntentPreview(), source, input));
+            else
+                QueryChanged(Search, null);
+        });
     }
 
     private void QueryChanged(object sender, TextChangedEventArgs? args)
@@ -531,6 +550,7 @@ public sealed partial class PickerWindow : Window
 
     private long BeginInput()
     {
+        heldReturn = null;
         InvalidatePreview();
         return ++inputRevision;
     }
@@ -665,7 +685,7 @@ public sealed partial class PickerWindow : Window
     private async Task<bool> ValidateDeliveryInput(PickerEngine engine, long source, long input, string query)
     {
         // Recovery can restore the prior query without advancing the input revision.
-        if (!IsCurrent(source, input) || query != inputQuery || !AppWindow.IsVisible)
+        if (composing || !IsCurrent(source, input) || query != inputQuery || !AppWindow.IsVisible)
             return false;
         if (searchRefusal is not { } refused)
             return true;
@@ -682,14 +702,38 @@ public sealed partial class PickerWindow : Window
         // citation, or one that cites the highlight already shown when Enter was pressed.
         var answer = await engine.ActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
         ApplyReply(answer, source, input);
-        if (answer.Deliver && preview is { } selected)
-            await DeliverPreview(engine, source, input, selected, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver, started);
+        await DeliverEnter(engine, answer, source, input, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver, started);
+    }
+
+    private (ulong Press, long Source, long Input, DeliveryPlan? Plan, PickerActionId Action, long? Started)? heldReturn;
+
+    private Task DeliverEnter(PickerEngine client, PickerState answer, long source, long input,
+        DeliveryPlan? plan, PickerActionId action, long? started)
+    {
+        if (answer.HeldReturn is { } press && IsCurrent(source, input))
+        {
+            heldReturn = (press, source, input, plan, action, started);
+            FinishHeldReturn();
+        }
+        return answer.Deliver && answer.Screen.Preview is { } selected
+            ? DeliverPreview(client, source, input, selected, plan, action, started)
+            : Task.CompletedTask;
+    }
+
+    // The opening event and the Enter reply can reach the dispatcher in either order.
+    private void FinishHeldReturn()
+    {
+        if (heldReturn is not { } held || openedLibrary?.Condition == PickerLibraryCondition.Loading)
+            return;
+        heldReturn = null;
+        if (catalog?.State is { Deliver: true, Screen.Preview: { } selected } state && state.HeldReturn == held.Press)
+            Enqueue(client => DeliverPreview(client, held.Source, held.Input, selected, held.Plan, held.Action, held.Started));
     }
 
     private async Task DeliverPreview(PickerEngine engine, long source, long input, PickerPreviewResult selected,
         DeliveryPlan? shownPlan, PickerActionId action, long? started = null)
     {
-        if (!IsCurrent(source, input) || preview?.Ticket != selected.Ticket)
+        if (composing || !AppWindow.IsVisible || !IsCurrent(source, input) || preview?.Ticket != selected.Ticket)
             return;
 
         InvalidatePreview();

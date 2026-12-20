@@ -1,9 +1,9 @@
 //! The Ibis window, for jobs that take minutes: This Document, Cited, Added by AI and Share in an
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
-//! and every job; this window draws them and runs each job on its own engine connection, as the Mac does.
+//! and every job. This window draws updates from its session on the shared relay.
 //! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
-use crate::engine::{Process, Stream};
+use crate::engine::{Notice, Process, Stream};
 use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use tokio::sync::oneshot;
 
 mod findings;
 
@@ -118,7 +118,7 @@ struct Home {
     messages: RefCell<[Option<String>; 4]>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
-    cancel_requested: Cell<bool>,
+    cancel_job: RefCell<Option<oneshot::Sender<()>>>,
     chosen: RefCell<Vec<HomeReference>>,
     share_source: Cell<ShareSource>,
     include_pdfs: Cell<bool>,
@@ -262,7 +262,7 @@ impl IbisWindow {
             messages: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
-            cancel_requested: Cell::new(false),
+            cancel_job: RefCell::default(),
             chosen: RefCell::default(),
             share_source: Cell::new(ShareSource::Draft),
             include_pdfs: Cell::new(false),
@@ -419,7 +419,9 @@ impl Home {
         let home = Rc::downgrade(self);
         self.cancel.connect_clicked(move |button| {
             if let Some(home) = home.upgrade() {
-                home.cancel_requested.set(true);
+                if let Some(cancel) = home.cancel_job.take() {
+                    let _ = cancel.send(());
+                }
                 button.set_sensitive(false);
             }
         });
@@ -434,6 +436,7 @@ impl Home {
         self.window.connect_close_request(move |_| {
             if let Some(home) = home.upgrade() {
                 home.generation.set(home.generation.get() + 1);
+                home.cancel_job.take();
                 home.stream.take();
                 if let Some(process) = home.process.take() {
                     process.close();
@@ -872,7 +875,6 @@ impl Home {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
-        self.cancel_requested.set(false);
         self.job.replace(None);
         self.messages.borrow_mut()[slot(destination)] = None;
         if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
@@ -899,32 +901,11 @@ impl Home {
                     }
                 }
             }
-            let start = work.clone();
-            let mut answer = home.call(move |stream| stream.home_start(library, start)).await;
-            let mut selected = false;
-            while let Ok(state) = &answer {
-                let opened = state.opened_document.as_ref().filter(|_| !selected);
-                if let Some(document) = opened {
-                    home.set_document(document.clone());
-                    selected = true;
-                }
-                if !state.running {
-                    break;
-                }
-                home.job.replace(Some(state.clone()));
-                if opened.is_some() {
-                    home.render();
-                } else {
-                    home.show_busy();
-                }
-                glib::timeout_future(Duration::from_millis(220)).await;
-                // The window may have closed while the poll was waiting.
-                if generation != home.generation.get() {
-                    return;
-                }
-                let (id, cancel) = (state.id, home.cancel_requested.get() && state.cancellable);
-                answer = home.call(move |stream| stream.home_job(id, cancel)).await;
+            let answer = home.run_job(library, work.clone(), generation).await;
+            if generation != home.generation.get() {
+                return;
             }
+            home.cancel_job.take();
             match answer {
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -934,6 +915,64 @@ impl Home {
                 }
             }
         });
+    }
+
+    async fn run_job(
+        self: &Rc<Self>,
+        library: Option<String>,
+        work: HomeWork,
+        generation: u64,
+    ) -> io::Result<HomeJobState> {
+        use futures_util::{FutureExt, select_biased};
+
+        let mut job = self.call(move |stream| stream.home_start(library, work)).await?;
+        let (send, cancel) = oneshot::channel();
+        let mut cancel = cancel.fuse();
+        self.cancel_job.replace(Some(send));
+        let mut selected = false;
+        loop {
+            let opened = job.opened_document.as_ref().filter(|_| !selected);
+            if let Some(document) = opened {
+                self.set_document(document.clone());
+                selected = true;
+            }
+            if !job.running {
+                return Ok(job);
+            }
+            let id = job.id;
+            self.job.replace(Some(job.clone()));
+            if opened.is_some() {
+                self.render();
+            } else {
+                self.show_busy();
+            }
+            'waiting: loop {
+                let mut stream = self.stream.take().ok_or(io::ErrorKind::BrokenPipe)?;
+                let changes = stream.changes.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
+                let notices = select_biased! {
+                    _ = cancel => None,
+                    batch = changes.recv().fuse() => Some(batch.ok_or(io::ErrorKind::BrokenPipe)?),
+                };
+                if generation != self.generation.get() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                self.stream.set(Some(stream));
+                let Some(notices) = notices else {
+                    job = self.call(move |stream| stream.home_cancel(id)).await?;
+                    break;
+                };
+                for notice in notices {
+                    match notice {
+                        Notice::Job(state) if state.id == id => {
+                            job = std::sync::Arc::unwrap_or_clone(state);
+                            break 'waiting;
+                        }
+                        Notice::Resync => self.call(Stream::subscribe).await?,
+                        Notice::Job(_) | Notice::Settings | Notice::Opened(_) | Notice::Worker(_) => {}
+                    }
+                }
+            }
+        }
     }
 
     fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
@@ -988,7 +1027,6 @@ impl Home {
                     && self.section.get() == destination
                     && self.pending_document.borrow().is_none()
                     && !self.cited_refresh_pending.get()
-                    && !self.cancel_requested.get()
                 {
                     self.busy.set(false);
                     self.run(HomeWork::ReviewBibliography { items, style: None });
@@ -1261,7 +1299,7 @@ impl Home {
         self.cancel.set_visible(job.is_some());
         self.job_status.set_label(job.as_ref().map_or("", |job| job.status.as_str()));
         self.cancel
-            .set_sensitive(!self.cancel_requested.get() && job.as_ref().is_none_or(|job| job.cancellable));
+            .set_sensitive(self.cancel_job.borrow().is_some() && job.as_ref().is_some_and(|job| job.cancellable));
         self.page.set_sensitive(!self.busy.get());
     }
 

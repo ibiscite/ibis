@@ -956,8 +956,11 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request)?.unwrap_or(&self.engine);
-                engine.bib(&request, &Cancellation::default())
+                let engine = self.home.addition_engine(&request)?;
+                engine
+                    .as_ref()
+                    .unwrap_or(&self.engine)
+                    .bib(&request, &Cancellation::default())
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -1314,14 +1317,17 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));
-                self.home
-                    .start(request, self.services.engine, self.settings.clone(), opening)
+                let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
+                self.home.start(
+                    request,
+                    self.services.engine,
+                    self.settings.clone(),
+                    opening,
+                    changes.clone(),
+                )
             }),
-            ShellMethod::HomePoll => {
-                answer::<shell_methods::HomePoll>(params, |request| self.home.job(request.id, false))
-            }
             ShellMethod::HomeCancel => {
-                answer::<shell_methods::HomeCancel>(params, |request| self.home.job(request.id, true))
+                answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
             }
             ShellMethod::Deliver => return self.deliver(params, grant),
         };
@@ -1928,7 +1934,10 @@ impl<'a> Connection<'a> {
         }
         self.session.assistant_notice = self.assistant_notice();
         if self.session.has_remark() || self.session.assistant_notice.is_some() {
-            result.state = self.session.state(&self.engine);
+            let mut refreshed = self.session.state(&self.engine);
+            refreshed.held_return = result.state.held_return;
+            refreshed.deliver = result.state.deliver;
+            result.state = refreshed;
         }
         // Over Zotero, or in the Word pane, the picker offers what was just
         // highlighted in Zotero's reader. The pane cites it in the document's
@@ -2035,11 +2044,14 @@ impl<'a> Connection<'a> {
         let (practice, result) = PickerPractice::open(request.language, choices)?;
         self.stop_loading();
         self.engine.citations().invalidate(SessionId::PICKER);
+        self.home.clear();
         self.practice = Some(practice);
         Ok(result)
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        // Some connection-owned intents never reach the session.
+        self.session.observe_input(&intent);
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
@@ -2146,7 +2158,7 @@ impl<'a> Connection<'a> {
                 .last(&self.settings)
                 .ok_or_else(|| ErrorCode::NotFound.into())
                 .and_then(|last| self.session.reopen_last(&self.engine, last)),
-            Some(intent) => self.session.act(&self.engine, intent),
+            Some(intent) => self.session.apply_intent(&self.engine, intent),
             None => Ok(self.session.state(&self.engine)),
         };
         // A refused intent leaves nothing deferred for the next reply.

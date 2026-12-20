@@ -1,4 +1,5 @@
 //! Snapshots and subsequent ID-less ibis/changed notifications.
+use super::home::HomeJobState;
 use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
 use super::settings::Preferences;
 use schemars::JsonSchema;
@@ -61,6 +62,9 @@ pub enum Event {
     },
     WordSuggestion {
         opening: u64,
+    },
+    Job {
+        job: Arc<HomeJobState>,
     },
     Delivery {
         delivery: DeliveryId,

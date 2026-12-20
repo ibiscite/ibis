@@ -214,7 +214,7 @@ private struct SearchHeader: View {
                 placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth,
                 trailingGap: scale.iconGap, hidesClearButton: store.keyboardHelpOpen,
                 register: { store.searchField = $0 }, command: { store.formatMode?.handle($0) == true },
-                change: { store.searchInput($0) }
+                composing: { store.composingSearch() }, change: { store.searchInput($0) }
             )
             .controlSize(scale.footerControlSize)
             .alignmentGuide(.firstTextBaseline) { NativeTextField.baseline(inHeight: $0.height, font: font) }

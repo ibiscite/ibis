@@ -263,7 +263,8 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   // the types it already declares, such as the preference keys.
   const { types } = contractShapes(pickerSchema);
   const contractTypes = new Set(types.map(({ name }) => name));
-  const adjacent = pickerAdjacentInputs(types, JSON.parse(made("picker-adjacent-inputs.json")));
+  const inputs = JSON.parse(made("picker-inputs.json"));
+  const adjacent = pickerAdjacentInputs(types, inputs.adjacent);
   const macSystemWords = systemWords(JSON.parse(made("system-words.json")));
   const actionIds = JSON.parse(made("action-ids.json"));
   const publicDeadlines = JSON.parse(made("public-deadlines.json"));
@@ -275,7 +276,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n" +
       "export const deliveryAck = " + JSON.stringify(Object.fromEntries(ack.map((name) => [name, name]))) + ";\n",
     [OUTPUTS.wordPickerInputs]: wordPickerInputs(types, adjacent),
-    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent, actionIds),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent, actionIds, inputs.passive),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, languages),
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),

@@ -45,7 +45,11 @@ final class HomeSharingTests: XCTestCase {
             if case .upload = request.work {
                 let report = HomeReport(batch: nil, citations: nil, files: ["Reading list.html"], findings: [], fixes: nil, fixesFile: nil, link: draft,
                                         message: "Made an invented draft.", note: nil, projectAppend: nil, saved: nil, undo: nil)
-                return HomeJobState(cancellable: false, id: 42, openedDocument: nil, result: .report(report: report), running: false, status: "")
+                return EngineClient.HomeJobs { continuation in
+                    continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
+                                                     result: .report(report: report), running: false, status: ""))
+                    continuation.finish()
+                }
             }
             return try await engine.startHome(request)
         }
@@ -92,7 +96,7 @@ final class HomeSharingTests: XCTestCase {
     @MainActor
     private func store(in fixture: Fixture, engine: EngineClient? = nil, tokens: TestKeychain = TestKeychain(),
                        openSettings: @escaping () -> Void = {},
-                       start: ((HomeStartRequest) async throws -> HomeJobState)? = nil) async throws -> HomeStore {
+                       start: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil) async throws -> HomeStore {
         let picker = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in 0 })
         picker.present(app: nil)
         defer { picker.dismiss() }

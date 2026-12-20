@@ -1,5 +1,5 @@
-//! Window jobs run off the ordered shell stream. Only that stream can poll
-//! or cancel its job, and disconnecting signals cancellation.
+//! Window jobs publish progress and results on their owning connection.
+//! Workers have no authority to publish after replacement or disconnect.
 
 mod cloud;
 mod document;
@@ -7,13 +7,14 @@ mod library;
 mod references;
 
 use crate::catalogue::{self, Audience};
+use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, Weak};
 
 pub fn model(request: HomeReadRequest) -> HomeModel {
     let words = Words(request.language);
@@ -135,18 +136,20 @@ pub fn overview(
         opening: None,
         words: Words(request.language),
         cancel: Cancellation::default(),
-        progress: Arc::new(Mutex::new(Progress {
-            phase: "home-opening",
-            opened_document: None,
-        })),
+        progress: Progress::default(),
     };
     Ok(work.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()))
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
-    last: Option<Job>,
     next: u64,
+    state: Arc<Mutex<State>>,
+}
+
+#[derive(Default)]
+struct State {
+    last: Option<Job>,
     /// The document report can stay visible while the window runs other jobs.
     document: Option<DocumentActions>,
 }
@@ -159,17 +162,34 @@ struct DocumentActions {
 }
 
 struct Job {
-    id: u64,
+    state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
-    progress: Arc<Mutex<Progress>>,
-    result: mpsc::Receiver<Result<(HomeResult, Option<DocumentActions>), String>>,
-    finished: Option<HomeJobState>,
+    changes: Arc<Subscription>,
+    replaceable: bool,
 }
 
-struct Progress {
-    phase: &'static str,
-    opened_document: Option<HomeDocument>,
+impl Job {
+    fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool) -> Self {
+        Self {
+            state: Arc::new(HomeJobState {
+                id,
+                status: words.get("home-opening"),
+                running: true,
+                cancellable: true,
+                opened_document: None,
+                result: None,
+            }),
+            words,
+            changes,
+            cancel: Cancellation::default(),
+            replaceable,
+        }
+    }
+
+    fn publish(&self) {
+        self.changes.job(self.state.clone());
+    }
 }
 
 impl Drop for Job {
@@ -178,55 +198,59 @@ impl Drop for Job {
     }
 }
 
-impl Job {
-    fn state(&mut self, document: &mut Option<DocumentActions>) -> HomeJobState {
-        if let Some(finished) = &self.finished {
-            return finished.clone();
-        }
-        let result = match self.result.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Disconnected) => Err(self.words.error(ErrorCode::Internal.into())),
-            Err(mpsc::TryRecvError::Empty) => {
-                let cancelling = self.cancel.is_cancelled();
-                let progress = self.progress.recover_lock();
-                return HomeJobState {
-                    id: self.id,
-                    status: self
-                        .words
-                        .get(if cancelling { "home-cancelling" } else { progress.phase }),
-                    running: true,
-                    cancellable: !cancelling,
-                    opened_document: progress.opened_document.clone(),
-                    result: None,
-                };
-            }
+#[derive(Clone, Default)]
+struct Progress {
+    id: u64,
+    session: Weak<Mutex<State>>,
+}
+
+impl Progress {
+    // Commit the visible state and its offered fixes together. The worker
+    // cannot keep a closed window or its subscription alive.
+    fn update(&self, edit: impl FnOnce(&mut Job, &mut Option<DocumentActions>)) {
+        let Some(session) = self.session.upgrade() else { return };
+        let mut state = session.recover_lock();
+        let State { last, document } = &mut *state;
+        let Some(job) = last.as_mut().filter(|job| job.state.id == self.id && job.state.running) else {
+            return;
         };
-        let (status, result) = match result {
-            Ok((result, actions)) => {
-                if actions.is_some() {
-                    *document = actions;
+        edit(job, document);
+    }
+
+    fn phase(&self, edit: impl FnOnce(&mut HomeJobState)) {
+        self.update(|job, _| {
+            if job.state.cancellable {
+                edit(Arc::make_mut(&mut job.state));
+                job.publish();
+            }
+        });
+    }
+
+    fn finish(&self, result: Result<(HomeResult, Option<DocumentActions>), String>) {
+        self.update(|job, document| {
+            let state = Arc::make_mut(&mut job.state);
+            state.running = false;
+            match result {
+                _ if !state.cancellable => state.status = job.words.get("home-cancelled"),
+                Ok((result, actions)) => {
+                    if actions.is_some() {
+                        *document = actions;
+                    }
+                    state.status = job.words.get("home-done");
+                    state.result = Some(result);
                 }
-                (self.words.get("home-done"), Some(result))
+                Err(message) => state.status = message,
             }
-            Err(message) => (message, None),
-        };
-        let state = HomeJobState {
-            id: self.id,
-            status,
-            running: false,
-            cancellable: false,
-            opened_document: self.progress.recover_lock().opened_document.clone(),
-            result,
-        };
-        self.finished = Some(state.clone());
-        state
+            state.cancellable = false;
+            job.publish();
+        });
     }
 }
 
 impl Session {
     /// A shell Add must be exactly one offered row or the whole ordered batch.
     /// Never fall back to the picker's (possibly newer) library.
-    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Result<Option<&Engine>, EngineError> {
+    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Result<Option<Engine>, EngineError> {
         let BibRequest::Add {
             path,
             entries,
@@ -236,7 +260,8 @@ impl Session {
         else {
             return Ok(None);
         };
-        if let Some(document) = &self.document
+        let state = self.state.recover_lock();
+        if let Some(document) = &state.document
             && Some(document.revision) == *revision
             && document.targets.iter().any(|target| {
                 let HomeTarget::Add {
@@ -252,7 +277,7 @@ impl Session {
                     })
             })
         {
-            return Ok(Some(&document.engine));
+            return Ok(Some(document.engine.clone()));
         }
         Err(EngineError::because(
             ErrorCode::BadInput,
@@ -260,10 +285,9 @@ impl Session {
         ))
     }
 
-    fn offered(&self, work: &HomeWork) -> bool {
+    fn offered(document: Option<&DocumentActions>, work: &HomeWork) -> bool {
         let targets = |revision| {
-            self.document
-                .as_ref()
+            document
                 .filter(|doc| doc.revision == revision)
                 .into_iter()
                 .flat_map(|doc| &doc.targets)
@@ -300,35 +324,32 @@ impl Session {
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
         opening: Option<Vec<crate::recents::RecentGroup>>,
+        changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
-        if self
+        // A new document can supersede a read, never an in-flight write.
+        use HomeWork::*;
+        let read = matches!(
+            request.work,
+            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
+        );
+        let replaceable = read || matches!(request.work, ChooseDocument { .. });
+        let checks_document = read || matches!(request.work, RenameKey { .. } | UndoRename { .. });
+        let mut state = self.state.recover_lock();
+        if state
             .last
-            .as_mut()
-            .is_some_and(|job| job.state(&mut self.document).running)
+            .as_ref()
+            .is_some_and(|job| job.state.running && !(replaceable && job.replaceable))
         {
             return Err(ErrorCode::BadInput.into());
         }
-        self.next = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
-        let cancel = Cancellation::default();
-        let progress = Arc::new(Mutex::new(Progress {
-            phase: "home-opening",
-            opened_document: None,
-        }));
-        let (send, result) = mpsc::sync_channel(1);
+        let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let words = Words(request.language);
-        let checks_document = matches!(
-            request.work,
-            HomeWork::CheckDocument { .. }
-                | HomeWork::CheckDocumentLocal { .. }
-                | HomeWork::OpenDocument { .. }
-                | HomeWork::RenameKey { .. }
-                | HomeWork::UndoRename { .. }
-        );
-        let offered = self.offered(&request.work);
-        let original = self.document.as_ref().and_then(|doc| doc.original.clone());
+        let offered = Self::offered(state.document.as_ref(), &request.work);
+        let original = state.document.as_ref().and_then(|doc| doc.original.clone());
+        let job = Job::new(id, words, changes, replaceable);
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
-            revision: self.next,
+            revision: id,
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
@@ -339,53 +360,65 @@ impl Session {
             settings,
             opening,
             words,
-            cancel: cancel.clone(),
-            progress: Arc::clone(&progress),
+            cancel: job.cancel.clone(),
+            progress: Progress {
+                id,
+                session: Arc::downgrade(&self.state),
+            },
         };
-        if offered && (checks_document || matches!(request.work, HomeWork::ChooseDocument { .. })) {
-            self.document = None;
-        }
+        let clears_document = offered && (checks_document || replaceable);
+        let progress = work.progress.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
-                if !offered {
-                    let _ = send.send(Err(words.get("home-report-changed")));
-                    return;
-                }
-                let result = work.run(request, original.as_ref()).and_then(|result| {
-                    let document = work.progress.recover_lock().opened_document.clone();
-                    crate::wire::serialized_size(&(&result, document), crate::protocol::MAX_RESULT_BYTES - 8192)
-                        .map_err(|_| words.error(ErrorCode::ResourceLimit.into()))?;
-                    let actions = match &result {
-                        HomeResult::Report { report } if checks_document => Some(work.bind(report)),
-                        _ => None,
-                    };
-                    Ok((result, actions))
-                });
-                let _ = send.send(result);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if !offered {
+                        return Err(words.get("home-report-changed"));
+                    }
+                    work.run(request, original.as_ref()).map(|result| {
+                        let actions = match &result {
+                            HomeResult::Report { report } if checks_document => Some(work.bind(report)),
+                            _ => None,
+                        };
+                        (result, actions)
+                    })
+                }))
+                .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
+                progress.finish(result);
             })
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
-        self.last = Some(Job {
-            id: self.next,
-            words,
-            cancel,
-            progress,
-            result,
-            finished: None,
-        });
-        self.job(self.next, false)
+        self.next = id;
+        if clears_document {
+            state.document = None;
+        }
+        let job = state.last.insert(job);
+        job.publish();
+        Ok((*job.state).clone())
     }
 
-    pub(crate) fn job(&mut self, id: u64, cancel: bool) -> Result<HomeJobState, EngineError> {
-        let job = self
+    pub(crate) fn cancel(&mut self, id: u64) -> Result<HomeJobState, EngineError> {
+        let mut state = self.state.recover_lock();
+        let job = state
             .last
             .as_mut()
-            .filter(|job| job.id == id)
+            .filter(|job| job.state.id == id)
             .ok_or(ErrorCode::NotFound)?;
-        if cancel {
+        if job.state.cancellable {
+            let current = Arc::make_mut(&mut job.state);
+            current.cancellable = false;
+            current.status = job.words.get("home-cancelling");
             job.cancel.cancel();
+            job.publish();
         }
-        Ok(job.state(&mut self.document))
+        Ok((*job.state).clone())
+    }
+
+    pub(crate) fn clear(&mut self) {
+        let mut state = self.state.recover_lock();
+        if let Some(job) = state.last.take() {
+            job.changes.clear_job();
+        }
+        state.document = None;
     }
 }
 
@@ -398,13 +431,13 @@ struct Work {
     opening: Option<Vec<crate::recents::RecentGroup>>,
     words: Words,
     cancel: Cancellation,
-    progress: Arc<Mutex<Progress>>,
+    progress: Progress,
 }
 
 impl Work {
     fn phase(&self, id: &'static str) -> Result<(), String> {
         self.cancel.check().map_err(|error| self.words.error(error))?;
-        self.progress.recover_lock().phase = id;
+        self.progress.phase(|job| job.status = self.words.get(id));
         Ok(())
     }
 
@@ -436,12 +469,21 @@ impl Work {
     }
 
     fn run(&self, request: HomeStartRequest, original: Option<&Fingerprint>) -> Result<HomeResult, String> {
-        use HomeWork::*;
-        if let OpenDocument { path } = &request.work {
-            self.phase("home-opening")?;
+        let opened = if let HomeWork::OpenDocument { path } = &request.work {
             let document = self.document(path.clone())?;
-            self.progress.recover_lock().opened_document = Some(document);
-        }
+            self.progress.phase(|job| job.opened_document = Some(document.clone()));
+            Some(document)
+        } else {
+            None
+        };
+        let result = self.execute(request, original)?;
+        crate::wire::serialized_size(&(&result, opened), crate::protocol::MAX_RESULT_BYTES - 8192)
+            .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
+        Ok(result)
+    }
+
+    fn execute(&self, request: HomeStartRequest, original: Option<&Fingerprint>) -> Result<HomeResult, String> {
+        use HomeWork::*;
         let loaded = settings::load(&self.settings);
         if matches!(request.work, Cited {} | CitedSinceOpening {})
             && !loaded.cites().is_ok_and(|saved| saved.portable.recent_citations())

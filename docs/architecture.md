@@ -539,9 +539,11 @@ The [Ibis window](design.md#the-ibis-window) uses the `home/*` shell
 contract in `ibis-core/src/contract/home.rs`. Its connection is independent
 of the picker so a document check or pack leaves search and citation delivery
 available. `home/model` supplies sections and labels from the engine.
-`home/start` starts one job per connection. `home/poll` reads the current
-phase or final result, and `home/cancel` and connection closure signal the
-worker’s cancellation token. A running job keeps its slot until it stops.
+After `changes/subscribe`, `home/start` returns a job ID. Scoped `ibis/changed`
+events carry the current phase, selected document and final result. The job
+ID is the revision. A fresh snapshot includes the latest state. Cancelling
+a job or replacing a document check invalidates its worker before signalling
+cancellation. Closing the connection drops the job and its document data.
 The shell reads results on the original connection and handles clipboard,
 open and reveal actions in response to the person’s request.
 

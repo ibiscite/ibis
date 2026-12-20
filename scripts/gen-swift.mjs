@@ -130,7 +130,7 @@ function taggedUnion(name, { tag, variants }, decodable) {
   ].join("\n");
 }
 
-export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds) {
+export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, passive) {
   const { methods, types } = contractShapes(schemas);
   // Replies, errors and values embedded in Codable records need a decoder.
   const decodable = new Set(schemas.flatMap(({ params, result, error }) => [
@@ -170,6 +170,22 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds) {
     ...types.map(({ name, shape }) => declaration(name, shape, decodable.has(name))),
     [
       "extension PickerIntent {",
+      "    var isPassive: Bool {",
+      "        switch self {",
+      ...passive.map(([variant, guards]) => {
+        const name = fieldName(variant[0].toLowerCase() + variant.slice(1));
+        if (!guards.length) return `        case .${name}: true`;
+        const fields = types.find(({ name }) => name === "PickerIntent").shape.variants
+          .find(({ wire }) => fieldName(wire) === name).fields;
+        const match = fields.map(({ wire }) => {
+          const value = guards.find(([key]) => key === wire)?.[1];
+          return value ? "." + fieldName(value[0].toLowerCase() + value.slice(1)) : "_";
+        });
+        return `        case .${name}(${match.join(", ")}): true`;
+      }),
+      "        default: false",
+      "        }",
+      "    }",
       "    func replacesAdjacent(_ earlier: PickerIntent) -> Bool {",
       "        switch (self, earlier) {",
       ...adjacent.map(({ wire, fields, keys }) => {
