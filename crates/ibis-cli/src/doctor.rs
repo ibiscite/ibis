@@ -204,7 +204,7 @@ fn report_text(data: &Value, now_ms: u64) -> String {
         &[
             ("version", ibis_core::VERSION),
             ("contract", &data["contract_version"].to_string()),
-            ("methods", &count("methods")),
+            ("methods", &count("actions")),
             ("outputs", &count("key_outputs")),
             ("styles", &data["capabilities"]["csl_styles"]["count"].to_string()),
         ],
@@ -501,7 +501,7 @@ mod tests {
     fn report(sources: Vec<Value>) -> Value {
         json!({
             "contract_version": 1,
-            "capabilities": {"methods": ["search", "cite"], "key_outputs": [{}], "csl_styles": {"count": 3}},
+            "capabilities": {"actions": ["search", "cite"], "key_outputs": [{}], "csl_styles": {"count": 3}},
             "config": {"status":"not-checked", "code":"config-not-requested", "message":"Add --config to check settings."},
             "library_check": {"status":"ok", "code":"sources-reported", "message":"Each selected source has its own result below."},
             "sources": sources,
