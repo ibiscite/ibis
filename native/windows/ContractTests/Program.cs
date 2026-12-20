@@ -3,6 +3,9 @@ using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
 CheckTaggedReplies();
+await CheckReaderShare();
+if (args is ["--reader-share"])
+    return;
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
@@ -78,6 +81,27 @@ try
 finally
 {
     home.Delete(recursive: true);
+}
+
+static async Task CheckReaderShare()
+{
+    foreach (string choice in new[] { "copy", "save", "cancel", "retry" })
+    {
+        var events = new List<string>();
+        int launches = 0;
+        await ReaderShare.Review(failed =>
+        {
+            events.Add(failed ? choice : "share");
+            return Task.FromResult(!failed || choice == "retry");
+        }, () =>
+        {
+            events.Add("launch");
+            return ++launches == 2;
+        });
+        string[] expected = choice == "retry" ? ["share", "launch", "retry", "launch"] : ["share", "launch", choice];
+        if (!events.SequenceEqual(expected))
+            throw new Exception($"Share failure did not wait for explicit {choice}.");
+    }
 }
 
 static void CheckTaggedReplies()
