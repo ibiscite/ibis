@@ -353,3 +353,23 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
     assert_eq!(fixture.decide(Remove { id }).unwrap_err().kind, WriteProblem::Changed);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
 }
+
+#[test]
+fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
+    let fixture = Fixture::new();
+    let mut proposal = fixture.add("codex", "Invented study").unwrap();
+    proposal.target = Destination::Zotero {
+        library: LibraryId::digest(b"invented"),
+        zotero: ZoteroLibrary::User,
+        server: "invented".into(),
+        name: "Invented".into(),
+    };
+    assert!(proposal.outcome().is_none());
+    proposal.status = Status::Writing;
+    let uncertain = proposal.outcome().unwrap();
+    assert_eq!(uncertain.target, WriteTarget::Zotero);
+    assert_eq!(uncertain.status, WriteStatus::Unknown);
+    assert_eq!(uncertain.undo, None);
+    proposal.status = Status::Kept;
+    assert_eq!(proposal.outcome().unwrap().undo, Some(proposal.id));
+}

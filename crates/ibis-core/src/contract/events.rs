@@ -1,5 +1,5 @@
 //! Snapshots and subsequent ID-less ibis/changed notifications.
-use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
+use super::picker::{DeliveryAck, PickerOpenResult};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -63,9 +63,8 @@ pub enum Event {
         opening: u64,
     },
     Delivery {
-        delivery: DeliveryId,
-        ack: DeliveryAck,
-        effect: Option<DeliveryEffect>,
+        ack: Option<DeliveryAck>,
+        outcome: super::write::WriteOutcome,
     },
     /// Call changes/subscribe again. Never replay an outstanding write.
     Resync {},

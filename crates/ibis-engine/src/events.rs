@@ -4,7 +4,8 @@ use crate::delivered::MAX_KEPT;
 use ibis_core::contract::{
     EngineError, ErrorCode,
     events::{Change, ChangeSnapshot, Event},
-    picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult},
+    picker::{DeliveryAck, PickerOpenResult},
+    write::WriteOutcome,
 };
 use ibis_os::sync::MutexExt;
 use std::collections::{BTreeMap, VecDeque};
@@ -199,20 +200,20 @@ impl Subscription {
         }
     }
 
-    pub(crate) fn delivery(&self, delivery: DeliveryId, ack: DeliveryAck, effect: Option<DeliveryEffect>) {
+    pub(crate) fn session(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn delivery(&self, ack: Option<DeliveryAck>, outcome: WriteOutcome) {
         let mut state = self.state.recover_lock();
-        let change = state.change(
-            Some(self.id.clone()),
-            Event::Delivery {
-                delivery: delivery.clone(),
-                ack,
-                effect,
-            },
-        );
+        let operation = &outcome.operation;
         if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener
                 .receipts
-                .retain(|c| !matches!(&c.event, Event::Delivery { delivery: prior, .. } if *prior == delivery));
+                .retain(|c| !matches!(&c.event, Event::Delivery { outcome, .. } if &outcome.operation == operation));
+        }
+        let change = state.change(Some(self.id.clone()), Event::Delivery { ack, outcome });
+        if let Some(listener) = state.listeners.get_mut(&self.id) {
             if listener.receipts.len() == MAX_KEPT {
                 listener.receipts.pop_front();
             }
@@ -240,6 +241,10 @@ impl Drop for Subscription {
 mod tests {
     use super::*;
     use crate::settings::{Portable, native::preferences};
+    use ibis_core::contract::{
+        picker::DeliveryEffect,
+        write::{WriteStatus, WriteTarget},
+    };
     use proptest::prelude::*;
     use serde_json::json;
 
@@ -254,8 +259,14 @@ mod tests {
         }
     }
 
-    fn delivery(id: usize) -> DeliveryId {
-        format!("{id:032x}").try_into().unwrap()
+    fn delivery(id: usize) -> WriteOutcome {
+        WriteOutcome {
+            operation: format!("{id:032x}"),
+            target: WriteTarget::Document,
+            status: WriteStatus::Unknown,
+            effect: None,
+            undo: None,
+        }
     }
 
     proptest! {
@@ -312,7 +323,7 @@ mod tests {
         let initial = first.snapshot();
         assert!(feed.subscribe(initial.session.clone(), || {}).is_err());
         for id in 0..=QUEUE {
-            first.delivery(delivery(id), DeliveryAck::Written, None);
+            first.delivery(Some(DeliveryAck::Written), delivery(id));
         }
         feed.publish(settings(false));
         let pending = first.drain();
@@ -321,7 +332,7 @@ mod tests {
         assert_eq!(second.snapshot().changes.len(), 1);
         // Another busy session cannot evict this one's unobserved outcomes.
         for id in 100..100 + MAX_KEPT {
-            second.delivery(delivery(id), DeliveryAck::Written, None);
+            second.delivery(Some(DeliveryAck::Written), delivery(id));
         }
         feed.publish(settings(true));
         let latest = first.snapshot();
@@ -338,7 +349,7 @@ mod tests {
             assert_eq!(
                 json!(change.event),
                 json!({
-                    "kind":"delivery","delivery":delivery(id),"ack":"written","effect":null
+                    "kind":"delivery","ack":"written","outcome":delivery(id)
                 })
             );
         }
@@ -359,13 +370,23 @@ mod tests {
         feed.publish(settings(true));
         let sub = feed.subscribe(None, || {}).unwrap();
         feed.publish(settings(false));
-        sub.delivery(delivery(1), DeliveryAck::Held, None);
+        sub.delivery(Some(DeliveryAck::Held), delivery(1));
         feed.publish(settings(true));
-        sub.delivery(delivery(1), DeliveryAck::Held, Some(DeliveryEffect::WordInserted {}));
+        sub.delivery(
+            Some(DeliveryAck::Held),
+            WriteOutcome {
+                effect: Some(DeliveryEffect::WordInserted {}),
+                status: WriteStatus::Committed,
+                ..delivery(1)
+            },
+        );
         let pending = sub.drain();
         assert_eq!(pending.iter().map(|c| c.sequence).collect::<Vec<_>>(), [3, 4, 5]);
         let latest = sub.snapshot();
         assert_eq!(latest.changes.len(), 2);
-        assert_eq!(json!(latest.changes[1].event)["effect"]["outcome"], "word-inserted");
+        assert_eq!(
+            json!(latest.changes[1].event)["outcome"]["effect"]["outcome"],
+            "word-inserted"
+        );
     }
 }

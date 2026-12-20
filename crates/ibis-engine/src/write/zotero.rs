@@ -64,7 +64,7 @@ pub(super) struct Plan {
 pub(super) struct Made {
     /// The new item's version.
     pub version: u64,
-    /// Whether the PDF was stored, when there was one.
+    /// Version returned by the PDF write, if confirmed.
     pub attachment_version: Option<u64>,
 }
 
