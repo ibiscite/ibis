@@ -3,6 +3,7 @@
 //! under one per-library choice). The file is found as `read` finds it and
 //! read as a regular local file; no path or location leaves the engine.
 use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ibis_sources::pdf::PdfReader;
 
 /// One attachment's file, in base64.
@@ -54,7 +55,7 @@ impl Engine {
                 name: file_name(&found.listed.title, &media_type),
                 bytes: bytes.len() as u64,
                 media_type,
-                data_base64: super::image::base64(&bytes),
+                data_base64: STANDARD.encode(&bytes),
             },
         })
     }

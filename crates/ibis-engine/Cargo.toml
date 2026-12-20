@@ -13,6 +13,7 @@ autotests = false
 test-support = []
 
 [dependencies]
+base64 = "0.23.1"
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }

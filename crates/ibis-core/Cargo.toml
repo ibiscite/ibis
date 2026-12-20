@@ -28,6 +28,7 @@ memchr = "2.8.3"
 fluent-langneg = { version = "0.13.1", features = ["cldr"] }
 unic-langid = "0.9.6"
 url = "2.5.8"
+percent-encoding = "2.3.2"
 
 [dev-dependencies]
 proptest = "1.12.0"

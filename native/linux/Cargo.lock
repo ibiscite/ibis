@@ -1152,6 +1152,7 @@ version = "0.3.13"
 dependencies = [
  "fluent-langneg",
  "memchr",
+ "percent-encoding",
  "schemars",
  "serde",
  "serde_json",
@@ -1182,6 +1183,7 @@ dependencies = [
 name = "ibis-engine"
 version = "0.3.13"
 dependencies = [
+ "base64",
  "encoding_rs",
  "flate2",
  "fluent-bundle",
@@ -1278,6 +1280,7 @@ dependencies = [
 name = "ibis-sources"
 version = "0.3.13"
 dependencies = [
+ "base64",
  "biblatex",
  "getrandom 0.4.3",
  "ibis-core",

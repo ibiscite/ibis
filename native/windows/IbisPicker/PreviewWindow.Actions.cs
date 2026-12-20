@@ -754,9 +754,7 @@ public sealed partial class PreviewWindow
             PrimaryButtonText = Word("preview-share"), SecondaryButtonText = Word("preview-copy"),
             CloseButtonText = Word("cancel"),
         };
-        var choice = await ShowDialog(dialog);
-        if (choice == ContentDialogResult.Secondary || choice == ContentDialogResult.Primary &&
-            !ShowShareSheet(ReferenceTitle.Text, data => data.SetText(text)))
+        if (await ReviewShare(dialog, ReferenceTitle.Text, data => data.SetText(text)) == ContentDialogResult.Secondary)
             AboutDialog.CopyText(text);
     }
 
@@ -805,17 +803,22 @@ public sealed partial class PreviewWindow
                 label.Text = Word("requestFailed");
             }
         };
-        switch (await ShowDialog(dialog))
+        if (await ReviewShare(dialog, name, populate) == ContentDialogResult.Secondary &&
+            LibraryFilePicker.SaveCopy(this, name) is { } destination)
+            File.Copy(path, destination, overwrite: true);
+    }
+
+    private async Task<ContentDialogResult> ReviewShare(ContentDialog dialog, string title, Action<DataPackage> populate)
+    {
+        var choice = ContentDialogResult.None;
+        await ReaderShare.Review(async failed =>
         {
-            case ContentDialogResult.Primary:
-                if (!ShowShareSheet(name, populate))
-                    CopyExport(populate);
-                break;
-            case ContentDialogResult.Secondary:
-                if (LibraryFilePicker.SaveCopy(this, name) is { } destination)
-                    File.Copy(path, destination, overwrite: true);
-                break;
-        }
+            if (failed)
+                dialog.Title = Word("requestFailed");
+            choice = await ShowDialog(dialog);
+            return choice == ContentDialogResult.Primary;
+        }, () => ShowShareSheet(title, populate));
+        return choice;
     }
 
     private static void CopyExport(Action<DataPackage> populate)

@@ -735,22 +735,22 @@ fn server_card() -> Value {
 }
 
 fn data_uri(mime: &str, bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     let mut uri = format!("data:{mime};base64,");
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &byte)| n | u32::from(byte) << (16 - 8 * i));
-        for i in 0..4 {
-            uri.push(if i <= chunk.len() {
-                char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize])
-            } else {
-                '='
-            });
-        }
-    }
+    STANDARD.encode_string(bytes, &mut uri);
     uri
+}
+
+#[test]
+fn icon_data_uris_use_standard_base64_with_padding() {
+    for (bytes, encoded) in [
+        (b"".as_slice(), ""),
+        (&[251], "+w=="),
+        (&[251, 255], "+/8="),
+        (&[251, 255, 255], "+///"),
+    ] {
+        assert_eq!(data_uri("image/png", bytes), format!("data:image/png;base64,{encoded}"));
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
