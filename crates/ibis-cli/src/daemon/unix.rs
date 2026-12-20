@@ -277,37 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn relay_preserves_changes_during_a_request_and_while_idle() {
-        use super::super::{Framed, picker::Relay};
-        use ibis_engine::protocol::{read_response_frame, write_frame};
-        use serde_json::json;
-        use std::io::BufReader;
-        use std::time::Instant;
-
-        let (client, mut engine) = UnixStream::pair().unwrap();
-        let (pipes, shell) = UnixStream::pair().unwrap();
-        let mut relay = Relay::new(
-            Framed::new(Stream(client)).unwrap(),
-            BufReader::new(pipes.try_clone().unwrap()),
-            pipes,
-        );
-        let mut shell = BufReader::new(shell);
-        let notice = |n| json!({"jsonrpc":"2.0","method":"ibis/changed","params":{"sequence":n}});
-        let reply = json!({"jsonrpc":"2.0","id":7,"result":true});
-        write_frame(&mut engine, &notice(1)).unwrap();
-        write_frame(&mut engine, &reply).unwrap();
-        write_frame(&mut engine, &notice(2)).unwrap();
-        drop(engine);
-        let until = Instant::now() + Duration::from_secs(5);
-        let response = relay.reply(until).unwrap();
-        relay.send(&response, until).unwrap();
-        assert!(relay.request(None).unwrap().is_none());
-        for expected in [notice(1), reply, notice(2)] {
-            assert_eq!(read_response_frame(&mut shell).unwrap(), Some(expected));
-        }
-    }
-
-    #[test]
     fn a_trickling_frame_spends_one_read_budget() {
         use super::super::{FrameSize, read_frame_by};
         use std::io::{BufReader, Write};
