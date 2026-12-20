@@ -121,6 +121,7 @@ fn main() -> std::process::ExitCode {
     }
     let picker = match arguments.as_slice() {
         [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
+        [_, mode, arg] if mode == "__picker_daemon" && arg == "--app" => Some(ibis::daemon::picker_app()),
         [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
         _ => None,
     };

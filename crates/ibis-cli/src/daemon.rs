@@ -863,12 +863,20 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
 ///
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
-pub fn picker_daemon() -> io::Result<()> {
-    let connection = Endpoint::current().and_then(|endpoint| {
+pub fn picker_app() -> io::Result<()> {
+    picker::app()
+}
+
+fn picker_connection() -> io::Result<(Connection, Endpoint)> {
+    Endpoint::current().and_then(|endpoint| {
         drop(endpoint.connect_or_start(Mode::Rpc)?);
         Ok((endpoint.open(Mode::Picker, Build::here())?, endpoint))
-    });
-    match connection {
+    })
+}
+
+/// Word owns a single ordered connection, without app channel framing.
+pub fn picker_daemon() -> io::Result<()> {
+    match picker_connection() {
         Ok((connection, endpoint)) => relay_picker(
             picker::Relay::new(connection.framed, BufReader::new(io::stdin()), io::stdout()),
             endpoint,

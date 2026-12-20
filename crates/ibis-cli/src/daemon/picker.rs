@@ -82,15 +82,22 @@ fn decode_ack(frame: Option<Value>) -> io::Result<DeliveryAck> {
 }
 
 /// A writer worker keeps the turn deadline even when stdout is full.
+struct WriteRequest {
+    message: Value,
+    until: Instant,
+    done: mpsc::SyncSender<io::Result<()>>,
+}
+
+#[derive(Clone)]
 struct Pipes {
-    writes: mpsc::Sender<(Value, Instant)>,
-    written: mpsc::Receiver<io::Result<()>>,
+    writes: mpsc::SyncSender<WriteRequest>,
+    channel: Option<u64>,
 }
 
 impl Pipes {
     fn start(
         reader: impl BufRead + Send + 'static,
-        mut writer: impl Write + Send + 'static,
+        writer: impl Write + Send + 'static,
         events: mpsc::SyncSender<Event>,
     ) -> Self {
         std::thread::spawn(move || {
@@ -101,18 +108,19 @@ impl Pipes {
                 |reader, _| decode_frame(protocol::read_frame(reader)),
             )
         });
-        let (writes, messages) = mpsc::channel();
-        let (done, written) = mpsc::sync_channel(1);
+        Self::writer(writer)
+    }
+
+    fn writer(mut writer: impl Write + Send + 'static) -> Self {
+        let (writes, messages) = mpsc::sync_channel::<WriteRequest>(super::MAX_CONNECTIONS);
         std::thread::spawn(move || {
-            for (message, until) in messages {
+            for WriteRequest { message, until, done } in messages {
                 let result = remaining(until)
                     .and_then(|_| protocol::write_frame(&mut writer, &message).map_err(super::frame_error));
-                if done.send(result).is_err() {
-                    break;
-                }
+                let _ = done.send(result);
             }
         });
-        Self { writes, written }
+        Self { writes, channel: None }
     }
 
     fn incoming(&self, events: &mpsc::Receiver<Event>, lost: bool, limit: Option<Instant>) -> io::Result<Event> {
@@ -132,10 +140,15 @@ impl Pipes {
 
     fn send(&self, message: &Value, until: Instant) -> io::Result<()> {
         remaining(until)?;
+        let message = match self.channel {
+            Some(channel) => serde_json::json!({"channel":channel, "frame":message}),
+            None => message.clone(),
+        };
+        let (done, written) = mpsc::sync_channel(1);
         self.writes
-            .send((message.clone(), until))
+            .try_send(WriteRequest { message, until, done })
             .map_err(|_| io::ErrorKind::BrokenPipe)?;
-        receive(&self.written, until)?
+        receive(&written, until)?
     }
 }
 
@@ -392,6 +405,104 @@ fn serve(
     Ok(())
 }
 
+/// Only the app's own stdio carries channel numbers. Each channel owns
+/// its authenticated picker connection, including the untagged delivery
+/// acknowledgement. A blocked editor wait cannot hold another window's turn.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Packet {
+    channel: std::num::NonZeroU64,
+    frame: Option<Value>,
+}
+
+pub(super) fn app() -> io::Result<()> {
+    let mut reader = BufReader::new(io::stdin());
+    let output = Pipes::writer(io::stdout());
+    let mut channels = std::collections::BTreeMap::<u64, mpsc::SyncSender<Event>>::new();
+    let mut workers = Vec::<std::thread::JoinHandle<()>>::new();
+    let private = Arc::new(std::sync::OnceLock::new());
+    while let Some(packet) = decode_frame::<Packet>(protocol::read_frame(&mut reader))? {
+        let id = packet.channel.get();
+        let Some(frame) = packet.frame else {
+            if let Some(input) = channels.remove(&id)
+                && let Err(mpsc::TrySendError::Full(_)) = input.try_send(Event::Shell(Ok(None)))
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            continue;
+        };
+        let started = Instant::now();
+        // A remote close stays retired until the shell acknowledges it. This
+        // also bounds the table if the peer never sends those acknowledgements.
+        if channels.len() >= super::MAX_CONNECTIONS && !channels.contains_key(&id) {
+            output.send(&serde_json::json!({"channel":id}), started + super::WRITE_TIMEOUT)?;
+            continue;
+        }
+        if let std::collections::btree_map::Entry::Vacant(slot) = channels.entry(id) {
+            workers.retain(|worker| !worker.is_finished());
+            if workers.len() >= super::MAX_CONNECTIONS {
+                output.send(&serde_json::json!({"channel":id}), started + super::WRITE_TIMEOUT)?;
+                continue;
+            }
+            let (sender, events) = mpsc::sync_channel(8);
+            slot.insert(sender.clone());
+            let writer = output.clone();
+            let private = private.clone();
+            workers.push(std::thread::Builder::new().spawn(move || {
+                let shell = Pipes {
+                    channel: Some(id),
+                    ..writer.clone()
+                };
+                let result = app_session(shell, sender, events, &private);
+                if result.is_err() && std::env::var_os("IBIS_PICKER_TIMING").as_deref() == Some("1".as_ref()) {
+                    eprintln!(r#"{{"event":"picker-session","status":"disconnected"}}"#);
+                }
+                let _ = writer.send(
+                    &serde_json::json!({"channel":id}),
+                    Instant::now() + super::WRITE_TIMEOUT,
+                );
+            })?);
+        }
+        let input = &channels[&id];
+        // One turn at a time per channel, with room for a simultaneous engine
+        // notification. Never wait behind a stalled session on the app reader.
+        if let Err(mpsc::TrySendError::Full(_)) = input
+            .try_send(Event::Start(started))
+            .and_then(|()| input.try_send(Event::Shell(Ok(Some(frame)))))
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
+    Ok(())
+}
+
+fn app_session(
+    shell: Pipes,
+    sender: mpsc::SyncSender<Event>,
+    events: mpsc::Receiver<Event>,
+    private: &std::sync::OnceLock<Option<crate::headless::Host>>,
+) -> io::Result<()> {
+    if let Ok((connection, endpoint)) = super::picker_connection() {
+        return super::relay_picker(Relay::attach(connection.framed, shell, sender, events), endpoint);
+    }
+    let host = private
+        .get_or_init(|| {
+            ibis_engine::identity::use_saved_key(true).ok()?;
+            crate::headless::Host::new().ok()
+        })
+        .as_ref()
+        .ok_or_else(|| io::Error::other("engine unavailable"))?;
+    serve(
+        |message, until| shell.send(message, until),
+        sender,
+        events,
+        host,
+        &AtomicBool::new(false),
+        Access::Private { paste: true },
+        PRIVATE_PROFILE,
+    )
+}
+
 /// The relay has one ordered shell writer, including for idle notifications.
 pub(super) struct Relay {
     events: mpsc::Receiver<Event>,
@@ -409,6 +520,10 @@ impl Relay {
     ) -> Self {
         let (sender, events) = mpsc::sync_channel(2);
         let shell = Pipes::start(shell_reader, shell_writer, sender.clone());
+        Self::attach(framed, shell, sender, events)
+    }
+
+    fn attach(framed: Framed, shell: Pipes, sender: mpsc::SyncSender<Event>, events: mpsc::Receiver<Event>) -> Self {
         let Framed { mut reader, writer } = framed;
         std::thread::spawn(move || {
             loop {
@@ -466,6 +581,7 @@ impl Relay {
         loop {
             match self.shell.incoming(&self.events, self.lost, Some(until))? {
                 Event::Engine(frame) => return frame?.ok_or(io::ErrorKind::UnexpectedEof.into()),
+                Event::Shell(Ok(None)) if self.shell.channel.is_some() => return Err(io::ErrorKind::BrokenPipe.into()),
                 event if self.queued.len() < 2 => self.queued.push_back(event),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             }
