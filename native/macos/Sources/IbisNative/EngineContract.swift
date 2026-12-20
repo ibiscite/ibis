@@ -4599,7 +4599,6 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     let doc: UInt64
     let first: PreviewWirePageReply?
     let identity: Fingerprint
-    let openAt: PdfRenderPreviewPlace
     let pages: UInt64
     let reference: ItemRef?
     let requestedMissing: String?
@@ -4613,7 +4612,6 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
         case doc = "doc"
         case first = "first"
         case identity = "identity"
-        case openAt = "open_at"
         case pages = "pages"
         case reference = "reference"
         case requestedMissing = "requested_missing"

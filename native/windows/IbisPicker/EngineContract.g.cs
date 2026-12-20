@@ -4820,7 +4820,6 @@ public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("anchor"), JsonRequired] PreviewWireAnchor Anchor,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
-    [property: JsonPropertyName("open_at"), JsonRequired] PdfRenderPreviewPlace OpenAt,
     [property: JsonPropertyName("pages"), JsonRequired] ulong Pages,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,

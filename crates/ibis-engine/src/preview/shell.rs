@@ -761,7 +761,6 @@ impl Shell {
                         reference: source.reference.clone(),
                         pages: info.pages,
                         first: info.first.as_ref().ok().map(|p| view.page(p, info.pages)),
-                        open_at: anchor.place,
                         anchor,
                         zotero,
                         requested_missing: requested.filter(|_| info.at.or(inferred).is_none()),

@@ -144,7 +144,6 @@ pub struct PreviewDocument {
     pub reference: Option<ItemRef>,
     pub pages: u32,
     pub first: Option<PreviewPageReply>,
-    pub open_at: PreviewPlace,
     pub requested_missing: Option<String>,
     pub anchor: PreviewAnchor,
     pub zotero: bool,
