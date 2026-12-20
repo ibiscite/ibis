@@ -3055,7 +3055,7 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
-fn quick_look_offers_and_returns_the_highlighted_references_local_pdfs() {
+fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invented.bib");
     std::fs::write(dir.path().join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
@@ -3064,27 +3064,46 @@ fn quick_look_offers_and_returns_the_highlighted_references_local_pdfs() {
     engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "pandoc");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
+    let item = state.highlight.clone().unwrap();
+    let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
+    for screen in [state.screen, shelf.screen] {
+        assert!(
+            screen
+                .actions
+                .iter()
+                .any(|a| a.id == PickerActionId::QuickLookPdf && a.enabled)
+        );
+        assert!(screen.row_menus.iter().any(|menu| {
+            menu.items.contains(&item)
+                && menu
+                    .commands
+                    .iter()
+                    .any(|command| command.id == PickerRowAction::QuickLookPdf)
+        }));
+    }
+    let effect = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                action: PickerRowAction::QuickLookPdf,
+                item,
+            },
+        )
+        .unwrap()
+        .effect;
     assert!(
-        state
-            .screen
-            .actions
-            .iter()
-            .any(|action| action.id == PickerActionId::QuickLookPdf && action.enabled)
+        matches!(&effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
     );
-    assert!(
-        state.screen.row_menus[0]
-            .commands
-            .iter()
-            .any(|command| command.id == PickerRowAction::QuickLookPdf)
-    );
-    let intent = PickerIntent::RowAction {
-        action: PickerRowAction::QuickLookPdf,
-        item: state.highlight.unwrap(),
-    };
-    let effect = picker.act(&engine, intent).unwrap().effect;
-    assert!(
-        matches!(effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
-    );
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let command = palette
+        .screen
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|row| row.command == Some(PickerActionId::QuickLookPdf))
+        .unwrap();
+    let run = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+    assert_eq!(run.effect, effect);
 }
 
 #[test]
@@ -3128,6 +3147,23 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     assert!(run(PickerRowAction::CopyRis).starts_with("TY  - JOUR"));
     assert!(run(PickerRowAction::CopyCslJson).contains("\"citation-key\": \"vale2024\""));
     assert_eq!(run(PickerRowAction::OpenLink), "https://doi.org/10.5555/invented.1");
+    let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+    let result = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","run_action":true,"seen":commands.highlight}),
+    );
+    assert_eq!(
+        result.effect,
+        Some(PickerEffect::Open {
+            uri: "https://doi.org/10.5555/invented.1".into(),
+            page: None
+        })
+    );
+    for id in [PickerActionId::RetractionCheck, PickerActionId::FindFreeCopy] {
+        assert!(shelf.screen.actions.iter().any(|a| a.id == id && a.enabled));
+    }
 }
 
 #[test]

@@ -19,7 +19,7 @@ pub(super) struct FilePage {
     page: NonZeroU32,
 }
 
-fn link(record: &Record) -> Option<String> {
+pub(super) fn link(record: &Record) -> Option<String> {
     record
         .csl
         .get("URL")
@@ -179,7 +179,7 @@ impl PickerSession {
         {
             return false;
         }
-        let (Some(item), Ok(snapshot)) = (&self.highlight, engine.snapshot()) else {
+        let (Some(item), Ok(snapshot)) = (self.reference_target().map(|row| &row.id), engine.snapshot()) else {
             return false;
         };
         if let Some(known) = &self.local_pdfs
@@ -264,9 +264,10 @@ impl PickerSession {
                 let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
                     return None;
                 };
-                let local = self.local_pdfs.as_ref().is_some_and(|pdfs| {
-                    pdfs.available && pdfs.item == row.id && self.highlight.as_ref() == Some(&row.id)
-                });
+                let local = self
+                    .local_pdfs
+                    .as_ref()
+                    .is_some_and(|pdfs| pdfs.available && pdfs.item == row.id);
                 let pdf = lookup.is_none() && (zotero || has_pdf(&row.id));
                 let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
                     .into_iter()
@@ -339,12 +340,15 @@ impl PickerSession {
                 .iter()
                 .any(|object| pdf_parent(&object.object) == Some(item));
         let page = self.row_page(item);
-        let quick_look = crate::keys::available(PickerActionId::QuickLookPdf, crate::SYSTEM);
+        let quick_look = self
+            .local_pdfs
+            .as_ref()
+            .is_some_and(|pdfs| pdfs.available && &pdfs.item == item && Arc::ptr_eq(&pdfs.snapshot, &snapshot));
         let offers = Offers {
             zotero,
             pdf,
             page,
-            quick_look: quick_look && self.highlight.as_ref() == Some(item),
+            quick_look,
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
         };
         // The flag's page is offered on its card, not in the row's menu.

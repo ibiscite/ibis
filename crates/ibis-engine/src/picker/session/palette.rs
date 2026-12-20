@@ -1,7 +1,6 @@
 use super::*;
 
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
-use ibis_core::citable::CitableFields;
 use ibis_core::search::normalize;
 use std::num::NonZeroU32;
 
@@ -17,9 +16,17 @@ impl PickerSession {
         else {
             return Ok(self.state(engine));
         };
+        let selected = self.reference_target().map(|row| row.id.clone());
         self.close_palette(engine)?;
+        if self.reference_target().map(|row| &row.id) != selected.as_ref() {
+            return Ok(self.state(engine));
+        }
 
         let (intent, feedback) = match action {
+            Action::QuickLookPdf => {
+                let item = selected.ok_or(ErrorCode::BadInput)?;
+                return self.run_row_action(engine, &item, PickerRowAction::QuickLookPdf);
+            }
             Action::Toggle => {
                 let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
                 let feedback = if self.added_index(&item, None).is_some() {
@@ -114,17 +121,7 @@ impl Links {
             let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
                 return None;
             };
-            let fields = CitableFields::new(record.csl.to_map());
-            fields
-                .plain()
-                .get("URL")
-                .and_then(serde_json::Value::as_str)
-                .filter(|url| {
-                    (url.starts_with("https://") || url.starts_with("http://"))
-                        && ibis_core::summary::website_host(url).is_some()
-                })
-                .map(str::to_owned)
-                .or_else(|| fields.doi().map(|doi| doi.as_str().to_owned()))
+            super::row_menu::link(record)
         };
         let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
         Self {
