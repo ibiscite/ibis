@@ -938,7 +938,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
     case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, files: Bool?, journals: Bool?, keys: KeyPattern?, path: String, pdfs: Bool?, set: [EntryFields]?, sort: Bool?)
     case replace(apply: Fingerprint?, fields: [String], find: String, path: String, replace: String)
     case merge(apply: Fingerprint?, other: String, path: String)
-    case add(apply: Fingerprint?, entries: [CitedAs], path: String)
+    case add(apply: Fingerprint?, entries: [CitedAs], path: String, revision: UInt64?)
     case extract(apply: Fingerprint?, document: String, path: String, to: String)
     case undo(path: String, token: Fingerprint)
 
@@ -959,6 +959,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case replace = "replace"
         case other = "other"
         case entries = "entries"
+        case revision = "revision"
         case document = "document"
         case to = "to"
         case token = "token"
@@ -994,11 +995,12 @@ enum BibRequest: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encode(other, forKey: .other)
             try container.encode(path, forKey: .path)
-        case let .add(apply, entries, path):
+        case let .add(apply, entries, path, revision):
             try container.encode("add", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encode(entries, forKey: .entries)
             try container.encode(path, forKey: .path)
+            try container.encodeIfPresent(revision, forKey: .revision)
         case let .extract(apply, document, path, to):
             try container.encode("extract", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
@@ -1218,6 +1220,12 @@ enum CloudService: String, Codable, Hashable, Sendable {
     case onedrive = "onedrive"
     case box = "box"
     case other = "other"
+}
+
+enum Confirmation: String, Codable, Hashable, Sendable {
+    case direct = "direct"
+    case review = "review"
+    case held = "held"
 }
 
 enum CopyReason: String, Codable, Hashable, Sendable {
@@ -1727,15 +1735,37 @@ struct FreePdf: Codable, Hashable, Sendable {
     let version: String?
 }
 
+struct HomeAction: Codable, Hashable, Sendable {
+    let accessibleName: String
+    let accessibleNameId: String
+    let consent: Confirmation
+    let help: String
+    let helpId: String
+    let label: String
+    let labelId: String
+    let revision: UInt64
+    let shortLabel: String
+    let shortLabelId: String
+    let target: HomeTarget
+
+    enum CodingKeys: String, CodingKey {
+        case accessibleName = "accessible_name"
+        case accessibleNameId = "accessible_name_id"
+        case consent = "consent"
+        case help = "help"
+        case helpId = "help_id"
+        case label = "label"
+        case labelId = "label_id"
+        case revision = "revision"
+        case shortLabel = "short_label"
+        case shortLabelId = "short_label_id"
+        case target = "target"
+    }
+}
+
 struct HomeAddition: Codable, Hashable, Sendable {
     let item: ItemRef
     let key: String
-}
-
-struct HomeAdditions: Codable, Hashable, Sendable {
-    let batch: Bool
-    let entries: [HomeAddition]
-    let file: String
 }
 
 struct HomeCitation: Codable, Hashable, Sendable {
@@ -1758,11 +1788,13 @@ struct HomeCloudFolder: Codable, Hashable, Sendable {
 }
 
 struct HomeDocument: Codable, Hashable, Sendable {
+    let actions: [HomeAction]
     let finishExtension: String?
     let name: String
     let path: String
 
     enum CodingKeys: String, CodingKey {
+        case actions = "actions"
         case finishExtension = "finish_extension"
         case name = "name"
         case path = "path"
@@ -1781,25 +1813,11 @@ enum HomeExportFormat: String, Codable, Hashable, Sendable {
 }
 
 struct HomeFinding: Codable, Hashable, Sendable {
-    let archiveUrl: String?
-    let document: String
-    let fix: HomeFix?
+    let action: HomeAction?
     let kind: HomeFindingKind
-    let link: String?
     let location: String?
     let place: Place?
     let text: String
-
-    enum CodingKeys: String, CodingKey {
-        case archiveUrl = "archive_url"
-        case document = "document"
-        case fix = "fix"
-        case kind = "kind"
-        case link = "link"
-        case location = "location"
-        case place = "place"
-        case text = "text"
-    }
 }
 
 enum HomeFindingKind: String, Codable, Hashable, Sendable {
@@ -1811,53 +1829,6 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case identifier = "identifier"
     case name = "name"
     case freeCopy = "free-copy"
-}
-
-enum HomeFix: Codable, Hashable, Sendable {
-    case add(file: String, item: ItemRef, key: String, label: String)
-    case rename(after: String, before: String, from: String, label: String, line: UInt64, to: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case fix = "fix"
-        case file = "file"
-        case item = "item"
-        case key = "key"
-        case label = "label"
-        case after = "after"
-        case before = "before"
-        case from = "from"
-        case line = "line"
-        case to = "to"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .fix) {
-        case "add": self = .add(file: try container.decode(String.self, forKey: .file), item: try container.decode(ItemRef.self, forKey: .item), key: try container.decode(String.self, forKey: .key), label: try container.decode(String.self, forKey: .label))
-        case "rename": self = .rename(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before), from: try container.decode(String.self, forKey: .from), label: try container.decode(String.self, forKey: .label), line: try container.decode(UInt64.self, forKey: .line), to: try container.decode(String.self, forKey: .to))
-        default: throw DecodingError.dataCorruptedError(forKey: .fix, in: container, debugDescription: "Unknown HomeFix")
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case let .add(file, item, key, label):
-            try container.encode("add", forKey: .fix)
-            try container.encode(file, forKey: .file)
-            try container.encode(item, forKey: .item)
-            try container.encode(key, forKey: .key)
-            try container.encode(label, forKey: .label)
-        case let .rename(after, before, from, label, line, to):
-            try container.encode("rename", forKey: .fix)
-            try container.encode(after, forKey: .after)
-            try container.encode(before, forKey: .before)
-            try container.encode(from, forKey: .from)
-            try container.encode(label, forKey: .label)
-            try container.encode(line, forKey: .line)
-            try container.encode(to, forKey: .to)
-        }
-    }
 }
 
 struct HomeJobRequest: Codable, Hashable, Sendable {
@@ -1883,7 +1854,7 @@ struct HomeJobState: Codable, Hashable, Sendable {
 }
 
 struct HomeLibraryOverview: Codable, Hashable, Sendable {
-    let bib: Bool
+    let actions: [HomeAction]
     let checked: String
     let kind: String
     let name: String
@@ -1962,7 +1933,7 @@ struct HomeReference: Codable, Hashable, Sendable {
 }
 
 struct HomeReport: Codable, Hashable, Sendable {
-    let additions: HomeAdditions?
+    let batch: HomeAction?
     let citations: [HomeCitation]?
     let files: [String]
     let findings: [HomeFinding]
@@ -1976,7 +1947,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let undo: HomeUndo?
 
     enum CodingKeys: String, CodingKey {
-        case additions = "additions"
+        case batch = "batch"
         case citations = "citations"
         case files = "files"
         case findings = "findings"
@@ -2086,6 +2057,96 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
     }
 }
 
+enum HomeTarget: Codable, Hashable, Sendable {
+    case checkDocument(path: String)
+    case openDocument(path: String)
+    case reveal(path: String)
+    case openLink(url: String)
+    case archive(url: String)
+    case add(entries: [HomeAddition], file: String, path: String)
+    case rename(after: String, before: String, from: String, line: UInt64, path: String, to: String)
+    case checkLibrary
+    case tidyFile(path: String)
+    case renameFiles(path: String)
+    case freePdfs(path: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case command = "command"
+        case path = "path"
+        case url = "url"
+        case entries = "entries"
+        case file = "file"
+        case after = "after"
+        case before = "before"
+        case from = "from"
+        case line = "line"
+        case to = "to"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .command) {
+        case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
+        case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
+        case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
+        case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
+        case "archive": self = .archive(url: try container.decode(String.self, forKey: .url))
+        case "add": self = .add(entries: try container.decode([HomeAddition].self, forKey: .entries), file: try container.decode(String.self, forKey: .file), path: try container.decode(String.self, forKey: .path))
+        case "rename": self = .rename(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before), from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), to: try container.decode(String.self, forKey: .to))
+        case "check-library": self = .checkLibrary
+        case "tidy-file": self = .tidyFile(path: try container.decode(String.self, forKey: .path))
+        case "rename-files": self = .renameFiles(path: try container.decode(String.self, forKey: .path))
+        case "free-pdfs": self = .freePdfs(path: try container.decode(String.self, forKey: .path))
+        default: throw DecodingError.dataCorruptedError(forKey: .command, in: container, debugDescription: "Unknown HomeTarget")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .checkDocument(path):
+            try container.encode("check-document", forKey: .command)
+            try container.encode(path, forKey: .path)
+        case let .openDocument(path):
+            try container.encode("open-document", forKey: .command)
+            try container.encode(path, forKey: .path)
+        case let .reveal(path):
+            try container.encode("reveal", forKey: .command)
+            try container.encode(path, forKey: .path)
+        case let .openLink(url):
+            try container.encode("open-link", forKey: .command)
+            try container.encode(url, forKey: .url)
+        case let .archive(url):
+            try container.encode("archive", forKey: .command)
+            try container.encode(url, forKey: .url)
+        case let .add(entries, file, path):
+            try container.encode("add", forKey: .command)
+            try container.encode(entries, forKey: .entries)
+            try container.encode(file, forKey: .file)
+            try container.encode(path, forKey: .path)
+        case let .rename(after, before, from, line, path, to):
+            try container.encode("rename", forKey: .command)
+            try container.encode(after, forKey: .after)
+            try container.encode(before, forKey: .before)
+            try container.encode(from, forKey: .from)
+            try container.encode(line, forKey: .line)
+            try container.encode(path, forKey: .path)
+            try container.encode(to, forKey: .to)
+        case .checkLibrary:
+            try container.encode("check-library", forKey: .command)
+        case let .tidyFile(path):
+            try container.encode("tidy-file", forKey: .command)
+            try container.encode(path, forKey: .path)
+        case let .renameFiles(path):
+            try container.encode("rename-files", forKey: .command)
+            try container.encode(path, forKey: .path)
+        case let .freePdfs(path):
+            try container.encode("free-pdfs", forKey: .command)
+            try container.encode(path, forKey: .path)
+        }
+    }
+}
+
 struct HomeUndo: Codable, Hashable, Sendable {
     let path: String
     let text: String
@@ -2128,15 +2189,12 @@ enum HomeUploadService: Codable, Hashable, Sendable {
 struct HomeWords: Codable, Hashable, Sendable {
     let addReference: String
     let applied: String
-    let archiveSnapshot: String
     let bibliography: String
     let cancel: String
     let changeAdded: String
     let changeChanged: String
     let changeMoved: String
     let changeRemoved: String
-    let checkDocument: String
-    let checkLibrary: String
     let chooseDocument: String
     let chooseReferences: String
     let chosenReferences: String
@@ -2164,7 +2222,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let fileCopied: String
     let finishDocument: String
     let finishedSuffix: String
-    let freePdfs: String
     let history: String
     let historyAll: String
     let historySinceOpening: String
@@ -2186,7 +2243,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let referenceInput: String
     let referencesFilename: String
     let refresh: String
-    let renameFiles: String
     let revealFile: String
     let reviewChanges: String
     let saveBibliography: String
@@ -2198,21 +2254,17 @@ struct HomeWords: Codable, Hashable, Sendable {
     let sharePack: String
     let showDiff: String
     let startReferences: String
-    let tidyFile: String
     let undo: String
 
     enum CodingKeys: String, CodingKey {
         case addReference = "add_reference"
         case applied = "applied"
-        case archiveSnapshot = "archive_snapshot"
         case bibliography = "bibliography"
         case cancel = "cancel"
         case changeAdded = "change_added"
         case changeChanged = "change_changed"
         case changeMoved = "change_moved"
         case changeRemoved = "change_removed"
-        case checkDocument = "check_document"
-        case checkLibrary = "check_library"
         case chooseDocument = "choose_document"
         case chooseReferences = "choose_references"
         case chosenReferences = "chosen_references"
@@ -2240,7 +2292,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
         case finishedSuffix = "finished_suffix"
-        case freePdfs = "free_pdfs"
         case history = "history"
         case historyAll = "history_all"
         case historySinceOpening = "history_since_opening"
@@ -2262,7 +2313,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case referenceInput = "reference_input"
         case referencesFilename = "references_filename"
         case refresh = "refresh"
-        case renameFiles = "rename_files"
         case revealFile = "reveal_file"
         case reviewChanges = "review_changes"
         case saveBibliography = "save_bibliography"
@@ -2274,7 +2324,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case sharePack = "share_pack"
         case showDiff = "show_diff"
         case startReferences = "start_references"
-        case tidyFile = "tidy_file"
         case undo = "undo"
     }
 }
@@ -2294,10 +2343,10 @@ enum HomeWork: Codable, Hashable, Sendable {
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef])
     case share(destination: String?, folder: Bool?, numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case upload(numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?, title: String?, to: HomeUploadService)
-    case archiveLink(url: String)
+    case archiveLink(revision: UInt64, url: String)
     case startReferences(destination: String)
     case checkLibrary
-    case renameKey(from: String, line: UInt64, path: String, to: String)
+    case renameKey(from: String, line: UInt64, path: String, revision: UInt64, to: String)
     case undoRename(path: String, token: Fingerprint)
 
     private enum CodingKeys: String, CodingKey {
@@ -2316,6 +2365,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case source = "source"
         case title = "title"
         case to = "to"
+        case revision = "revision"
         case url = "url"
         case from = "from"
         case line = "line"
@@ -2339,10 +2389,10 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items))
         case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "upload": self = .upload(numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style), title: try container.decodeIfPresent(String.self, forKey: .title), to: try container.decode(HomeUploadService.self, forKey: .to))
-        case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
+        case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         case "check-library": self = .checkLibrary
-        case "rename-key": self = .renameKey(from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), to: try container.decode(String.self, forKey: .to))
+        case "rename-key": self = .renameKey(from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), revision: try container.decode(UInt64.self, forKey: .revision), to: try container.decode(String.self, forKey: .to))
         case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
         }
@@ -2411,19 +2461,21 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encodeIfPresent(style, forKey: .style)
             try container.encodeIfPresent(title, forKey: .title)
             try container.encode(to, forKey: .to)
-        case let .archiveLink(url):
+        case let .archiveLink(revision, url):
             try container.encode("archive-link", forKey: .action)
+            try container.encode(revision, forKey: .revision)
             try container.encode(url, forKey: .url)
         case let .startReferences(destination):
             try container.encode("start-references", forKey: .action)
             try container.encode(destination, forKey: .destination)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
-        case let .renameKey(from, line, path, to):
+        case let .renameKey(from, line, path, revision, to):
             try container.encode("rename-key", forKey: .action)
             try container.encode(from, forKey: .from)
             try container.encode(line, forKey: .line)
             try container.encode(path, forKey: .path)
+            try container.encode(revision, forKey: .revision)
             try container.encode(to, forKey: .to)
         case let .undoRename(path, token):
             try container.encode("undo-rename", forKey: .action)

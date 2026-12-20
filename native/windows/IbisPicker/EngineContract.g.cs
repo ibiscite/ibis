@@ -520,9 +520,9 @@ internal static class EngineReader
             new Tagged<BibResult>(EngineContractJson.Default.BibResult),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
-            new Tagged<HomeFix>(EngineContractJson.Default.HomeFix),
             new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
             new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
+            new Tagged<HomeTarget>(EngineContractJson.Default.HomeTarget),
             new Tagged<HomeUploadService>(EngineContractJson.Default.HomeUploadService),
             new Tagged<HomeWork>(EngineContractJson.Default.HomeWork),
             new Tagged<IntegrationAction>(EngineContractJson.Default.IntegrationAction),
@@ -827,7 +827,8 @@ public sealed partial record BibRequestMerge(
 public sealed partial record BibRequestAdd(
     [property: JsonPropertyName("entries"), JsonRequired] CitedAs[] Entries,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
+    [property: JsonPropertyName("apply")] string? Apply = null,
+    [property: JsonPropertyName("revision")] ulong? Revision = null) : BibRequest;
 public sealed partial record BibRequestExtract(
     [property: JsonPropertyName("document"), JsonRequired] string Document,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -1202,6 +1203,34 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CloudService");
 
     public override void Write(Utf8JsonWriter writer, CloudService value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(ConfirmationConverter))]
+public enum Confirmation { Direct, Review, Held }
+
+internal sealed class ConfirmationConverter : JsonConverter<Confirmation>
+{
+    internal static Confirmation? Parse(string? wire) => wire switch
+    {
+        "direct" => Confirmation.Direct,
+        "review" => Confirmation.Review,
+        "held" => Confirmation.Held,
+        _ => null,
+    };
+
+    internal static string Wire(Confirmation value) => value switch
+    {
+        Confirmation.Direct => "direct",
+        Confirmation.Review => "review",
+        Confirmation.Held => "held",
+        _ => throw new JsonException($"Unknown Confirmation {value}"),
+    };
+
+    public override Confirmation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown Confirmation");
+
+    public override void Write(Utf8JsonWriter writer, Confirmation value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -2007,14 +2036,22 @@ public sealed partial record FreePdf(
     [property: JsonPropertyName("license")] string? License = null,
     [property: JsonPropertyName("version")] string? Version = null);
 
+public sealed partial record HomeAction(
+    [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
+    [property: JsonPropertyName("accessible_name_id"), JsonRequired] string AccessibleNameId,
+    [property: JsonPropertyName("consent"), JsonRequired] Confirmation Consent,
+    [property: JsonPropertyName("help"), JsonRequired] string Help,
+    [property: JsonPropertyName("help_id"), JsonRequired] string HelpId,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("label_id"), JsonRequired] string LabelId,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
+    [property: JsonPropertyName("short_label_id"), JsonRequired] string ShortLabelId,
+    [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target);
+
 public sealed partial record HomeAddition(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key);
-
-public sealed partial record HomeAdditions(
-    [property: JsonPropertyName("batch"), JsonRequired] bool Batch,
-    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
-    [property: JsonPropertyName("file"), JsonRequired] string File);
 
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
@@ -2033,6 +2070,7 @@ public sealed partial record HomeCloudFolder(
     [property: JsonPropertyName("service"), JsonRequired] CloudService Service);
 
 public sealed partial record HomeDocument(
+    [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("finish_extension")] string? FinishExtension = null);
@@ -2076,12 +2114,9 @@ internal sealed class HomeExportFormatConverter : JsonConverter<HomeExportFormat
 }
 
 public sealed partial record HomeFinding(
-    [property: JsonPropertyName("document"), JsonRequired] string Document,
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("archive_url")] string? ArchiveUrl = null,
-    [property: JsonPropertyName("fix")] HomeFix? Fix = null,
-    [property: JsonPropertyName("link")] string? Link = null,
+    [property: JsonPropertyName("action")] HomeAction? Action = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
 
@@ -2123,23 +2158,6 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         writer.WriteStringValue(Wire(value));
 }
 
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "fix", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(HomeFixAdd), "add")]
-[JsonDerivedType(typeof(HomeFixRename), "rename")]
-public abstract partial record HomeFix;
-public sealed partial record HomeFixAdd(
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("label"), JsonRequired] string Label) : HomeFix;
-public sealed partial record HomeFixRename(
-    [property: JsonPropertyName("after"), JsonRequired] string After,
-    [property: JsonPropertyName("before"), JsonRequired] string Before,
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("label"), JsonRequired] string Label,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
-    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeFix;
-
 public sealed partial record HomeJobRequest(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id);
 
@@ -2152,7 +2170,7 @@ public sealed partial record HomeJobState(
     [property: JsonPropertyName("result")] HomeResult? Result = null);
 
 public sealed partial record HomeLibraryOverview(
-    [property: JsonPropertyName("bib"), JsonRequired] bool Bib,
+    [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,
     [property: JsonPropertyName("checked"), JsonRequired] string Checked,
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
@@ -2192,7 +2210,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
-    [property: JsonPropertyName("additions")] HomeAdditions? Additions = null,
+    [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
     [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
@@ -2272,6 +2290,48 @@ public sealed partial record HomeStartRequest(
     [property: JsonPropertyName("work"), JsonRequired] HomeWork Work,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
+[JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
+[JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
+[JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
+[JsonDerivedType(typeof(HomeTargetArchive), "archive")]
+[JsonDerivedType(typeof(HomeTargetAdd), "add")]
+[JsonDerivedType(typeof(HomeTargetRename), "rename")]
+[JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeTargetTidyFile), "tidy-file")]
+[JsonDerivedType(typeof(HomeTargetRenameFiles), "rename-files")]
+[JsonDerivedType(typeof(HomeTargetFreePdfs), "free-pdfs")]
+public abstract partial record HomeTarget;
+public sealed partial record HomeTargetCheckDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetOpenDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetReveal(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetOpenLink(
+    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
+public sealed partial record HomeTargetArchive(
+    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
+public sealed partial record HomeTargetAdd(
+    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
+    [property: JsonPropertyName("file"), JsonRequired] string File,
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetRename(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before,
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeTarget;
+public sealed partial record HomeTargetCheckLibrary : HomeTarget;
+public sealed partial record HomeTargetTidyFile(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetRenameFiles(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetFreePdfs(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+
 public sealed partial record HomeUndo(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
@@ -2290,15 +2350,12 @@ public sealed partial record HomeUploadServiceGist(
 public sealed partial record HomeWords(
     [property: JsonPropertyName("add_reference"), JsonRequired] string AddReference,
     [property: JsonPropertyName("applied"), JsonRequired] string Applied,
-    [property: JsonPropertyName("archive_snapshot"), JsonRequired] string ArchiveSnapshot,
     [property: JsonPropertyName("bibliography"), JsonRequired] string Bibliography,
     [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
     [property: JsonPropertyName("change_added"), JsonRequired] string ChangeAdded,
     [property: JsonPropertyName("change_changed"), JsonRequired] string ChangeChanged,
     [property: JsonPropertyName("change_moved"), JsonRequired] string ChangeMoved,
     [property: JsonPropertyName("change_removed"), JsonRequired] string ChangeRemoved,
-    [property: JsonPropertyName("check_document"), JsonRequired] string CheckDocument,
-    [property: JsonPropertyName("check_library"), JsonRequired] string CheckLibrary,
     [property: JsonPropertyName("choose_document"), JsonRequired] string ChooseDocument,
     [property: JsonPropertyName("choose_references"), JsonRequired] string ChooseReferences,
     [property: JsonPropertyName("chosen_references"), JsonRequired] string ChosenReferences,
@@ -2326,7 +2383,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
     [property: JsonPropertyName("finished_suffix"), JsonRequired] string FinishedSuffix,
-    [property: JsonPropertyName("free_pdfs"), JsonRequired] string FreePdfs,
     [property: JsonPropertyName("history"), JsonRequired] string History,
     [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
     [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
@@ -2348,7 +2404,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
-    [property: JsonPropertyName("rename_files"), JsonRequired] string RenameFiles,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
@@ -2360,7 +2415,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("share_pack"), JsonRequired] string SharePack,
     [property: JsonPropertyName("show_diff"), JsonRequired] string ShowDiff,
     [property: JsonPropertyName("start_references"), JsonRequired] string StartReferences,
-    [property: JsonPropertyName("tidy_file"), JsonRequired] string TidyFile,
     [property: JsonPropertyName("undo"), JsonRequired] string Undo);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
@@ -2431,6 +2485,7 @@ public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("style")] string? Style = null,
     [property: JsonPropertyName("title")] string? Title = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
@@ -2439,6 +2494,7 @@ public sealed partial record HomeWorkRenameKey(
     [property: JsonPropertyName("from"), JsonRequired] string From,
     [property: JsonPropertyName("line"), JsonRequired] ulong Line,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("to"), JsonRequired] string To) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
     [property: JsonPropertyName("path"), JsonRequired] string Path,

@@ -14883,6 +14883,15 @@
               },
               "path": {
                 "type": "string"
+              },
+              "revision": {
+                "description": "The Home report proposing this addition, for shell requests.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
