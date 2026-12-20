@@ -876,7 +876,7 @@ mod tests {
             (reply.clone(), *id)
         };
         for (index, undone) in [(3, true), (4, false)] {
-            let (reply, id) = turn("picker-open.project-append", index);
+            let (reply, id) = turn("library-open.project-append", index);
             assert_eq!(decode::<ProjectUndoResult>(reply, id).unwrap().undone, undone);
         }
         let (reply, id) = turn("settings-change.choose-file", 0);
