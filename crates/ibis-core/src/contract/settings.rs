@@ -1037,7 +1037,7 @@ pub enum SettingsDetailAction {
     },
 }
 
-/// Where Windows and Linux updates come from. The Mac's Sparkle keeps its own.
+/// The channel shared by the desktop updaters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum UpdateChannel {
@@ -1045,7 +1045,7 @@ pub enum UpdateChannel {
     Nightly,
 }
 
-/// The Windows and Linux updater, asked by the app.
+/// The desktop updater, asked by the app.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum UpdatesRequest {
@@ -1054,7 +1054,7 @@ pub enum UpdatesRequest {
     /// Look for a newer build. An automatic check is skipped while the last
     /// one is fresh or checks are off; `now` is the person pressing Check Now.
     Check { now: bool },
-    /// Download the newer build and check it; Windows also puts it in place.
+    /// Download the newer build and check it before relaunch.
     Install {},
     /// Turn automatic checks on or off.
     SetChecks { on: bool },
@@ -1070,8 +1070,7 @@ pub enum UpdatesState {
     Checked,
     Available,
     Failed,
-    /// Downloaded and checked: Windows restarts into it, Linux opens it in
-    /// the system's installer.
+    /// Downloaded and checked, ready for relaunch.
     Ready,
 }
 
@@ -1092,10 +1091,9 @@ pub struct UpdatesResult {
     /// The release page, for "What's New".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-    /// Linux: the checked `.deb` to hand to the system installer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    /// Windows: the new files are in place; restart the app to use them.
+    /// Native schedulers use this interval for automatic checks.
+    pub interval_seconds: u64,
+    /// Run the engine's replacement child and quit once safe to restart.
     pub restart: bool,
     pub checks: bool,
     pub channel: UpdateChannel,

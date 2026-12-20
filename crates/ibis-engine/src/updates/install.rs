@@ -1,0 +1,443 @@
+//! One directory per user, independent of MSIX, dpkg and other package managers.
+use super::{Package, Problem, folder, newer, remembered, unpack};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+use std::{env, fs, io};
+
+const OWNER: &str = ".ibis-user";
+
+pub struct Installation {
+    pub app: PathBuf,
+    package: Package,
+}
+
+impl Installation {
+    pub fn here() -> Option<Self> {
+        let package = Package::here()?;
+        let (key, relative) = match package {
+            Package::WindowsZip => ("LOCALAPPDATA", r"Programs\Ibis"),
+            Package::LinuxZip => ("HOME", ".local/lib/ibis"),
+        };
+        let base = PathBuf::from(env::var_os(key)?);
+        base.is_absolute().then(|| Self {
+            app: base.join(relative),
+            package,
+        })
+    }
+
+    pub fn running() -> Option<Self> {
+        let install = Self::here()?;
+        let exe = env::current_exe().ok()?;
+        (ibis_core::PACKAGER.is_none() && install.owns(&exe)).then_some(install)
+    }
+
+    fn owns(&self, exe: &Path) -> bool {
+        exe.parent() == Some(self.app.as_path())
+            && self.app.symlink_metadata().is_ok_and(|m| m.file_type().is_dir())
+            && fs::read(self.app.join(OWNER)).is_ok_and(|bytes| bytes == b"Ibis\n")
+    }
+
+    pub fn picker(&self) -> PathBuf {
+        self.app.join(self.files()[0])
+    }
+
+    fn files(&self) -> &'static [&'static str] {
+        match self.package {
+            Package::WindowsZip => &[
+                "IbisPicker.exe",
+                "ibis.exe",
+                "IbisPicker.dll",
+                "ibis_native_ffi.dll",
+                "IbisPicker.pri",
+                "IbisOCR.exe",
+                "pdfium.dll",
+            ],
+            Package::LinuxZip => &["ibis-gtk", "ibis", "IbisOCR", "libpdfium.so"],
+        }
+    }
+
+    /// Keep the old directory until the new shell confirms startup. No old
+    /// DLLs leak into a new release, even if the package inventory shrinks.
+    fn replace(&self, archive: &Path, start: impl FnOnce() -> Result<(), Problem>) -> Result<(), Problem> {
+        let parent = self.app.parent().ok_or(Problem::Invalid("no install root"))?;
+        fs::create_dir_all(parent)?;
+        let work = tempfile::Builder::new().prefix(".ibis-").tempdir_in(parent)?;
+        let next = work.path().join("next");
+        let old = work.path().join("old");
+        let files = unpack(archive, &next)?;
+        for required in self.files() {
+            if !files.iter().any(|file| file.as_os_str() == *required) || fs::metadata(next.join(required))?.len() == 0
+            {
+                return Err(Problem::Invalid("incomplete desktop package"));
+            }
+        }
+        #[cfg(unix)]
+        for program in &self.files()[..3] {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(next.join(program), fs::Permissions::from_mode(0o755))?;
+        }
+        fs::write(next.join(OWNER), b"Ibis\n")?;
+        let previous = self.app.try_exists()?;
+        if previous {
+            if !self.owns(&self.picker()) {
+                return Err(Problem::Invalid("installation belongs to another owner"));
+            }
+            fs::rename(&self.app, &old)?;
+        }
+        let result = fs::rename(&next, &self.app)
+            .map_err(Problem::from)
+            .and_then(|()| start());
+        if result.is_err() {
+            // Preserve recovery files if Windows won't let us put them back.
+            let restore = || -> io::Result<()> {
+                if !next.exists() {
+                    fs::rename(&self.app, &next)?;
+                }
+                if previous {
+                    fs::rename(&old, &self.app)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = restore() {
+                let _ = work.keep();
+                return Err(error.into());
+            }
+        }
+        discard(work)?;
+        result
+    }
+
+    fn launch(&self, after: Option<u32>) -> Result<(), Problem> {
+        let mut command = Command::new(self.picker());
+        // A current directory in the installation prevents Windows renaming it.
+        command.current_dir(env::temp_dir());
+        if let Some(pid) = after {
+            #[cfg(windows)]
+            command.args(["--after", &pid.to_string()]);
+            #[cfg(target_os = "linux")]
+            {
+                let deadline = Instant::now() + Duration::from_secs(15);
+                while Path::new("/proc").join(pid.to_string()).exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            let _ = pid;
+        }
+        let ready = self.app.join(".ibis-started");
+        let mut child = command.env("IBIS_CONFIRM_START", "1").spawn()?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if ready.is_file() {
+                let _ = fs::remove_file(&ready);
+                return Ok(());
+            }
+            if child.try_wait()?.is_some() {
+                return Err(Problem::Invalid("Ibis exited before startup"));
+            }
+            if Instant::now() >= deadline {
+                child.kill()?;
+                child.wait()?;
+                return Err(Problem::Invalid("Ibis did not start"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    pub fn remove(&self, quit: bool) -> Result<(), Problem> {
+        self.remove_with(|on| register(&self.app, on, quit).map_err(Problem::from))
+    }
+
+    fn remove_with(&self, registration: impl Fn(bool) -> Result<(), Problem>) -> Result<(), Problem> {
+        if !self.owns(&self.picker()) {
+            return Err(Problem::Invalid("not a per-user installation"));
+        }
+        let work = tempfile::Builder::new()
+            .prefix(".ibis-")
+            .tempdir_in(self.app.parent().ok_or(Problem::Invalid("no parent"))?)?;
+        registration(false)?;
+        if let Err(error) = fs::rename(&self.app, work.path().join("removed")) {
+            registration(true)?;
+            return Err(error.into());
+        }
+        discard(work)
+    }
+
+    pub fn register(&self, install: bool) -> Result<(), Problem> {
+        register(&self.app, install, false)?;
+        Ok(())
+    }
+}
+
+fn discard(work: tempfile::TempDir) -> Result<(), Problem> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // An old daemon or this uninstaller may still have its image mapped.
+        let path = work.keep();
+        if fs::remove_dir_all(&path).is_err() {
+            powershell().creation_flags(0x08000000).env("IBIS_RETIRED", path)
+                .current_dir(env::temp_dir())
+                .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+                .arg("for ($i=0; $i -lt 120; $i++) { Start-Sleep 1; Remove-Item -LiteralPath $env:IBIS_RETIRED -Recurse -Force -ErrorAction SilentlyContinue; if (!(Test-Path -LiteralPath $env:IBIS_RETIRED)) { break } }")
+                .spawn()?;
+        }
+    }
+    #[cfg(not(windows))]
+    work.close()?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn powershell() -> Command {
+    let mut command = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    command
+}
+
+#[cfg(windows)]
+fn register(app: &Path, install: bool, quit: bool) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let status = powershell()
+        .creation_flags(0x08000000)
+        .env("IBIS_APP", app)
+        .env("IBIS_REMOVE_RUNNING", if quit { "1" } else { "0" })
+        .env("IBIS_REGISTER", if install { "1" } else { "0" })
+        .arg(include_str!("../../../../native/windows/package/register.ps1"))
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other("Windows registration failed"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
+    let bin = home.join(".local/bin");
+    let data = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let desktop = data.join("applications/org.ibiscite.Ibis.desktop");
+    let link = bin.join("ibis");
+    let cli = app.join("ibis");
+    let owned = fs::read_link(&link).is_ok_and(|target| target == cli);
+    if install {
+        fs::create_dir_all(&bin)?;
+        fs::create_dir_all(desktop.parent().ok_or(io::ErrorKind::NotFound)?)?;
+        if !owned {
+            symlink(cli, &link)?;
+        }
+        let path = app.to_string_lossy();
+        if path.contains(['\n', '\r', '"', '\x60', '$', '\\', '%']) {
+            return Err(io::Error::other("unsupported desktop entry path"));
+        }
+        fs::write(
+            desktop,
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{path}/ibis-gtk\"\nIcon={path}/ibis.png\nCategories=Office;\n"
+            ),
+        )?;
+    } else {
+        if owned {
+            fs::remove_file(link)?;
+        }
+        let config = env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.join(".config"));
+        remove_launchers(&desktop, &config, app)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, test))]
+fn remove_launchers(desktop: &Path, config: &Path, app: &Path) -> io::Result<()> {
+    let login = config.join("autostart/org.ibiscite.Ibis.desktop");
+    let picker = format!("{}/ibis-gtk", app.display());
+    for path in [desktop, &login] {
+        let text = match fs::read_to_string(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        if text
+            .lines()
+            .filter_map(|line| line.strip_prefix("Exec="))
+            .any(|exec| exec.trim_matches('"') == picker)
+        {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Self-extracting setup: the executable carries the same files as the release ZIP.
+pub fn setup() -> Result<(), Problem> {
+    let install = Installation::here().ok_or(Problem::Invalid("missing profile"))?;
+    let fresh = !install.app.exists();
+    install.replace(&env::current_exe()?, || {
+        let started = install.register(true).and_then(|()| install.launch(None));
+        if fresh && started.is_err() {
+            let _ = install.register(false);
+        }
+        started
+    })?;
+    if !crate::settings::test_profile() {
+        let _ = Command::new(install.app.join(install.files()[1]))
+            .arg("__register_addons")
+            .status();
+    }
+    Ok(())
+}
+
+/// Run in a short-lived child so the old UI can quit before its replacement
+/// takes the single-instance lock. Recheck the download at the point of use.
+pub fn apply_update(after: u32) -> Result<(), Problem> {
+    let install = Installation::running().ok_or(Problem::Invalid("not installed"))?;
+    let result = (|| {
+        let cache = folder().ok_or(Problem::Invalid("no update cache"))?;
+        let release = remembered(&cache)
+            .release
+            .filter(|r| newer(r, ibis_core::BUILD_STAMP))
+            .ok_or(Problem::Invalid("no newer build"))?;
+        let archive = cache.join(release.build.to_string()).join(install.package.asset());
+        super::verify(&archive, &release)?;
+        let replaced = install.replace(&archive, || install.launch(Some(after)));
+        let _ = fs::remove_file(archive);
+        replaced
+    })();
+    if result.is_err() {
+        let _ = install.launch(Some(after));
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn package(root: &Path, install: &Installation, version: &str) -> PathBuf {
+        let path = root.join("archive.zip");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for name in install.files() {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(version.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+        path
+    }
+
+    fn installed(root: &Path, kind: Package) -> Installation {
+        let install = Installation {
+            app: root.join("Ibis"),
+            package: kind,
+        };
+        install.replace(&package(root, &install, "old"), || Ok(())).unwrap();
+        install
+    }
+
+    #[test]
+    fn only_the_installed_copy_owns_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        assert!(install.owns(&install.picker()));
+        assert!(!install.owns(&root.path().join("WindowsApps/Ibis/ibis.exe")));
+        fs::remove_file(install.app.join(OWNER)).unwrap();
+        assert!(
+            install
+                .replace(&package(root.path(), &install, "new"), || Ok(()))
+                .is_err()
+        );
+        assert_eq!(fs::read(install.picker()).unwrap(), b"old");
+    }
+
+    #[test]
+    fn removal_unregisters_the_app_and_preserves_siblings() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        let sibling = root.path().join("library.bib");
+        fs::write(&sibling, b"fixture").unwrap();
+        install
+            .remove_with(|enabled| {
+                assert!(!enabled);
+                Ok(())
+            })
+            .unwrap();
+        assert!(!install.app.exists());
+        assert_eq!(fs::read(sibling).unwrap(), b"fixture");
+        assert!(install.remove_with(|_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn cleanup_removes_the_gnome_login_entry_only_for_our_picker() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("Ibis");
+        let desktop = root.path().join("org.ibiscite.Ibis.desktop");
+        let login = root.path().join("autostart/org.ibiscite.Ibis.desktop");
+        fs::create_dir(login.parent().unwrap()).unwrap();
+        let entry = format!("Exec=\"{}/ibis-gtk\"\n", app.display());
+        fs::write(&desktop, &entry).unwrap();
+        fs::write(&login, entry).unwrap();
+        remove_launchers(&desktop, root.path(), &app).unwrap();
+        assert!(!login.exists() && !desktop.exists());
+        fs::write(&login, "Exec=/other/ibis-gtk").unwrap();
+        remove_launchers(&desktop, root.path(), &app).unwrap();
+        assert!(login.exists());
+    }
+
+    #[test]
+    fn replacement_retires_old_files_only_after_startup() {
+        for kind in [Package::WindowsZip, Package::LinuxZip] {
+            let root = tempfile::tempdir().unwrap();
+            let install = installed(root.path(), kind);
+            fs::write(install.app.join("retired.dll"), "obsolete").unwrap();
+            install
+                .replace(&package(root.path(), &install, "new"), || {
+                    assert_eq!(fs::read(install.picker()).unwrap(), b"new");
+                    Ok(())
+                })
+                .unwrap();
+            assert!(!install.app.join("retired.dll").exists());
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn failed_start_restores_the_entire_previous_build() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        let result = install.replace(&package(root.path(), &install, "new"), || {
+            assert_eq!(fs::read(install.picker()).unwrap(), b"new");
+            Err(Problem::Invalid("failed launch"))
+        });
+        assert!(result.is_err());
+        for name in install.files() {
+            assert_eq!(fs::read(install.app.join(name)).unwrap(), b"old");
+        }
+    }
+
+    #[test]
+    fn incomplete_and_escaping_packages_cannot_replace_the_app() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        for names in [vec!["IbisPicker.exe", "ibis.exe"], vec!["../outside"]] {
+            let path = root.path().join("bad.zip");
+            let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            for name in names {
+                writer
+                    .start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"bad").unwrap();
+            }
+            writer.finish().unwrap();
+            assert!(install.replace(&path, || Ok(())).is_err());
+            assert_eq!(fs::read(install.picker()).unwrap(), b"old");
+        }
+    }
+}

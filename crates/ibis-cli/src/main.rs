@@ -9,6 +9,35 @@ use std::path::PathBuf;
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    #[cfg(target_os = "macos")]
+    if arguments.len() == 2 && arguments[1] == "__install_image" {
+        return if ibis_engine::updates::install_image().is_ok() {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    if arguments.len() == 2 && arguments[1] == "__register_addons" {
+        return if ibis_engine::updates::Installation::running().is_some()
+            && ibis_engine::libreoffice::register_if_available().is_ok()
+        {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    if let [_, mode, after] = arguments.as_slice()
+        && mode == "__apply_update"
+        && let Some(pid) = after.to_str().and_then(|s| s.parse().ok())
+    {
+        return match ibis_engine::updates::apply_update(pid) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Update failed: {error:?}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     #[cfg(unix)]
     if arguments
         .get(1)

@@ -57,15 +57,19 @@ case "$system" in
     zip=$dist/Ibis-Windows-x64.zip
     packager=native/windows/package/package.py
     verify_flags=()
-    if [[ -v IBIS_WINDOWS_SIGNING_DLIB ]]; then
+    if [[ -n ${IBIS_WINDOWS_SIGNING_DLIB:-} &&
+          -n ${AZURE_TENANT_ID:-} && -n ${AZURE_CLIENT_ID:-} && -n ${AZURE_CLIENT_SECRET:-} &&
+          -n ${IBIS_WINDOWS_SIGNING_ENDPOINT:-} && -n ${IBIS_WINDOWS_SIGNING_ACCOUNT:-} &&
+          -n ${IBIS_WINDOWS_SIGNING_PROFILE:-} && -n ${IBIS_WINDOWS_PUBLISHER:-} ]]; then
       "$python" "$packager" build --stage "$bin/$binary" "$notices" "$work/staged"
       AZURE_TENANT_ID="${AZURE_TENANT_ID:-}" AZURE_CLIENT_ID="${AZURE_CLIENT_ID:-}" \
         AZURE_CLIENT_SECRET="${AZURE_CLIENT_SECRET:-}" \
-        "$python" "$packager" sign "$work/staged" "$zip" "$IBIS_WINDOWS_SIGNING_DLIB"
+        "$python" "$packager" sign "$work/staged" "$zip" "$IBIS_WINDOWS_SIGNING_DLIB" --installer "$bin/ibis-install.exe"
       verify_flags=(--signed)
     else
-      echo 'Skipping Windows signing for local packaging.'
+      echo 'Skipping Windows signing because the signing configuration is incomplete. The ZIP will be unsigned.'
       "$python" "$packager" build "$bin/$binary" "$notices" "$zip"
+      "$python" scripts/installer.py "$bin/ibis-install.exe" "$zip" "$dist/Ibis-Windows-x64.exe"
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.
     bin=$work/installed
@@ -82,7 +86,15 @@ case "$system" in
     cargo build --locked --release --manifest-path native/linux/Cargo.toml "${flags[@]}"
     "$python" native/linux/deb/notices.py "$PWD" "$work/gtk-notices"
     bash native/linux/deb/build.sh "${args[@]}" "$bin" "$work/gtk-notices" "$deb"
-    bash native/linux/deb/check.sh "$deb" target/gtk-package-check "$IBIS_VERSION" ;;
+    bash native/linux/deb/check.sh "$deb" target/gtk-package-check "$IBIS_VERSION"
+    # Reuse the verified inventory, including native notices and PDFium.
+    dpkg-deb -x "$deb" "$work/linux"
+    payload=$(dirname "$(find "$work/linux/usr/lib" -type f -name ibis-gtk -print -quit)")
+    cp "$work/linux/usr/share/doc/"*/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} "$payload/"
+    cp brand/exports/png/ibis-app-icon-512.png "$payload/ibis.png"
+    "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$dist/Ibis-Linux-x64" "$payload"
+    "$python" scripts/installer.py "$bin/ibis-install" "$dist/Ibis-Linux-x64.zip" "$dist/Ibis-Linux-x64.run"
+    chmod +x "$dist/Ibis-Linux-x64.run" ;;
 esac
 
 # The app and standalone CLI each ship the renderer and its notices.

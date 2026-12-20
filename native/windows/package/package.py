@@ -82,11 +82,11 @@ def signtool():
     return tool
 
 
-def verify_signatures(folder):
+def verify_signatures(folder, names=SIGN_FILES):
     # Artifact Signing rotates short-lived leaves. Check the full subject of
     # the embedded signer, in addition to Windows trust and timestamp policy.
     publisher = required("IBIS_WINDOWS_PUBLISHER")
-    files = [folder.resolve() / name for name in SIGN_FILES]
+    files = [folder.resolve() / name for name in names]
     env = without_azure_credentials()
     subprocess.run([signtool(), "verify", "/pa", "/all", "/tw", *files], check=True, env=env)
     script = """
@@ -103,7 +103,7 @@ def verify_signatures(folder):
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], check=True, env=env)
 
 
-def sign(folder, output, dlib):
+def sign(folder, output, dlib, installer=None):
     """Sign a fresh build stage without executing its contents."""
     if output.suffix.lower() != ".zip" or output.resolve().is_relative_to(folder.resolve()):
         raise ValueError("Choose an output zip outside the signing directory")
@@ -128,11 +128,18 @@ def sign(folder, output, dlib):
     with tempfile.TemporaryDirectory(prefix="ibis-sign-") as scratch:
         config = Path(scratch) / "metadata.json"
         config.write_text(json.dumps(metadata), encoding="utf-8")
-        subprocess.run([signtool(), "sign", "/fd", "SHA256", "/tr", "http://timestamp.acs.microsoft.com",
-                        "/td", "SHA256", "/dlib", dlib.resolve(), "/dmdf", config,
-                        *(folder.resolve() / name for name in SIGN_FILES)], check=True, capture_output=True)
-    verify_signatures(folder)
-    write_zip(folder, output)
+        def sign_files(directory, names):
+            subprocess.run([signtool(), "sign", "/fd", "SHA256", "/tr", "http://timestamp.acs.microsoft.com",
+                            "/td", "SHA256", "/dlib", dlib.resolve(), "/dmdf", config,
+                            *(directory.resolve() / name for name in names)], check=True, capture_output=True)
+            verify_signatures(directory, names)
+
+        sign_files(folder, SIGN_FILES)
+        write_zip(folder, output)
+        if installer:
+            setup = output.with_suffix(".exe")
+            runpy.run_path(str(ROOT / "scripts/installer.py"))["build"](installer, output, setup)
+            sign_files(setup.parent, [setup.name])
 
 
 def verify(archive, folder, version, signed):
@@ -148,7 +155,8 @@ def verify(archive, folder, version, signed):
         verify_signatures(folder)
     engine = folder / "ibis.exe"
     with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as profile:
-        environment = dict(without_azure_credentials(), IBIS_CONFIG_DIR=profile,
+        environment = dict(without_azure_credentials(), IBIS_CONFIG_DIR=profile, USERPROFILE=profile,
+                           HOME=profile, LOCALAPPDATA=profile, APPDATA=profile,
                            IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
 
         def run(*args):
@@ -296,6 +304,7 @@ def main():
                                   description="Set AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, "
                                   "IBIS_WINDOWS_SIGNING_ENDPOINT, IBIS_WINDOWS_SIGNING_ACCOUNT, "
                                   "IBIS_WINDOWS_SIGNING_PROFILE and IBIS_WINDOWS_PUBLISHER.")
+    signing.add_argument("--installer", type=Path, help="append the signed ZIP to this setup executable and sign it")
     signing.add_argument("folder", type=Path)
     signing.add_argument("output", type=Path)
     signing.add_argument("dlib", type=Path, help="x64 Azure.CodeSigning.Dlib.dll")
@@ -312,7 +321,7 @@ def main():
     if args.command == "build":
         build(args.engine, args.notices, args.output, args.stage)
     elif args.command == "sign":
-        sign(args.folder, args.output, args.dlib)
+        sign(args.folder, args.output, args.dlib, args.installer)
     elif args.command == "verify":
         verify(args.archive, args.folder, args.version, args.signed)
     elif args.command == "verify-msix-upgrade":

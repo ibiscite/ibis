@@ -883,7 +883,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 **`ibis libreoffice setup`**: Open the Ibis add-on in LibreOffice, which asks before installing it
 
-**`ibis uninstall`**: Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app
+**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
 
 | Option | Does |
 | --- | --- |

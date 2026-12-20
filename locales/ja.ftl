@@ -587,31 +587,13 @@ settings-updates-available = Ibis { $value } を利用できます
 settings-updates-downloading = Ibis { $value } をダウンロード中…
 settings-updates-failed = 確認できませんでした。あとで自動的に再試行します。
 # $value is the new version, such as 0.5.
-settings-updates-ready = { $platform ->
-    [linux] Ibis { $value } をダウンロードしました。インストーラーでインストールを完了してください。
-   *[other] Ibis { $value } の準備ができました
-}
+settings-updates-ready = Ibis { $value } の準備ができました
 settings-updates-check-now = 今すぐ確認
-settings-updates-restart = { $platform ->
-    [linux] インストーラーを開く
-   *[other] 再起動してアップデート
-}
-settings-updates-install = { $platform ->
-    [linux] アップデートをインストール
-   *[other] インストールして開き直す
-}
-settings-updates-automatic = { $platform ->
-    [macos] Ibisを最新の状態に保つ
-   *[other] 新しいバージョンを確認
-}
-settings-updates-automatic-line = { $platform ->
-    [macos] Ibisを使っていないときに新しいバージョンをインストールします。
-   *[other] 新しいバージョンが公開されるとIbisが通知します。
-}
-settings-updates-automatic-description = { $platform ->
-    [macos] Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
-   *[other] Ibisは1日に数回GitHubを確認し、新しいバージョンが公開されると通知します。「インストール」を押すまでダウンロードもインストールも行いません。
-}
+settings-updates-restart = 再起動してアップデート
+settings-updates-install = インストールして開き直す
+settings-updates-automatic = Ibisを最新の状態に保つ
+settings-updates-automatic-line = Ibisを使っていないときに新しいバージョンをインストールします。
+settings-updates-automatic-description = Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
 settings-paste-access-line =
     { $platform ->
         [macos] 元のアプリで Ibis が ⌘V を押せるようにします。
@@ -3539,7 +3521,7 @@ maintenance-repair-nothing = 修復は不要です
 maintenance-repair-nothing-line = Ibisがほかのアプリに追加した項目はすべて設定済みで最新です。
 maintenance-repair-done = Ibisを修復しました
 maintenance-remove-title = Ibisを削除しますか？
-maintenance-remove-line = Ibisはほかのアプリに追加した項目を削除し、アプリを削除できるように終了します。ライブラリ、書類、設定は残ります。
+maintenance-remove-line = Ibisは以下の変更を行って終了します。ライブラリ、書類、設定は残ります。
 maintenance-remove-button = 削除
 maintenance-remove-done = ほかのアプリからIbisを削除しました
 maintenance-remove-done-line-macos = Ibisが終了し、Finderに表示されます。ゴミ箱に移動すると完了です。
@@ -3547,8 +3529,12 @@ maintenance-remove-done-line-windows = Ibisが終了し、「インストール�
 maintenance-remove-done-line-linux = Ibisが終了します。ソフトウェア管理アプリでIbisを削除すると完了です。
 maintenance-ok = OK
 maintenance-failed = 一部の手順が完了しませんでした
+maintenance-step-installation-remove = このユーザーのアプリ、ランチャー、コマンドを削除
+maintenance-step-installation-repair = このユーザーのランチャーとコマンドを復元
+maintenance-remove-done-line-user = Ibis を終了します。このユーザー用のインストールを削除しました。
 maintenance-step-word-remove = WordからIbisアドインとその証明書を削除
 maintenance-step-word-repair = WordのIbisウィンドウを再設定
+maintenance-step-libreoffice-remove = LibreOffice WriterからIbis拡張機能を削除
 maintenance-step-obsidian-remove = 保管庫 { $target } からIbisプラグインを削除
 maintenance-step-obsidian-repair = 保管庫 { $target } のIbisプラグインを更新
 maintenance-step-ai-remove = { $target } からIbisを削除
@@ -3661,7 +3647,7 @@ settings-repair-ibis-line = 動作しなくなった場合、IbisがWord、Obsid
 settings-repair-ibis-button = 修復…
 settings-repair-ibis-words = 修復 不具合 再インストール Word Obsidian アドイン プラグイン
 settings-remove-ibis = Ibisを削除
-settings-remove-ibis-line = Word、Obsidian、AIアプリからIbisを削除します。ライブラリと設定は残ります。
+settings-remove-ibis-line = Word、Writer、Obsidian、AIアプリからIbisを削除します。ライブラリと設定は残ります。
 settings-remove-ibis-button = 削除…
 settings-remove-ibis-words = 削除 アンインストール 消去 クリーンアップ
 settings-default-key-format = デフォルトの引用キー形式

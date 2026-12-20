@@ -77,6 +77,13 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
+        }
+    }
+
     func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
         try await onQueue {
             let link = try self.connect(restoring: false)

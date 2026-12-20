@@ -19471,7 +19471,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app",
+        "description": "Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches",
         "groups": {},
         "hidden": false,
         "longFlag": null,

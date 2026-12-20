@@ -178,7 +178,9 @@ jobs:
           IBIS_PUBLISHABLE_UPDATES: '1'
         run: scripts/dev.sh package notices dist
       - name: Install Microsoft Artifact Signing client
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && env.WINDOWS_SIGNING_READY == 'true'
+        env:
+          WINDOWS_SIGNING_READY: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && vars.IBIS_WINDOWS_SIGNING_ENDPOINT != '' && vars.IBIS_WINDOWS_SIGNING_ACCOUNT != '' && vars.IBIS_WINDOWS_SIGNING_PROFILE != '' && vars.IBIS_WINDOWS_PUBLISHER != '' }}
         run: nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json -OutputDirectory "$RUNNER_TEMP"
       - name: Build, sign and check Windows packages
         if: matrix.platform == 'windows'
@@ -200,7 +202,7 @@ jobs:
           if-no-files-found: error
 
   sign-mac:
-    name: Sign and start the Mac app
+    name: Prepare and start the Mac app
     needs: [prepare, build]
     if: needs.prepare.outputs.mac == 'true'
     environment: macos-signing
@@ -208,6 +210,8 @@ jobs:
     timeout-minutes: 20
     env:
       IDENTIFIER: com.ibiscite.ibis.native
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,15 +220,22 @@ jobs:
         with:
           name: unsigned-mac
           path: dist
-      - name: Sign the checked package
+      - name: Verify the package checksums
+        run: (cd dist && shasum -a 256 --check SHA256SUMS-*.txt)
+      - name: Sign the checked package when configured
+        id: sign
         env:
           MACOS_SIGNING_LEAF: ${{ vars.MACOS_SIGNING_LEAF }}
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
         run: |
-          (cd dist && shasum -a 256 --check SHA256SUMS-*.txt)
+          if [[ -z "$MACOS_SIGNING_LEAF" || -z "$MACOS_SIGNING_P12" || -z "$MACOS_SIGNING_P12_PASSWORD" ]]; then
+            echo "::notice::Mac signing configuration is incomplete. Publishing an ad-hoc signed build without a Sparkle feed."
+            exit 0
+          fi
           bash scripts/macos-sign.sh sign dist macOS-Apple-silicon "$IDENTIFIER"
-      - name: Install and start the signed app
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
+      - name: Install and start the Mac app
         env:
           IBIS_VERSION: ${{ needs.prepare.outputs.build }}
         run: bash scripts/install-and-start.sh
@@ -238,32 +249,54 @@ jobs:
   feed:
     name: Sign the Sparkle feed
     needs: [prepare, sign-mac]
+    if: needs.sign-mac.outputs.signed == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     environment: nightly
+    outputs:
+      generated: ${{ steps.sign.outputs.generated }}
     steps:
+      - name: Check whether the Sparkle signing key is configured
+        id: config
+        env:
+          SPARKLE_SIGNING_READY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$SPARKLE_SIGNING_READY" == true ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Sparkle signing key is missing. Publishing the Mac build without moving the Sparkle feed."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.ready == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.config.outputs.ready == 'true'
         with:
           node-version: 26
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.config.outputs.ready == 'true'
         with:
           name: packages-mac
           path: dist
       - name: Fetch Sparkle
+        if: steps.config.outputs.ready == 'true'
         run: |
           bash scripts/sparkle.sh download "$RUNNER_TEMP/Sparkle.tar.xz"
           tar -xJf "$RUNNER_TEMP/Sparkle.tar.xz" -C "$RUNNER_TEMP" ./bin/sign_update
       - name: Sign and verify the update
+        if: steps.config.outputs.ready == 'true'
+        id: sign
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           BUILD: ${{ needs.prepare.outputs.stamp }}
           RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}/
           SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
-        run: node scripts/sign-sparkle-feed.mjs "$RUNNER_TEMP/bin/sign_update" native/macos/NightlyUpdate.plist "$VERSION" Apple-silicon
+        run: |
+          node scripts/sign-sparkle-feed.mjs "$RUNNER_TEMP/bin/sign_update" native/macos/NightlyUpdate.plist "$VERSION" Apple-silicon
+          echo 'generated=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.sign.outputs.generated == 'true'
         with:
           name: sparkle-feed
           retention-days: 3
@@ -276,7 +309,7 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success' &&
       (needs.prepare.outputs.mac == 'false' || needs.sign-mac.result == 'success') &&
-      (needs.prepare.outputs.mac == 'false' || needs.feed.result == 'success')
+      (needs.prepare.outputs.mac == 'false' || needs.sign-mac.outputs.signed != 'true' || needs.feed.result == 'success')
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -298,7 +331,7 @@ jobs:
           merge-multiple: true
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.feed.result == 'success'
+        if: needs.feed.outputs.generated == 'true'
         with:
           name: sparkle-feed
           path: feed

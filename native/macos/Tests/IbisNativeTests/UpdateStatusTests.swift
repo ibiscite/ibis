@@ -182,13 +182,9 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(installs, 1, "a requested restart applies within a second of the citation ending")
     }
 
-    func testEachBuildFollowsItsOwnChannelUntilThePersonPicksTheOther() {
+    func testSparkleUsesTheSelectedChannel() {
         let nightly = "https://ibiscite.org/updates/nightly/appcast-arm64.xml"
         let stable = "https://ibiscite.org/updates/stable/appcast-arm64.xml"
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: nightly), "nightly")
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "beta", feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "nightly", feed: stable), "nightly")
         XCTAssertEqual(FeedChannel.feed(nightly, for: "stable"), stable)
         XCTAssertEqual(FeedChannel.feed(stable, for: "nightly"), nightly)
         XCTAssertEqual(FeedChannel.feed(stable, for: "stable"), stable)

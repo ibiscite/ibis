@@ -6,12 +6,13 @@
 //! reinstall finds them, and Reset All in Settings clears the settings.
 use crate::{Failure, word};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::ExitCode;
-use ibis_engine::obsidian;
+use ibis_core::contract::{ExitCode, system_actions::MaintenanceKind as Kind};
+use ibis_engine::updates::Installation;
 use ibis_engine::{
     DispatchResult,
     agent_apps::{self, AgentAppState, Home, Outcome},
 };
+use ibis_engine::{libreoffice, obsidian};
 use serde::Serialize;
 use serde_json::json;
 use std::{
@@ -36,11 +37,9 @@ pub(super) fn commands() -> [Command; 2] {
         .help("Go ahead only if the plan is still the one --dry-run showed with this fingerprint");
     [
         Command::new("uninstall")
-            .about(
-                "Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app",
-            )
+            .about("Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches")
             .after_help(
-                "Libraries, documents and Ibis's settings are kept. Then remove the app the system's way: \
+                "Libraries, documents and Ibis's settings are kept. For system-managed copies, finish removal with the system installer: \
                  Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.",
             )
             .arg(dry_run.clone())
@@ -52,15 +51,6 @@ pub(super) fn commands() -> [Command; 2] {
             .arg(yes)
             .arg(confirmed),
     ]
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum Kind {
-    Word,
-    Obsidian,
-    AiApp,
-    Cache,
 }
 
 #[derive(Serialize)]
@@ -109,6 +99,13 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
             steps.push(Step::new(Kind::Word, "Word".into(), "set up the Ibis pane again"));
         }
     }
+    if !repair && libreoffice::installed().is_some() {
+        steps.push(Step::new(
+            Kind::LibreOffice,
+            "LibreOffice Writer".into(),
+            "take out the Ibis add-on",
+        ));
+    }
     for (vault, current) in obsidian::set_up_vaults() {
         if !repair || !current {
             let action = if repair {
@@ -148,13 +145,40 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
         };
         steps.push(Step::new(Kind::Cache, cache.display().to_string(), action));
     }
+    if let Some(install) = Installation::running() {
+        steps.push(Step::new(
+            Kind::Installation,
+            install.app.display().to_string(),
+            if repair {
+                "restore the per-user launcher and command"
+            } else {
+                "remove the per-user app, launcher and command"
+            },
+        ));
+    }
     steps
 }
 
-fn apply(step: &mut Step, home: Option<&Home>, repair: bool) {
+fn apply(step: &mut Step, home: Option<&Home>, repair: bool, quit: bool) {
     let done = match step.kind {
+        Kind::Installation => Installation::running()
+            .and_then(|install| {
+                if repair {
+                    install.register(true)
+                } else {
+                    install.remove(quit)
+                }
+                .ok()
+            })
+            .ok_or_else(|| {
+                Failure::new(
+                    ibis_core::contract::ErrorCode::SourceUnavailable,
+                    "Ibis could not change its installation. Quit Ibis and try again.",
+                )
+            }),
         Kind::Word if repair => word::set_up_again(),
         Kind::Word => word::take_out(),
+        Kind::LibreOffice => libreoffice::take_out().map_err(|(code, message)| Failure::new(code, message)),
         Kind::Obsidian => match &step.vault {
             Some(vault) if repair => obsidian::bring_up_to_date(vault).map_err(Failure::from),
             Some(vault) => obsidian::take_out(vault).map_err(Failure::from),
@@ -232,8 +256,14 @@ pub(super) fn run<R: BufRead, E: Write>(
         ));
     }
     if go {
+        let mut failed = false;
         for step in &mut steps {
-            apply(step, home.as_ref(), repair);
+            if failed && step.kind == Kind::Installation && !repair {
+                // Keep the uninstaller available for a retry.
+                break;
+            }
+            apply(step, home.as_ref(), repair, !args.contains_id("plan"));
+            failed |= step.outcome == "failed";
         }
     }
     Ok(report(name, &steps, dry_run || !go, &fingerprint))
@@ -287,7 +317,7 @@ fn report(name: &str, steps: &[Step], unchanged: bool, plan: &ibis_core::contrac
     }
     if name == "uninstall" {
         text.push_str(
-            "\nLibraries, documents and Ibis's settings are kept. Remove the app the system's way: \
+            "\nLibraries, documents and Ibis's settings are kept. For system-managed copies, finish removal with the system installer: \
              Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.\n",
         );
     }

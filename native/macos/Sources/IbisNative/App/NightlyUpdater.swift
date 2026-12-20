@@ -8,6 +8,8 @@ import Sparkle
 final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     private let bundle: Bundle
     private let feed: String
+    private var engine: EngineClient?
+    private var applying = false
     private let staged: StagedUpdate
     private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: self, delegate: self)
     /// What the updater is doing, for Settings, the menus and the picker's notice.
@@ -18,7 +20,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         restart: { [weak self] in self?.restartNow() ?? false },
         canRestart: { [weak self] in self.map { !$0.staged.restarting && $0.staged.canRestart } ?? false },
         setAutomatic: { [weak self] in self?.setAutomatic($0) },
-        channel: channel, setChannel: { [weak self] in self?.setChannel($0) })
+        channel: FeedChannel.built(feed), setChannel: { [weak self] in self?.setChannel($0) })
     /// Sparkle's question about an update found while updates are not automatic, until Install answers it.
     private var foundReply: ((SPUUserUpdateChoice) -> Void)?
     /// The person chose Install and Relaunch: the update applies once ready, without waiting for idle.
@@ -66,10 +68,24 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         return NSAttributedString(string: lines.joined(separator: "\n"))
     }
 
-    func start() {
-        staged.quiet = updater.automaticallyDownloadsUpdates
+    func start(engine: EngineClient) async {
+        self.engine = engine
+        guard await configure(.read) else { return }
         if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
         try? updater.start()
+    }
+
+    private func configure(_ request: UpdatesRequest) async -> Bool {
+        guard let engine, let policy = try? await engine.updates(request), policy.available else { return false }
+        applying = true
+        defer { applying = false }
+        status.automatic = policy.checks
+        status.channel = policy.channel.rawValue
+        updater.updateCheckInterval = TimeInterval(policy.intervalSeconds)
+        updater.automaticallyChecksForUpdates = policy.checks
+        updater.automaticallyDownloadsUpdates = policy.checks
+        staged.quiet = policy.checks
+        return true
     }
 
     private static func isHTTPS(_ url: URL?) -> Bool {
@@ -83,10 +99,12 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     /// Turning automatic updates on answers a waiting offer: Sparkle fetches it, and it installs when Ibis is idle.
     private func setAutomatic(_ automatic: Bool) {
-        updater.automaticallyDownloadsUpdates = automatic
-        staged.quiet = automatic
-        guard automatic, foundReply != nil else { return }
-        answerFound(requested: false)
+        guard !applying else { return }
+        Task {
+            if await configure(.setChecks(on: automatic)), automatic, foundReply != nil {
+                answerFound(requested: false)
+            }
+        }
     }
 
     /// Check Now runs the same background check Sparkle schedules, so every check
@@ -113,18 +131,14 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         status.ready(version: version ?? foundVersion ?? "")
     }
 
-    private var channel: String {
-        FeedChannel.chosen(stored: UserDefaults.standard.string(forKey: FeedChannel.key), feed: feed)
-    }
-
-    /// Sparkle never installs an older build, so switching to Stable keeps this version until Stable passes it.
     private func setChannel(_ channel: String) {
-        guard FeedChannel.all.contains(channel) else { return }
-        UserDefaults.standard.set(channel, forKey: FeedChannel.key)
-        _ = checkNow()
+        guard !applying, let choice = UpdateChannel(rawValue: channel) else { return }
+        Task {
+            if await configure(.setChannel(channel: choice)), status.automatic { _ = checkNow() }
+        }
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { FeedChannel.feed(feed, for: channel) }
+    func feedURLString(for updater: SPUUpdater) -> String? { FeedChannel.feed(feed, for: status.channel) }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         UpdateRelaunch.mark()

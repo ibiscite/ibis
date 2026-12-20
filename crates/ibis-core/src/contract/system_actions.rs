@@ -290,7 +290,10 @@ pub struct MaintenanceRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum MaintenanceKind {
+    Installation,
     Word,
+    #[serde(rename = "libreoffice")]
+    LibreOffice,
     Obsidian,
     AiApp,
     Cache,
