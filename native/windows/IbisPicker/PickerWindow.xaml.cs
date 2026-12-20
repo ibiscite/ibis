@@ -20,9 +20,10 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
+    private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
-    private (double Display, double Text, double Zoom) limitsScale;
+    private (double Display, double Text, double Preference) limitsScale;
     private PickerEngine? engine;
     private PickerEmpty? libraryEmpty;
     // The latest showing's capture, and the one the engine last opened for:
@@ -79,6 +80,7 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
+        accessibility.HighContrastChanged += ContrastChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -96,6 +98,7 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
+            accessibility.HighContrastChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();
@@ -117,6 +120,13 @@ public sealed partial class PickerWindow : Window
 
     private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
 
+    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+        dispatcher.TryEnqueue(() =>
+        {
+            if (!closing.IsCancellationRequested)
+                SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
+        });
+
     private void RefreshSizeLimits()
     {
         if (!closing.IsCancellationRequested && layoutRoot is not null)
@@ -126,11 +136,13 @@ public sealed partial class PickerWindow : Window
     /// <summary>A new display scale or Windows text size refits the frame; the person cannot resize it.</summary>
     private void ApplySizeLimits(double scale, double text)
     {
-        if (limitsScale == (scale, text, Zoom))
+        if (limitsScale == (scale, text, TextFactor))
             return;
-        limitsScale = (scale, text, Zoom);
+        limitsScale = (scale, text, TextFactor);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsResizable = false;
+        ShowSearchTools();
+        ReflowFormatSample();
         Resize();
     }
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -1026,7 +1038,7 @@ public sealed partial class PickerWindow : Window
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
         SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetRow(PreviewStrip, detailsOpen ? 1 : 3);
+        Grid.SetRow(PreviewStrip, detailsOpen ? 0 : 2);
         ShelfChevron.Glyph = detailsOpen ? "\uE70E" : "\uE70D";
         ShowResultsArea();
         ShowFooter();

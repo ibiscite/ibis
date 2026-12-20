@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.Foundation;
 
 namespace IbisPicker;
 
@@ -22,29 +21,27 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         : showType ? CommandGlyphs.ForType(row.Kind, row.ItemType) : "";
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    // The engine supplies people and venue in decreasing widths, and only the match reasons worth explaining.
-    public string[] Bylines { get; } = commands is null ? ReferenceBylines(row, note) : [];
-    public string[] Reasons => Row.MatchReasons;
-    public Visibility BylineVisibility => Bylines.Length > 0 || Reasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string Byline { get; } = commands is null ? ReferenceByline(row, note) : "";
+    public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
+    public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ReasonsVisibility => Row.MatchReasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
 
-    internal static string[] ReferenceBylines(PickerRow row, string? note)
+    internal static string ReferenceByline(PickerRow row, string? note)
     {
         string? kind = row.ItemType is "dataset" or "software" ? row.KindLabel : null;
-        return row.Bylines.DefaultIfEmpty("").Select(line => string.Join(" · ",
-            new[] { line, kind, row.DateText, note }.Where(part => !string.IsNullOrWhiteSpace(part))))
-            .Where(line => line.Length > 0).ToArray();
+        return string.Join(" · ", new[] { row.Bylines.FirstOrDefault(), kind, row.DateText, note }
+            .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
-    /// <summary>The active row's accent pill, drawn over the Fluent selection fill.</summary>
-    public Visibility ActiveVisibility { get; private set; } = Visibility.Collapsed;
+    private bool active;
     /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
     internal bool Toggles { get; } = commands is null;
     private bool hovered;
     /// <summary>Add or Remove shows on the active row, and on a row under the pointer or with focus.</summary>
-    public double ToggleOpacity => Toggles && (hovered || ActiveVisibility == Visibility.Visible) ? 1 : 0;
+    public double ToggleOpacity => Toggles && (hovered || active) ? 1 : 0;
     public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
     /// <summary>The Peek button's name and key, as the Mac's eye button says it; set from the engine's Peek action.</summary>
     internal static string PeekWord { get; set; } = "";
@@ -63,11 +60,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 
     internal void MarkActive(bool active)
     {
-        var visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (ActiveVisibility == visibility)
+        if (this.active == active)
             return;
-        ActiveVisibility = visibility;
-        Changed(nameof(ActiveVisibility), nameof(ToggleOpacity));
+        this.active = active;
+        Changed(nameof(ToggleOpacity));
     }
 
     /// <summary>The Alt+number keycap laid over the row buttons while Alt is held, or none.</summary>
@@ -107,113 +103,12 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             ? [Row.Title, Refusal, Shortcut]
             : [Row.Title, Row.Flag?.Title, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
-        return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+        return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
     internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
-}
-
-/// <summary>
-/// One byline line: the longest of the engine's bylines that fits whole, then the match reasons in italics,
-/// which give way first, as the Mac's row fits them.
-/// </summary>
-public sealed partial class RowByline : Panel
-{
-    private readonly TextBlock byline = Line(italic: false);
-    private readonly TextBlock reasons = Line(italic: true);
-
-    public RowByline()
-    {
-        Children.Add(byline);
-        Children.Add(reasons);
-    }
-
-    public static readonly DependencyProperty OptionsProperty = DependencyProperty.Register(
-        nameof(Options), typeof(string[]), typeof(RowByline), new PropertyMetadata(Array.Empty<string>(), Changed));
-    public static readonly DependencyProperty ReasonsProperty = DependencyProperty.Register(
-        nameof(Reasons), typeof(string[]), typeof(RowByline), new PropertyMetadata(Array.Empty<string>(), Changed));
-    public static readonly DependencyProperty ForegroundProperty = DependencyProperty.Register(
-        nameof(Foreground), typeof(Brush), typeof(RowByline), new PropertyMetadata(null, ForegroundChanged));
-
-    public string[] Options
-    {
-        get => (string[])GetValue(OptionsProperty);
-        set => SetValue(OptionsProperty, value);
-    }
-
-    public string[] Reasons
-    {
-        get => (string[])GetValue(ReasonsProperty);
-        set => SetValue(ReasonsProperty, value);
-    }
-
-    public Brush? Foreground
-    {
-        get => (Brush?)GetValue(ForegroundProperty);
-        set => SetValue(ForegroundProperty, value);
-    }
-
-    private static TextBlock Line(bool italic) => new()
-    {
-        MaxLines = 1,
-        TextWrapping = TextWrapping.NoWrap,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        FontStyle = italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-        FontSize = 13,
-    };
-
-    private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs args)
-    {
-        var panel = (RowByline)owner;
-        string[] reasons = panel.Reasons ?? [];
-        // Each reason is isolated, so the separators stay between them in either direction.
-        panel.reasons.Text = reasons.Length == 0 ? "" :
-            (panel.Options is { Length: > 0 } ? " · " : "") + string.Join(" · ", reasons.Select(reason => $"⁨{reason}⁩"));
-        string full = panel.Options?.FirstOrDefault() + panel.reasons.Text;
-        ToolTipService.SetToolTip(panel, full.Trim().Length == 0 ? null : full.Trim());
-        panel.InvalidateMeasure();
-    }
-
-    private static void ForegroundChanged(DependencyObject owner, DependencyPropertyChangedEventArgs args)
-    {
-        var panel = (RowByline)owner;
-        panel.byline.Foreground = panel.reasons.Foreground = args.NewValue as Brush;
-    }
-
-    protected override Size MeasureOverride(Size available)
-    {
-        var unbounded = new Size(double.PositiveInfinity, double.PositiveInfinity);
-        reasons.Measure(unbounded);
-        double reasonsWidth = reasons.DesiredSize.Width;
-        string[] options = Options ?? [];
-        // The reasons give way to at least the shortest byline.
-        string? shortest = options.LastOrDefault();
-        byline.Text = shortest ?? "";
-        byline.Measure(unbounded);
-        double room = Math.Max(available.Width - reasonsWidth, Math.Min(byline.DesiredSize.Width, available.Width));
-        foreach (string option in options)
-        {
-            byline.Text = option;
-            byline.Measure(unbounded);
-            if (byline.DesiredSize.Width <= room)
-                break;
-        }
-        byline.Measure(new Size(room, available.Height));
-        reasons.Measure(new Size(Math.Max(0, available.Width - byline.DesiredSize.Width), available.Height));
-        return new Size(Math.Min(available.Width, byline.DesiredSize.Width + reasons.DesiredSize.Width),
-            Math.Max(byline.DesiredSize.Height, reasons.DesiredSize.Height));
-    }
-
-    protected override Size ArrangeOverride(Size final)
-    {
-        double width = Math.Min(final.Width, byline.DesiredSize.Width);
-        byline.Arrange(new Rect(0, 0, width, final.Height));
-        reasons.Arrange(new Rect(width, 0, Math.Max(0, final.Width - width), final.Height));
-        return final;
-    }
 }
 
 public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,

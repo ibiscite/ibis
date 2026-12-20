@@ -217,11 +217,12 @@ public sealed partial class PickerWindow
             if (entry.Added)
                 line.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14 });
             var text = new StackPanel();
-            text.Children.Add(new TextBlock { Text = entry.Row.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+            text.Children.Add(new TextBlock { Text = entry.Row.Title, TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-            var bylines = PickerResult.ReferenceBylines(entry.Row, entry.Note);
-            if (bylines.Length > 0)
-                text.Children.Add(new RowByline { Options = bylines, Foreground = ReadsAs.Foreground });
+            var byline = PickerResult.ReferenceByline(entry.Row, entry.Note);
+            if (byline.Length > 0)
+                text.Children.Add(new TextBlock { Text = byline, Foreground = ReadsAs.Foreground,
+                    FontSize = DesignTokens.BylineText * TextFactor, TextWrapping = TextWrapping.Wrap });
             Grid.SetColumn(text, 1);
             line.Children.Add(text);
             var row = new Button

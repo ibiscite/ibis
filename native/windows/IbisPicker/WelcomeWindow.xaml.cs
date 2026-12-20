@@ -7,15 +7,6 @@ using Windows.System;
 
 namespace IbisPicker;
 
-/// <summary>
-/// Welcome: the engine's seven pages in three parts, the same on every system.
-/// Set up (hello, library), practice (one citation in the real picker over sample
-/// papers, then a few more moves) and make it yours (where you write, everyday
-/// settings, ready). Each page is two equal columns in a fixed window, so nothing
-/// scrolls: the left teaches, the right sets something up or lets the person try
-/// it. The parts sit under the title bar; Back, Skip Practice and an accent
-/// Continue sit in the footer. Closing at any page leaves a working Ibis.
-/// </summary>
 public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
@@ -25,7 +16,6 @@ public sealed partial class WelcomeWindow : Window
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
     private readonly Dictionary<OnboardingStepId, (UIElement Teach, UIElement Rows)> pages = [];
     private readonly List<WritingPlace> places = [];
-    private readonly List<(OnboardingPart Part, TextBlock Name, List<Border> Pips)> parts = [];
     private readonly List<TextBlock> tryMarks = [];
     private readonly TextBlock firstStep = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock landedText = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -57,6 +47,7 @@ public sealed partial class WelcomeWindow : Window
         Layout.Resources["SettingsCardPadding"] = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated,
             DesignTokens.GapGroup, DesignTokens.GapRelated);
         found.Style = S("WelcomeFound");
+        tryButton.ContentTemplate = ActionLabel;
         keepOpen = Keycap("");
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
@@ -64,15 +55,9 @@ public sealed partial class WelcomeWindow : Window
         this.zoteroWeb = zoteroWeb;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text(Words.Title));
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.IsMaximizable = false;
-            presenter.IsResizable = false;
-        }
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening);
         Back.Content = SettingsDeclaration.Text("onboarding-back");
         Skip.Content = SettingsDeclaration.Text(Words.SkipPractice);
-        BuildParts();
         foreach (var step in steps)
             pages[step] = Page(step);
         Rows.OnSaved = () =>
@@ -113,38 +98,6 @@ public sealed partial class WelcomeWindow : Window
         Update();
         Activate();
         return true;
-    }
-
-    /// <summary>Each part's name over one pip per page.</summary>
-    private void BuildParts()
-    {
-        foreach (var part in Words.Parts)
-        {
-            var column = new StackPanel { Spacing = DesignTokens.GapTight };
-            var name = new TextBlock
-            {
-                Text = SettingsDeclaration.Text(part.Title),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Style = S("WelcomePart"),
-            };
-            var pipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight, HorizontalAlignment = HorizontalAlignment.Center };
-            var pips = new List<Border>();
-            foreach (var _ in Words.Steps.Where(step => step.Part == part.Id))
-            {
-                var pip = new Border
-                {
-                    Width = DesignTokens.GapTight,
-                    Height = DesignTokens.GapTight,
-                    CornerRadius = Themed.FullRadius(DesignTokens.GapTight),
-                };
-                pips.Add(pip);
-                pipRow.Children.Add(pip);
-            }
-            column.Children.Add(name);
-            column.Children.Add(pipRow);
-            Parts.Children.Add(column);
-            parts.Add((part.Id, name, pips));
-        }
     }
 
     private (UIElement Teach, UIElement Rows) Page(OnboardingStepId step)
@@ -194,19 +147,21 @@ public sealed partial class WelcomeWindow : Window
             case OnboardingStepId.Moves:
                 foreach (var tip in Words.Moves)
                     panel.Children.Add(TipCard(tip));
-                var again = new Button { Content = SettingsDeclaration.Text(Words.TryOpen) };
+                var again = new Button { Content = SettingsDeclaration.Text(Words.TryOpen), ContentTemplate = ActionLabel };
                 again.Click += (_, _) => tryPractice();
                 panel.Children.Add(again);
                 break;
             case OnboardingStepId.Writing:
                 teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.WritingFooter)));
-                var apps = new StackPanel { Spacing = DesignTokens.GapRelated, Width = 420 };
+                var apps = new StackPanel { Spacing = DesignTokens.GapRelated, MaxWidth = 420 };
                 foreach (var row in Words.Integrations)
                     Rows.Add(row, apps);
                 teach.Children.Add(new Button
                 {
                     Content = SettingsDeclaration.Text(Words.IntegrationsTitle),
-                    Flyout = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = apps } },
+                    ContentTemplate = ActionLabel,
+                    Flyout = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = apps,
+                        HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } },
                 });
                 foreach (var place in Words.Writing)
                 {
@@ -422,7 +377,7 @@ public sealed partial class WelcomeWindow : Window
     /// <summary>A page of a document: the practice citation lands at its end.</summary>
     private Border PracticePage()
     {
-        var sentence = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+        var sentence = new StackPanel { Spacing = DesignTokens.GapRelated };
         sentence.Children.Add(new TextBlock
         {
             Text = SettingsDeclaration.Text(Words.TrySentence),
@@ -430,6 +385,7 @@ public sealed partial class WelcomeWindow : Window
         });
         landedText.Style = S("WelcomeLanded");
         landedChip.Child = landedText;
+        landedChip.HorizontalAlignment = HorizontalAlignment.Left;
         landedChip.CornerRadius = new CornerRadius(DesignTokens.RadiusControl);
         landedChip.Style = S("WelcomeChip");
         sentence.Children.Add(landedChip);
@@ -444,6 +400,8 @@ public sealed partial class WelcomeWindow : Window
     /// <summary>One of this window's styles, whose brushes follow its light or dark.</summary>
     private Style S(string key) => (Style)Layout.Resources[key];
 
+    private DataTemplate ActionLabel => (DataTemplate)Layout.Resources["WelcomeActionLabel"];
+
     private CommunityToolkit.WinUI.Controls.SettingsCard TipCard(OnboardingTip tip) => new()
     {
         Header = SettingsDeclaration.Text(tip.Title),
@@ -457,7 +415,7 @@ public sealed partial class WelcomeWindow : Window
         CornerRadius = new CornerRadius(DesignTokens.RadiusControl),
         BorderThickness = new Thickness(1),
         Style = S("WelcomeKeycap"),
-        Child = new TextBlock { Text = keys, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
+        Child = new TextBlock { Text = keys, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
     };
 
     private TextBlock Secondary(string text) => new() { Text = text, Style = S("WelcomeSecondary") };
@@ -499,7 +457,7 @@ public sealed partial class WelcomeWindow : Window
         Teach.Content = pages[step.Id].Teach;
         StepRows.Content = pages[step.Id].Rows;
         Update();
-        FitPage();
+        PageScroll.ChangeView(null, 0, null, disableAnimation: true);
         DiscoveryPageChanged?.Invoke();
     }
 
@@ -508,18 +466,9 @@ public sealed partial class WelcomeWindow : Window
     {
         bool last = index == steps.Length - 1;
         var current = Words.Steps[index];
-        foreach (var (part, name, pips) in parts)
-        {
-            bool here = part == current.Part;
-            name.Style = S(here ? "WelcomePartHere" : "WelcomePart");
-            int first = Array.FindIndex(Words.Steps, step => step.Part == part);
-            for (int offset = 0; offset < pips.Count; offset++)
-            {
-                int page = first + offset;
-                pips[offset].Width = page == index ? 16 : 6;
-                pips[offset].Style = S(page <= index ? "WelcomePipOn" : "WelcomePip");
-            }
-        }
+        Part.Text = SettingsDeclaration.Text(Words.Parts.First(part => part.Id == current.Part).Title);
+        Progress.Text = SettingsDeclaration.Text("onboarding-progress", (index + 1).ToString())
+            .Replace("{IBIS_COUNT}", steps.Length.ToString());
         Back.Visibility = index > 0 ? Visibility.Visible : Visibility.Collapsed;
         Skip.Visibility = current.Skippable && landed is null ? Visibility.Visible : Visibility.Collapsed;
         Next.Content = SettingsDeclaration.Text(
@@ -549,23 +498,17 @@ public sealed partial class WelcomeWindow : Window
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= SizeOnOpen;
-        FitPage(center: true);
-    }
-
-    /// <summary>Larger text grows the window taller rather than clip a page; it never
-    /// shrinks back, so pages keep their place, and it stays inside the work area.</summary>
-    private void FitPage(bool center = false)
-    {
         if (Layout.XamlRoot is not { } root)
             return;
         double scale = root.RasterizationScale;
-        Layout.Measure(new global::Windows.Foundation.Size(LayoutTokens.WelcomeWidth, double.PositiveInfinity));
-        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowTitleBar.DesiredSize.Height, Layout.DesiredSize.Height);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        int client = Math.Min((int)Math.Ceiling(height * scale), work.Height);
-        if (!center && client <= AppWindow.ClientSize.Height)
-            return;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(LayoutTokens.WelcomeWidth * scale), client));
+        var frame = AppWindow.Size;
+        var previous = AppWindow.ClientSize;
+        int width = Math.Min((int)Math.Ceiling(LayoutTokens.WelcomeWidth * scale),
+            Math.Max(1, work.Width - (frame.Width - previous.Width)));
+        int client = Math.Min((int)Math.Ceiling(LayoutTokens.WelcomeHeight * scale),
+            Math.Max(1, work.Height - (frame.Height - previous.Height)));
+        AppWindow.ResizeClient(new SizeInt32(width, client));
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));

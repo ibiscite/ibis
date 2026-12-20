@@ -92,7 +92,7 @@ public sealed partial class SettingsWindow : Window
 
     // Narrow, the sidebar folds away and its button moves into the title bar, as Windows Settings does.
     private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
-        WindowTitleBar.IsPaneToggleButtonVisible = args.DisplayMode == NavigationViewDisplayMode.Minimal;
+        WindowTitleBar.IsPaneToggleButtonVisible = args.DisplayMode != NavigationViewDisplayMode.Expanded;
 
     private void TitleBarPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
 
@@ -106,7 +106,7 @@ public sealed partial class SettingsWindow : Window
 
     private void RevealSelectedPage(NavigationView sender, object args)
     {
-        if (sender.DisplayMode == NavigationViewDisplayMode.Minimal && sender.SelectedItem is NavigationViewItem item)
+        if (sender.DisplayMode != NavigationViewDisplayMode.Expanded && sender.SelectedItem is NavigationViewItem item)
             item.StartBringIntoView();
     }
 
@@ -380,7 +380,7 @@ public sealed partial class SettingsWindow : Window
     {
         if (Rows.IsClosed || revision != searchRevision)
             return;
-        if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal)
+        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded)
             Navigation.IsPaneOpen = false;
         hit.Card.StartBringIntoView();
         if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
@@ -391,7 +391,6 @@ public sealed partial class SettingsWindow : Window
     {
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
             Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowTitleBar.ActualHeight) * scale), work.Height)));
@@ -413,7 +412,7 @@ public sealed partial class SettingsWindow : Window
         if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen && !Rows.Recording)
         {
             args.Handled = true;
-            if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal && Navigation.IsPaneOpen)
+            if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded && Navigation.IsPaneOpen)
                 Navigation.IsPaneOpen = false;
             else
                 Close();

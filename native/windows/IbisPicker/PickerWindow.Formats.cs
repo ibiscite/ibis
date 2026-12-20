@@ -2,14 +2,14 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.UI.Text;
 
 namespace IbisPicker;
 
 // The format chooser draws the engine's grouped search results inline, where the results were, as on the
-// Mac and GNOME: the list on the leading side, this citation's preview beside it. Highlighting previews;
+// Mac and GNOME: the list first, followed by the citation preview. Highlighting previews;
 // accepting applies the format once, or remembers it when allowed and requested.
 public sealed partial class PickerWindow
 {
@@ -22,6 +22,7 @@ public sealed partial class PickerWindow
     private PickerFormatMenuRequest? formatMenuRequest;
     private string? formatHighlight;
     private long formatPreviewRequest;
+    private bool formatSampleStacked;
 
     private void ConfigureFormats()
     {
@@ -37,6 +38,7 @@ public sealed partial class PickerWindow
         FormatOnce.Click += (_, _) => AcceptFormat();
         FormatChooser.Click += (_, _) => OpenFormats();
         FormatArea.ColumnSpacing = DesignTokens.GapSection;
+        FormatArea.SizeChanged += (_, _) => ReflowFormatSample();
         FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(formatPreviewBand, 1);
@@ -46,6 +48,7 @@ public sealed partial class PickerWindow
         {
             ClearFormatPreview();
             var format = (formatList.SelectedItem as ListViewItem)?.Tag as PickerFormatOption;
+            ReflowFormatSample();
             FormatOnce.IsEnabled = !changingFormat && format is not null;
             FormatRemember.IsEnabled = FormatOnce.IsEnabled && format?.CanRemember == true;
             if (format is not null)
@@ -59,6 +62,37 @@ public sealed partial class PickerWindow
             if (args.NewSize.Height < args.PreviousSize.Height && formatList.SelectedItem is ListViewItem row)
                 formatList.ScrollIntoView(row);
         };
+    }
+
+    private void ReflowFormatSample()
+    {
+        if (FormatArea.ActualWidth <= 0 || formatList.SelectedItem is not ListViewItem { Content: Grid choice })
+            return;
+        choice.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var padding = FormatArea.Padding;
+        double column = (FormatArea.ActualWidth - padding.Left - padding.Right - DesignTokens.GapSection) / 2;
+        // A stacked sample comes after the trailing tools in the shared order.
+        bool stack = choice.DesiredSize.Width + 2 * DesignTokens.GapGroup > column
+            || Collapses(CollapseRole.Sample);
+        if (stack == formatSampleStacked)
+            return;
+        formatSampleStacked = stack;
+        FormatArea.ColumnDefinitions.Clear();
+        FormatArea.RowDefinitions.Clear();
+        FormatArea.RowSpacing = stack ? DesignTokens.GapSection : 0;
+        var tracks = new GridLength(1, GridUnitType.Star);
+        if (stack)
+        {
+            FormatArea.RowDefinitions.Add(new RowDefinition { Height = tracks });
+            FormatArea.RowDefinitions.Add(new RowDefinition { Height = tracks });
+        }
+        else
+        {
+            FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = tracks });
+            FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = tracks });
+        }
+        Grid.SetColumn(formatPreviewBand, stack ? 0 : 1);
+        Grid.SetRow(formatPreviewBand, stack ? 1 : 0);
     }
 
     private void ShowFormat(PickerState state)
@@ -199,11 +233,12 @@ public sealed partial class PickerWindow
         }
     }
 
-    private static ListViewItem FormatHeading(string label)
+    private ListViewItem FormatHeading(string label)
     {
         var text = Themed.SecondaryText("CaptionTextBlockStyle");
         text.Text = label;
         text.TextWrapping = TextWrapping.Wrap;
+        TrackPickerText(text);
         var heading = new ListViewItem
         {
             Content = text,
@@ -223,8 +258,10 @@ public sealed partial class PickerWindow
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(new TextBlock { Text = format.Name, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center });
+        var name = new TextBlock { Text = format.Name, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center };
+        TrackPickerText(name);
+        row.Children.Add(name);
         var pin = new Button
         {
             Content = new FontIcon { Glyph = format.Pinned ? "\uE735" : "\uE734", FontSize = 14 },
@@ -375,6 +412,7 @@ public sealed partial class PickerWindow
                     };
                     AutomationProperties.SetAutomationId(heading, "FormatPreviewHeading");
                     AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+                    TrackPickerText(heading);
                     page.Children.Add(heading);
                 }
                 page.Children.Add(SampleBibliography(entry, sample?.HangingIndent == true));
@@ -389,13 +427,7 @@ public sealed partial class PickerWindow
                 page.Children.Add(separator);
             }
 
-            var paper = (Border)XamlReader.Load("""
-                <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                """);
-            paper.Padding = new Thickness(DesignTokens.GapRelated);
-            paper.CornerRadius = new CornerRadius(DesignTokens.RadiusCard);
-            paper.Child = page;
+            var paper = new Border { Style = (Style)Layout.Resources["FormatPaper"], Child = page };
             var scroll = new ScrollViewer
             {
                 Content = paper, IsTabStop = true,
@@ -404,19 +436,21 @@ public sealed partial class PickerWindow
             };
             AutomationProperties.SetAutomationId(scroll, "FormatPreviewPage");
             formatPreviewBand.Child = scroll;
+            ReflowFormatSample();
         }
         else
         {
             var unavailable = Themed.SecondaryText();
             unavailable.Text = SettingsDeclaration.Text("formatPreviewUnavailable");
             unavailable.TextWrapping = TextWrapping.Wrap;
+            TrackPickerText(unavailable);
             AutomationProperties.SetAutomationId(unavailable, "FormatPreviewUnavailable");
             formatPreviewBand.Child = unavailable;
         }
         formatPreviewBand.Visibility = Visibility.Visible;
     }
 
-    private static RichTextBlock SampleBibliography(PickerPeekText entry, bool hanging)
+    private RichTextBlock SampleBibliography(PickerPeekText entry, bool hanging)
     {
         var text = SampleText("FormatPreviewBibliography");
         foreach (var node in entry.Display.Nodes)
@@ -446,7 +480,7 @@ public sealed partial class PickerWindow
         }
     }
 
-    private static RichTextBlock SampleText(string id, Paragraph? paragraph = null)
+    private RichTextBlock SampleText(string id, Paragraph? paragraph = null)
     {
         var text = new RichTextBlock
         {
@@ -455,6 +489,7 @@ public sealed partial class PickerWindow
         if (paragraph is not null)
             text.Blocks.Add(paragraph);
         AutomationProperties.SetAutomationId(text, id);
+        TrackPickerText(text);
         return text;
     }
 

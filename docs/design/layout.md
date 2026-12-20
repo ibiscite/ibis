@@ -36,7 +36,7 @@ display. Never infer an editor identity or invent a Wayland position.
 
 | Part | Structure, all three | Windows (WinUI 3) | Linux (GTK 4, libadwaita) |
 |---|---|---|---|
-| Search | Bird, search text, then the small tools (screen search, library) while empty, Clear while typing | TextBox without its underline | Header bar entry; the window close stays in the header |
+| Search | Bird, search text, then the small tools (screen search, library) while empty, Clear while typing | Native TextBox with its focus indicator | Header bar entry; the window close stays in the header |
 | Section headings | Only when there is more than one section; a lone "Best matches" is not shown | Caption, secondary ink | caption-heading, dim |
 | Result rows | Icon, title, then one byline: people · venue · date, match reason in italics after it. No date column. Trailing: chosen check, then Add and Peek on hover or selection | ListView item, selection pill | ListBox row, accent tint |
 | Citation card (shelf) | Rests above the footer: beak, the styled citation, a count when several are chosen, chevron. No chips at rest | Card with the brand quote | Card with ibis-quote-symbolic |

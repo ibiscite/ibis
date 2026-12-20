@@ -317,7 +317,7 @@ public sealed partial class PickerWindow
         int height = work.Bottom - work.Top;
         var popup = AppWindow.Size;
         // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
-        int search = Pixels(28 * Zoom, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
+        int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
         AppWindow.Move(new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
             work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
