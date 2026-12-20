@@ -388,6 +388,7 @@ export function mountPane(page, office, word, host, platform) {
   }
 
   function errorMessage(error) {
+    if (error?.unconfirmed) return words.picker.unconfirmed;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
@@ -654,7 +655,7 @@ export function mountPane(page, office, word, host, platform) {
   // Remove a preparatory quotation when the citation is refused before its write starts.
   async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await doc.type(before, beginWrite) : null;
+      const typed = before ? await (doc.quote ?? doc.type)(before, beginWrite) : null;
       let writing = false;
       try {
         return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {

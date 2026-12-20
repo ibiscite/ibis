@@ -184,7 +184,12 @@ test("a deleted range loses its orphan code, leaving unrelated properties and ot
 test("missing properties and a changed document stop the write without replacing text", async () => {
   const doc = new Doc("Map");
   doc.beforeWrite = () => { doc.line.deleteText(0, 2).insertText(0, "Atlas"); };
-  await assert.rejects(doc.insert(), /changed/);
+  let started = false;
+  await assert.rejects(run("insert", { key: "vale2024", style: "apa" }, doc.adapter(), ibis, () => {
+    started = true;
+    return () => { started = false; };
+  }), /changed/);
+  assert.equal(started, false);
   assert.equal(doc.line.value, "Atlas");
   assert.equal(doc.named.size, 0);
   doc.beforeWrite = null;
@@ -197,6 +202,17 @@ test("missing properties and a changed document stop the write without replacing
   delete doc.store.values[Object.keys(intact).find(key => key.includes(".code."))];
   await assert.rejects(doc.command("refresh"), /missing/);
   assert.equal(doc.writes, 2);
+});
+
+test("a virtual placeholder spends no write permission until Apps Script is called", async () => {
+  const doc = new Doc();
+  const events = [];
+  doc.beforeWrite = () => events.push("apply");
+  const insert = key => run("insert", { key, style: "apa" }, doc.adapter(), ibis, () => { events.push("begin"); });
+  await assert.rejects(insert("missing"));
+  assert.deepEqual(events, []);
+  await insert("vale2024");
+  assert.deepEqual(events, ["begin", "apply"]);
 });
 
 test("note styles and unknown references leave no placeholder", async () => {
@@ -225,7 +241,10 @@ test("tokens are user properties only", () => {
   const invented = "a".repeat(64);
   assert.equal(doc.context.pairingToken(), null);
   doc.context.savePairing(invented);
+  doc.context.clearPairing("b".repeat(64));
   assert.equal(doc.context.pairingToken(), invented);
+  doc.context.clearPairing(invented);
+  assert.equal(doc.context.pairingToken(), null);
   assert.deepEqual(doc.store.values, {});
 });
 

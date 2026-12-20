@@ -38,10 +38,14 @@ export function googleDocument(call = script) {
     remove(id) {
       if (pending?.id === id) pending = null;
     },
-    async apply(snapshot, answer) {
+    async apply(snapshot, answer, beginWrite = () => {}) {
       const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
       if (prefs || answer.edits.length || base.orphans.length) {
+        // Only applyEdits crosses the write boundary. A false reply means
+        // its locked preflight refused before mutating the document.
+        const refused = beginWrite();
         const result = await call("applyEdits", base, pending ?? null, prefs, answer.edits);
+        if (result === false) refused?.();
         if (result !== true) throw new WordActionError("actionDocumentChanged");
       }
       base = pending = null;

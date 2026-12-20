@@ -169,8 +169,13 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       // The adapter calls this immediately before it queues a mutation.
       const beginWrite = () => {
         remaining(until);
+        const previous = writeStarted;
         writeStarted = true;
+        return () => { writeStarted = previous; };
       };
+      // Keep the original error code so a transport failure also retires
+      // the session. The pane can warn before the person retries.
+      const failure = error => writeStarted ? Object.assign(error, { unconfirmed: true }) : error;
       let timer;
       try {
         // Office can commit even if it never resolves the promise. Once it
@@ -182,12 +187,12 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
         effect = { outcome: grant.word ? "word-inserted" : "paste-sent" };
       } catch (error) {
         if (!writeStarted) effect = { outcome: "write-failed" };
-        throw error;
+        throw failure(error);
       } finally {
         clearTimeout(timer);
         await send("picker/delivery-receipt", {
           delivery: request.delivery, effect, attempted_paste: false, language: opening().language,
-        }, until);
+        }, until).catch(error => { throw failure(error); });
       }
     }),
   };

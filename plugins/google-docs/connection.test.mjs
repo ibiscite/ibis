@@ -76,12 +76,17 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   assert.doesNotMatch(html, /import\("node:/);
   const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
   const events = [], sessions = new Set(), traffic = [];
+  let loseReply = false;
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
         return new Proxy({}, { get: (_, name) => (...args) => {
           events.push(name);
-          try { resolve(structuredClone(doc.context[name](...structuredClone(args)))); }
+          try {
+            const result = structuredClone(doc.context[name](...structuredClone(args)));
+            if (loseReply && name === "applyEdits") reject(new Error("disconnected"));
+            else resolve(result);
+          }
           catch (error) { reject(error); }
         } });
       } };
@@ -184,6 +189,23 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   style.value = "chicago-author-date";
   await style.onchange();
   assert.equal(doc.line.value, "(Vale 2024, 7)", status.textContent);
+  // A refused selection keeps the draft. A lost reply after commit must
+  // never be described as a definite failure or automatically replayed.
+  query.value = "Lanterns";
+  await query.oninput();
+  doc.setCursor(null);
+  events.length = 0;
+  await insert.onclick();
+  assert.deepEqual(events, ["held", "readDocument", "write-failed"]);
+  assert.equal(query.value, "Lanterns");
+  doc.at(doc.line, doc.line.value.length);
+  loseReply = true;
+  events.length = 0;
+  await insert.onclick();
+  assert.deepEqual(events, ["held", "readDocument", "applyEdits", "unknown"]);
+  assert.match(status.textContent, /Check your document/);
+  assert.equal(query.value, "Lanterns");
+  loseReply = false;
   // A second grant revokes this sidebar's token. Its next connection must
   // open a fresh picker even when the old session still exists.
   const other = await answerPairing(() => post("/pair", {}), true);
@@ -192,6 +214,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   await query.oninput();
   assert.equal(main.hidden, true);
   assert.equal(connect.hidden, false);
+  assert.equal(doc.context.pairingToken(), null);
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "chicago-author-date");
