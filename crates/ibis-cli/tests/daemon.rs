@@ -1056,13 +1056,21 @@ fn a_served_connection_follows_the_app_library() {
     ));
     let mut input = server.0.stdin.take().unwrap();
     let mut output = BufReader::new(server.0.stdout.take().unwrap());
+    write_frame(
+        &mut input,
+        &json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe"}),
+    )
+    .unwrap();
+    let initial = read_response_frame(&mut output).unwrap().unwrap();
+    assert_eq!(initial["id"], 0);
+    assert_eq!(initial["result"]["changes"][0]["event"]["kind"], "library");
     // A reply, and whether the client first heard that libraries changed.
     let mut ask = |method, params: Value| {
         request(&mut input, method, &params);
         let mut changed = false;
         loop {
             let frame = read_response_frame(&mut output).unwrap().unwrap();
-            if frame["method"] == "ibis/libraryChanged" {
+            if frame["method"] == "ibis/changed" {
                 changed = true;
                 continue;
             }
