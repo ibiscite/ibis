@@ -339,7 +339,7 @@ internal static class EngineMethods
         new(ActionIdConverter.Wire(ActionId.SettingsAiChange), false, 20000, EngineContractJson.Default.SettingsAiChangeRequest, EngineReader.For<SettingsAiResult>());
     /// <summary>References, formatted citations and metadata for desktop system actions.</summary>
     internal static EngineMethod<SystemActionRequest, SystemActionResult> SystemAction { get; } =
-        new(ActionIdConverter.Wire(ActionId.SystemAction), true, 10000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
+        new(ActionIdConverter.Wire(ActionId.SystemAction), true, 60000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
     /// <summary>Wait for the first page of AI additions to change.</summary>
     internal static EngineMethod<WatchRequest, AiAdditionsWatchResult> SystemAiAdditionsWatch { get; } =
         new("system/ai-additions-watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineReader.For<AiAdditionsWatchResult>());
