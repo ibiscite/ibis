@@ -353,7 +353,8 @@ test("words typed from a reference's PDF go in quoted, cited with their printed 
   // The cursor on the key in "As @tidal-notebook writes: ."
   const editor = {
     value: "As @tidal-notebook writes: .",
-    getCursor() { return { line: 0, ch: 6 }; },
+    end: 27,
+    getCursor(side) { return { line: 0, ch: side === "to" ? this.end : 6 }; },
     getLine() { return this.value; },
     getValue() { return this.value; },
     replaceRange(text, from, to = from) { this.value = this.value.slice(0, from.ch) + text + this.value.slice(to.ch); },
@@ -367,7 +368,11 @@ test("words typed from a reference's PDF go in quoted, cited with their printed 
   const found = await opened.getSuggestions("each tide rewrote the edge of the harbour");
   assert.equal(found[0].quote, "Each tide rewrote the edge of the harbour");
   assert.equal(found[0].cite_page, "42");
-  opened.at = { line: 0, ch: 27 };
+  editor.end = 12;
+  await opened.onChooseSuggestion(found[0]);
+  assert.equal(editor.value, "As @tidal-notebook writes: .");
+  notices.pop();
+  editor.end = 27;
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "As @tidal-notebook writes: “Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42].");
 });

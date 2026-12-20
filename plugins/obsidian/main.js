@@ -1547,16 +1547,32 @@ async function picksOf(plugin, found) {
   return picks;
 }
 
+// The user can move the selection or switch notes while the engine works.
+function noteTarget(plugin, editor) {
+  const file = plugin.app.workspace.getActiveFile?.();
+  const text = editor.getValue();
+  const from = { ...editor.getCursor("from") }, to = { ...editor.getCursor("to") };
+  function moved(side, saved) {
+    const cursor = editor.getCursor(side);
+    return cursor.line !== saved.line || cursor.ch !== saved.ch;
+  }
+  function check() {
+    if (file !== plugin.app.workspace.getActiveFile?.() || moved("from", from) || moved("to", to) || editor.getValue() !== text) {
+      throw new Error(word("noteChanged"));
+    }
+  }
+  return { from, to, text, check };
+}
+
 /** Opens the picker on the citation at the cursor, to change it in place. */
 async function editCitation(plugin, editor) {
   try {
-    const text = editor.getValue();
-    const cursor = editor.getCursor("from");
-    const found = await citationAt(plugin, text.split("\n"), cursor);
+    const target = noteTarget(plugin, editor);
+    const found = await citationAt(plugin, target.text.split("\n"), target.from);
     if (!found) return new Notice(word("putCursor"));
     const picks = await picksOf(plugin, found);
-    if (editor.getValue() !== text) return;
-    const modal = new CiteModal(plugin, editor, { from: found.from, to: found.to, text }, picks);
+    target.check();
+    const modal = new CiteModal(plugin, editor, { ...target, from: found.from, to: found.to }, picks);
     modal.open();
   } catch (error) {
     new Notice(error.message);
@@ -1729,11 +1745,7 @@ class CiteModal extends SuggestModal {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
-    // Where the citation goes: the selection when the command ran, in the note as it was then.
-    this.selection = ["from", "to"].map((end) => ({ ...editor.getCursor(end) }));
-    this.file = plugin.app.workspace.getActiveFile?.();
-    const [from, to] = this.selection;
-    this.target = target || { from, to, text: editor.getValue() };
+    this.target = target || noteTarget(plugin, editor);
     this.editing = !!target;
     this.asked = 0;
     this.newest = { asked: 0, found: [] };
@@ -2078,18 +2090,11 @@ class CiteModal extends SuggestModal {
     if (this.choosing) return false;
     this.choosing = true;
     const query = this.inputEl.value;
-    const { from, to, text: note } = this.target;
+    const { from, to } = this.target;
     let text;
     try {
       text = await make();
-      const moved = ["from", "to"].some((end, index) => {
-        const cursor = this.editor.getCursor(end);
-        const original = this.selection[index];
-        return cursor.line !== original.line || cursor.ch !== original.ch;
-      });
-      if (moved || this.file !== this.plugin.app.workspace.getActiveFile?.() || this.editor.getValue() !== note) {
-        throw new Error(word("noteChanged"));
-      }
+      this.target.check();
       this.editor.replaceRange(text, from, to);
     } catch (error) {
       new Notice(error.message);
@@ -3516,18 +3521,18 @@ class NoteModal extends SuggestModal {
  * in quoted, cited with the printed page it is on.
  */
 async function quoteFromPdf(plugin, editor) {
-  const at = editor.getCursor("to");
+  const target = noteTarget(plugin, editor);
   const start = async (item) => {
     try {
       const answer = await plugin.engine.call("attachments", { item: { by: "id", value: item.id } });
       const pdf = answer.attachments.find((one) => one.media_type === "application/pdf" && one.text === "available");
       if (!pdf) return new Notice(word("quoteNoPdf", { key: item.key || item.title }));
-      new QuoteModal(plugin, editor, at, item, pdf.id).open();
+      new QuoteModal(plugin, editor, target, item, pdf.id).open();
     } catch (error) {
       new Notice(error.message);
     }
   };
-  const cursor = editor.getCursor("from");
+  const cursor = target.from;
   const found = keyAt(editor.getLine(cursor.line), cursor.ch);
   if (found) {
     try {
@@ -3541,11 +3546,11 @@ async function quoteFromPdf(plugin, editor) {
 }
 
 class QuoteModal extends SuggestModal {
-  constructor(plugin, editor, at, item, attachment) {
+  constructor(plugin, editor, target, item, attachment) {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
-    this.at = at;
+    this.target = target;
     this.item = item;
     this.attachment = attachment;
     this.asked = 0;
@@ -3590,8 +3595,10 @@ class QuoteModal extends SuggestModal {
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
       const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
-      this.editor.replaceRange(text, this.at);
-      this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
+      this.target.check();
+      const { to } = this.target;
+      this.editor.replaceRange(text, to);
+      this.editor.setCursor?.({ line: to.line, ch: to.ch + text.length });
       if (!page) new Notice(word("quotePageUnknown"));
       remember(this.plugin, [this.item]).catch(() => {});
     } catch (error) {
@@ -3910,10 +3917,11 @@ class IbisPlugin extends Plugin {
       name: word("insertList"),
       editorCallback: async (editor, view) => {
         try {
-          const text = editor.getValue();
+          const { text, check } = noteTarget(this, editor);
           const { rows } = await cited(this, text);
           const entries = await noteEntries(this, text, rows, view.file?.path);
           if (!entries.length) return new Notice(word("citesNothing"));
+          check();
           editor.replaceSelection(`${entries.map((entry) => markdown(entry.runs)).join("\n\n")}\n`);
         } catch (error) {
           new Notice(error.message);
