@@ -5,6 +5,7 @@ codes, a ZOTERO_BIBL text section, and ZOTERO_PREF_ document properties.
 Both the headless runner (writer.py) and the Ibis add-on in Writer use this.
 It only reads and changes the document; Ibis decides what to write."""
 
+from contextlib import contextmanager
 from functools import cmp_to_key
 import secrets
 
@@ -45,7 +46,19 @@ class Writer:
         self.at = at
         self.live = live
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
-        self.record_changes = document.RecordChanges
+        if live:
+            self.controller = document.getCurrentController()
+            view = self.controller.getViewCursor()
+            self.selection = (view.getText(), view.getStart(), view.getEnd())
+
+    @contextmanager
+    def without_tracking(self):
+        record_changes = self.document.RecordChanges
+        try:
+            self.document.RecordChanges = False
+            yield
+        finally:
+            self.document.RecordChanges = record_changes
 
     def fields(self):
         notes = {}
@@ -95,17 +108,28 @@ class Writer:
     def cursor(self):
         """Where a new field goes in the open window: the end of the selection,
         in the main text or a note."""
-        view = self.document.getCurrentController().getViewCursor()
-        text = view.getText()
+        controller = self.document.getCurrentController()
+        if controller != self.controller:
+            raise WriterError("selection")
+        view = controller.getViewCursor()
+        text, start, end = self.selection
         if not (text == self.body or text.supportsService(TEXT + "Footnote")
                 or text.supportsService(TEXT + "Endnote")):
             raise WriterError("selection")
-        return text.createTextCursorByRange(view.getEnd())
+        if (view.getText() != text or text.compareRegionStarts(view.getStart(), start)
+                or text.compareRegionStarts(view.getEnd(), end)):
+            raise WriterError("selection")
+        return text.createTextCursorByRange(end)
 
     def placeholder(self, name, bibliography, footnote, heading=None):
-        self.document.RecordChanges = False
         if self.live:
-            return self.place(self.cursor(), name, bibliography, footnote, heading)
+            cursor = self.cursor()
+        else:
+            cursor = self.paragraph_cursor()
+        with self.without_tracking():
+            return self.place(cursor, name, bibliography, footnote, heading if self.live else None)
+
+    def paragraph_cursor(self):
         paragraphs = []
         body = self.body.createEnumeration()
         while body.hasMoreElements():
@@ -121,8 +145,7 @@ class Writer:
             paragraphs.append(paragraph)
         if not paragraphs or (self.at is not None and self.at > len(paragraphs)):
             raise WriterError("paragraph")
-        cursor = self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
-        return self.place(cursor, name, bibliography, footnote)
+        return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
     def place(self, cursor, name, bibliography, footnote, heading=None):
         text = cursor.getText()
@@ -189,19 +212,20 @@ class Writer:
             if field["id"] != id or field["text"]:
                 continue
             text = obj.getAnchor().getText()
-            if obj.supportsService(TEXT + "TextSection"):
-                end = obj.getAnchor().getEnd()
+            with self.without_tracking():
+                if obj.supportsService(TEXT + "TextSection"):
+                    end = obj.getAnchor().getEnd()
+                    obj.dispose()
+                    start = getattr(self, "placed_from", None)
+                    if start is not None:
+                        added = text.createTextCursorByRange(start)
+                        added.gotoRange(end, True)
+                        added.setString("")
+                    return
                 obj.dispose()
-                start = getattr(self, "placed_from", None)
-                if start is not None:
-                    added = text.createTextCursorByRange(start)
-                    added.gotoRange(end, True)
-                    added.setString("")
-                return
-            obj.dispose()
-            if text.supportsService(TEXT + "Footnote") and not text.getString():
-                text.getAnchor().setString("")
-                text.dispose()
+                if text.supportsService(TEXT + "Footnote") and not text.getString():
+                    text.getAnchor().setString("")
+                    text.dispose()
             return
 
     # Puts the window's cursor just after a field, as typing continues there.
@@ -214,8 +238,7 @@ class Writer:
     def apply(self, prefs, edits):
         """Writes each edit into a field that still has the code it was read
         with, then the preference pieces. Returns the ids it skipped."""
-        self.document.RecordChanges = False
-        try:
+        with self.without_tracking():
             fields = {field["id"]: (field, obj) for field, obj in self.fields()}
             changed = []
             for edit in edits:
@@ -227,8 +250,6 @@ class Writer:
             if prefs is not None:
                 self.set_prefs(prefs)
             return changed
-        finally:
-            self.document.RecordChanges = self.record_changes
 
     def attach(self, cursor, name, bibliography):
         obj = self.document.createInstance(TEXT + ("TextSection" if bibliography else "ReferenceMark"))
@@ -291,16 +312,15 @@ class Writer:
             cursor.gotoRange(span, True)
 
     def save(self, prefs, edits):
-        self.document.RecordChanges = False
-        fields = {field["id"]: (field, obj) for field, obj in self.fields()}
-        for edit in edits:
-            field, obj = fields[edit["id"]]
-            if field["code"] != edit["expect"]:
-                raise WriterError("field-changed")
-            self.write(obj, edit)
-        if prefs is not None:
-            self.set_prefs(prefs)
-        self.document.RecordChanges = self.record_changes
+        with self.without_tracking():
+            fields = {field["id"]: (field, obj) for field, obj in self.fields()}
+            for edit in edits:
+                field, obj = fields[edit["id"]]
+                if field["code"] != edit["expect"]:
+                    raise WriterError("field-changed")
+                self.write(obj, edit)
+            if prefs is not None:
+                self.set_prefs(prefs)
         self.document.store()
 
     def set_prefs(self, prefs):
