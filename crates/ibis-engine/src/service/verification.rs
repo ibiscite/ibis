@@ -19,11 +19,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_VERIFY_BYTES: usize = 64 * 1024;
 const MAX_CITATIONS: usize = 100;
-const MAX_ONLINE: usize = 8;
+const MAX_ONLINE: usize = 25;
 /// Title searches, for references with no identifier or one no registry knows.
-const MAX_SEARCHES: usize = 8;
+const MAX_SEARCHES: usize = 25;
 /// DOIs checked with Crossref for retractions in one request.
-const MAX_UPDATES: usize = 25;
+const MAX_UPDATES: usize = 50;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -409,7 +409,8 @@ impl Engine {
             }
         }
         let http = if request.online {
-            Some(self.online_http(cancel)?)
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(55);
+            Some(self.online_http(cancel)?.until(end))
         } else {
             None
         };
@@ -523,11 +524,12 @@ impl Engine {
                 result.ambiguous(candidates);
             } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
                 result.problems.push(VerificationProblem::YearMismatch);
-            } else if request.online
+            } else if let Some(http) = &http
                 && let Some(doi) = &item.doi
             {
                 if !online.contains_key(doi) && online.len() < MAX_ONLINE {
-                    let looked_up = online::lookup_record(self, &Identifier::new("doi", doi.clone()), cancel);
+                    let looked_up = http.identified(Identifier::new("doi", doi.clone()), cancel);
+                    cancel.check()?;
                     online.insert(doi.clone(), looked_up);
                 }
                 if online.contains_key(doi) {
@@ -553,6 +555,9 @@ impl Engine {
                         }
                     }
                     Some(Err(error)) if error.code == ErrorCode::NotFound => unknown_doi = true,
+                    Some(Err(error)) if error.code == ErrorCode::TimedOut => {
+                        result.problems.push(VerificationProblem::LimitReached)
+                    }
                     Some(Err(_)) => result.problems.push(VerificationProblem::OnlineUnavailable),
                     None => result.problems.push(VerificationProblem::LimitReached),
                 }
@@ -623,6 +628,7 @@ impl Engine {
         let of_year =
             |record: &Value| item.year.is_none() || Metadata::read(|field| record.get(field), None).year == item.year;
         let found = online::search_works(http, &query, accept, of_year, &mut asked, cancel);
+        cancel.check()?;
         result.checked.extend(asked.into_iter().map(|service| match service {
             OnlineService::Openalex => VerificationSource::Openalex,
             _ => VerificationSource::Crossref,
@@ -702,7 +708,18 @@ impl Engine {
         let Some(http) = http.filter(|http| http.allows(OnlineService::Crossref)) else {
             return Ok(());
         };
-        unchecked.truncate(MAX_UPDATES);
+        if unchecked.len() > MAX_UPDATES {
+            for row in citations.iter_mut() {
+                if row
+                    .doi
+                    .as_ref()
+                    .is_some_and(|doi| unchecked[MAX_UPDATES..].contains(doi))
+                {
+                    row.problems.push(VerificationProblem::LimitReached);
+                }
+            }
+            unchecked.truncate(MAX_UPDATES);
+        }
         if unchecked.is_empty() {
             return Ok(());
         }
@@ -717,6 +734,9 @@ impl Engine {
                 .filter(|row| row.doi.as_deref() == Some(check.doi.as_str()))
             {
                 let asked = check.status != RetractionStatus::CouldNotCheck;
+                if !asked {
+                    row.problems.push(VerificationProblem::OnlineUnavailable);
+                }
                 row.note_updates(check.status, check.updates.clone(), asked.then_some(checked));
             }
         }

@@ -267,6 +267,9 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"message":{"update-to":[{"type":"retraction","updated":{"DOI":"10.5555/lanterns"}}]}}"#,
         ),
         "/works/10.5555/rate" | "/10.5555/busy" => ("429 Too Many Requests", "", ""),
+        "/works" if target.contains("query.bibliographic=Invented+pause") => {
+            ("429 Too Many Requests", "Retry-After: 120\r\n", "")
+        }
         "/works" if target.contains("query.bibliographic=Invented+twins") => (
             "200 OK",
             "",
@@ -1493,6 +1496,54 @@ fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
 }
 
 #[test]
+fn verification_respects_provider_backoff_across_requests_and_still_uses_other_services() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let mut request = crate::VerifyRequest {
+        text: "Fen, R. (2025). Invented pause.".into(),
+        online: true,
+        search: true,
+    };
+    assert!(server.requests.lock().unwrap().is_empty());
+    engine.verify(&request, &cancel).unwrap();
+    request.text = "Vale, B. (2026). Invented open lanterns.".into();
+    let result = engine.verify(&request, &cancel).unwrap().value;
+    assert_eq!(result.citations[0].doi.as_deref(), Some("10.5555/open-lanterns"));
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.line.contains("query.bibliographic="))
+            .count(),
+        1
+    );
+    assert!(!requests.iter().any(|r| r.line.contains("/works/10.")));
+}
+
+#[test]
+fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
+    use crate::service::verification::VerificationProblem;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = (0..26).map(|i| format!("10.5555/unknown{i}\n")).collect();
+    let request = crate::VerifyRequest {
+        text,
+        online: true,
+        search: false,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert_eq!(server.requests.lock().unwrap().len(), 25);
+    assert_eq!(rows[25].problems, [VerificationProblem::LimitReached]);
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();
@@ -1565,19 +1616,31 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
 }
 
 #[test]
-fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
+fn verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly() {
+    // Isolate the process environment from other test clients.
+    if std::env::var_os("IBIS_PROXY_FIXTURE").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "online::tests::verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly"])
+            .env("IBIS_PROXY_FIXTURE", "1")
+            .env("ALL_PROXY","http://127.0.0.1:3128")
+            .env("NO_PROXY","127.0.0.1")
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
     let server = Server::new();
-    let proxy = ureq::Proxy::new(&format!("http://{}", server.url.authority())).unwrap();
     let agent = super::http::make_agent(
-        Some(proxy),
+        super::http::system_proxy(),
         ureq::unversioned::transport::ConnectProxyConnector::default().chain(server.connector()),
-        None,
+        server.url.port(),
     );
-    // The loopback proxy is allowed; the invented target is never looked up here.
-    let _ = agent.get("http://lanterns.invalid/atlas").call();
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(agent.get("http://lanterns.invalid/atlas").call().is_err());
+    assert_eq!(agent.get(server.url("/alive")).call().unwrap().status(), 200);
     let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0].line.contains("lanterns.invalid"), "{}", requests[0].line);
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].line.starts_with("CONNECT lanterns.invalid:80 "));
+    assert!(requests[1].line.starts_with("GET /alive "));
 }
 
 #[test]

@@ -265,21 +265,26 @@ pub(crate) fn local_pdf_reference(
 }
 
 pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
-    let http = &engine.online_http(cancel)?;
-    if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
-        let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
-        return lookup_arxiv::record(http, &arxiv).or_else(|_| {
-            cancel.check()?;
-            lookup_crossref::doi_record(http, &arxiv_doi(&arxiv), cancel)
-        });
-    }
-    match id.kind.as_str() {
-        "doi" => lookup_crossref::doi_record(http, &id.value, cancel),
-        "isbn" => lookup_open_library::record(http, &id.value).or_else(|_| {
-            cancel.check()?;
-            lookup_crossref::isbn_record(http, &id.value)
-        }),
-        "pmid" => lookup_pubmed::record(http, &id.value, cancel),
-        _ => Err(input()),
+    engine.online_http(cancel)?.identified(id, cancel)
+}
+
+impl http::Http {
+    pub(crate) fn identified(&self, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
+        if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
+            let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
+            return lookup_arxiv::record(self, &arxiv).or_else(|_| {
+                cancel.check()?;
+                lookup_crossref::doi_record(self, &arxiv_doi(&arxiv), cancel)
+            });
+        }
+        match id.kind.as_str() {
+            "doi" => lookup_crossref::doi_record(self, &id.value, cancel),
+            "isbn" => lookup_open_library::record(self, &id.value).or_else(|_| {
+                cancel.check()?;
+                lookup_crossref::isbn_record(self, &id.value)
+            }),
+            "pmid" => lookup_pubmed::record(self, &id.value, cancel),
+            _ => Err(input()),
+        }
     }
 }

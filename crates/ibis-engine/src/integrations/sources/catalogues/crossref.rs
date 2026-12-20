@@ -142,31 +142,7 @@ fn update_kind(kind: &str) -> Option<UpdateKind> {
     }
 }
 
-/// Crossref answers searches from apps that send no email once a second,
-/// and refuses the rest with 429, so searches wait their turn, and one
-/// refused anyway (another Ibis asked just before) waits and asks again once.
 fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
-    match search_now(http, query) {
-        Err(error) if error.reason == Some(ErrorReason::OnlineLimited) => search_now(http, query),
-        found => found,
-    }
-}
-
-#[cfg(not(test))]
-fn crossref_turn() {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(wait) = last.and_then(|last| Duration::from_millis(1100).checked_sub(last.elapsed())) {
-        std::thread::sleep(wait);
-    }
-    *last = Some(Instant::now());
-}
-
-fn search_now(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
-    #[cfg(not(test))]
-    crossref_turn();
     let reply = bibliographic(http, query, "DOI,title,author,issued,page,container-title")?;
     Ok(array(&reply["message"]["items"])
         .filter_map(|item| {

@@ -7,12 +7,11 @@ use ibis_core::citable::{PublicUrl, is_global_address};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde::de::DeserializeOwned;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::net::ToSocketAddrs;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, TryLockError};
+use std::time::{Duration, Instant};
 use ureq::http::{Response, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::unversioned::{
@@ -22,17 +21,56 @@ use ureq::unversioned::{
 use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
-const MAX_BODY: u64 = 1024 * 1024;
+const MAX_BODY: u64 = 2 * 1024 * 1024;
+const CONNECT: Duration = Duration::from_secs(5);
+const REQUEST: Duration = Duration::from_secs(15);
 /// One page of zotero.org items: 50 full items, with room for long notes and abstracts.
 const ZOTERO_WEB_BODY: u64 = 16 * 1024 * 1024;
 pub(crate) const REDIRECTS: usize = 5;
+
+/// Shared by every action on the same client, keyed only by registered hosts.
+#[derive(Default)]
+struct Provider {
+    next: Option<Instant>,
+    retry: Option<Instant>,
+}
+
+fn retry_after(response: &Response<Body>) -> Option<Duration> {
+    let value = response.headers().get("retry-after")?.to_str().ok()?;
+    let seconds = value.parse::<u64>().ok().or_else(|| {
+        let date = jiff::fmt::rfc2822::DateTimeParser::new().parse_timestamp(value).ok()?;
+        (date.as_second() - jiff::Timestamp::now().as_second()).try_into().ok()
+    })?;
+    Some(Duration::from_secs(seconds.min(86400)))
+}
+
+// Respect tighter provider quotas without letting an untrusted interval
+// cause an overflow or a sleep beyond the request deadline.
+fn advertised_spacing(response: &Response<Body>) -> Option<Duration> {
+    let header = |name| response.headers().get(name)?.to_str().ok();
+    let requests = header("x-rate-limit-limit")?.parse::<u32>().ok()?;
+    let seconds = header("x-rate-limit-interval")?
+        .strip_suffix('s')?
+        .parse::<u64>()
+        .ok()?;
+    Duration::from_secs(seconds.min(86400)).checked_div(requests)
+}
+
+fn spacing(url: &Url) -> Duration {
+    match url.host_str() {
+        Some("api.crossref.org") if url.path() == "/works" => Duration::from_millis(1100),
+        Some("api.crossref.org") => Duration::from_millis(210),
+        Some("api.openalex.org") => Duration::from_millis(110),
+        _ => Duration::ZERO,
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
     cancel: crate::Cancellation,
-    /// The proxy `agent` goes through, as its URI; `None` connects directly.
-    proxy: Option<String>,
+    providers: Arc<BTreeMap<&'static str, Mutex<Provider>>>,
+    deadline: Option<Instant>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
     services: BTreeSet<OnlineService>,
     /// The email Unpaywall asks for, when one is set.
@@ -60,11 +98,18 @@ impl Http {
         Self {
             cancel: crate::Cancellation::default(),
             agent: agent(
-                proxy.clone(),
+                proxy,
                 #[cfg(test)]
                 local.as_ref().and_then(Url::port),
             ),
-            proxy: proxy.map(|proxy| proxy.uri().to_string()),
+            providers: Arc::new(
+                super::CATALOGUES
+                    .iter()
+                    .flat_map(|source| source.hosts)
+                    .map(|host| (*host, Mutex::default()))
+                    .collect(),
+            ),
+            deadline: None,
             services: BTreeSet::new(),
             email: None,
             #[cfg(test)]
@@ -80,24 +125,22 @@ impl Http {
         services: BTreeSet<OnlineService>,
         email: Option<String>,
     ) -> Self {
-        #[cfg(not(test))]
-        if let proxy = system_proxy()
-            && proxy.as_ref().map(|proxy| proxy.uri().to_string()) != self.proxy
-        {
-            return Self {
-                agent: agent(proxy.clone()),
-                proxy: proxy.map(|proxy| proxy.uri().to_string()),
-                cancel: cancel.clone(),
-                services,
-                email,
-            };
-        }
         Self {
+            #[cfg(not(test))]
+            agent: match system_proxy() {
+                proxy if proxy.as_ref() == self.agent.config().proxy() => self.agent.clone(),
+                proxy => agent(proxy),
+            },
             cancel: cancel.clone(),
             services,
             email,
             ..self.clone()
         }
+    }
+
+    pub(crate) fn until(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
     }
 
     /// Refuse when `service` is switched off.
@@ -181,18 +224,22 @@ impl Http {
         PublicUrl::new(value).ok_or_else(input)?;
         // A proxy looks up the name itself, so the resolver never sees it. Look
         // it up here too and refuse a name this computer knows as private.
-        if self.proxy.is_none() {
+        self.cancel.check()?;
+        let uri: Uri = url.as_str().parse().map_err(|_| input())?;
+        if self.agent.config().proxy().is_none_or(|proxy| proxy.is_no_proxy(&uri)) {
             return Ok(url);
         }
         offline_in_tests(&url)?;
-        if let Some(host) = url.host_str()
-            && let Ok(addresses) = (host, url.port_or_known_default().unwrap_or(443)).to_socket_addrs()
+        let timeout = NextTimeout {
+            after: CONNECT.into(),
+            ..NextTimeout::default()
+        };
+        if let Ok(addresses) = DefaultResolver::default().resolve(&uri, self.agent.config(), timeout)
+            && !addresses.iter().any(|addr| is_global_address(addr.ip()))
         {
-            let addresses: Vec<_> = addresses.collect();
-            if !addresses.is_empty() && !addresses.iter().any(|address| is_global_address(address.ip())) {
-                return Err(input());
-            }
+            return Err(input());
         }
+        self.cancel.check()?;
         Ok(url)
     }
 
@@ -227,30 +274,87 @@ impl Http {
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         self.check_catalogue(url)?;
-        self.fetch(url, accept)
+        let target = self.target(url)?;
+        let host = url.host_str().ok_or_else(service)?;
+        let limit = match host {
+            "archive.org" | "web.archive.org" => Duration::from_secs(25),
+            _ => REQUEST,
+        };
+        let mut end = Instant::now() + limit;
+        if let Some(deadline) = self.deadline {
+            end = end.min(deadline);
+        }
+        // Do not queue retries during provider backoff. Wait only for the
+        // normal spacing between calls, with cancellation and a deadline.
+        let mut provider = loop {
+            self.cancel.check()?;
+            let now = Instant::now();
+            if now >= end {
+                return Err(ErrorCode::TimedOut.into());
+            }
+            let mut wait = Duration::from_millis(25).min(end - now);
+            match self.providers[host].try_lock() {
+                Ok(state) => {
+                    if state.retry.is_some_and(|retry| retry > now) {
+                        return Err(super::limited());
+                    }
+                    let Some(left) = state.next.and_then(|next| next.checked_duration_since(now)) else {
+                        break state;
+                    };
+                    wait = wait.min(left);
+                }
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Poisoned(_)) => return Err(service()),
+            }
+            std::thread::sleep(wait);
+        };
+        let started = Instant::now();
+        let remaining = end.checked_duration_since(started).ok_or(ErrorCode::TimedOut)?;
+        if !cfg!(test) {
+            provider.next = Some(started + spacing(url));
+        }
+        let mut request = self.agent.get(target.as_str()).header("Accept", accept);
+        if host == "www.wikidata.org" {
+            request = request.header(
+                "User-Agent",
+                concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
+            );
+        }
+        self.cancel.check()?;
+        let response = request.config().timeout_global(Some(remaining)).build().call();
+        self.cancel.check()?;
+        let mut response = response.map_err(unreached)?;
+        if let Some(delay) = advertised_spacing(&response) {
+            provider.next = provider.next.max(Some(started + delay));
+        }
+        if matches!(response.status().as_u16(), 429 | 503) {
+            let pause = retry_after(&response)
+                .or_else(|| (response.status().as_u16() == 429).then_some(Duration::from_secs(60)));
+            provider.retry = pause.map(|delay| Instant::now() + delay);
+        }
+        // Crossref's public pool permits one outstanding response, including its body.
+        if host == "api.crossref.org" && response.status().is_success() {
+            let bytes = response
+                .body_mut()
+                .with_config()
+                .limit(MAX_BODY)
+                .read_to_vec()
+                .map_err(|_| service())?;
+            *response.body_mut() = Body::builder().data(bytes);
+            self.cancel.check()?;
+        }
+        Ok(response)
     }
 
     /// The page the person pasted or its provider's fixed oEmbed URL. This
     /// is separate from permission to probe all links in a bibliography.
     pub(super) fn page(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
-        self.fetch(url, accept)
-    }
-
-    fn fetch(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         let target = self.target(url)?;
-        let request = self.agent.get(target.as_str()).header("Accept", accept);
-        // The Wayback Machine often takes 4-8 seconds to answer the first time.
-        let request = match url.host_str() {
-            Some("archive.org" | "web.archive.org") => {
-                request.config().timeout_global(Some(Duration::from_secs(25))).build()
-            }
-            Some("www.wikidata.org") => request.header(
-                "User-Agent",
-                concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
-            ),
-            _ => request,
-        };
-        request.call().map_err(unreached)
+        self.agent
+            .get(target.as_str())
+            .header("Accept", accept)
+            .call()
+            .map_err(unreached)
     }
 
     /// Fetch a file the person asked to save: [`Http::get`] with time for a large one.
@@ -341,8 +445,7 @@ impl Http {
 
 /// The proxy the environment, Windows Internet Options or macOS System
 /// Settings name, in that order.
-#[cfg_attr(test, allow(dead_code))]
-fn system_proxy() -> Option<Proxy> {
+pub(super) fn system_proxy() -> Option<Proxy> {
     Proxy::try_from_env().or_else(|| {
         let proxy = ibis_os::proxy::system_proxy()?;
         Proxy::builder(ProxyProtocol::Http)
@@ -384,7 +487,7 @@ pub(super) fn make_agent(
 ) -> Agent {
     let config = Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
-        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_connect(Some(CONNECT))
         .max_redirects(0)
         .http_status_as_error(false)
         .proxy(proxy)
@@ -476,7 +579,7 @@ impl Resolver for PublicResolver {
     fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let resolved = DefaultResolver::default().resolve(uri, config, timeout)?;
         // The proxy the system names may be on this computer or the local network.
-        if config.proxy().is_some_and(|proxy| uri.host() == Some(proxy.host())) {
+        if config.proxy().is_some_and(|proxy| uri == proxy.uri()) {
             return Ok(resolved);
         }
         #[cfg(test)]
@@ -546,6 +649,69 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn waiting_for_a_provider_observes_cancellation_and_the_batch_deadline() {
+        let mut http = Http::local(Url::parse("http://127.0.0.1:1/").unwrap());
+        http.services.insert(OnlineService::Crossref);
+        let url = http.endpoint("https://api.crossref.org/works").unwrap();
+        let _busy = http.providers["api.crossref.org"].lock().unwrap();
+        let expired = http.clone().until(Instant::now());
+        assert_eq!(
+            expired.get(&url, "application/json").unwrap_err().code,
+            ErrorCode::TimedOut
+        );
+        let cancelled = http.clone();
+        let worker = std::thread::spawn(move || cancelled.get(&url, "application/json").unwrap_err().code);
+        http.cancel.cancel();
+        assert_eq!(worker.join().unwrap(), ErrorCode::Cancelled);
+    }
+
+    #[test]
+    fn advertised_rate_caps_are_per_request_and_reject_zero_divisors() {
+        let spacing = |limit: &str| {
+            advertised_spacing(
+                &Response::builder()
+                    .header("X-Rate-Limit-Interval", "1s")
+                    .header("X-Rate-Limit-Limit", limit)
+                    .body(Body::builder().data(Vec::new()))
+                    .unwrap(),
+            )
+        };
+        assert_eq!(spacing("2"), Some(Duration::from_millis(500)));
+        assert_eq!(spacing("0"), None);
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_http_dates_without_unbounded_waits() {
+        let pause = |value: &str| {
+            retry_after(
+                &Response::builder()
+                    .header("Retry-After", value)
+                    .body(Body::builder().data(Vec::new()))
+                    .unwrap(),
+            )
+        };
+        assert_eq!(pause("120"), Some(Duration::from_secs(120)));
+        assert_eq!(pause("Fri, 01 Jan 2100 00:00:00 GMT"), Some(Duration::from_secs(86400)));
+        assert_eq!(pause("bad"), None);
+    }
+
+    #[test]
+    fn verification_proxy_bypass_does_not_exempt_other_ports_on_the_proxy_host() {
+        let proxy = Proxy::builder(ProxyProtocol::Http)
+            .host("127.0.0.1")
+            .port(3128)
+            .no_proxy("127.0.0.1")
+            .build()
+            .unwrap();
+        let client = agent(Some(proxy), None);
+        let resolver = PublicResolver { local: None };
+        let resolve =
+            |address: &str| resolver.resolve(&address.parse().unwrap(), client.config(), NextTimeout::default());
+        assert!(resolve("http://127.0.0.1:3128/").is_ok());
+        assert!(resolve("http://127.0.0.1:8999/").is_err());
     }
 
     #[test]
