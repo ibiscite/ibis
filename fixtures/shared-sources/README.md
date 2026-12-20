@@ -18,7 +18,7 @@ with an `example.org` URL.
 | CSV | [library.csv](library.csv), with the shared IDs assigned by row order because the Ibis CSV template has no ID column |
 | CSL JSON | [references.json](references.json), using the reference-set layout |
 
-The SQLite file uses the existing [closed-reader schema](../../crates/ibis-sources/fixtures/zotero/closed/README.md).
+The SQLite file uses the existing [closed-reader schema](../../crates/ibis-sources/fixtures/zotero/closed/schema.sql).
 To reproduce it in a fresh test directory, execute the `CREATE TABLE` portion
 of that schema (everything before the first `INSERT`), then
 [zotero.sql](zotero.sql), using Python's `sqlite3.executescript` or the SQLite
