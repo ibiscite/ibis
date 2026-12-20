@@ -819,7 +819,7 @@ impl Saved for InterfaceLanguage {
 macro_rules! saved_preferences {
     ($($variant:ident $field:ident: $type:ty,)*) => {
         /// Each preference as the saved settings resolve it.
-        fn preferences(portable: &Portable) -> Preferences {
+        pub(crate) fn preferences(portable: &Portable) -> Preferences {
             Preferences { $($field: portable.$field(),)* }
         }
 

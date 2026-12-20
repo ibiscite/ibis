@@ -41,6 +41,7 @@ struct WatchState {
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
     changes: Arc<crate::picker::watches::Changes>,
+    events: crate::events::Feed,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
     let view = Arc::new(settings::load(path));
@@ -70,6 +71,11 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
             state.changes.libraries.advance();
         }
         state.view = Some(Arc::clone(&view));
+        state.events.publish(ibis_core::contract::events::Event::Settings {
+            preferences: settings::native::preferences(&view.settings.portable),
+            pause_ai: view.settings.device.pause_ai,
+            readable: view.problem.is_none(),
+        });
         state.published.clone()
     };
     // Outside the lock: a listener may read the view again.
@@ -546,6 +552,13 @@ impl Owner {
     }
     pub fn path(&self) -> &Path {
         &self.path
+    }
+    pub(crate) fn subscribe(
+        &self,
+        resume: Option<String>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<crate::events::Subscription, ibis_core::contract::EngineError> {
+        self.watch.recover_lock().events.subscribe(resume, move || wake())
     }
     pub(crate) fn changes(&self) -> Arc<crate::picker::watches::Changes> {
         self.watch.recover_lock().changes.clone()
