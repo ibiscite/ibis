@@ -65,6 +65,64 @@ internal sealed class PickerEngine : IDisposable
     private readonly BufferedStream output;
     private readonly Channel<byte[]> replies = Channel.CreateBounded<byte[]>(2);
     private TaskCompletionSource<PickerOpenResult>? loading;
+    private readonly object jobLock = new();
+    private readonly Dictionary<ulong, TaskCompletionSource<PreviewWireReply>> previewJobs = [];
+    private IOException? changeFailure;
+    private bool subscribed;
+    internal event Action<Change>? Changed;
+
+    internal async Task SubscribeAsync()
+    {
+        if (subscribed)
+            return;
+        var snapshot = await CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(), CancellationToken.None);
+        foreach (var change in snapshot.Changes)
+            PublishChange(change);
+        subscribed = true;
+    }
+
+    internal Task<PreviewWireReply> PreviewCompletion(ulong job)
+    {
+        lock (jobLock)
+        {
+            if (changeFailure is { } error)
+                return Task.FromException<PreviewWireReply>(error);
+            return Job(job).Task;
+        }
+    }
+
+    internal void ForgetPreview(ulong job)
+    {
+        lock (jobLock)
+            previewJobs.Remove(job);
+    }
+
+    private TaskCompletionSource<PreviewWireReply> Job(ulong job)
+    {
+        if (!previewJobs.TryGetValue(job, out var result))
+        {
+            if (previewJobs.Count >= 128)
+                throw InvalidResponse("preview-jobs");
+            result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            previewJobs.Add(job, result);
+        }
+        return result;
+    }
+
+    internal void PublishChange(Change change)
+    {
+        if (change.Event is EventPreview preview)
+        {
+            if (change.Revision != preview.Job)
+                return;
+            lock (jobLock)
+                Job(preview.Job).TrySetResult(preview.Reply);
+        }
+        else if (change.Event is EventResync)
+            throw InvalidResponse("change-resync");
+        else
+            Changed?.Invoke(change);
+    }
     public Task<PickerOpenResult>? LibraryChange => loading?.Task;
     private readonly Language interfaceLanguage;
     private int nextId;
@@ -477,6 +535,8 @@ internal sealed class PickerEngine : IDisposable
     // the opening reply, so even a completion in the same pipe buffer is retained.
     private async Task ReadFramesAsync()
     {
+        ulong epoch = 0, sequence = 0;
+        string? session = null;
         try
         {
             while (true)
@@ -492,6 +552,20 @@ internal sealed class PickerEngine : IDisposable
                     loading?.TrySetResult(opened);
                     continue;
                 }
+                if (!root.TryGetProperty("id", out _) && root.TryGetProperty("method", out var notification)
+                    && notification.GetString() == "ibis/changed")
+                {
+                    if (!root.TryGetProperty("jsonrpc", out var version) || version.GetString() != "2.0")
+                        throw InvalidResponse("change-version");
+                    var change = root.GetProperty("params").Deserialize(EngineReader.For<Change>())
+                        ?? throw InvalidResponse("change");
+                    if (session is null || change.Epoch != epoch || change.Sequence <= sequence)
+                        continue;
+                    sequence = change.Sequence;
+                    if (change.Session == session || change.Event is EventResync)
+                        PublishChange(change);
+                    continue;
+                }
                 if (root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
                     && result.TryGetProperty("libraries", out var libraries) && result.TryGetProperty("revision", out _))
                 {
@@ -500,14 +574,29 @@ internal sealed class PickerEngine : IDisposable
                         ? new TaskCompletionSource<PickerOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously)
                         : null;
                 }
+                if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("epoch", out var generation)
+                    && result.TryGetProperty("sequence", out var cursor) && result.TryGetProperty("session", out var scope))
+                {
+                    epoch = generation.GetUInt64();
+                    sequence = cursor.GetUInt64();
+                    session = scope.GetString();
+                }
                 if (!replies.Writer.TryWrite(frame))
                     throw InvalidResponse("unexpected-reply");
             }
         }
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            loading?.TrySetException(new IOException(SettingsDeclaration.Text("disconnected"), error));
+            var lost = new IOException(SettingsDeclaration.Text("disconnected"), error);
+            loading?.TrySetException(lost);
+            lock (jobLock)
+            {
+                changeFailure = lost;
+                foreach (var completion in previewJobs.Values)
+                    completion.TrySetException(lost);
+            }
             replies.Writer.TryComplete(error);
+            Stop();
         }
     }
 

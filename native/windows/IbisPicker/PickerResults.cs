@@ -261,8 +261,7 @@ public sealed partial class PickerWindow
     private bool shownItemType = true;
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
-    private PickerPresentation? lastPresentation;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? highlightPoll;
+    private (ulong Revision, ulong Sequence, PickerSuggestion? Value)? completedSuggestion;
 
     private void ShowResults(PickerState state)
     {
@@ -310,10 +309,34 @@ public sealed partial class PickerWindow
         ShowHighlightCard(null);
     }
 
-    /// <summary>The latest Zotero PDF highlight, and while Zotero is still reading it, a quiet poll for it.</summary>
+    private PickerSuggestion? HighlightSuggestion(PickerState? state) =>
+        state is not null && completedSuggestion is { } result && result.Revision == state.Revision
+            ? result.Value : state?.Suggestion;
+
+    private void ApplyPickerChange(PickerEngine origin, Change change)
+    {
+        if (!ReferenceEquals(engine, origin) || closing.IsCancellationRequested)
+            return;
+        switch (change.Event)
+        {
+            case EventSuggestion suggestion when (shownState is null || change.Revision >= shownState.Revision) &&
+                (completedSuggestion is null || change.Sequence > completedSuggestion.Value.Sequence):
+                completedSuggestion = (change.Revision, change.Sequence, suggestion.Suggestion);
+                if (shownState?.Revision == change.Revision && AppWindow.IsVisible && !InputPending)
+                    ShowHighlightCard(shownState);
+                break;
+            case EventPeek { IncludePdf: false } peek when peekRequest is { } request && request.Revision == change.Revision &&
+                request.Item == peek.Item && shownState?.Screen.PeekTarget is { } row && CurrentPeek(request):
+                peekDetails = peek.Peek;
+                ShowPeek(row, peekDetails);
+                break;
+        }
+    }
+
+    /// <summary>The latest Zotero PDF highlight.</summary>
     private void ShowHighlightCard(PickerState? state)
     {
-        var card = highlightCardHidden || opening || Practicing ? null : state?.Suggestion;
+        var card = highlightCardHidden || opening || Practicing ? null : HighlightSuggestion(state);
         HighlightCard.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         if (card is not null)
         {
@@ -323,32 +346,6 @@ public sealed partial class PickerWindow
             AutomationProperties.SetName(HighlightCite, card.ActionLabel);
             AutomationProperties.SetHelpText(HighlightCite, card.Excerpt);
         }
-        bool waiting = !highlightCardHidden && !opening && state?.SuggestionPending == true && lastPresentation is not null;
-        if (!waiting)
-        {
-            highlightPoll?.Stop();
-            return;
-        }
-        if (highlightPoll is null)
-        {
-            highlightPoll = dispatcher.CreateTimer();
-            highlightPoll.Interval = TimeSpan.FromMilliseconds(100);
-            highlightPoll.IsRepeating = false;
-            highlightPoll.Tick += (_, _) => PollHighlight();
-        }
-        highlightPoll.Start();
-    }
-
-    private void PollHighlight()
-    {
-        if (highlightCardHidden || opening || !AppWindow.IsVisible || lastPresentation is not { } presentation ||
-            InputPending || shownState?.SuggestionPending != true)
-            return;
-        long source = libraryRevision;
-        long input = inputRevision;
-        Enqueue(engine => IsCurrent(source, input) && !highlightCardHidden
-            ? Act(engine, new PickerIntentPresentation(presentation), source, input)
-            : Task.CompletedTask);
     }
 
     /// <summary>
@@ -454,7 +451,7 @@ public sealed partial class PickerWindow
     }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
-        if (shownState?.Suggestion is null || !Search.IsEnabled)
+        if (HighlightSuggestion(shownState) is null || !Search.IsEnabled)
             return;
         SubmitAct(new PickerIntentCiteSuggestion());
         Search.Focus(FocusState.Programmatic);

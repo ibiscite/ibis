@@ -26,7 +26,7 @@ public sealed partial class PreviewWindow
 
     private void UpdateSidebar()
     {
-        if (document is not { Error: null } opened)
+        if (document is not { } opened)
             return;
         ClearSidebarImages();
         SidebarItems.ItemsSource = SidebarMode.SelectedIndex switch
@@ -63,7 +63,7 @@ public sealed partial class PreviewWindow
             previous.Row.Update(previous.Row.Title, null);
         }
         if (args.InRecycleQueue || args.Item is not PreviewNavigationRow { DrawsThumbnail: true } row ||
-            document is not { Error: null } opened || accessibility.HighContrast)
+            document is not { } opened || accessibility.HighContrast)
             return;
         var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         sidebarImages[container] = (row, source);
@@ -160,7 +160,7 @@ public sealed partial class PreviewWindow
             _ = RunAction("copy");
         else if (args.Key == VirtualKey.Enter && FindField.FocusState != FocusState.Unfocused)
             MoveMatch(Held(VirtualKey.Shift) ? -1 : 1);
-        else if (FindField.FocusState != FocusState.Unfocused || document is not { Error: null } opened)
+        else if (FindField.FocusState != FocusState.Unfocused || document is not { } opened)
             return;
         else if (args.Key is VirtualKey.PageUp or VirtualKey.PageDown || alt && args.Key is VirtualKey.Up or VirtualKey.Down)
             NavigateTo(new(args.Key is VirtualKey.PageUp or VirtualKey.Up
@@ -205,7 +205,7 @@ public sealed partial class PreviewWindow
 
     private void StepPage(int delta)
     {
-        if (document is { Error: null, Pages: > 0 } opened && !navigating)
+        if (document is { Pages: > 0 } opened && !navigating)
         {
             uint next = (uint)Math.Clamp((long)place.Page + delta, 1, opened.Pages);
             if (next != place.Page)
@@ -240,7 +240,7 @@ public sealed partial class PreviewWindow
 
     private async Task CiteThrough()
     {
-        if (document is not { Error: null } opened || page is null || cancelPageField is not null)
+        if (document is not { } opened || page is null || cancelPageField is not null)
             return;
         uint first = place.Page;
         if (await ChoosePrintedPage(opened, "preview-cite-through-page", allowPhysical: false) is { } destination)
@@ -276,7 +276,7 @@ public sealed partial class PreviewWindow
         if (SidebarMode.SelectedIndex == 2)
             UpdateSidebar();
         string query = FindField.Text.Trim();
-        if (query.Length == 0 || document is not { Error: null } opened)
+        if (query.Length == 0 || document is not { } opened)
             return;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         search = operation;
@@ -338,7 +338,7 @@ public sealed partial class PreviewWindow
 
     private async Task GoToPage()
     {
-        if (document is { Error: null } opened && cancelPageField is null &&
+        if (document is { } opened && cancelPageField is null &&
             await ChoosePrintedPage(opened, "preview-go-to-page", allowPhysical: true) is { } destination)
             NavigateTo(destination);
     }
@@ -580,7 +580,7 @@ public sealed partial class PreviewWindow
 
     private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
-        if (selectionOrigin is not { } from || document is not { Error: null } opened)
+        if (selectionOrigin is not { } from || document is not { } opened)
             return;
         CancelDrag();
         Strip.ReleasePointerCapture(args.Pointer);
@@ -626,6 +626,9 @@ public sealed partial class PreviewWindow
             foreach (var rect in hit.Rects)
                 Draw(rect, index == matchIndex ? 0.48 : 0.22);
         }
+        if (document?.Anchor.Hit is { } anchor && anchor.Place.Page == number)
+            foreach (var rect in PreviewEngine.Hit(anchor).Rects)
+                Draw(rect, 0.48);
         if (selection?.RectsByPage.FirstOrDefault(group => group.Page == number) is { } group)
             foreach (var rect in group.Rects)
                 Draw(rect, accessibility.HighContrast ? 0.8 : 0.42);
@@ -679,9 +682,12 @@ public sealed partial class PreviewWindow
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
             var answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
+            if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
+                return;
             var asked = new HashSet<uint>();
-            while (answer is { Kind: "ask", Page: { } unknown } && asked.Add(unknown))
+            while (answer is PreviewWireEffectAsk ask && ask.Page <= uint.MaxValue && asked.Add((uint)ask.Page))
             {
+                uint unknown = (uint)ask.Page;
                 if (place.Page != unknown)
                     await Navigate(new(unknown), jump: false);
                 var question = Phrase("preview-print-page", ("page", Number(unknown)));
@@ -700,34 +706,36 @@ public sealed partial class PreviewWindow
                     }
                 }
                 answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
+                if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
+                    return;
             }
             switch (answer)
             {
-                case { Kind: "copy", Text: { } text } when action == "share":
-                    await ShareText(text);
+                case PreviewWireEffectCopy shared when action == "share":
+                    await ShareText(shared.Text);
                     break;
-                case { Kind: "copy", Text: { Length: > 0 } text }:
+                case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
                     var data = new DataPackage();
                     data.SetText(text);
-                    if (answer.Html is { } html)
+                    if (copy.Html is { } html)
                         data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                    if (answer.Rtf is { } rtf)
+                    if (copy.Rtf is { } rtf)
                         data.SetRtf(rtf);
                     Clipboard.SetContent(data);
                     Clipboard.Flush();
                     SetNotice(Word("preview-copied"));
                     break;
-                case { Kind: "added" }:
+                case PreviewWireEffectAdded:
                     refreshPicker?.Invoke();
                     break;
-                case { Kind: "uri", Uri: { } uri }:
-                    if (!await PickerWindow.LaunchAsync(uri, answer.Page))
+                case PreviewWireEffectUri link:
+                    if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))
                         ShowProblem(Word("requestFailed"));
                     break;
-                case { Kind: "file", Path: { } path }:
-                    await ShareFile(path, answer.Name);
+                case PreviewWireEffectFile file:
+                    await ShareFile(file.Path, file.Name);
                     break;
-                case { Kind: "none" or "ask" or "copy" }:
+                case PreviewWireEffectNone or PreviewWireEffectAsk or PreviewWireEffectCopy:
                     break;
                 default:
                     ShowProblem(Word("requestFailed"));
@@ -735,6 +743,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
+        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.RecoveryUri); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {

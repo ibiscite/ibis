@@ -12,13 +12,14 @@ public sealed partial class PreviewWindow : Window
     private WinPreviewTarget target;
     private string? initialPage, initialFind;
     private string? libraryFile;
-    private WinPreviewPlace? resumeAt;
-    private readonly Action<WinPreviewDoc, WinPreviewPlace>? settled;
+    private PreviewWireAnchor? handoff;
+    private ulong? peekRevision;
+    private readonly Action<WinPreviewDoc>? settled;
     private Action? refreshPicker;
     private PickerEngine? origin;
     private readonly Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument;
     private sealed record OpenRequest(PickerEngine? Origin, Func<Func<PickerEngine, Task>, Task>? Turn,
-        Action? Refresh, string? Printed, string? Find, uint? Physical, bool Cite, WinPreviewTarget? Alias, string? Library);
+        Action? Refresh, string? Printed, string? Find, bool Cite, WinPreviewTarget? Alias, string? Library, PreviewWireAnchor? Handoff, ulong? Peek);
     private OpenRequest? pendingOpen;
     private bool handlingOpen;
     private PreviewEngine engine;
@@ -27,7 +28,7 @@ public sealed partial class PreviewWindow : Window
     private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, cite, share, original;
+    private readonly AppBarButton backButton, forwardButton, indicator, cite, share, original, zotero;
     private WinPreviewDoc? document;
     private WinPreviewPage? page;
     private WinPreviewOutline? outline;
@@ -36,7 +37,7 @@ public sealed partial class PreviewWindow : Window
     private WinPreviewPoint? selectionOrigin;
     private bool regionSelection;
     private int navigationTurn, renderTurn, matchIndex = -1;
-    private CancellationTokenSource? navigation, rendering, search;
+    private CancellationTokenSource? navigation, rendering, search, loadOperation;
     private double? rasterScale;
     private XamlRoot? xamlRoot;
     private bool opening;
@@ -44,14 +45,16 @@ public sealed partial class PreviewWindow : Window
 
     internal PreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null, string? libraryFile = null,
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
-        Action<WinPreviewDoc, WinPreviewPlace>? settled = null, WinPreviewPlace? resumeAt = null,
-        PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null)
+        Action<WinPreviewDoc>? settled = null,
+        PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
+        PreviewWireAnchor? handoff = null, ulong? peek = null)
     {
         this.target = target;
+        this.handoff = handoff;
+        peekRevision = peek;
         initialPage = printed;
         initialFind = find;
         this.libraryFile = libraryFile;
-        this.resumeAt = resumeAt;
         this.origin = origin;
         this.registerDocument = registerDocument;
         this.settled = settled;
@@ -75,7 +78,7 @@ public sealed partial class PreviewWindow : Window
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         share = Button("preview-share", Symbol.Share, () => _ = Share());
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
-        Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
+        zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
         Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
@@ -131,14 +134,19 @@ public sealed partial class PreviewWindow : Window
         if (opening || lifetime.IsCancellationRequested)
             return;
         opening = true;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        loadOperation = operation;
+        var token = operation.Token;
         Problem.Text = Word("preview-loading");
         RecoveryActions.Children.Clear();
         try
         {
-            if (document is { Doc: > 0 } previous)
+            var previous = document;
+            document = null;
+            if (previous is { Doc: > 0 })
                 await engine.Close(previous.Doc, lifetime.Token);
-            var opened = await engine.Open(target, initialPage, libraryFile, lifetime.Token);
-            if (lifetime.IsCancellationRequested)
+            var opened = await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff);
+            if (token.IsCancellationRequested)
             {
                 if (opened.Doc > 0)
                     await engine.Close(opened.Doc, CancellationToken.None);
@@ -150,16 +158,13 @@ public sealed partial class PreviewWindow : Window
             ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(Viewport, opened.Title);
             AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
-            if (opened.Error is { } error)
-            {
-                ShowProblem(Word(error), retry: error == "preview-error-slow", zotero: target.Kind == "item");
-                return;
-            }
             if (registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
             SetDocumentPages(opened);
-            await Navigate(initialPage is null ? resumeAt ?? opened.OpenAt : opened.OpenAt, jump: false);
+            await Navigate(opened.OpenAt, jump: false);
+            if (opened.Anchor.Quote is { Length: > 0 } quote)
+                SetNotice(quote);
             if (opened.RequestedMissing is { } missing)
             {
                 SetNotice(Phrase("preview-no-printed-page", ("page", missing)));
@@ -177,7 +182,16 @@ public sealed partial class PreviewWindow : Window
                 FindField.Text = initialFind;
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            if (!token.IsCancellationRequested)
+                ShowProblem(Word("preview-error-unavailable"));
+        }
+        catch (PreviewFailure error)
+        {
+            ReferenceTitle.Text = error.Failure.Title;
+            ShowProblem(Word(error.Failure.Error), retry: error.Failure.Retry, recovery: error.Failure.RecoveryUri);
+        }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text, retry: true); }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
@@ -185,6 +199,7 @@ public sealed partial class PreviewWindow : Window
         }
         finally
         {
+            loadOperation = null;
             opening = false;
             if (!lifetime.IsCancellationRequested)
             {
@@ -195,15 +210,17 @@ public sealed partial class PreviewWindow : Window
     }
 
     internal void Reopen(PickerEngine? picker, Func<Func<PickerEngine, Task>, Task>? turn, Action? refresh,
-        string? printed = null, string? find = null, uint? physical = null, bool cite = false,
-        WinPreviewTarget? alias = null, string? library = null)
+        string? printed = null, string? find = null, bool cite = false,
+        WinPreviewTarget? alias = null, string? library = null, PreviewWireAnchor? anchor = null, ulong? peek = null)
     {
         if (lifetime.IsCancellationRequested)
             return;
-        if (pendingOpen is { } pending && printed is null && find is null && physical is null && !cite)
+        if (pendingOpen is { } pending && printed is null && find is null && !cite && anchor is null && peek is null)
             pendingOpen = pending with { Origin = picker, Turn = turn, Refresh = refresh, Alias = alias, Library = library };
         else
-            pendingOpen = new(picker, turn, refresh, printed, find, physical, cite, alias, library);
+            pendingOpen = new(picker, turn, refresh, printed, find, cite, alias, library, anchor, peek);
+        if (anchor is not null || peek is not null || picker != origin)
+            loadOperation?.Cancel();
         if (xamlRoot is not null && !opening)
             _ = ApplyOpenRequests();
     }
@@ -218,11 +235,12 @@ public sealed partial class PreviewWindow : Window
             while (pendingOpen is { } request && !lifetime.IsCancellationRequested)
             {
                 pendingOpen = null;
-                if (request.Origin != origin || request.Origin is not null && request.Alias is { Kind: "item" } alias && alias != target)
+                if (request.Handoff is not null || request.Peek is not null || request.Origin != origin || request.Origin is not null && request.Alias is { Kind: "item" } alias && alias != target)
                 {
                     cancelPageField?.Invoke();
-                    resumeAt = place;
                     initialPage = initialFind = null;
+                    handoff = request.Handoff;
+                    peekRevision = request.Peek;
                     navigation?.Cancel();
                     rendering?.Cancel();
                     search?.Cancel();
@@ -234,11 +252,14 @@ public sealed partial class PreviewWindow : Window
                         if (previous is { Doc: > 0 })
                             await engine.Close(previous.Doc, lifetime.Token);
                     }
+                    catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
                     finally
                     {
                         ownConnection?.Dispose();
                         ownConnection = null;
                     }
+                    if (lifetime.IsCancellationRequested)
+                        return;
                     var turn = request.Turn;
                     if (turn is null)
                     {
@@ -255,7 +276,7 @@ public sealed partial class PreviewWindow : Window
                     refreshPicker = request.Refresh;
                     await Load();
                 }
-                if (document is not { Error: null, Pages: > 0 } opened || lifetime.IsCancellationRequested)
+                if (document is not { Pages: > 0 } opened || lifetime.IsCancellationRequested)
                     continue;
 
                 if (request.Printed is { } printed)
@@ -264,8 +285,6 @@ public sealed partial class PreviewWindow : Window
                     if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
                         await Navigate(destination, jump: true);
                 }
-                else if (request.Physical is { } physical && physical > 0 && physical <= opened.Pages)
-                    await Navigate(new(physical), jump: true);
                 if (!string.IsNullOrWhiteSpace(request.Find))
                 {
                     ShowFind();
@@ -275,7 +294,7 @@ public sealed partial class PreviewWindow : Window
                         FindField.Text = request.Find;
                 }
                 if (request.Cite)
-                    await RunAction("cite", toPage: request.Physical);
+                    await RunAction("cite");
             }
         }
         catch (OperationCanceledException) { }
@@ -311,7 +330,7 @@ public sealed partial class PreviewWindow : Window
         Notice.IsOpen = true;
     }
 
-    private void ShowProblem(string text, bool retry = false, bool zotero = false)
+    private void ShowProblem(string text, bool retry = false, string? recovery = null)
     {
         if (lifetime.IsCancellationRequested)
             return;
@@ -321,10 +340,10 @@ public sealed partial class PreviewWindow : Window
         if (retry)
         {
             var button = new Button { Content = Word("preview-retry") };
-            button.Click += (_, _) => _ = document is { Error: null } ? Navigate(place, jump: false) : Load();
+            button.Click += (_, _) => _ = document is { } ? Navigate(place, jump: false) : Load();
             RecoveryActions.Children.Add(button);
         }
-        if (document?.RecoveryUri is { } recovery)
+        if (recovery is not null)
         {
             var button = new Button
             {
@@ -334,22 +353,17 @@ public sealed partial class PreviewWindow : Window
             button.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery);
             RecoveryActions.Children.Add(button);
         }
-        else if (zotero && document is { Doc: > 0 })
-        {
-            var button = new Button { Content = Word("reader-open-in-zotero") };
-            button.Click += (_, _) => _ = RunAction("zotero");
-            RecoveryActions.Children.Add(button);
-        }
     }
 
     private void UpdateActions()
     {
-        indicator.IsEnabled = document is { Error: null, Pages: > 0 };
+        indicator.IsEnabled = document is { Pages: > 0 };
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
         cite.IsEnabled = page is not null && target.Kind != "file";
         share.IsEnabled = page is not null;
         original.IsEnabled = page is not null;
+        zotero.IsEnabled = document?.Zotero == true;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
     }
 
@@ -357,7 +371,7 @@ public sealed partial class PreviewWindow : Window
 
     private async Task Navigate(WinPreviewPlace where, bool jump, bool move = true)
     {
-        if (document is not { Error: null, Pages: > 0 } opened)
+        if (document is not { Pages: > 0 } opened)
             return;
         where = where with { Page = Math.Clamp(where.Page, 1, opened.Pages) };
         if (jump && where != place)
@@ -455,14 +469,14 @@ public sealed partial class PreviewWindow : Window
 
     private async Task Remember()
     {
-        if (document is not { Error: null } opened || page is null || lifetime.IsCancellationRequested)
+        if (document is not { } opened || page is null || lifetime.IsCancellationRequested)
             return;
         var where = place;
         try
         {
             await engine.Place(opened.Doc, where, null, lifetime.Token);
             if (place == where && !lifetime.IsCancellationRequested)
-                settled?.Invoke(opened, where);
+                settled?.Invoke(opened);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }

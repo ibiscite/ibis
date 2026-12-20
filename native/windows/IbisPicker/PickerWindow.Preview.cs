@@ -4,8 +4,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile,
-        WinPreviewPlace Place, DateTimeOffset LastRead);
+    private sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile);
     private readonly List<RecentPreview> recentPreviews = [];
     private readonly HashSet<PreviewWindow> previewWindows = [];
     private readonly Dictionary<(WinPreviewTarget Target, string? Library), PreviewWindow> previewRequests = [];
@@ -27,12 +26,14 @@ public sealed partial class PickerWindow
     internal void OpenPreviewArgument(PreviewLaunch request) =>
         OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find);
 
-    private void OpenPreviewFor(ItemRef item, string? printed = null, uint? physical = null, bool cite = false) =>
+    private void OpenPreviewFor(ItemRef item, string? printed = null, bool cite = false,
+        PreviewWireAnchor? handoff = null, ulong? peek = null) =>
         OpenPreviewWindow(WinPreviewTarget.Reference(item), printed, libraryFile: openedLibrary?.File,
-            fromPicker: AppWindow.IsVisible, physical: physical, cite: cite);
+            fromPicker: AppWindow.IsVisible, cite: cite, handoff: handoff, peek: peek);
 
     private void OpenPreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null,
-        string? libraryFile = null, bool fromPicker = false, uint? physical = null, bool cite = false)
+        string? libraryFile = null, bool fromPicker = false, bool cite = false,
+        PreviewWireAnchor? handoff = null, ulong? peek = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -46,15 +47,13 @@ public sealed partial class PickerWindow
             Action? refresh = origin is null ? null : () => RefreshPreviewCitation(origin);
             if (previewRequests.TryGetValue(request, out var existing))
             {
-                existing.Reopen(origin, turn, refresh, printed, find, physical, cite, target, libraryFile);
+                existing.Reopen(origin, turn, refresh, printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
                 FocusPreview(existing, origin);
                 return;
             }
 
-            var recent = recentPreviews.FirstOrDefault(entry => entry.Target == target && entry.LibraryFile == libraryFile);
-            var resume = recent is not null && DateTimeOffset.UtcNow - recent.LastRead <= TimeSpan.FromMinutes(1) ? recent.Place : null;
             var reader = new PreviewWindow(target, printed, find, libraryFile, turn, refresh,
-                (doc, place) => RememberPreview(target, doc.Title, libraryFile, place), resume, origin,
+                doc => RememberPreview(target, doc.Title, libraryFile), origin,
                 (candidate, doc) =>
                 {
                     if (string.IsNullOrEmpty(doc.Identity))
@@ -66,10 +65,10 @@ public sealed partial class PickerWindow
                         if (matchingOrigin is not null && matchingOrigin != origin)
                         {
                             matching.Reopen(matchingOrigin, work => PreviewTurn(matchingOrigin, work),
-                                () => RefreshPreviewCitation(matchingOrigin), printed, find, physical, cite, target, libraryFile);
+                                () => RefreshPreviewCitation(matchingOrigin), printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
                         }
                         else
-                            matching.Reopen(origin, turn, refresh, printed, find, physical, cite, target, libraryFile);
+                            matching.Reopen(origin, turn, refresh, printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
                         FocusPreview(matching, matchingOrigin);
                         candidate.Close();
                         return false;
@@ -81,10 +80,10 @@ public sealed partial class PickerWindow
                     if (doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
-                });
+                }, handoff, peek);
             previewWindows.Add(reader);
             previewRequests[request] = reader;
-            reader.Reopen(origin, turn, refresh, physical: physical, cite: cite);
+            reader.Reopen(origin, turn, refresh, cite: cite);
             reader.Closed += (_, _) =>
             {
                 previewWindows.Remove(reader);
@@ -135,7 +134,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                if (!ReferenceEquals(origin, connected))
+                if (done.Task.IsCompleted || !ReferenceEquals(origin, connected))
                     throw new OperationCanceledException();
                 await work(connected);
                 done.TrySetResult();
@@ -143,7 +142,11 @@ public sealed partial class PickerWindow
             catch (Exception error) { done.TrySetException(error); }
         });
         try { await done.Task.WaitAsync(TimeSpan.FromSeconds(60), closing.Token); }
-        catch (TimeoutException error) { throw new IOException(SettingsDeclaration.Text("timedOut"), error); }
+        catch (TimeoutException error)
+        {
+            done.TrySetCanceled();
+            throw new IOException(SettingsDeclaration.Text("timedOut"), error);
+        }
     }
 
     private void RefreshPreviewCitation(PickerEngine origin)
@@ -170,10 +173,10 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void RememberPreview(WinPreviewTarget target, string title, string? libraryFile, WinPreviewPlace place)
+    private void RememberPreview(WinPreviewTarget target, string title, string? libraryFile)
     {
         recentPreviews.RemoveAll(entry => entry.Target == target);
-        recentPreviews.Insert(0, new RecentPreview(target, title, libraryFile, place, DateTimeOffset.UtcNow));
+        recentPreviews.Insert(0, new RecentPreview(target, title, libraryFile));
         if (recentPreviews.Count > 8)
             recentPreviews.RemoveAt(8);
         if (notificationArea is { } tray)

@@ -586,7 +586,7 @@ public sealed partial class PickerWindow
                         return;
                     break;
                 case PickerEscapeStep.Peek:
-                    if (peekItem is not null)
+                    if (peekRequest is not null)
                     {
                         ClosePeek();
                         return;
