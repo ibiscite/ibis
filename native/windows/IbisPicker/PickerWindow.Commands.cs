@@ -711,11 +711,12 @@ public sealed partial class PickerWindow
 
         var state = await engine.ActAsync(intent, closing.Token);
         ApplyReply(state, source, input);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible || shownState?.Revision != state.Revision)
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible ||
+            (state.HeldReturn is null && shownState?.Revision != state.Revision))
             return;
 
-        if (state.Deliver && preview is { } selected)
-            await DeliverPreview(engine, source, input, selected, shownPlan, PickerActionId.Deliver, started);
+        if (state.Deliver || state.HeldReturn is not null)
+            await DeliverEnter(engine, state, source, input, shownPlan, PickerActionId.Deliver, started);
         else if (state.Effect is PickerEffectRun { Action: var action })
         {
             if (action is PickerActionId.Copy or PickerActionId.Deliver)

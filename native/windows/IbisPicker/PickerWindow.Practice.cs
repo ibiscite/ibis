@@ -67,11 +67,11 @@ public sealed partial class PickerWindow
             Run(PickerActionId.ChooseLibrary, CopyCitation);
             return;
         }
-        if (practiceEngine is not { } practice || practiceResult is not { Preview: not null, Completed: null })
+        if (practiceEngine is not { } practice || composing)
             return;
         long source = libraryRevision;
         long input = inputRevision;
-        Enqueue(_ => practiceResult is { Preview: not null, Completed: null }
+        Enqueue(_ => IsCurrent(source, input) && !composing && practiceResult is { Preview: not null, Completed: null }
             ? RunPractice(practice, new PickerPracticeRequestComplete(), source, input)
             : Task.CompletedTask);
     }
