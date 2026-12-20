@@ -157,7 +157,12 @@ fn explicit_zotero_search_show_pandoc_apa_and_call_use_the_shared_engine() {
 fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     let server = Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();
-    let changes = engine.subscribe().unwrap();
+    let (wake, changes) = std::sync::mpsc::sync_channel(1);
+    let subscription = engine
+        .subscribe(move || {
+            let _ = wake.try_send(());
+        })
+        .unwrap();
     let (code, output) = run(
         &engine,
         &[
@@ -232,6 +237,7 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
         changes
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .unwrap_or_else(|error| panic!("Zotero holdings did not become searchable: {error}: {output}"));
+        subscription.drain();
     };
     let hits = answer["data"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "{answer}");
