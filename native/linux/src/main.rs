@@ -72,9 +72,11 @@ fn timing_start() -> Option<Instant> {
 }
 
 fn timing_end(boundary: &str, started: Option<Instant>) {
-    if let Some(started) = started {
+    if let Some(started) = started
+        && matches!(boundary, "input-to-rows" | "return-to-grant" | "effect-to-receipt")
+    {
         eprintln!(
-            "ibis-picker-timing standard {boundary} {:.3}",
+            r#"{{"event":"picker-timing","lane":"standard","phase":"{boundary}","ms":{:.3}}}"#,
             started.elapsed().as_secs_f64() * 1_000.0
         );
     }
@@ -166,6 +168,7 @@ fn main() -> ExitCode {
         gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
     );
     let picker = Rc::new(PickerApplication::default());
+    app.connect_shutdown(|_| engine::shutdown());
     app.connect_startup(glib::clone!(
         #[strong]
         picker,
@@ -286,6 +289,7 @@ struct PickerApplication {
     shortcut_status: RefCell<Option<String>>,
     live_shortcut: RefCell<Option<String>>,
     tray_available: Cell<bool>,
+    tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
 }
 
@@ -317,6 +321,8 @@ impl PickerApplication {
                 owner.tray_available.set(true);
                 if let Some(window) = owner.window.borrow().as_ref() {
                     window.picker.enqueue(Input::ReadSettings);
+                } else {
+                    owner.follow_tray();
                 }
                 if owner.hold.borrow().is_none() {
                     owner.hold.replace(Some(app.hold()));
@@ -737,31 +743,65 @@ impl PickerApplication {
         });
     }
 
+    // A search-provider or Preview launch can register the tray without
+    // opening a picker. Retire this subscription before the picker takes over.
+    fn follow_tray(self: &Rc<Self>) {
+        let owner = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Ok(Ok((process, mut stream))) = gio::spawn_blocking(Process::start_picker).await else {
+                return;
+            };
+            let Some(mut changes) = stream.changes.take() else {
+                return;
+            };
+            let Some(state) = owner.upgrade().filter(|state| state.window.borrow().is_none()) else {
+                return;
+            };
+            let id = process.id();
+            state.tray_session.replace(Some(process));
+            drop(state);
+            let mut turn = Turn::ResyncChanges;
+            loop {
+                let Ok(Ok((next, reply))) = gio::spawn_blocking(move || {
+                    let reply = stream.turn(turn)?;
+                    Ok::<_, io::Error>((stream, reply))
+                })
+                .await
+                else {
+                    return;
+                };
+                stream = next;
+                let Some(state) = owner.upgrade() else { return };
+                if state.tray_session.borrow().as_ref().map(Process::id) != Some(id) {
+                    return;
+                }
+                if let Reply::Settings(saved) = reply {
+                    tray::settings(&saved);
+                }
+                drop(state);
+                let Some(notices) = changes.recv().await else { return };
+                turn = if notices.iter().any(|n| matches!(n, engine::Notice::Resync)) {
+                    Turn::ResyncChanges
+                } else {
+                    Turn::ReadSettings
+                };
+            }
+        });
+    }
+
     fn wait_for_editors(self: &Rc<Self>, app: &adw::Application) {
         let owner = Rc::downgrade(self);
-        // The wait blocks a worker thread for up to 15 seconds, so quitting stops its relay itself.
-        let relay = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        app.connect_shutdown(glib::clone!(
-            #[strong]
-            relay,
-            move |_| match relay.swap(0, std::sync::atomic::Ordering::AcqRel) {
-                0 => {}
-                id => engine::terminate(id),
-            }
-        ));
         let app = app.downgrade();
         glib::spawn_future_local(async move {
             let mut connection = None;
             let mut generation = 0;
             let mut shown = None;
             loop {
-                let holder = relay.clone();
                 let reply = gio::spawn_blocking(move || {
                     let (process, mut stream) = match connection {
                         Some(connection) => connection,
                         None => Process::start()?,
                     };
-                    holder.store(process.id(), std::sync::atomic::Ordering::Release);
                     let reply = stream.wait_for_editor(generation)?;
                     Ok::<_, std::io::Error>(((process, stream), reply))
                 })
@@ -777,8 +817,6 @@ impl PickerApplication {
                     generation = reply.generation;
                     reply.request
                 } else {
-                    // The failed wait dropped its relay, which has exited.
-                    relay.store(0, std::sync::atomic::Ordering::Release);
                     connection = None;
                     generation = 0;
                     None
@@ -1017,6 +1055,7 @@ impl PickerApplication {
             }
             _ => {
                 self.close();
+                self.tray_session.take();
                 let may_show_welcome = file.is_none() && editor.is_none();
                 let window = Rc::new(Picker::new_window(app, file));
                 window
@@ -1203,6 +1242,7 @@ enum Input {
     Open(Option<String>),
     Reload,
     LibraryChanged(Box<PickerOpenResult>),
+    ResyncChanges,
     ReadSettings,
     ReadAiAdditions,
     CopyRecent(RecentCopy),
@@ -1985,7 +2025,7 @@ impl Picker {
     }
 
     fn start(self: &Rc<Self>, summoned: bool) {
-        match Process::start() {
+        match Process::start_picker() {
             Ok((process, mut stream)) => {
                 let id = process.id();
                 self.loading.set(None);
@@ -1993,17 +2033,23 @@ impl Picker {
                 if let Some(mut changes) = stream.changes.take() {
                     let picker = Rc::downgrade(self);
                     glib::spawn_future_local(async move {
-                        while let Some(opened) = changes.recv().await {
+                        while let Some(notices) = changes.recv().await {
                             let Some(picker) = picker.upgrade() else { return };
                             if picker.closed.get() || picker.process.borrow().as_ref().map(Process::id) != Some(id) {
                                 return;
                             }
-                            picker.enqueue(Input::LibraryChanged(opened));
+                            for notice in notices {
+                                match notice {
+                                    engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
+                                    engine::Notice::Settings => picker.enqueue(Input::ReadSettings),
+                                    engine::Notice::Resync => picker.enqueue(Input::ResyncChanges),
+                                }
+                            }
                         }
                         let Some(picker) = picker.upgrade() else { return };
                         let current = picker.process.borrow().as_ref().map(Process::id) == Some(id);
-                        if current && picker.loading.get().is_some() && !picker.closed.get() {
-                            picker.connection_lost(false);
+                        if current && !picker.closed.get() && picker.stream_is_idle() {
+                            picker.connection_lost(true);
                         }
                     });
                 }
@@ -2047,6 +2093,13 @@ impl Picker {
         }
         drop(pending);
         self.next();
+    }
+
+    fn stream_is_idle(&self) -> bool {
+        let stream = self.stream.take();
+        let idle = stream.is_some();
+        self.stream.set(stream);
+        idle
     }
 
     /// The connection ended: start once more when a summon found it gone,
@@ -3100,6 +3153,12 @@ impl Picker {
 
     fn enqueue(self: &Rc<Self>, input: Input) {
         let mut pending = self.pending.borrow_mut();
+        if matches!(input, Input::ReadSettings) && pending.iter().any(|input| matches!(input, Input::ReadSettings)) {
+            return;
+        }
+        if matches!(input, Input::LibraryChanged(_)) {
+            pending.retain(|input| !matches!(input, Input::LibraryChanged(_)));
+        }
         if let (Input::Edit(next), Some(Input::Edit(prior))) = (&input, pending.back_mut())
             && next.replaces_adjacent(prior)
         {
@@ -3267,6 +3326,7 @@ impl Picker {
                     return;
                 }
                 Input::ReadSettings => Turn::ReadSettings,
+                Input::ResyncChanges => Turn::ResyncChanges,
                 Input::CopyRecent(copy) => Turn::CopyRecent(copy, self.file.borrow().clone()),
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -3556,8 +3616,6 @@ impl Picker {
         if summoning {
             picker.tall.set(false);
         }
-        // Settings open beside the picker show what the engine now reads.
-        let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
         let needs_library = !loading
             && opened
                 .libraries
@@ -3570,6 +3628,7 @@ impl Picker {
                     input,
                     Input::ReadSettings
                         | Input::LibraryChanged(_)
+                        | Input::ResyncChanges
                         | Input::ReadAiAdditions
                         | Input::SetPreference(..)
                         | Input::SetEditorEndpoint(_)
@@ -3586,9 +3645,6 @@ impl Picker {
             });
             picker.search.set_text("");
             picker.settings_saved(&saved);
-        }
-        if refresh {
-            picker.enqueue(Input::ReadSettings);
         }
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
@@ -3616,10 +3672,6 @@ impl Picker {
         if let Some(first_open) = picker.first_open.take() {
             let no_library = opened.libraries.is_empty();
             first_open(no_library);
-            picker.enqueue(Input::ReadSettings);
-        } else if new_connection {
-            // The tray's Pause and recent citations follow the saved Settings.
-            picker.enqueue(Input::ReadSettings);
         }
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
@@ -3682,7 +3734,7 @@ impl Picker {
                 )
             );
         let discovering = matches!(turn, Turn::Discover);
-        let reading_settings = discovering || matches!(turn, Turn::ReadSettings);
+        let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
         let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
@@ -3949,6 +4001,10 @@ impl Picker {
                         }
                         picker.connection_lost(false);
                     }
+                }
+                Ok(Reply::ChangesResynced) => {
+                    picker.stream.set(Some(stream));
+                    picker.next();
                 }
                 Ok(Reply::Settings(saved)) => {
                     if updating_unpaywall_email && let Some(view) = picker.settings.get() {
