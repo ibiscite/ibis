@@ -14,6 +14,7 @@ pub mod diagnostics;
 pub mod envelope;
 pub mod events;
 pub mod home;
+pub mod integration;
 mod language;
 pub mod model;
 pub mod picker;

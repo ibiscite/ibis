@@ -13,29 +13,9 @@ use std::path::{Path, PathBuf};
 /// The most files one manager may suggest.
 const MAX_FOUND: usize = 5;
 
-/// A reference manager whose libraries Ibis can find.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Manager {
-    JabRef,
-    Mendeley,
-    EndNote,
-}
-
-impl Manager {
-    /// The manager's own name, as people know it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Manager::JabRef => "JabRef",
-            Manager::Mendeley => "Mendeley",
-            Manager::EndNote => "EndNote",
-        }
-    }
-}
-
 /// A library suggested by a manager’s preferences or its export location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundFile {
-    pub manager: Manager,
     pub from_preferences: bool,
     pub path: PathBuf,
 }
@@ -44,90 +24,61 @@ pub struct FoundFile {
 #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 const JABREF_KEYS: [&str; 2] = ["lastEdited", "recentDatabases"];
 
-/// Look only during setup. Discovery never opens an export or changes
-/// another app's settings. A slow drive must not hold up the Settings pane.
-pub fn library_files() -> Vec<FoundFile> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    let Some(home) = home.filter(|home| home.is_absolute()) else {
-        return Vec::new();
-    };
-    crate::inspect_io(move || library_files_in(&home)).unwrap_or_default()
-}
-
-fn library_files_in(home: &Path) -> Vec<FoundFile> {
-    let extensions: Vec<_> = crate::library_file_extensions().collect();
-    let mut found = jabref_files_in(home, &extensions);
-    add_exports(home, &mut found);
-    found
-}
-
 // People choose where to export. Probe common names directly in shared
 // folders and only list files inside a manager's own named folder.
 #[allow(clippy::disallowed_methods)]
-fn add_exports(home: &Path, found: &mut Vec<FoundFile>) {
+pub fn exports(
+    home: &Path,
+    mut found: Vec<FoundFile>,
+    names: &[&str],
+    folders: &[&str],
+    extension: &str,
+) -> Vec<FoundFile> {
     let documents = home.join("Documents");
     let downloads = home.join("Downloads");
-    for (manager, names, folders, extension) in [
-        (Manager::JabRef, &["JabRef.bib"][..], &["JabRef"][..], "bib"),
-        (
-            Manager::Mendeley,
-            &["My Collection.bib", "Mendeley.bib", "Mendeley Library.bib"],
-            &["Mendeley", "Mendeley Desktop", "Mendeley Reference Manager"],
-            "bib",
-        ),
-        (
-            Manager::EndNote,
-            &["My EndNote Library.xml", "EndNote.xml", "EndNote Library.xml"],
-            &["EndNote"],
-            "xml",
-        ),
-    ] {
-        let mut candidates = Vec::new();
-        for root in [documents.as_path(), downloads.as_path(), home] {
-            for name in names {
-                candidates.push(root.join(name));
-                if cfg!(target_os = "linux") {
-                    candidates.push(root.join(name.to_ascii_lowercase()));
-                }
-            }
-            for folder in folders {
-                let dir = root.join(folder);
-                if !dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
-                    continue;
-                }
-                let Ok(entries) = std::fs::read_dir(dir) else { continue };
-                let mut files: Vec<_> = entries
-                    .take(256)
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| {
-                        path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
-                            && !display_name(path).starts_with('.')
-                    })
-                    .collect();
-                files.sort();
-                candidates.extend(files);
+    let mut candidates = Vec::new();
+    for root in [documents.as_path(), downloads.as_path(), home] {
+        for name in names {
+            candidates.push(root.join(name));
+            if cfg!(target_os = "linux") {
+                candidates.push(root.join(name.to_ascii_lowercase()));
             }
         }
-        let mut count = found.iter().filter(|file| file.manager == manager).count();
-        for path in candidates {
-            if count >= MAX_FOUND {
-                break;
+        for folder in folders {
+            let dir = root.join(folder);
+            if !dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+                continue;
             }
-            if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) && !found.iter().any(|file| file.path == path) {
-                found.push(FoundFile {
-                    manager,
-                    from_preferences: false,
-                    path,
-                });
-                count += 1;
-            }
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            let mut files: Vec<_> = entries
+                .take(256)
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+                        && !display_name(path).starts_with('.')
+                })
+                .collect();
+            files.sort();
+            candidates.extend(files);
         }
     }
+    for path in candidates {
+        if found.len() >= MAX_FOUND {
+            break;
+        }
+        if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) && !found.iter().any(|file| file.path == path) {
+            found.push(FoundFile {
+                from_preferences: false,
+                path,
+            });
+        }
+    }
+    found
 }
 
 #[allow(clippy::disallowed_methods)]
-fn jabref_files_in(home: &Path, extensions: &[&str]) -> Vec<FoundFile> {
+pub fn jabref_files_in(home: &Path) -> Vec<FoundFile> {
     let lists = jabref_lists(home);
     let mut found: Vec<FoundFile> = Vec::new();
     for path in lists.iter().flat_map(|list| java_list(list)).map(PathBuf::from) {
@@ -135,10 +86,11 @@ fn jabref_files_in(home: &Path, extensions: &[&str]) -> Vec<FoundFile> {
             && path
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(extension)));
+                .is_some_and(|extension| {
+                    crate::library_file_extensions().any(|wanted| wanted.eq_ignore_ascii_case(extension))
+                });
         if wanted && path.is_file() && !found.iter().any(|seen| seen.path == path) {
             found.push(FoundFile {
-                manager: Manager::JabRef,
                 from_preferences: true,
                 path,
             });
@@ -180,7 +132,10 @@ fn jabref_lists(home: &Path) -> Vec<String> {
     }
     #[cfg(windows)]
     {
-        let _ = home;
+        // HKCU belongs to the current profile only.
+        if std::env::var_os("USERPROFILE").as_deref() != Some(home.as_os_str()) {
+            return Vec::new();
+        }
         JABREF_KEYS
             .iter()
             .filter_map(|key| {
@@ -407,46 +362,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn discovers_only_named_exports_and_files_inside_manager_folders() {
-        let home = tempfile::tempdir().unwrap();
-        let dir = home.path();
-        let mut found = Vec::new();
-        add_exports(dir, &mut found);
-        assert!(found.is_empty());
-        for folder in ["Documents/JabRef", "Downloads", "Mendeley Desktop", "Documents/EndNote"] {
-            std::fs::create_dir_all(dir.join(folder)).unwrap();
-        }
-        let exports = [
-            (Manager::JabRef, "Documents/JabRef/Invented.BIB"),
-            (Manager::Mendeley, "Downloads/My Collection.bib"),
-            (Manager::Mendeley, "Mendeley Desktop/library.bib"),
-            (Manager::EndNote, "Documents/My EndNote Library.xml"),
-            (Manager::EndNote, "Documents/EndNote/Maps.XML"),
-        ];
-        for (_, path) in exports {
-            std::fs::write(dir.join(path), "invented").unwrap();
-        }
-        for path in [
-            "Documents/unrelated.xml",
-            "Downloads/unrelated.bib",
-            "Documents/EndNote/Maps.enl",
-            "Mendeley Desktop/metadata.sqlite",
-            "Documents/JabRef/.hidden.bib",
-        ] {
-            std::fs::write(dir.join(path), "").unwrap();
-        }
-        std::fs::create_dir(dir.join("Documents/EndNote.xml")).unwrap();
-        add_exports(dir, &mut found);
-        assert_eq!(found.len(), exports.len());
-        for (file, (manager, path)) in found.iter().zip(exports) {
-            assert_eq!(file.manager, manager);
-            assert_eq!(file.path, dir.join(path));
-            assert!(!file.from_preferences);
-            assert_eq!(std::fs::read_to_string(&file.path).unwrap(), "invented");
-        }
-    }
-
-    #[test]
     fn discovery_counts_recent_libraries_towards_each_managers_limit() {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("JabRef");
@@ -455,16 +370,13 @@ mod tests {
             std::fs::write(folder.join(format!("{n}.bib")), "").unwrap();
         }
         let recent = folder.join("0.bib");
-        let mut found = vec![FoundFile {
-            manager: Manager::JabRef,
+        let found = vec![FoundFile {
             from_preferences: true,
             path: recent.clone(),
         }];
-        std::fs::write(home.path().join("EndNote.xml"), "").unwrap();
-        add_exports(home.path(), &mut found);
-        assert_eq!(found.len(), MAX_FOUND + 1);
+        let found = exports(home.path(), found, &[], &["JabRef"], "bib");
+        assert_eq!(found.len(), MAX_FOUND);
         assert_eq!(found.iter().filter(|file| file.path == recent).count(), 1);
-        assert_eq!(found[MAX_FOUND].manager, Manager::EndNote);
     }
 
     #[test]
@@ -536,12 +448,12 @@ mod tests {
             ),
         )
         .unwrap();
-        let found: Vec<PathBuf> = jabref_files_in(home.path(), &["bib", "ris"])
+        let found: Vec<PathBuf> = jabref_files_in(home.path())
             .into_iter()
             .map(|found| found.path)
             .collect();
         assert_eq!(found, [thesis, notes]);
-        assert!(jabref_files_in(&home.path().join("nobody"), &["bib"]).is_empty());
+        assert!(jabref_files_in(&home.path().join("nobody")).is_empty());
     }
 
     #[test]

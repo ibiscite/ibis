@@ -1,6 +1,7 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
 pub(crate) mod picker;
 use super::*;
+use crate::integrations::{self, Choice, Context, FILE, Read, WatchResult};
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_local::api::TransportError;
@@ -20,7 +21,6 @@ enum ZoteroRead {
 }
 
 type ZoteroRetirementGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), EngineError>) -> Result<(), EngineError> + 'a;
-type WatchResult = Result<(LoadedLibrary, SourceRevision), SourceError>;
 const MAX_WARNING_DETAILS: usize = 256;
 
 #[cfg(test)]
@@ -430,13 +430,19 @@ impl Engine {
         let asked = path.clone();
         let path = ibis_sources::inspect_io(move || ibis_sources::folder::library_file(&asked))
             .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        let (loaded, observation, revision) = if let Some(loads) = &self.file_loads {
-            loads.open(&path, &|| cancel.is_cancelled()).map_err(source_error)?
-        } else {
-            let (loaded, observation) =
-                ibis_sources::load_file_snapshot(&path, &|| cancel.is_cancelled()).map_err(source_error)?;
-            (loaded, observation, None)
-        };
+        let Read {
+            loaded,
+            observation,
+            revision,
+        } = FILE
+            .read(
+                Context {
+                    cancel,
+                    loads: self.file_loads.as_deref(),
+                },
+                Choice::Open(&path),
+            )
+            .map_err(source_error)?;
         let source = observation.source_path().to_path_buf();
         let library = loaded.library.clone();
         cancel.check()?;
@@ -491,9 +497,14 @@ impl Engine {
             )
         };
         let read = (|| {
-            let (loaded, observation) =
-                ibis_sources::reload_file_snapshot(&path, Some(base.index.snapshot()), &|| cancel.is_cancelled())
-                    .map_err(source_error)?;
+            let Read {
+                loaded, observation, ..
+            } = FILE
+                .read(
+                    Context { cancel, loads: None },
+                    Choice::Reload(&path, base.index.snapshot()),
+                )
+                .map_err(source_error)?;
             cancel.check()?;
             let library = loaded.library.clone();
             let mut next = State::replacement(&base, vec![(info(&loaded), &loaded.snapshot)], |old| {
@@ -723,7 +734,7 @@ impl Engine {
         if self.resources.fail_watches.load(Ordering::Relaxed) {
             return Err(SourceError::WatchUnavailable);
         }
-        SourceWatch::with_library(path, observation, model, callback)
+        FILE.watch(path, observation, model, Box::new(callback))
     }
 
     /// File watchers publish after a quiet interval. Check the actual source
@@ -757,7 +768,8 @@ impl Engine {
     ) -> Result<(LibraryInfo, String), EngineError> {
         cancel.check()?;
         let configured = self.external_sources.get(name).map(|path| path.as_path());
-        let adapter = SourceAdapter::find(name, self.built_in_sources.as_deref(), configured).map_err(adapter_error)?;
+        let adapter =
+            integrations::adapter(name, self.built_in_sources.as_deref(), configured).map_err(adapter_error)?;
         let adapter = match &self.source_directory {
             Some(directory) => adapter.with_directory(directory.clone()),
             None => adapter,

@@ -1,8 +1,9 @@
 use super::declaration::{self, Binding, Native, Platform};
 use super::{Device, LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
 use crate::{Cancellation, discovery, health::InspectionPolicy};
-use crate::{catalogue, format, outputs};
+use crate::{catalogue, format, integrations, outputs};
 use ibis_core::contract::OutputSpec;
+use ibis_core::contract::integration::{SourceControl, SourceInfo};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
@@ -56,7 +57,7 @@ pub fn read_settings(
                 Err(_) => Some(PreviousNightlyZotero::Unreadable),
             };
         }
-        let found = found_libraries(&result.libraries, ibis_sources::managers::library_files());
+        let found = found_libraries(&result.libraries, integrations::discover());
         result.found_libraries = (!found.is_empty()).then_some(found);
         match discovery::find_zotero(InspectionPolicy::Setup, true, &Cancellation::default()) {
             Ok(presence) => result.zotero_presence = Some(presence),
@@ -90,7 +91,12 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
         sources.push((Id::Zotero, "choice-use-zotero"));
     }
     sources.push((Id::ZoteroWeb, "choice-use-zotero-web"));
-    sources.push((Id::File, "choice-library-file"));
+    for source in integrations::controls() {
+        match source.control {
+            SourceControl::ChooseFile => sources.push((Id::File, source.label)),
+            SourceControl::OpenExport => (), // Each file has its own FoundLibrary row.
+        }
+    }
     SettingsLibrarySources {
         title: say("picker-native-choose-title"),
         hint: say(hint),
@@ -103,10 +109,13 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
 }
 
 /// Recent libraries and exported files that have not been chosen yet.
-fn found_libraries(chosen: &[SettingsLibrary], files: Vec<ibis_sources::managers::FoundFile>) -> Vec<FoundLibrary> {
+fn found_libraries(
+    chosen: &[SettingsLibrary],
+    files: Vec<(SourceInfo, ibis_sources::managers::FoundFile)>,
+) -> Vec<FoundLibrary> {
     files
         .into_iter()
-        .filter_map(|found| {
+        .filter_map(|(source, found)| {
             let file = found.path.to_str()?.to_owned();
             if chosen
                 .iter()
@@ -114,12 +123,13 @@ fn found_libraries(chosen: &[SettingsLibrary], files: Vec<ibis_sources::managers
             {
                 return None;
             }
+            let app = catalogue::say(None, source.label, &[]);
             Some(FoundLibrary {
                 name: ibis_sources::managers::display_name(&found.path),
                 found_in: if found.from_preferences {
-                    catalogue::say(None, "settings-found-in", &[("app", found.manager.name())])
+                    catalogue::say(None, "settings-found-in", &[("app", &app)])
                 } else {
-                    found.manager.name().to_owned()
+                    app
                 },
                 file,
             })
@@ -1811,30 +1821,19 @@ mod tests {
     }
 
     #[test]
-    fn settings_offers_manager_exports_once_and_hides_the_chosen_library() {
-        use ibis_sources::managers::{FoundFile, Manager};
+    fn settings_offers_discovered_exports_including_a_test_module_and_hides_chosen_paths() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("My Collection.bib");
         std::fs::write(&path, include_str!("../../../../fixtures/bibtex/mendeley.bib")).unwrap();
-        let chosen = library_row(&LibrarySetting::Bibtex(path.clone()), None);
-        let files = vec![
-            FoundFile {
-                path,
-                manager: Manager::Mendeley,
-                from_preferences: false,
-            },
-            FoundFile {
-                path: folder.path().join("My EndNote Library.xml"),
-                manager: Manager::EndNote,
-                from_preferences: false,
-            },
-        ];
+        std::fs::write(folder.path().join("Invented.bib"), "@book{new,title={Invented}}").unwrap();
+        let chosen = library_row(&LibrarySetting::Bibtex(path), None);
+        let files = integrations::discover_in(folder.path());
         let all = found_libraries(&[], files.clone());
-        assert_eq!(all[0].found_in, "Mendeley");
+        assert!(all.iter().any(|row| row.found_in == "Mendeley"));
         let offered = found_libraries(&[chosen], files);
         assert_eq!(offered.len(), 1);
-        assert_eq!(offered[0].name, "My EndNote Library.xml");
-        assert_eq!(offered[0].found_in, "EndNote");
+        assert_eq!(offered[0].name, "Invented.bib");
+        assert_eq!(offered[0].found_in, catalogue::say(None, "demo-example", &[]));
     }
 
     #[test]

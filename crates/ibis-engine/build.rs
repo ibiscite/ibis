@@ -24,7 +24,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("IBIS_BUILD_COMMIT must be a hexadecimal commit ID of at least seven characters".into());
     };
     println!("cargo::rustc-env=IBIS_BUILD_COMMIT={short}");
+    integrations()?;
     write_licences()
+}
+
+/// A module's filename is its stable ID. Test managers participate in the
+/// same inventory but are never linked into the application.
+fn integrations() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo::rerun-if-changed=src/integrations");
+    let mut ids = HashSet::new();
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    for (kind, interface) in [("sources", "Source"), ("destinations", "Destination")] {
+        let dir = Path::new("src/integrations").join(kind);
+        if !dir.try_exists()? {
+            continue;
+        }
+        let mut modules = BTreeMap::new();
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .ok_or("invalid module name")?;
+            let id = stem.strip_suffix(".test").unwrap_or(stem);
+            if !id.starts_with(|c: char| c.is_ascii_lowercase())
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                || !ids.insert(id.to_string())
+            {
+                return Err(format!("invalid or duplicate integration ID {id:?}").into());
+            }
+            modules.insert(id.to_owned(), (stem != id, path));
+        }
+        let mut code = String::new();
+        let mut entries = String::new();
+        for (id, (test, path)) in modules {
+            let cfg = if test { "#[cfg(test)] " } else { "" };
+            let name = format!("{}_{}", kind, id.replace('-', "_"));
+            let path = path.to_str().ok_or("invalid module path")?;
+            code.push_str(&format!(
+                "{cfg}mod {name} {{ const ID: &str = {id:?}; include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?})); }}\n"
+            ));
+            entries.push_str(&format!("{cfg}&{name}::Module,\n"));
+        }
+        code.push_str(&format!(
+            "static {}: &[&dyn {interface}] = &[{entries}];\n",
+            kind.to_uppercase()
+        ));
+        fs::write(out.join(format!("{kind}.rs")), code)?;
+    }
+    Ok(())
 }
 
 /// Use the release binaries' dependency graph, including build-time inputs.
