@@ -13,8 +13,31 @@ internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys,
 internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string SlideLine, string SlideTitle, string? Text, string Title);
 internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
-internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
-internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
+internal abstract record HelpCommand {
+    internal abstract void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout);
+    internal sealed record Welcome : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onWelcome(this);
+    }
+    internal sealed record Demo : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onDemo(this);
+    }
+    internal sealed record KeyboardShortcuts : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onKeyboardShortcuts(this);
+    }
+    internal sealed record WhatsNew(string Url) : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onWhatsNew(this);
+    }
+    internal sealed record Feedback(string Fallback, FeedbackKind Form) : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onFeedback(this);
+    }
+    internal sealed record CopyDiagnostics : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onCopyDiagnostics(this);
+    }
+    internal sealed record About : HelpCommand {
+        internal override void Match(System.Action<Welcome> onWelcome, System.Action<Demo> onDemo, System.Action<KeyboardShortcuts> onKeyboardShortcuts, System.Action<WhatsNew> onWhatsNew, System.Action<Feedback> onFeedback, System.Action<CopyDiagnostics> onCopyDiagnostics, System.Action<About> onAbout) => onAbout(this);
+    }
+}
+internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
 internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, SettingsRow[] Integrations, string IntegrationsTitle, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
@@ -24,31 +47,32 @@ internal sealed record OnboardingStep(OnboardingStepId Id, string Line, Onboardi
 internal enum OnboardingStepId { Hello, Library, Practice, Moves, Writing, Settings, Ready }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, string Title);
-internal enum SettingsAction { ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetEditorEndpoint, SetUnpaywallEmail }
+internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
-    internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onAction(this);
+    internal sealed record Action(SettingsButtonCommand Key) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onAction(this);
     }
     internal sealed record OpenLink(string Url) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onOpenLink(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onOpenLink(this);
     }
-    internal sealed record AiApps : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onAiApps(this);
+    internal sealed record Control : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onControl(this);
     }
-    internal sealed record Integration : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onIntegration(this);
+    internal sealed record DetailLink : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onDetailLink(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<AiApps> onAiApps, System.Action<Integration> onIntegration, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
+internal enum SettingsButtonCommand { ReloadLibrary, OpenPage, OpenLanguageSettings, CopyDiagnostics, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
@@ -91,7 +115,7 @@ internal abstract record SettingsControl {
     }
 }
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRecommended(SettingsRow[] Extras, string ExtrasTitle, string Line, SettingsRow[] Rows, string Title);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
@@ -379,7 +403,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ClearHistory),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetClearHistory()),
                             null,
@@ -405,7 +429,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ClearSearchHistory),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetClearSearchHistory()),
                             null,
@@ -426,7 +450,7 @@ internal static partial class SettingsDeclaration {
                     "backup",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.DetailLink(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetBackupFolder()),
                             null,
@@ -439,7 +463,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ImportSettings),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-import-button", new SettingsDetailTargetImport()),
                             null,
@@ -452,7 +476,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ExportSettings),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-export-button", new SettingsDetailTargetExport()),
                             null,
@@ -473,7 +497,7 @@ internal static partial class SettingsDeclaration {
                     "more",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
+                            new SettingsBinding.Action(SettingsButtonCommand.OpenSettingsFile),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-file-open"),
                             null,
@@ -486,7 +510,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.InstallCli),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-install-cli-button", new SettingsDetailTargetInstallCli()),
                             null,
@@ -499,7 +523,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            new SettingsBinding.Action(SettingsButtonCommand.CopyDiagnostics),
                             SettingsCapability.Always,
                             new SettingsControl.Action("picker-native-copy-diagnostics"),
                             null,
@@ -512,7 +536,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ResetSettings),
+                            new SettingsBinding.Action(SettingsButtonCommand.ResetSettings),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-reset-all-button"),
                             null,
@@ -525,7 +549,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.RepairIbis),
+                            new SettingsBinding.Action(SettingsButtonCommand.RepairIbis),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-repair-ibis-button"),
                             null,
@@ -538,7 +562,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.RemoveIbis),
+                            new SettingsBinding.Action(SettingsButtonCommand.RemoveIbis),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-remove-ibis-button"),
                             null,
@@ -569,7 +593,7 @@ internal static partial class SettingsDeclaration {
                     "source",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ChooseLibrary),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Library(),
                             null,
@@ -586,7 +610,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetLibrary()),
                             null,
@@ -599,7 +623,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-zotero-web-set-up", new SettingsDetailTargetZoteroWeb()),
                             null,
@@ -646,7 +670,7 @@ internal static partial class SettingsDeclaration {
                     "online",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenOnline),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetOnlineServices()),
                             new SettingsCondition.On(SettingsPreference.OnlineActions),
@@ -659,7 +683,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.SetUnpaywallEmail),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Text("settings-unpaywall-email-placeholder"),
                             new SettingsCondition.On(SettingsPreference.OnlineActions),
@@ -680,7 +704,7 @@ internal static partial class SettingsDeclaration {
                     "more",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetKeptBib()),
                             null,
@@ -693,7 +717,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(
                                 "import-preflight-choose",
@@ -709,7 +733,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ReloadLibrary),
+                            new SettingsBinding.Action(SettingsButtonCommand.ReloadLibrary),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-reload"),
                             null,
@@ -722,7 +746,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ChooseZoteroProfile),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetZoteroProfile()),
                             null,
@@ -774,7 +798,7 @@ internal static partial class SettingsDeclaration {
                     "formats",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ChooseDefaultFormat),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultFormat()),
                             null,
@@ -787,7 +811,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ChooseDefaultKeyFormat),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultKeyFormat()),
                             null,
@@ -800,7 +824,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.EditAppFormats),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetRemembered()),
                             null,
@@ -817,7 +841,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ManageProjects),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetProjects()),
                             null,
@@ -984,7 +1008,7 @@ internal static partial class SettingsDeclaration {
                     "writing",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Action(SettingsButtonCommand.OpenPage),
                             SettingsCapability.WordPane,
                             new SettingsControl.Action("settings-connection-open"),
                             null,
@@ -997,7 +1021,7 @@ internal static partial class SettingsDeclaration {
                             SettingsPageId.Word
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Integration(),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Integration(WritingApp.Obsidian),
                             null,
@@ -1010,7 +1034,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Integration(),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Integration(WritingApp.LibreOffice),
                             null,
@@ -1038,7 +1062,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Action(SettingsButtonCommand.OpenPage),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-connection-open"),
                             null,
@@ -1079,7 +1103,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ManagePinnedStyles),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetPinnedStyles()),
                             null,
@@ -1092,7 +1116,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ManageCustomStyles),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetCustomStyles()),
                             null,
@@ -1105,7 +1129,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ChooseCitationLocale),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-choose", new SettingsDetailTargetCitationLocale()),
                             null,
@@ -1912,7 +1936,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ResetPickerKeys),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetResetPickerKeys()),
                             null,
@@ -1943,7 +1967,7 @@ internal static partial class SettingsDeclaration {
                     "ai-apps",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.PauseAi),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
                             null,
@@ -1956,7 +1980,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.AiApps(),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
                             null,
@@ -1969,7 +1993,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.AiPermission),
+                            new SettingsBinding.DetailLink(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetAssistantGrants()),
                             null,
@@ -2000,7 +2024,7 @@ internal static partial class SettingsDeclaration {
                     "application",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.CopyVersion),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(null, new SettingsDetailTargetAboutVersion()),
                             null,
@@ -2021,7 +2045,7 @@ internal static partial class SettingsDeclaration {
                     "licences",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ViewLicence),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-view-licence", new SettingsDetailTargetProjectLicence()),
                             null,
@@ -2034,7 +2058,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenSourceLicences),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-view-licences", new SettingsDetailTargetLicences()),
                             null,
@@ -2055,7 +2079,7 @@ internal static partial class SettingsDeclaration {
                     "links",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenAboutLinks),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-about-links-button", new SettingsDetailTargetAboutLinks()),
                             null,
@@ -2068,7 +2092,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            new SettingsBinding.Action(SettingsButtonCommand.CopyDiagnostics),
                             SettingsCapability.Always,
                             new SettingsControl.Action("picker-native-copy-diagnostics"),
                             null,
@@ -2099,7 +2123,7 @@ internal static partial class SettingsDeclaration {
                     "word",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Integration(),
+                            new SettingsBinding.Control(),
                             SettingsCapability.WordPane,
                             new SettingsControl.Integration(WritingApp.Word),
                             null,
@@ -2143,7 +2167,7 @@ internal static partial class SettingsDeclaration {
                     "editor",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.SetEditorEndpoint),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
                             new SettingsControl.EditorEndpoint(),
                             null,
@@ -2443,7 +2467,7 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-home-windows",
         [
             new SettingsRow(
-                new SettingsBinding.Integration(),
+                new SettingsBinding.Control(),
                 SettingsCapability.WordPane,
                 new SettingsControl.Integration(WritingApp.Word),
                 null,
@@ -2456,7 +2480,7 @@ internal static partial class SettingsDeclaration {
                 null
             ),
             new SettingsRow(
-                new SettingsBinding.Integration(),
+                new SettingsBinding.Control(),
                 SettingsCapability.Always,
                 new SettingsControl.Integration(WritingApp.Obsidian),
                 null,
@@ -2469,7 +2493,7 @@ internal static partial class SettingsDeclaration {
                 null
             ),
             new SettingsRow(
-                new SettingsBinding.Integration(),
+                new SettingsBinding.Control(),
                 SettingsCapability.Always,
                 new SettingsControl.Integration(WritingApp.LibreOffice),
                 null,
@@ -2498,7 +2522,7 @@ internal static partial class SettingsDeclaration {
             )
         ],
         new SettingsRow(
-            new SettingsBinding.Action(SettingsAction.ChooseLibrary),
+            new SettingsBinding.Control(),
             SettingsCapability.Always,
             new SettingsControl.Library(),
             null,
@@ -2550,7 +2574,7 @@ internal static partial class SettingsDeclaration {
         new SettingsRecommended(
             [
                 new SettingsRow(
-                    new SettingsBinding.Action(SettingsAction.OpenOnline),
+                    new SettingsBinding.Control(),
                     SettingsCapability.Always,
                     new SettingsControl.Detail(null, new SettingsDetailTargetOnlineServices()),
                     new SettingsCondition.On(SettingsPreference.OnlineActions),
@@ -2797,33 +2821,35 @@ internal static partial class SettingsDeclaration {
     );
 
     internal static readonly HelpItem[] Help = [
-        new HelpItem(HelpCommand.Welcome, false, "onboarding-title", null),
-        new HelpItem(HelpCommand.KeyboardShortcuts, false, "app-tray-shortcuts", null),
+        new HelpItem(new HelpCommand.Welcome(), false, "onboarding-title"),
+        new HelpItem(new HelpCommand.KeyboardShortcuts(), false, "app-tray-shortcuts"),
         new HelpItem(
-            HelpCommand.WhatsNew,
+            new HelpCommand.WhatsNew("https://github.com/ibiscite/ibis/releases"),
             false,
-            "app-tray-whats-new",
-            "https://github.com/ibiscite/ibis/releases"
+            "app-tray-whats-new"
         ),
         new HelpItem(
-            HelpCommand.ReportProblem,
+            new HelpCommand.Feedback(
+                "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml",
+                FeedbackKind.Problem
+            ),
             true,
-            "app-tray-problem",
-            "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml"
+            "app-tray-problem"
         ),
         new HelpItem(
-            HelpCommand.SuggestIdea,
+            new HelpCommand.Feedback(
+                "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml",
+                FeedbackKind.Idea
+            ),
             false,
-            "app-tray-idea",
-            "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml"
+            "app-tray-idea"
         ),
         new HelpItem(
-            HelpCommand.CopyDiagnostics,
+            new HelpCommand.CopyDiagnostics(),
             false,
-            "picker-native-copy-diagnostics",
-            null
+            "picker-native-copy-diagnostics"
         ),
-        new HelpItem(HelpCommand.About, true, "settings-about", null)
+        new HelpItem(new HelpCommand.About(), true, "settings-about")
     ];
 
     internal static readonly StatusItem[] StatusMenu = [

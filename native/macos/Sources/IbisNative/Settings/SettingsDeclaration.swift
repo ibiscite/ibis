@@ -107,21 +107,19 @@ struct DemoTurn: Hashable, Sendable {
     let text: String
     let tool: String?
 }
-enum HelpCommand: String, Hashable, Sendable {
-    case welcome = "welcome"
-    case demo = "demo"
-    case keyboardShortcuts = "keyboard-shortcuts"
-    case whatsNew = "whats-new"
-    case reportProblem = "report-problem"
-    case suggestIdea = "suggest-idea"
-    case copyDiagnostics = "copy-diagnostics"
-    case about = "about"
+enum HelpCommand: Hashable, Sendable {
+    case welcome
+    case demo
+    case keyboardShortcuts
+    case whatsNew(url: String)
+    case feedback(fallback: String, form: FeedbackKind)
+    case copyDiagnostics
+    case about
 }
 struct HelpItem: Hashable, Sendable {
     let command: HelpCommand
     let groupStart: Bool
     let label: String
-    let link: String?
 }
 struct Onboarding: Hashable, Sendable {
     let change: String
@@ -210,55 +208,31 @@ struct OnboardingWriting: Hashable, Sendable {
     let title: String
 }
 enum SettingsAction: String, Hashable, Sendable {
-    case chooseLibrary = "choose-library"
-    case reloadLibrary = "reload-library"
-    case chooseZoteroProfile = "choose-zotero-profile"
-    case chooseDefaultFormat = "choose-default-format"
-    case chooseDefaultKeyFormat = "choose-default-key-format"
-    case editAppFormats = "edit-app-formats"
-    case chooseCitationLocale = "choose-citation-locale"
-    case openIntegrations = "open-integrations"
-    case openPage = "open-page"
     case showScreenAccess = "show-screen-access"
-    case openLanguageSettings = "open-language-settings"
-    case pauseAi = "pause-ai"
-    case clearHistory = "clear-history"
-    case clearSearchHistory = "clear-search-history"
-    case installCli = "install-cli"
-    case managePinnedStyles = "manage-pinned-styles"
-    case manageCustomStyles = "manage-custom-styles"
-    case manageProjects = "manage-projects"
-    case openOnline = "open-online"
-    case openCiting = "open-citing"
     case openShortcuts = "open-shortcuts"
-    case resetPickerKeys = "reset-picker-keys"
-    case importSettings = "import-settings"
-    case exportSettings = "export-settings"
-    case copyDiagnostics = "copy-diagnostics"
-    case copyVersion = "copy-version"
-    case viewLicence = "view-licence"
-    case openSourceLicences = "open-source-licences"
-    case openAboutLinks = "open-about-links"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
     case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
-    case openSettingsFile = "open-settings-file"
-    case resetSettings = "reset-settings"
-    case repairIbis = "repair-ibis"
-    case removeIbis = "remove-ibis"
-    case openPicker = "open-picker"
-    case setEditorEndpoint = "set-editor-endpoint"
-    case setUnpaywallEmail = "set-unpaywall-email"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
-    case action(key: SettingsAction)
+    case action(key: SettingsButtonCommand)
     case openLink(url: String)
-    case aiApps
-    case integration
+    case control
+    case detailLink
     case pickerKey(command: PickerActionId)
+}
+enum SettingsButtonCommand: String, Hashable, Sendable {
+    case reloadLibrary = "reload-library"
+    case openPage = "open-page"
+    case openLanguageSettings = "open-language-settings"
+    case copyDiagnostics = "copy-diagnostics"
+    case openSettingsFile = "open-settings-file"
+    case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
@@ -310,9 +284,6 @@ enum SettingsNative: String, Hashable, Sendable {
     case pasteAccess = "paste-access"
     case shortcutPortal = "shortcut-portal"
     case screenReading = "screen-reading"
-    case aiPermission = "ai-permission"
-    case onlinePermission = "online-permission"
-    case editorPermission = "editor-permission"
     case loginItem = "login-item"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
@@ -715,7 +686,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .clearHistory),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .clearHistory),
                             enabledWhen: nil,
@@ -741,7 +712,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .clearSearchHistory),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .clearSearchHistory),
                             enabledWhen: nil,
@@ -762,7 +733,7 @@ enum SettingsDeclaration {
                     id: "backup",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .detailLink,
                             capability: .always,
                             control: .detail(button: nil, target: .backupFolder),
                             enabledWhen: nil,
@@ -775,7 +746,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .importSettings),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-import-button", target: .`import`),
                             enabledWhen: nil,
@@ -788,7 +759,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .exportSettings),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-export-button", target: .export),
                             enabledWhen: nil,
@@ -822,7 +793,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .installCli),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-install-cli-button", target: .installCli),
                             enabledWhen: nil,
@@ -905,7 +876,7 @@ enum SettingsDeclaration {
                     id: "source",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .chooseLibrary),
+                            binding: .control,
                             capability: .always,
                             control: .library,
                             enabledWhen: nil,
@@ -922,7 +893,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .library),
                             enabledWhen: nil,
@@ -935,7 +906,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-zotero-web-set-up", target: .zoteroWeb),
                             enabledWhen: nil,
@@ -969,7 +940,7 @@ enum SettingsDeclaration {
                     id: "online",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openOnline),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .onlineServices),
                             enabledWhen: .on(key: .onlineActions),
@@ -982,7 +953,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .setUnpaywallEmail),
+                            binding: .control,
                             capability: .always,
                             control: .text(placeholder: "settings-unpaywall-email-placeholder"),
                             enabledWhen: .on(key: .onlineActions),
@@ -1003,7 +974,7 @@ enum SettingsDeclaration {
                     id: "more",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .keptBib),
                             enabledWhen: nil,
@@ -1016,7 +987,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "import-preflight-choose", target: .importPreflight(file: nil)),
                             enabledWhen: nil,
@@ -1042,7 +1013,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseZoteroProfile),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .zoteroProfile),
                             enabledWhen: nil,
@@ -1096,11 +1067,7 @@ enum SettingsDeclaration {
                                         id: "needed",
                                         text: "picker-native-settings-paste-access-needed"
                                     ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .openCiting, label: "settings-permission-citing"),
-                                        id: "copying",
-                                        text: "picker-native-paste-copy-mode"
-                                    )
+                                    SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
                                 ]
                             ),
                             enabledWhen: nil,
@@ -1121,7 +1088,7 @@ enum SettingsDeclaration {
                     id: "formats",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .chooseDefaultFormat),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .defaultFormat),
                             enabledWhen: nil,
@@ -1134,7 +1101,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseDefaultKeyFormat),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .defaultKeyFormat),
                             enabledWhen: nil,
@@ -1147,7 +1114,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .editAppFormats),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .remembered),
                             enabledWhen: nil,
@@ -1164,7 +1131,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .manageProjects),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .projects),
                             enabledWhen: nil,
@@ -1344,7 +1311,7 @@ enum SettingsDeclaration {
                             target: .word
                         ),
                         SettingsRow(
-                            binding: .integration,
+                            binding: .control,
                             capability: .always,
                             control: .integration(app: .obsidian),
                             enabledWhen: nil,
@@ -1357,7 +1324,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .integration,
+                            binding: .control,
                             capability: .always,
                             control: .integration(app: .libreOffice),
                             enabledWhen: nil,
@@ -1439,7 +1406,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .managePinnedStyles),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .pinnedStyles),
                             enabledWhen: nil,
@@ -1452,7 +1419,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .manageCustomStyles),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .customStyles),
                             enabledWhen: nil,
@@ -1465,7 +1432,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseCitationLocale),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .citationLocale),
                             enabledWhen: nil,
@@ -2272,7 +2239,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .resetPickerKeys),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .resetPickerKeys),
                             enabledWhen: nil,
@@ -2303,7 +2270,7 @@ enum SettingsDeclaration {
                     id: "ai-apps",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .pauseAi),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .pauseAi),
                             enabledWhen: nil,
@@ -2316,7 +2283,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .aiApps,
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .assistants),
                             enabledWhen: nil,
@@ -2329,7 +2296,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .native(key: .aiPermission),
+                            binding: .detailLink,
                             capability: .always,
                             control: .detail(button: nil, target: .assistantGrants),
                             enabledWhen: nil,
@@ -2360,7 +2327,7 @@ enum SettingsDeclaration {
                     id: "application",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .copyVersion),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .aboutVersion),
                             enabledWhen: nil,
@@ -2381,7 +2348,7 @@ enum SettingsDeclaration {
                     id: "licences",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .viewLicence),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-view-licence", target: .projectLicence),
                             enabledWhen: nil,
@@ -2394,7 +2361,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openSourceLicences),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-view-licences", target: .licences),
                             enabledWhen: nil,
@@ -2415,7 +2382,7 @@ enum SettingsDeclaration {
                     id: "links",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openAboutLinks),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-about-links-button", target: .aboutLinks),
                             enabledWhen: nil,
@@ -2459,7 +2426,7 @@ enum SettingsDeclaration {
                     id: "word",
                     rows: [
                         SettingsRow(
-                            binding: .integration,
+                            binding: .control,
                             capability: .wordPane,
                             control: .integration(app: .word),
                             enabledWhen: nil,
@@ -2503,7 +2470,7 @@ enum SettingsDeclaration {
                     id: "editor",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .setEditorEndpoint),
+                            binding: .control,
                             capability: .always,
                             control: .editorEndpoint,
                             enabledWhen: nil,
@@ -2947,7 +2914,7 @@ enum SettingsDeclaration {
         home: "settings-welcome-home-mac",
         integrations: [
             SettingsRow(
-                binding: .integration,
+                binding: .control,
                 capability: .wordPane,
                 control: .integration(app: .word),
                 enabledWhen: nil,
@@ -2960,7 +2927,7 @@ enum SettingsDeclaration {
                 target: nil
             ),
             SettingsRow(
-                binding: .integration,
+                binding: .control,
                 capability: .always,
                 control: .integration(app: .obsidian),
                 enabledWhen: nil,
@@ -2973,7 +2940,7 @@ enum SettingsDeclaration {
                 target: nil
             ),
             SettingsRow(
-                binding: .integration,
+                binding: .control,
                 capability: .always,
                 control: .integration(app: .libreOffice),
                 enabledWhen: nil,
@@ -3002,7 +2969,7 @@ enum SettingsDeclaration {
             )
         ],
         library: SettingsRow(
-            binding: .action(key: .chooseLibrary),
+            binding: .control,
             capability: .always,
             control: .library,
             enabledWhen: nil,
@@ -3054,7 +3021,7 @@ enum SettingsDeclaration {
         recommended: SettingsRecommended(
             extras: [
                 SettingsRow(
-                    binding: .action(key: .openOnline),
+                    binding: .control,
                     capability: .always,
                     control: .detail(button: nil, target: .onlineServices),
                     enabledWhen: .on(key: .onlineActions),
@@ -3301,42 +3268,38 @@ enum SettingsDeclaration {
     )
 
     static let help: [HelpItem] = [
-        HelpItem(
-            command: .welcome,
-            groupStart: false,
-            label: "onboarding-title",
-            link: nil
-        ),
-        HelpItem(command: .demo, groupStart: false, label: "demo-title", link: nil),
+        HelpItem(command: .welcome, groupStart: false, label: "onboarding-title"),
+        HelpItem(command: .demo, groupStart: false, label: "demo-title"),
         HelpItem(
             command: .keyboardShortcuts,
             groupStart: false,
-            label: "app-tray-shortcuts",
-            link: nil
+            label: "app-tray-shortcuts"
         ),
         HelpItem(
-            command: .whatsNew,
+            command: .whatsNew(url: "https://github.com/ibiscite/ibis/releases"),
             groupStart: false,
-            label: "app-tray-whats-new",
-            link: "https://github.com/ibiscite/ibis/releases"
+            label: "app-tray-whats-new"
         ),
         HelpItem(
-            command: .reportProblem,
+            command: .feedback(
+                fallback: "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml",
+                form: .problem
+            ),
             groupStart: true,
-            label: "app-tray-problem",
-            link: "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml"
+            label: "app-tray-problem"
         ),
         HelpItem(
-            command: .suggestIdea,
+            command: .feedback(
+                fallback: "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml",
+                form: .idea
+            ),
             groupStart: false,
-            label: "app-tray-idea",
-            link: "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml"
+            label: "app-tray-idea"
         ),
         HelpItem(
             command: .copyDiagnostics,
             groupStart: false,
-            label: "picker-native-copy-diagnostics",
-            link: nil
+            label: "picker-native-copy-diagnostics"
         )
     ]
 
@@ -3779,7 +3742,6 @@ enum SettingsDeclaration {
         "settings-pause-ai-line": .settingsPauseAiLine,
         "settings-pause-paste": .settingsPausePaste,
         "settings-permission-ai-line": .settingsPermissionAiLine,
-        "settings-permission-citing": .settingsPermissionCiting,
         "settings-permission-editor-line": .settingsPermissionEditorLine,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
         "settings-permission-off": .settingsPermissionOff,
