@@ -1,0 +1,21 @@
+[
+  {
+    "key": "SFIXPDF2",
+    "version": 1,
+    "data": {
+      "key": "SFIXPDF2",
+      "version": 1,
+      "itemType": "attachment",
+      "parentItem": "SFIX222A",
+      "linkMode": "imported_file",
+      "title": "Paper tide clock PDF",
+      "contentType": "application/pdf",
+      "filename": "paper-tide-clock.pdf",
+      "charset": "",
+      "tags": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  }
+]

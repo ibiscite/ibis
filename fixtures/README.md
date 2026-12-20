@@ -28,8 +28,15 @@ node scripts/gen.mjs
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |
 | `reference-set/` | An invented reference set in the canonical layout, read back by Ibis unchanged; see its README |
+| `shared-sources/` | One invented library in every source format, with shared expected results for integration tests |
 | `shell-wire/` | Hand-written shell turns, the shell and engine frames in wire order: the refusals and the held delivery (grant, acknowledgement, next turn) the native shells rely on. Engine frames name only the members that matter; a `$name` string is an alias bound where it first appears, within that file only, so a ticket stays the engine's own. `crates/ibis-cli/tests/daemon.rs` replays each on a private engine. The full transcript of every shell method is captured into `target/shell-replies` on each run and never committed |
 | `zotero/` | Synthetic Zotero local-API item envelopes (`key`, `links`, `data`, `csljson`); [synthetic Zotero 10 databases](../crates/ibis-sources/fixtures/zotero/closed/) cover closed libraries |
+
+For source integration tests, load the [Clockwork Shore fixtures](shared-sources/README.md)
+through the source under test. Compare by the shared IDs in
+[expected.json](shared-sources/expected.json), applying the source's field
+overrides and checking its skips. Keep parser and transport regressions in
+their dedicated fixtures.
 
 `locators.json` is the trailing-locator fixture set for `ibis_core::locator`,
 which reads all 29 CSL locator types, non-Latin text and literal ambiguous or

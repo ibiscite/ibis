@@ -1,0 +1,340 @@
+[
+  {
+    "key": "SFIX222A",
+    "version": 1,
+    "meta": {
+      "numChildren": 1
+    },
+    "data": {
+      "key": "SFIX222A",
+      "version": 1,
+      "itemType": "journalArticle",
+      "title": "Escapements for a paper tide clock",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Neri",
+          "lastName": "Marlowe"
+        }
+      ],
+      "date": "2026",
+      "publicationTitle": "Transactions of the Clockwork Shore",
+      "pages": "14-24",
+      "volume": "7",
+      "issue": "2",
+      "DOI": "10.0000/sfix.paper-clock",
+      "citationKey": "SFIX222A",
+      "tags": [],
+      "collections": [
+        "SFIXGRP2"
+      ],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222B",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222B",
+      "version": 1,
+      "itemType": "book",
+      "title": "A gazetteer of folding islands",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Sela",
+          "lastName": "Ternwick"
+        }
+      ],
+      "date": "2025",
+      "publisher": "Paper Headland Press",
+      "citationKey": "SFIX222B",
+      "tags": [],
+      "collections": [
+        "SFIXGRP2"
+      ],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222C",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222C",
+      "version": 1,
+      "itemType": "bookSection",
+      "title": "Harbors that fit in a pocket",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Venn",
+          "lastName": "Nacre"
+        }
+      ],
+      "date": "2025",
+      "bookTitle": "A gazetteer of folding islands",
+      "pages": "41-48",
+      "publisher": "Paper Headland Press",
+      "citationKey": "SFIX222C",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222D",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222D",
+      "version": 1,
+      "itemType": "thesis",
+      "title": "Calibration of a cardboard horizon",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Eda",
+          "lastName": "Finchwell"
+        }
+      ],
+      "date": "2024",
+      "university": "Foldwick Institute of Measurement",
+      "thesisType": "PhD thesis",
+      "citationKey": "SFIX222D",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222E",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222E",
+      "version": 1,
+      "itemType": "webpage",
+      "title": "Field notes from the paper headland",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Orin",
+          "lastName": "Vellum"
+        }
+      ],
+      "date": "2026",
+      "url": "https://example.org/sfix/field-notes",
+      "accessDate": "2026-04-08T00:00:00Z",
+      "citationKey": "SFIX222E",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222F",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222F",
+      "version": 1,
+      "itemType": "dataset",
+      "title": "سجل منارات المد الورقية",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Iona",
+          "lastName": "Spindle"
+        }
+      ],
+      "date": "2025",
+      "DOI": "10.0000/sfix.paper-beacons",
+      "citationKey": "SFIX222F",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222G",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222G",
+      "version": 1,
+      "itemType": "preprint",
+      "title": "A draft theory of folding fog",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Imri",
+          "lastName": "Kestrelane"
+        }
+      ],
+      "date": "2026",
+      "DOI": "10.0000/sfix.folding-fog",
+      "citationKey": "SFIX222G",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222H",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222H",
+      "version": 1,
+      "itemType": "case",
+      "caseName": "Parchment Quay v. Foldwick Ferry Board",
+      "creators": [],
+      "dateDecided": "2023",
+      "court": "Invented Paper Coast Court",
+      "citationKey": "SFIX222H",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222I",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222I",
+      "version": 1,
+      "itemType": "report",
+      "title": "Paper Headland wrist-rest trial",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Lio",
+          "lastName": "Reedmere"
+        }
+      ],
+      "date": "2026",
+      "url": "https://example.org/sfix/trials/014",
+      "reportType": "Clinical trial registration",
+      "reportNumber": "SFIX-TRIAL-014",
+      "citationKey": "SFIX222I",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222J",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222J",
+      "version": 1,
+      "itemType": "book",
+      "title": "月影の潮汐手帖",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Sumi",
+          "lastName": "Moonfold"
+        }
+      ],
+      "date": "2024",
+      "citationKey": "SFIX222J",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222K",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222K",
+      "version": 1,
+      "itemType": "book",
+      "title": "The unlabelled folio",
+      "creators": [],
+      "citationKey": "SFIX222K",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  },
+  {
+    "key": "SFIX222L",
+    "version": 1,
+    "meta": {
+      "numChildren": 0
+    },
+    "data": {
+      "key": "SFIX222L",
+      "version": 1,
+      "itemType": "journalArticle",
+      "title": "Escapements for a paper tide clock",
+      "creators": [
+        {
+          "creatorType": "author",
+          "firstName": "Neri",
+          "lastName": "Marlowe"
+        }
+      ],
+      "date": "2026",
+      "publicationTitle": "Transactions of the Clockwork Shore",
+      "pages": "14-24",
+      "volume": "7",
+      "DOI": "10.0000/sfix.paper-clock",
+      "citationKey": "SFIX222L",
+      "tags": [],
+      "collections": [],
+      "relations": {},
+      "dateAdded": "2026-04-09T00:00:00Z",
+      "dateModified": "2026-04-09T00:00:00Z"
+    }
+  }
+]
