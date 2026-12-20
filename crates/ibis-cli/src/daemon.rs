@@ -65,18 +65,19 @@ impl Build {
     }
 
     fn newer_than(&self, other: &Self) -> bool {
-        fn version(version: &str) -> (Vec<u64>, bool, &str) {
-            let version = version.split('+').next().unwrap_or(version);
-            let (number, pre) = version.split_once('-').unwrap_or((version, ""));
-            let number = number
-                .split('.')
-                .map(str::parse)
-                .collect::<Result<Vec<u64>, _>>()
-                .unwrap_or_default();
-            (number, pre.is_empty(), pre)
-        }
-        (self.protocol, version(&self.version), self.modified_ns, self.bytes)
-            > (other.protocol, version(&other.version), other.modified_ns, other.bytes)
+        use semver::Version;
+        self.protocol
+            .cmp(&other.protocol)
+            .then_with(
+                || match (Version::parse(&self.version), Version::parse(&other.version)) {
+                    (Ok(a), Ok(b)) => a.cmp_precedence(&b),
+                    (Ok(_), Err(_)) => std::cmp::Ordering::Greater,
+                    (Err(_), Ok(_)) => std::cmp::Ordering::Less,
+                    (Err(_), Err(_)) => self.version.cmp(&other.version),
+                },
+            )
+            .then_with(|| (self.modified_ns, self.bytes).cmp(&(other.modified_ns, other.bytes)))
+            .is_gt()
     }
 }
 
@@ -1001,4 +1002,39 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
         mcp::serve(engine, framed, options, &connections.draining)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Build;
+
+    #[test]
+    fn drain_order_uses_protocol_then_semver_then_file_identity() {
+        let build = |version: &str| Build {
+            protocol: 1,
+            version: version.into(),
+            modified_ns: 1,
+            bytes: 10,
+        };
+        for (old, new) in [
+            ("1.0.0-rc.2", "1.0.0-rc.10"),
+            ("1.0.0-rc.10", "1.0.0"),
+            ("999", "0.1.0"),
+            ("broken-a", "broken-b"),
+        ] {
+            assert!(build(new).newer_than(&build(old)), "{old} < {new}");
+            assert!(!build(old).newer_than(&build(new)));
+        }
+        let current = build("1.0.0+z");
+        let same = build("1.0.0+a");
+        assert!(!current.newer_than(&same));
+        assert!(Build { bytes: 11, ..same }.newer_than(&current));
+        assert!(
+            Build {
+                protocol: 2,
+                ..build("0.1.0")
+            }
+            .newer_than(&current)
+        );
+    }
 }
