@@ -956,16 +956,12 @@ rows! {
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
         PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose Direct, turn: Change, deadline: Read }
-        /// Take the result of a pending preview job.
-        PreviewPoll "preview/poll": PreviewJobRequest => PreviewReply { turn: Change, deadline: Read }
         /// Cancel a pending preview job.
         PreviewCancel "preview/cancel": PreviewJobRequest => PreviewReply { turn: Change, deadline: Read }
         /// Read the preview shortcuts for this desktop.
         PreviewKeys "preview/keys": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
         /// Read the preview’s catalogue words.
         PreviewWords "preview/words": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
-        /// Remember the page read in a previewed PDF and learn its printed page numbers.
-        PdfPlace "picker/pdf-place": PickerPdfPlaceRequest => PickerPdfPlace { action: PdfPlace Direct, turn: Change, deadline: Change }
         /// Remember or forget the format for the captured destination.
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { action: ChangeFormat Direct, turn: Change, deadline: Change }
         /// The citation forms of one reference in a preview.

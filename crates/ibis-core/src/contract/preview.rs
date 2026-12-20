@@ -1,0 +1,262 @@
+//! Native Preview replies use one-based physical pages and visible, cropped,
+//! rotated coordinates in thousandths of a point from the top left.
+use super::{Fingerprint, ItemRef, picker::PickerKeyChord};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewPlace")]
+pub struct PreviewPlace {
+    pub page: u32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewRect")]
+pub struct PreviewRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl PreviewRect {
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        0 <= self.left
+            && self.left < self.right
+            && self.right <= 100_000_000
+            && 0 <= self.top
+            && self.top < self.bottom
+            && self.bottom <= 100_000_000
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderBookmark")]
+pub struct Bookmark {
+    pub title: String,
+    pub level: u32,
+    pub place: PreviewPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPageText")]
+pub struct PageText {
+    pub text: String,
+    /// Same order as Unicode scalars in text. Generated whitespace and
+    /// line breaks need not have drawable geometry.
+    pub chars: Vec<PreviewChar>,
+    pub runs: Vec<PreviewRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewChar")]
+pub struct PreviewChar {
+    pub rect: Option<PreviewRect>,
+    pub font_size: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PdfRenderPreviewRun")]
+pub struct PreviewRun {
+    /// Half-open Unicode scalar offsets into PageText, never byte offsets.
+    pub start: u32,
+    pub end: u32,
+    pub rect: PreviewRect,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireCatalogueWord")]
+pub struct PreviewCatalogueWord {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireShortcut")]
+pub struct PreviewShortcut {
+    pub id: String,
+    pub title: String,
+    pub key: PickerKeyChord,
+    pub label: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWirePageReply")]
+pub struct PreviewPageReply {
+    pub page: u32,
+    pub width: i32,
+    pub height: i32,
+    pub rotation: u16,
+    pub label: Option<String>,
+    pub indicator: String,
+    pub description: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireHit")]
+pub struct PreviewHit {
+    pub place: PreviewPlace,
+    pub rects: Vec<PreviewRect>,
+    pub snippet: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireSelectionPage")]
+pub struct PreviewSelectionPage {
+    pub page: u32,
+    pub rects: Vec<PreviewRect>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireAnchor")]
+pub struct PreviewAnchor {
+    pub revision: Fingerprint,
+    pub place: PreviewPlace,
+    pub hit: Option<PreviewHit>,
+    pub quote: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireDocument")]
+pub struct PreviewDocument {
+    pub doc: u64,
+    pub identity: Fingerprint,
+    pub title: String,
+    pub authors: Option<String>,
+    pub year: Option<String>,
+    pub reference: Option<ItemRef>,
+    pub pages: u32,
+    pub first: Option<PreviewPageReply>,
+    pub open_at: PreviewPlace,
+    pub requested_missing: Option<String>,
+    pub anchor: PreviewAnchor,
+    pub zotero: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireTile")]
+pub struct PreviewTile {
+    pub path: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub lease: u64,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireOutline")]
+pub struct PreviewOutline {
+    pub entries: Vec<Bookmark>,
+    pub inferred: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHits")]
+pub struct PreviewHits {
+    pub hits: Vec<PreviewHit>,
+    pub searched_pages: u32,
+    pub done: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireSelection")]
+pub struct PreviewSelection {
+    pub id: u64,
+    pub text: String,
+    pub rects_by_page: Vec<PreviewSelectionPage>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub unknown_page: Option<u32>,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireEffect")]
+pub enum PreviewEffect {
+    Copy {
+        text: String,
+        html: Option<String>,
+        rtf: Option<String>,
+    },
+    Added {},
+    File {
+        path: String,
+        name: String,
+    },
+    Uri {
+        uri: String,
+    },
+    Ask {
+        page: u32,
+    },
+    None {},
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireReply")]
+pub enum PreviewReply {
+    Started {
+        job: u64,
+    },
+    Cancelled {},
+    Empty {},
+    Failure {
+        error: String,
+        title: String,
+        recovery_uri: Option<String>,
+        retry: bool,
+    },
+    Open {
+        value: Box<PreviewDocument>,
+    },
+    Page {
+        value: PreviewPageReply,
+    },
+    Tile {
+        value: PreviewTile,
+    },
+    Outline {
+        value: PreviewOutline,
+    },
+    Hits {
+        value: PreviewHits,
+    },
+    Text {
+        value: PageText,
+    },
+    Selection {
+        value: PreviewSelection,
+    },
+    Effect {
+        value: PreviewEffect,
+    },
+    Keys {
+        shortcuts: Vec<PreviewShortcut>,
+    },
+    Words {
+        words: Vec<PreviewCatalogueWord>,
+    },
+}

@@ -112,7 +112,6 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case previewAct = "preview/act"
     case previewPlace = "preview/place"
     case previewClose = "preview/close"
-    case pickerPdfPlace = "picker/pdf-place"
     case pickerChangeFormat = "picker/change-format"
     case pickerForms = "picker/forms"
     case pickerDeliver = "picker/deliver"
@@ -368,14 +367,6 @@ enum PreviewCloseMethod: PickerRPC {
     typealias Reply = PreviewWireReply
 }
 
-/// Take the result of a pending preview job.
-enum PreviewPollMethod: PickerRPC {
-    static let name = "preview/poll"
-    static let deadlineMs = 10000
-    typealias Parameters = PreviewWireJobRequest
-    typealias Reply = PreviewWireReply
-}
-
 /// Cancel a pending preview job.
 enum PreviewCancelMethod: PickerRPC {
     static let name = "preview/cancel"
@@ -398,15 +389,6 @@ enum PreviewWordsMethod: PickerRPC {
     static let deadlineMs = 10000
     typealias Parameters = PreviewWireCatalogueRequest
     typealias Reply = PreviewWireReply
-}
-
-/// Remember the page read in a previewed PDF and learn its printed page numbers.
-enum PickerPdfPlaceMethod: PickerRPC {
-    static let action = ActionId.pickerPdfPlace
-    static let name = action.rawValue
-    static let deadlineMs = 20000
-    typealias Parameters = PickerPdfPlaceRequest
-    typealias Reply = PickerPdfPlace
 }
 
 /// Remember or forget the format for the captured destination.
@@ -728,11 +710,9 @@ let pickerMethods: [any PickerRPC.Type] = [
     PreviewActMethod.self,
     PreviewPlaceMethod.self,
     PreviewCloseMethod.self,
-    PreviewPollMethod.self,
     PreviewCancelMethod.self,
     PreviewKeysMethod.self,
     PreviewWordsMethod.self,
-    PickerPdfPlaceMethod.self,
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
     PickerDeliverMethod.self,
@@ -1652,6 +1632,9 @@ enum Event: Codable, Hashable, Sendable {
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
+    case preview(job: UInt64, reply: PreviewWireReply)
+    case peek(includePdf: Bool, item: ItemRef, peek: PickerPeek)
+    case suggestion(suggestion: PickerSuggestion?)
     case resync
 
     private enum CodingKeys: String, CodingKey {
@@ -1665,6 +1648,12 @@ enum Event: Codable, Hashable, Sendable {
         case ack = "ack"
         case delivery = "delivery"
         case effect = "effect"
+        case job = "job"
+        case reply = "reply"
+        case includePdf = "include_pdf"
+        case item = "item"
+        case peek = "peek"
+        case suggestion = "suggestion"
     }
 
     init(from decoder: Decoder) throws {
@@ -1674,6 +1663,9 @@ enum Event: Codable, Hashable, Sendable {
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
+        case "preview": self = .preview(job: try container.decode(UInt64.self, forKey: .job), reply: try container.decode(PreviewWireReply.self, forKey: .reply))
+        case "peek": self = .peek(includePdf: try container.decode(Bool.self, forKey: .includePdf), item: try container.decode(ItemRef.self, forKey: .item), peek: try container.decode(PickerPeek.self, forKey: .peek))
+        case "suggestion": self = .suggestion(suggestion: try container.decodeIfPresent(PickerSuggestion.self, forKey: .suggestion))
         case "resync": self = .resync
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
         }
@@ -1699,6 +1691,18 @@ enum Event: Codable, Hashable, Sendable {
             try container.encode(ack, forKey: .ack)
             try container.encode(delivery, forKey: .delivery)
             try container.encodeIfPresent(effect, forKey: .effect)
+        case let .preview(job, reply):
+            try container.encode("preview", forKey: .kind)
+            try container.encode(job, forKey: .job)
+            try container.encode(reply, forKey: .reply)
+        case let .peek(includePdf, item, peek):
+            try container.encode("peek", forKey: .kind)
+            try container.encode(includePdf, forKey: .includePdf)
+            try container.encode(item, forKey: .item)
+            try container.encode(peek, forKey: .peek)
+        case let .suggestion(suggestion):
+            try container.encode("suggestion", forKey: .kind)
+            try container.encodeIfPresent(suggestion, forKey: .suggestion)
         case .resync:
             try container.encode("resync", forKey: .kind)
         }
@@ -2850,6 +2854,12 @@ struct PdfRenderBookmark: Codable, Hashable, Sendable {
     let title: String
 }
 
+struct PdfRenderPageText: Codable, Hashable, Sendable {
+    let chars: [PdfRenderPreviewChar]
+    let runs: [PdfRenderPreviewRun]
+    let text: String
+}
+
 struct PdfRenderPixelRect: Codable, Hashable, Sendable {
     let height: UInt64
     let width: UInt64
@@ -3912,43 +3922,23 @@ struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
 }
 
-struct PickerPdfPlace: Codable, Hashable, Sendable {
-    let key: Fingerprint
-    let offset: Int64?
-    let page: UInt64?
-}
-
-struct PickerPdfPlaceRequest: Codable, Hashable, Sendable {
-    let key: Fingerprint
-    let page: UInt64
-    let printed: PickerPrintedPage?
-}
-
 struct PickerPeek: Codable, Hashable, Sendable {
     let citation: PickerPeekText?
     let entry: PickerPeekText?
+    let fileUri: String?
     let heading: String
     let history: [String]?
     let note: String?
-    let pdf: PickerPeekPdf?
     let pending: Bool
-}
-
-struct PickerPeekPdf: Codable, Hashable, Sendable {
-    let attachment: String?
-    let pageLabels: [String?]?
-    let place: PickerPdfPlace?
-    let quoteStyle: String?
-    let uri: String
-    let zoteroAttachment: String?
 
     enum CodingKeys: String, CodingKey {
-        case attachment = "attachment"
-        case pageLabels = "page_labels"
-        case place = "place"
-        case quoteStyle = "quote_style"
-        case uri = "uri"
-        case zoteroAttachment = "zotero_attachment"
+        case citation = "citation"
+        case entry = "entry"
+        case fileUri = "file_uri"
+        case heading = "heading"
+        case history = "history"
+        case note = "note"
+        case pending = "pending"
     }
 }
 
@@ -4056,11 +4046,6 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
         case ticket = "ticket"
         case warnings = "warnings"
     }
-}
-
-struct PickerPrintedPage: Codable, Hashable, Sendable {
-    let label: String
-    let page: UInt64
 }
 
 enum PickerProblemKind: String, Codable, Hashable, Sendable {
@@ -4589,6 +4574,13 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case zotero = "zotero"
 }
 
+struct PreviewWireAnchor: Codable, Hashable, Sendable {
+    let hit: PreviewWireHit?
+    let place: PdfRenderPreviewPlace
+    let quote: String?
+    let revision: Fingerprint
+}
+
 struct PreviewWireCatalogueRequest: Codable, Hashable, Sendable {
 }
 
@@ -4601,13 +4593,92 @@ struct PreviewWireDocRequest: Codable, Hashable, Sendable {
     let doc: UInt64
 }
 
-enum PreviewWireEffect: String, Codable, Hashable, Sendable {
-    case copy = "copy"
-    case added = "added"
-    case file = "file"
-    case uri = "uri"
-    case ask = "ask"
-    case none = "none"
+struct PreviewWireDocument: Codable, Hashable, Sendable {
+    let anchor: PreviewWireAnchor
+    let authors: String?
+    let doc: UInt64
+    let first: PreviewWirePageReply?
+    let identity: Fingerprint
+    let openAt: PdfRenderPreviewPlace
+    let pages: UInt64
+    let reference: ItemRef?
+    let requestedMissing: String?
+    let title: String
+    let year: String?
+    let zotero: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case anchor = "anchor"
+        case authors = "authors"
+        case doc = "doc"
+        case first = "first"
+        case identity = "identity"
+        case openAt = "open_at"
+        case pages = "pages"
+        case reference = "reference"
+        case requestedMissing = "requested_missing"
+        case title = "title"
+        case year = "year"
+        case zotero = "zotero"
+    }
+}
+
+enum PreviewWireEffect: Codable, Hashable, Sendable {
+    case copy(html: String?, rtf: String?, text: String)
+    case added
+    case file(name: String, path: String)
+    case uri(uri: String)
+    case ask(page: UInt64)
+    case none
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case html = "html"
+        case rtf = "rtf"
+        case text = "text"
+        case name = "name"
+        case path = "path"
+        case uri = "uri"
+        case page = "page"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
+        case "added": self = .added
+        case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
+        case "uri": self = .uri(uri: try container.decode(String.self, forKey: .uri))
+        case "ask": self = .ask(page: try container.decode(UInt64.self, forKey: .page))
+        case "none": self = .none
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireEffect")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .copy(html, rtf, text):
+            try container.encode("copy", forKey: .kind)
+            try container.encodeIfPresent(html, forKey: .html)
+            try container.encodeIfPresent(rtf, forKey: .rtf)
+            try container.encode(text, forKey: .text)
+        case .added:
+            try container.encode("added", forKey: .kind)
+        case let .file(name, path):
+            try container.encode("file", forKey: .kind)
+            try container.encode(name, forKey: .name)
+            try container.encode(path, forKey: .path)
+        case let .uri(uri):
+            try container.encode("uri", forKey: .kind)
+            try container.encode(uri, forKey: .uri)
+        case let .ask(page):
+            try container.encode("ask", forKey: .kind)
+            try container.encode(page, forKey: .page)
+        case .none:
+            try container.encode("none", forKey: .kind)
+        }
+    }
 }
 
 struct PreviewWireFindRequest: Codable, Hashable, Sendable {
@@ -4622,20 +4693,41 @@ struct PreviewWireHit: Codable, Hashable, Sendable {
     let snippet: String
 }
 
+struct PreviewWireHits: Codable, Hashable, Sendable {
+    let done: Bool
+    let hits: [PreviewWireHit]
+    let searchedPages: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case done = "done"
+        case hits = "hits"
+        case searchedPages = "searched_pages"
+    }
+}
+
 struct PreviewWireJobRequest: Codable, Hashable, Sendable {
     let job: UInt64
 }
 
 struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
+    let handoff: PreviewWireAnchor?
     let libraryFile: String?
+    let peek: UInt64?
     let printed: String?
     let target: PreviewWireTargetRequest
 
     enum CodingKeys: String, CodingKey {
+        case handoff = "handoff"
         case libraryFile = "library_file"
+        case peek = "peek"
         case printed = "printed"
         case target = "target"
     }
+}
+
+struct PreviewWireOutline: Codable, Hashable, Sendable {
+    let entries: [PdfRenderBookmark]
+    let inferred: Bool
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
@@ -4671,97 +4763,102 @@ struct PreviewWireReleaseRequest: Codable, Hashable, Sendable {
     let lease: UInt64
 }
 
-struct PreviewWireReply: Codable, Hashable, Sendable {
-    let authors: String?
-    let chars: [PdfRenderPreviewChar]?
-    let description: String?
-    let doc: UInt64?
-    let done: Bool?
-    let entries: [PdfRenderBookmark]?
-    let error: String?
-    let first: PreviewWirePageReply?
-    let from: String?
-    let height: Int64?
-    let hits: [PreviewWireHit]?
-    let html: String?
-    let id: UInt64?
-    let identity: Fingerprint?
-    let indicator: String?
-    let inferred: Bool?
-    let kind: PreviewWireEffect?
-    let label: String?
-    let lease: UInt64?
-    let name: String?
-    let openAt: PdfRenderPreviewPlace?
-    let page: UInt64?
-    let pages: UInt64?
-    let path: String?
-    let pending: UInt64?
-    let recoveryUri: String?
-    let rectsByPage: [PreviewWireSelectionPage]?
-    let reference: ItemRef?
-    let requestedMissing: String?
-    let rotation: UInt64?
-    let rtf: String?
-    let runs: [PdfRenderPreviewRun]?
-    let searchedPages: UInt64?
-    let shortcuts: [PreviewWireShortcut]?
-    let text: String?
-    let title: String?
-    let to: String?
-    let unknownPage: UInt64?
-    let uri: String?
-    let width: Int64?
-    let words: [PreviewWireCatalogueWord]?
-    let x: UInt64?
-    let y: UInt64?
-    let year: String?
+enum PreviewWireReply: Codable, Hashable, Sendable {
+    case started(job: UInt64)
+    case cancelled
+    case empty
+    case failure(error: String, recoveryUri: String?, retry: Bool, title: String)
+    case open(value: PreviewWireDocument)
+    case page(value: PreviewWirePageReply)
+    case tile(value: PreviewWireTile)
+    case outline(value: PreviewWireOutline)
+    case hits(value: PreviewWireHits)
+    case text(value: PdfRenderPageText)
+    case selection(value: PreviewWireSelection)
+    case effect(value: PreviewWireEffect)
+    case keys(shortcuts: [PreviewWireShortcut])
+    case words(words: [PreviewWireCatalogueWord])
 
-    enum CodingKeys: String, CodingKey {
-        case authors = "authors"
-        case chars = "chars"
-        case description = "description"
-        case doc = "doc"
-        case done = "done"
-        case entries = "entries"
-        case error = "error"
-        case first = "first"
-        case from = "from"
-        case height = "height"
-        case hits = "hits"
-        case html = "html"
-        case id = "id"
-        case identity = "identity"
-        case indicator = "indicator"
-        case inferred = "inferred"
+    private enum CodingKeys: String, CodingKey {
         case kind = "kind"
-        case label = "label"
-        case lease = "lease"
-        case name = "name"
-        case openAt = "open_at"
-        case page = "page"
-        case pages = "pages"
-        case path = "path"
-        case pending = "pending"
+        case job = "job"
+        case error = "error"
         case recoveryUri = "recovery_uri"
-        case rectsByPage = "rects_by_page"
-        case reference = "reference"
-        case requestedMissing = "requested_missing"
-        case rotation = "rotation"
-        case rtf = "rtf"
-        case runs = "runs"
-        case searchedPages = "searched_pages"
-        case shortcuts = "shortcuts"
-        case text = "text"
+        case retry = "retry"
         case title = "title"
-        case to = "to"
-        case unknownPage = "unknown_page"
-        case uri = "uri"
-        case width = "width"
+        case value = "value"
+        case shortcuts = "shortcuts"
         case words = "words"
-        case x = "x"
-        case y = "y"
-        case year = "year"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job))
+        case "cancelled": self = .cancelled
+        case "empty": self = .empty
+        case "failure": self = .failure(error: try container.decode(String.self, forKey: .error), recoveryUri: try container.decodeIfPresent(String.self, forKey: .recoveryUri), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
+        case "open": self = .open(value: try container.decode(PreviewWireDocument.self, forKey: .value))
+        case "page": self = .page(value: try container.decode(PreviewWirePageReply.self, forKey: .value))
+        case "tile": self = .tile(value: try container.decode(PreviewWireTile.self, forKey: .value))
+        case "outline": self = .outline(value: try container.decode(PreviewWireOutline.self, forKey: .value))
+        case "hits": self = .hits(value: try container.decode(PreviewWireHits.self, forKey: .value))
+        case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
+        case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
+        case "effect": self = .effect(value: try container.decode(PreviewWireEffect.self, forKey: .value))
+        case "keys": self = .keys(shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
+        case "words": self = .words(words: try container.decode([PreviewWireCatalogueWord].self, forKey: .words))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireReply")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .started(job):
+            try container.encode("started", forKey: .kind)
+            try container.encode(job, forKey: .job)
+        case .cancelled:
+            try container.encode("cancelled", forKey: .kind)
+        case .empty:
+            try container.encode("empty", forKey: .kind)
+        case let .failure(error, recoveryUri, retry, title):
+            try container.encode("failure", forKey: .kind)
+            try container.encode(error, forKey: .error)
+            try container.encodeIfPresent(recoveryUri, forKey: .recoveryUri)
+            try container.encode(retry, forKey: .retry)
+            try container.encode(title, forKey: .title)
+        case let .open(value):
+            try container.encode("open", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .page(value):
+            try container.encode("page", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .tile(value):
+            try container.encode("tile", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .outline(value):
+            try container.encode("outline", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .hits(value):
+            try container.encode("hits", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .text(value):
+            try container.encode("text", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .selection(value):
+            try container.encode("selection", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .effect(value):
+            try container.encode("effect", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .keys(shortcuts):
+            try container.encode("keys", forKey: .kind)
+            try container.encode(shortcuts, forKey: .shortcuts)
+        case let .words(words):
+            try container.encode("words", forKey: .kind)
+            try container.encode(words, forKey: .words)
+        }
     }
 }
 
@@ -4770,6 +4867,24 @@ struct PreviewWireSelectRequest: Codable, Hashable, Sendable {
     let from: PreviewWirePoint
     let mode: PreviewWireSelectionMode
     let to: PreviewWirePoint
+}
+
+struct PreviewWireSelection: Codable, Hashable, Sendable {
+    let from: String?
+    let id: UInt64
+    let rectsByPage: [PreviewWireSelectionPage]
+    let text: String
+    let to: String?
+    let unknownPage: UInt64?
+
+    enum CodingKeys: String, CodingKey {
+        case from = "from"
+        case id = "id"
+        case rectsByPage = "rects_by_page"
+        case text = "text"
+        case to = "to"
+        case unknownPage = "unknown_page"
+    }
 }
 
 enum PreviewWireSelectionMode: String, Codable, Hashable, Sendable {
@@ -4827,6 +4942,15 @@ enum PreviewWireTargetRequest: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         }
     }
+}
+
+struct PreviewWireTile: Codable, Hashable, Sendable {
+    let height: UInt64
+    let lease: UInt64
+    let path: String
+    let width: UInt64
+    let x: UInt64
+    let y: UInt64
 }
 
 struct PreviewWireTileRequest: Codable, Hashable, Sendable {

@@ -17,6 +17,7 @@ pub mod home;
 mod language;
 pub mod model;
 pub mod picker;
+pub mod preview;
 pub mod settings;
 pub mod system_actions;
 pub mod write;
