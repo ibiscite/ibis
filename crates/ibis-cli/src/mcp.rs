@@ -760,30 +760,21 @@ pub(crate) fn operation_status(started: Option<Instant>, surface: &'static str, 
     }
 }
 
-#[test]
-fn icon_data_uris_use_standard_base64_with_padding() {
-    for (bytes, encoded) in [
-        (b"".as_slice(), ""),
-        (&[251], "+w=="),
-        (&[251, 255], "+/8="),
-        (&[251, 255, 255], "+///"),
-    ] {
-        assert_eq!(data_uri("image/png", bytes), format!("data:image/png;base64,{encoded}"));
-    }
-}
-
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-#[cfg(test)]
 #[test]
 fn icon_data_uri_uses_standard_padding() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
     for (bytes, encoded) in [
         (&b""[..], ""),
         (&b"f"[..], "Zg=="),
         (&b"fo"[..], "Zm8="),
         (&b"foo"[..], "Zm9v"),
+        (&[0xfb][..], "+w=="),
+        (&[0xfb, 0xff][..], "+/8="),
         (&[0xfb, 0xff, 0xff][..], "+///"),
     ] {
         assert_eq!(data_uri("image/png", bytes), format!("data:image/png;base64,{encoded}"));
