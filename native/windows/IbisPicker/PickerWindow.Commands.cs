@@ -873,7 +873,7 @@ public sealed partial class PickerWindow
     }
 
     /// Shows a local file selected in File Explorer.
-    private static bool Reveal(string uri)
+    internal static bool Reveal(string uri)
     {
         var target = new Uri(uri);
         if (!target.IsFile)

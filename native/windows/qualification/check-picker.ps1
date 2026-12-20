@@ -51,7 +51,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -cin @('HomeLibraryCheckFocus', 'HomeLibraryState') -and $root.Current.Name -ceq 'Ibis') {
-            $button = Find-Id 'CheckLibrary'
+            $button = Find-Id 'home-check-library'
             $visible = $button -and -not $button.Current.IsOffscreen -and $button.Current.Name -ceq 'Check Library'
             if ($Action -ceq 'HomeLibraryCheckFocus') {
                 if ($visible -and $button.Current.IsEnabled) {
@@ -61,7 +61,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ focused = $false }
             }
             $file = Find-Id 'LibraryName'
-            $tidy = Find-Id 'TidyFile'
+            $tidy = Find-Id 'home-tidy-file'
             $checked = Find-Id 'LibraryChecked'
             $references = Find-Id 'LibraryReferences'
             $start = Find-Id 'LibraryRefresh'
@@ -209,17 +209,32 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ ready = $false }
             }
 
+            if ($ReviewQuery.focus) {
+                $control = Find-Id $ReviewQuery.focus
+                if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) {
+                    $control.SetFocus()
+                    return @{ focused = $control.Current.HasKeyboardFocus }
+                }
+                return @{ focused = $false }
+            }
             $document = Find-Id 'HomeDocumentName'
+            $actions = @()
+            $citations = @()
             $finding = $false
             foreach ($item in $root.FindAll($descendants, $any)) {
-                if (-not $item.Current.IsOffscreen -and $item.Current.Name -cmatch '\bmissing2026\b') {
+                $id = $item.Current.AutomationId
+                if ($id -clike 'home-*' -and -not $item.Current.IsOffscreen) {
+                    $actions += @{ id = $id; name = $item.Current.Name; enabled = $item.Current.IsEnabled
+                                   focus = $item.Current.HasKeyboardFocus; help = $item.Current.HelpText }
+                }
+                if ($id -ceq 'HomeCitation') { $citations += $item.Current.Name }
+                if (-not $item.Current.IsOffscreen -and $item.Current.Name -cmatch '\bclouds2052\b') {
                     $finding = $true
-                    break
                 }
             }
             $problem = Find-Id 'Problem'
             $name = if ($document -and -not $document.Current.IsOffscreen) { $document.Current.Name }
-            return @{ document = $name; finding = $finding
+            return @{ document = $name; finding = $finding; actions = $actions; citations = $citations
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 

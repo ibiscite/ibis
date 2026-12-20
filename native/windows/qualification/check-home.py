@@ -1,6 +1,7 @@
-"""Open an invented Markdown document in WinUI Home and check its citation report."""
+"""Open an invented Quarto document in WinUI Home and check its citation report."""
 import argparse
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -36,7 +37,13 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
 
             def checked(home):
                 result = read(home, action="HomeReport")
-                return result.get("document") == document.name and result.get("finding")
+                actions = result.get("actions", [])
+                citations = result.get("citations", [])
+                return (result.get("document") == document.name and result.get("finding")
+                        and [a["id"] for a in actions] == ["home-check-document", "home-open-document",
+                                                          "home-reveal-file", "home-fix-rename"]
+                        and all(a["enabled"] and a["name"] and a["help"] for a in actions)
+                        and [row.splitlines()[0] for row in citations] == ["atlas2026, 12", "clouds2025, 12", "clouds2052, 14"])
 
             def refused(home):
                 result = read(home, action="HomeReport")
@@ -63,7 +70,14 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             wait(process, lambda: checked(home), "the selected document and its missing citation finding")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
-            print("WinUI opened the invented manuscript and reported the missing citation missing2026.", flush=True)
+            original = document.read_bytes()
+            for control in ("home-fix-rename", "UndoChange"):
+                wait(process, lambda: read(home, action="HomeReport", reviewQuery={"focus": control}).get("focused"),
+                     f"keyboard focus on {control}")
+                press(home, check.ENTER)
+                expected = original.replace(b"clouds2052", b"clouds2025") if control == "home-fix-rename" else original
+                wait(process, lambda: document.read_bytes() == expected, f"the manuscript after {control}")
+            wait(process, lambda: checked(home), "the original finding after Undo")
 
             open_document(home, unreadable)
             wait(process, lambda: refused(home), "the selected Word document and its check error")
@@ -104,9 +118,12 @@ def main():
             for key, value in settings:
                 subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
                                check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
-            check.save_fixture(cli, check.ROOT / "fixtures/matrix/bibtex.bib", environment)
-            document = Path(profile) / "Invented manuscript.md"
-            document.write_text("An invented statement [@missing2026].\n", encoding="utf-8")
+            fixtures = check.ROOT / "fixtures/manuscripts"
+            document = Path(profile) / "lanterns.qmd"
+            bibliography = document.with_name("References.bib")
+            shutil.copyfile(fixtures / document.name, document)
+            shutil.copyfile(fixtures / "lanterns.bib", bibliography)
+            check.save_fixture(cli, bibliography, environment)
             unreadable = Path(profile) / "Invented unreadable.docx"
             unreadable.write_text("This invented file is not a Word package.", encoding="utf-8")
             pictures = args.shots.resolve() / theme if theme else None
