@@ -1,7 +1,6 @@
 # Design
 
-Each system gets its own native app built from that system's parts
-. macOS uses
+Each system gets its own native app built from that system's parts. macOS uses
 AppKit and SwiftUI ([macOS design guide](design/macos.md)), Windows uses WinUI,
 and Linux uses GTK with libadwaita ([Windows and Linux design guide](design/windows-and-linux.md)).
 
@@ -15,7 +14,7 @@ has its own page; read only the one your change touches:
 | [macOS design guide](design/macos.md) | Platform patterns, reference measurements and review rules for both Mac shells | |
 | [Windows and Linux design guide](design/windows-and-linux.md) | How each part of Ibis maps onto WinUI 3 and GTK 4 with libadwaita | |
 | [Foundations](design/foundations.md) | Tokens, colour, materials, type, spacing, corners, icons, the bird, key caps, motion, accessibility, per platform | C1 C3 C4 C10 C13 C15 C17, D1 D3–D6 D8–D11 D15 |
-| [Layout](design/layout.md) | One layout on all three systems: shared numbers and order, each system's guidelines, the picker frame, Settings pages, Welcome and the Ibis window | |
+| [Layout](design/layout.md) | Ordered regions, collapse priority, opening hints and device checks | |
 | [Picker](design/picker.md) | Search bar, results, search rules, the delivery bar and its drawer, keys, window behaviour | C2 C5–C8 C11 |
 | [Inspector and Reader](design/inspector-and-reader.md) | Citation details, the side panel and the planned PDF reader | C19 C20 C23 |
 | [Copying, pasting and notices](design/delivery.md) | What Enter does, the format rule, projects, notices and their words | |
@@ -23,6 +22,10 @@ has its own page; read only the one your change touches:
 | [Settings](design/settings.md) | The Settings window and its pages | C18, D17 |
 | [Source checks and sheets](design/sources-and-sheets.md) | The bibliography check, passages (planned), Cited Since Opening | |
 | User research | Research questions, reference journeys, session scripts and how findings change the design | |
+
+Use the [native control tables](patterns.md#native-control-tables) and
+[review checklist](patterns.md#design-review-checklist) for every change.
+Record custom boundaries in the [exception table](patterns.md#custom-exceptions).
 
 ## Principles
 
@@ -58,82 +61,25 @@ Every feature has one home, in four layers:
 3. **The Ibis window**: library work. This Document, Check Library and batch fixes through Review Changes, source packs, reading lists, and the Added by AI review.
 4. **Settings, the command line and MCP**: configuration and power use.
 
-People learn Ibis without a manual: Welcome sets it up in a few short steps, and one "Did you know?" tip appears a day.
-
-Welcome's words, tiles and places to write come from the engine's onboarding declaration, which stays platform-neutral: each tile is an id (such as `shortcut`, `offline`, `peek`), a title and a line, and a line that names one system's apps has its own word there. Each place to write is an id (`latex`, `markdown`, `word`, `google-docs`, `anywhere`) with its words, an example citation from the outputs catalogue and whether it brings the Office step; the engine alone maps the first place that takes keys to the key format (`choose-writing-places`). Each shell maps the id to its own system symbol with an exhaustive switch: SF Symbols on macOS today, and Windows and Linux map the same ids to their own icons when they adopt the page. A new tile does not build on the Mac until it has a symbol.
-
-## Where Ibis departs from macOS
-
-Anything not listed follows Apple. A new departure is added here in the same change, or it is a bug.
-
-| Where | Apple | Ibis |
-| --- | --- | --- |
-| Hit areas | Regular controls are 24 pt | Drawn at Apple's size, hit area at least 32 px (menu rows keep 24) |
-| Native Settings › Appearance and Text Size | macOS draws the selected segment with system accent and ink that can fall below 4.5:1 | The picture check recognizes **System** or the selected text size when its fill differs from both neighbouring options, which share an idle fill |
-| Native Settings search | macOS draws the empty search field's placeholder in a distinct ink that can fall below 4.5:1 | The picture check excludes **Search Settings** and its magnifier in the empty search field |
-| Native text fields | AppKit draws empty prompts and search magnifiers with system ink | The picture check reads the field bounds and measures typed values as regular text |
-| Native sidebars | macOS chooses the text and accent fill of the selected Settings or Ibis window row | The picture check excludes only text inside the selected label's recorded bounds |
-| Native window subtitle | macOS draws the subtitle under the window title in secondary ink that can fall below 4.5:1 | The picture check excludes text inside the recorded subtitle bounds |
-| Native default button | macOS draws the button with system accent and ink that can fall below 4.5:1 | The picture check excludes text inside the rendered default button bounds |
-| Picker controls over dark glass | macOS blends the stock button fill with the material behind it | The picture check records contrast down to 3.8:1 inside the measured button bounds |
-| Accent | System accent | Follow the Mac by default, or **Ibis scarlet** |
-| Menu bar icon | A template image the system tints | The template by default on the Mac; **Monochrome menu bar icon** off shows the bird in colour (the default on Windows and Linux) |
-| Citation colour | None | The scarlet beak marks the citation; its text stays in the text colours [C14] |
-| Large buttons | Capsules on macOS 26 | Rounded rectangles at every size |
-| Search icon | Magnifier | The Ibis bird by default, as Alfred shows its hat; Settings offers the magnifier or none |
-| Window size | Content decides | The Mac picker fits its results up to the height cap and keeps the search field in place [C10]. |
-| Focus ring | A translucent keyboard focus colour | Solid accent text, so it keeps 3:1 on every surface |
+Start in My Library. Offer optional practice in Welcome. The shared
+onboarding declaration owns steps, writing places, examples and keys.
+See [Settings](design/settings.md) for the destination order on every system.
 
 ## The model
 
-[M1] **One window that unfolds**. The picker is a launcher first:
-type, see references, press Enter. Everything else unfolds toward the trailing
-side of the same window, one region at a time, and folds back with Esc:
-
-| Step | What the person does | What appears |
-| --- | --- | --- |
-| Search | Types | The list, and the delivery bar: the citation Enter delivers and the one action |
-| Several references | ⇧↵, ⌘-click or a row's + | One citation token each, in order; the count names them |
-| Details | Clicks a token or presses the details shortcut | The Mac shows a popover anchored to the token. The shared design uses a drawer ([inspector-and-reader](design/inspector-and-reader.md) |
-| Pages | **Show PDF** (⌘D) | The **Reader** opens in its own read-only window with thumbnails and pages |
-| Choose a page | Clicks a thumbnail (⇧-click a range, ⌘-click another), or ⌘↵ on the page in view | The Page field and the citation token show it, "p. 417–419, 423" |
-| Deliver | Enter, as the bar's action says | Pasted or copied, then the window hides |
-
-- **Beginners** see every step as a visible, named control with its key beside
-  it: the bar's action, the token, Show PDF, Cite This Page. **Experts** never
-  leave the keyboard: ⇧↵ adds, ← → move between tokens, ⌘I opens details, ⌘D
-  the pages, ⌥↓ ⌥↑ move a page, ⌘↵ cites it, Enter delivers, Esc steps back.
-- **Nothing moves under the person.** Unfolding never reorders search, list
-  or bar. Reading is the one change of shape, because a portrait page
-  needs height: the list folds away while the PDF is open, and typing in Search
-  or Esc brings it back with the steady size.
+[M1] **Cite over the editor.** Search, choose one or more references,
+check the citation and destination, then deliver. Expand citation details
+in place, one reference at a time. Keep the draft when returning from
+Commands, Format, Peek or the independent Reader. Escape closes the
+current surface first. Use the engine's effective shortcuts and actions.
 
 ## The Ibis window
 
-The Ibis window holds jobs that need time and a visible result. On macOS,
-open it from the menu bar item, the picker’s Commands (⌘K) or the Dock. Drop a
-document onto the window or the Dock icon to inspect it. The native window
-opens at 900 × 600 and resizes down to 720 × 480.
-
-It is a document inspector, built from stock parts: a navigation split view,
-a grouped form whose sections draw every separator, and an empty state
-wherever there is nothing to show. The sidebar lists open and recent
-documents with **Choose Document…**, then the Library: **Cited** and
-**Added by AI**. The window title names the document once; its subtitle says
-how it stands ("3 citations · 1 needs attention"). **Needs Attention** shows
-only when something does: one row per finding with a warning symbol, a short
-title, its place ("Paragraph 5") and one action. **Citations** follow in
-document order, each with the work it names and its place, then the
-selectable **Bibliography**. The toolbar holds the style menu, Refresh, Share
-and Copy Bibliography, then a menu with the document's export, Finish
-Document, Open and Reveal.
-
-| Section | What it does |
-| --- | --- |
-| **A document** | Check citation keys and DOI syntax, with live link and Crossref checks when Online actions is enabled. Each finding names its place. Export the cited references, or finish a Word or OpenDocument manuscript with a static copy in the saved CSL style. |
-| **Cited** | Search the library with the picker’s ranking, or review recent references by app and document, with their bibliography inline. A `.bib` library offers **Tidy References File…**. |
-| **Added by AI** | Each reference an assistant added, to keep or remove. |
-| **Share** | A sheet that previews a pack made from the picker draft, a document or chosen references, and saves a ZIP with the reading list, references and optional local PDFs. |
+One resizable window holds Library and Documents. Library includes Cited
+and the review queues. Documents keeps open and recent manuscripts, findings,
+citations and the bibliography. Preserve edits and Undo when switching.
+Share previews the selected set before saving or handing it to the system.
+The temporary picker and each PDF Reader have independent windows.
 
 **Review Changes** is the one sheet for every add, edit or delete to a
 library: a summary line, each entry with an added, removed or changed badge

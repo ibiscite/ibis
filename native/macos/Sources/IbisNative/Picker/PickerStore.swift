@@ -570,7 +570,9 @@ final class PickerStore: ObservableObject {
     }
 
     var resultsHeight: CGFloat {
-        min(max(1, measurements.bodyHeight), max(1, heightLimit - measurements.chromeHeight))
+        // The enclosing scroll view can reveal the footer below the first result.
+        let first = rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1
+        return min(max(1, measurements.bodyHeight), max(first, heightLimit - measurements.chromeHeight))
     }
 
     var contentHeight: CGFloat {

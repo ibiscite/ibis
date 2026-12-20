@@ -5,23 +5,16 @@
    icons.rs adds the sizes that scale with the text size, the dark mark, dimming and the accent. */
 
 /* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
-.ibis-mark, .ibis-search > image.left, .ibis-quote { color: #C23A1C; }
-/* The query is the headline: larger text and mark (sizes in icons.rs), no field box (the entry is .flat). */
-.ibis-search > image.left { -gtk-icon-size: var(--ibis-icon-lead); margin-right: var(--ibis-gap-tight); }
+.ibis-mark, .ibis-quote { color: #C23A1C; }
 
-.ibis-header > windowhandle > box { padding-left: var(--ibis-gap-section); padding-right: var(--ibis-gap-related); }
 /* The citation shelf: a clickable libadwaita card inset like the rows, its text read as text, not a label. */
 .ibis-shelf label { font-weight: normal; }
 .ibis-shelf .ibis-count { border-radius: 999px; font-weight: 600; font-feature-settings: "tnum";
   background: alpha(currentColor, 0.1); }
 
-/* Results: flat, rows rounded like the sidebar, the highlight an accent tint (blue on stock GNOME). */
+/* The native navigation sidebar owns selection, hover and focus. */
 .ibis-results { background: none; }
 .ibis-results > row { padding: 0; }
-.ibis-results > row:selected,
-.ibis-results > row:selected:hover {
-  background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
-}
 .ibis-row-title { font-weight: 600; }
 .ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: var(--ibis-gap-related) var(--ibis-gap-group); }
@@ -37,7 +30,6 @@ button.ibis-format-selected {
 .ibis-keycap {
   padding: 0 var(--ibis-gap-related);
   border-radius: var(--ibis-radius-small);
-  font-size: var(--ibis-byline-text);
   background-color: var(--window-bg-color);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
 }
@@ -56,20 +48,14 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 window.ibis-text-smaller { font-size: 85%; }
 window.ibis-text-larger { font-size: 150%; }
 
-/* Welcome: the header's page dots, the first citation's numbered steps, the practice page. */
-.ibis-dot { min-width: var(--ibis-gap-tight); min-height: var(--ibis-gap-tight); border-radius: 999px; background-color: alpha(currentColor, .25); }
-.ibis-dot.ibis-dot-done { background-color: alpha(@accent_bg_color, .55); }
-.ibis-dot.ibis-dot-current { min-width: var(--ibis-gap-section); background-color: @accent_bg_color; transition: min-width 200ms ease-out; }
+/* Welcome practice follows the carousel's native motion preference. */
 .ibis-step { min-width: var(--ibis-gap-page); min-height: var(--ibis-gap-page); border-radius: 999px; font-weight: bold; font-size: 0.85em;
-  background-color: alpha(currentColor, .1); transition: background-color 200ms ease-out; }
-.ibis-step.ibis-step-done { background-color: @success_bg_color; color: @success_fg_color;
-  animation: ibis-pop 300ms ease-out; }
-@keyframes ibis-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  background-color: alpha(currentColor, .1); }
+.ibis-step.ibis-step-done { background-color: @success_bg_color; color: @success_fg_color; }
 .ibis-practice-page { padding: var(--ibis-gap-section); }
-.ibis-practice-page.ibis-landed { box-shadow: 0 0 0 2px alpha(@accent_bg_color, .5); transition: box-shadow 300ms ease-out; }
+.ibis-practice-page.ibis-landed { box-shadow: 0 0 0 2px alpha(@accent_bg_color, .5); }
 .ibis-serif { font-family: serif; }
-.ibis-landed-citation { font-family: serif; color: @accent_color; animation: ibis-pop 300ms ease-out; }
-.ibis-caret { min-width: 2px; }
+.ibis-landed-citation { font-family: serif; color: @accent_color; }
 .ibis-found { padding: var(--ibis-gap-related) var(--ibis-gap-group); border-radius: 999px; background-color: alpha(@success_bg_color, .15); }
 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */

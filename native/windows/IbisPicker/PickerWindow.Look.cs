@@ -6,12 +6,6 @@ using Windows.Graphics;
 
 namespace IbisPicker;
 
-// Text size and row density, as the Mac draws them: the whole picker grows or
-// shrinks with the text, window included, and density sets the rows' height.
-// The frame is 680 wide and 232 tall for a fresh, empty open. Once results or a
-// draft appear it fits its content, as the Mac's does, between 232 and 432; only
-// the list scrolls past that. Larger Picker, from Actions, raises the limit to
-// 760 by 600.
 public sealed partial class PickerWindow
 {
     private TextSize textSize = TextSize.Default;
@@ -23,15 +17,18 @@ public sealed partial class PickerWindow
     private ItemsPresenter? resultsPresenter;
     private double fittedHeight;
 
-    /// <summary>The Mac's text factors: everything in the picker, and the picker itself, scales by it.</summary>
-    private double Zoom => textSize switch
+    private double TextFactor => textSize switch
     {
         TextSize.Smaller => 0.85,
         TextSize.Larger => 1.5,
         _ => 1,
     };
 
-    /// <summary>The frame at Ibis's default zoom. Its bands grow as WinUI measures their text.</summary>
+    private bool Collapses(CollapseRole role) =>
+        role.CompareTo(CollapseRole.Sample) <= 0
+        && SearchArea.ActualWidth <= LayoutTokens.PickerCompactDesktopWidth * TextFactor * appearance.TextScaleFactor;
+
+    /// <summary>Preferred frame. Its bands grow as WinUI measures their text.</summary>
     private (double Width, double Height) FrameSize()
     {
         if (pickerDialog is not null)
@@ -44,7 +41,7 @@ public sealed partial class PickerWindow
         double body = 0;
         double bodyMinimum = 0;
         if (EmptyLibrary.Visibility == Visibility.Visible)
-            bodyMinimum = body = EmptyLibrary.DesiredSize.Height;
+            bodyMinimum = body = EmptyCard.DesiredSize.Height;
         else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
         {
             double padding = Results.Padding.Top + Results.Padding.Bottom;
@@ -52,6 +49,14 @@ public sealed partial class PickerWindow
             var row = Results.ItemsPanelRoot?.Children.OfType<ListViewItem>().FirstOrDefault();
             bodyMinimum = Math.Min(body, (row?.DesiredSize.Height ?? LayoutTokens.PickerCompactRow) + padding);
         }
+
+        // Bound the virtualized list to the viewport. The outer ScrollViewer
+        // can reveal the footer even if it wraps beyond the available height.
+        double minimum = bands - SearchArea.DesiredSize.Height
+            + (formatOpen || detailsOpen ? LayoutTokens.PickerRow : bodyMinimum);
+        double bodyHeight = Math.Max(BodyViewport.ActualHeight, minimum);
+        if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - bodyHeight) >= 1)
+            PickerBody.Height = bodyHeight;
 
         bool large = pickerSize == PickerSize.Large;
         int width = large ? LayoutTokens.PickerLargeWidth
@@ -113,7 +118,7 @@ public sealed partial class PickerWindow
             SearchArea.Padding.Right, DesignTokens.GapRelated);
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
-        Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
+        SearchArea.SizeChanged += (_, _) => ShowSearchTools();
         Layout.LayoutUpdated += (_, _) => FollowContent();
         Results.ContainerContentChanging += (_, args) =>
         {
@@ -137,7 +142,13 @@ public sealed partial class PickerWindow
         }
         textSize = size;
         if (resize)
+        {
+            foreach (var (element, fontSize) in pickerText)
+                SetPickerFont(element, fontSize * TextFactor);
+            ShowSearchTools();
+            ReflowFormatSample();
             Resize();
+        }
     }
 
     /// <summary>Reference rows use the chosen density. Palette commands use the shared command height.</summary>
@@ -147,14 +158,43 @@ public sealed partial class PickerWindow
             : density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
     }
 
-    private void FitLayout(double width, double height)
+    private readonly Dictionary<FrameworkElement, double> pickerText = [];
+
+    private void TrackPickerText(FrameworkElement element)
     {
-        double zoom = Zoom;
-        if (width <= 0 || height <= 0)
+        element.Loaded += PickerTextLoaded;
+        element.Unloaded += PickerTextUnloaded;
+    }
+
+    private void PickerTextLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkElement element || pickerText.ContainsKey(element))
             return;
-        Layout.Width = width / zoom;
-        Layout.Height = height / zoom;
-        Layout.RenderTransform = zoom == 1 ? null : new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
+        double fontSize = element switch
+        {
+            TextBlock text => text.FontSize,
+            RichTextBlock text => text.FontSize,
+            Control control => control.FontSize,
+            _ => throw new InvalidOperationException(),
+        };
+        pickerText.Add(element, fontSize);
+        SetPickerFont(element, fontSize * TextFactor);
+    }
+
+    private void PickerTextUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is FrameworkElement element && pickerText.Remove(element, out double fontSize))
+            SetPickerFont(element, fontSize);
+    }
+
+    private static void SetPickerFont(FrameworkElement element, double size)
+    {
+        switch (element)
+        {
+            case TextBlock text: text.FontSize = size; break;
+            case RichTextBlock text: text.FontSize = size; break;
+            case Control control: control.FontSize = size; break;
+        }
     }
 
     private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
@@ -171,8 +211,8 @@ public sealed partial class PickerWindow
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
         var size = new SizeInt32(
-            Math.Min(Pixels(width * Zoom, scale), Math.Max(1, work.Width - 2 * margin)),
-            Math.Min(Pixels(height * Zoom, scale), Math.Max(1, work.Height - 2 * margin)));
+            Math.Min(Pixels(width, scale), Math.Max(1, work.Width - 2 * margin)),
+            Math.Min(Pixels(height, scale), Math.Max(1, work.Height - 2 * margin)));
         var before = AppWindow.Position;
         var old = AppWindow.Size;
         // The client area is the whole window (no Win32 frame), so the window takes the size itself.
@@ -187,8 +227,6 @@ public sealed partial class PickerWindow
                 work.X + work.Width - margin - now.Width));
             AppWindow.Move(new PointInt32(x, y));
         }
-        var client = AppWindow.ClientSize;
-        FitLayout(client.Width / scale, client.Height / scale);
         if (peekRequest is not null)
             UpdatePeek();
     }
@@ -236,6 +274,7 @@ public sealed partial class PickerWindow
 }
 
 /// <summary>Measures native footer controls and flows them onto additional lines as needed.</summary>
+// ibis-exception WIN-FOOTER
 public sealed partial class PickerFooter : Panel
 {
     private readonly List<List<FrameworkElement>> rows = [];

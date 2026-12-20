@@ -2259,8 +2259,6 @@ pub struct Onboarding {
 }
 
 /// One Welcome page: its id, which each shell draws, its part and its words.
-/// Every page fits its window without scrolling: `rows` is the most rows of
-/// controls its right column holds; anything past it waits in Settings.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingStep {
     pub id: OnboardingStepId,
@@ -2269,7 +2267,6 @@ pub struct OnboardingStep {
     pub line: &'static str,
     /// Practice pages can be skipped; the rest have defaults, so Continue always works.
     pub skippable: bool,
-    pub rows: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -2462,28 +2459,26 @@ fn writing() -> Vec<OnboardingWriting> {
     ]
 }
 
-/// The seven pages, each with its part, title, one line and row budget.
+/// Content order is shared. Each shell measures the translated rows.
 fn steps() -> Vec<OnboardingStep> {
     use OnboardingPart::{SetUp, Yours};
     use OnboardingStepId::*;
     let practice = OnboardingPart::Practice;
-    let step = |id, part, title, line, skippable, rows| OnboardingStep {
+    let step = |id, part, title, line, skippable| OnboardingStep {
         id,
         part,
         title,
         line,
         skippable,
-        rows,
     };
     vec![
-        step(Hello, SetUp, "onboarding-title", "about-mission", false, 3),
+        step(Hello, SetUp, "onboarding-title", "about-mission", false),
         step(
             Library,
             SetUp,
             "settings-welcome-setup",
             "settings-welcome-library-line",
             false,
-            5,
         ),
         step(
             Practice,
@@ -2491,7 +2486,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-try-title",
             "settings-welcome-try-line",
             true,
-            3,
         ),
         step(
             Moves,
@@ -2499,7 +2493,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-moves-title",
             "settings-welcome-moves-line",
             true,
-            4,
         ),
         step(
             Writing,
@@ -2507,7 +2500,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-writing-title",
             "settings-welcome-writing-line",
             false,
-            5,
         ),
         step(
             Settings,
@@ -2515,7 +2507,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-settings-title",
             "settings-welcome-settings-line",
             false,
-            6,
         ),
         step(
             Ready,
@@ -2523,7 +2514,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-ready-title",
             "settings-welcome-ready-line",
             false,
-            3,
         ),
     ]
 }
@@ -3734,7 +3724,7 @@ mod tests {
     }
 
     #[test]
-    fn welcome_is_seven_pages_in_three_parts_and_each_fits_its_budget() {
+    fn welcome_groups_steps_and_only_practice_can_be_skipped() {
         for platform in Platform::ALL {
             let welcome = onboarding(platform);
             let parts = welcome.steps.iter().map(|step| step.part).collect::<Vec<_>>();
@@ -3748,21 +3738,6 @@ mod tests {
             for step in &welcome.steps {
                 // Only practice can be skipped; every other page has a default, so Continue works.
                 assert_eq!(step.skippable, step.part == OnboardingPart::Practice, "{platform:?}");
-                let rows = match step.id {
-                    OnboardingStepId::Hello => welcome.facts.len(),
-                    OnboardingStepId::Practice => welcome.try_steps.len(),
-                    OnboardingStepId::Moves => welcome.moves.len(),
-                    OnboardingStepId::Writing => welcome.writing.len(),
-                    // The one switch, its rows, then the extras behind a row.
-                    OnboardingStepId::Settings => welcome.recommended.rows.len() + 2,
-                    OnboardingStepId::Ready => welcome.keep.len() + 1,
-                    OnboardingStepId::Library => continue,
-                };
-                assert!(
-                    rows <= usize::from(step.rows),
-                    "{platform:?} {:?} overflows its page",
-                    step.id
-                );
             }
             let add = welcome
                 .moves

@@ -79,40 +79,39 @@ public partial class App : Application
         InitializeComponent();
     }
 
-    private static readonly (string Key, Windows.UI.ViewManagement.UIColorType System, uint Scarlet)[] AccentShades =
+    private static readonly (string Key, uint Scarlet)[] AccentShades =
     [
-        ("SystemAccentColorDark3", Windows.UI.ViewManagement.UIColorType.AccentDark3, 0x6E1C0C),
-        ("SystemAccentColorDark2", Windows.UI.ViewManagement.UIColorType.AccentDark2, 0x8E2612),
-        ("SystemAccentColorDark1", Windows.UI.ViewManagement.UIColorType.AccentDark1, 0xC23A1C),
-        ("SystemAccentColor", Windows.UI.ViewManagement.UIColorType.Accent, 0xD9482A),
-        ("SystemAccentColorLight1", Windows.UI.ViewManagement.UIColorType.AccentLight1, 0xE84E2C),
-        ("SystemAccentColorLight2", Windows.UI.ViewManagement.UIColorType.AccentLight2, 0xF2552F),
-        ("SystemAccentColorLight3", Windows.UI.ViewManagement.UIColorType.AccentLight3, 0xF6835F),
+        ("SystemAccentColorDark3", 0x6E1C0C),
+        ("SystemAccentColorDark2", 0x8E2612),
+        ("SystemAccentColorDark1", 0xC23A1C),
+        ("SystemAccentColor", 0xD9482A),
+        ("SystemAccentColorLight1", 0xE84E2C),
+        ("SystemAccentColorLight2", 0xF2552F),
+        ("SystemAccentColorLight3", 0xF6835F),
     ];
 
     private bool? scarlet;
 
     /// <summary>
-    /// Settings > Accent: the system's accent, or Ibis's scarlet, the bird's colour. A grey system accent makes
-    /// Paste, the selection and the switches look turned off, worst in dark mode, so it takes the scarlet too.
+    /// Settings > Accent uses either the system accent or Ibis's scarlet.
     /// Returns whether the colours changed, so open windows can redraw their brushes.
     /// </summary>
     internal bool UseAccent(Accent choice)
     {
-        var colours = new Windows.UI.ViewManagement.UISettings();
-        var accent = colours.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
-        int chroma = Math.Max(accent.R, Math.Max(accent.G, accent.B)) - Math.Min(accent.R, Math.Min(accent.G, accent.B));
-        bool wanted = choice == Accent.Ibis || chroma <= 40;
+        bool wanted = choice == Accent.Ibis;
         if (scarlet == wanted)
             return false;
         bool first = scarlet is null;
         scarlet = wanted;
         if (first && !wanted)
             return false;
-        foreach (var (key, system, rgb) in AccentShades)
-            Resources[key] = wanted
-                ? Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)
-                : colours.GetColorValue(system);
+        foreach (var (key, rgb) in AccentShades)
+        {
+            if (wanted)
+                Resources[key] = Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            else
+                Resources.Remove(key);
+        }
         return !first;
     }
 

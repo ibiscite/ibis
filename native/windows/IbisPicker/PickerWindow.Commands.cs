@@ -125,7 +125,10 @@ public sealed partial class PickerWindow
     /// <summary>Search from Screen and Choose Library, named and enabled by the engine, while the search is empty.</summary>
     private void ShowSearchTools()
     {
-        bool shown = !formatOpen && palette is null && Search.Text.Length == 0;
+        bool shown = !formatOpen && palette is null && Search.Text.Length == 0
+            && !Collapses(CollapseRole.Tools);
+        if (!shown && (ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
+            Search.Focus(FocusState.Programmatic);
         SearchTools.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {

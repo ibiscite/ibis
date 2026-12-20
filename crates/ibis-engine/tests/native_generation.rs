@@ -129,7 +129,10 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     fs::write(
         directory.join("layout.json"),
-        serde_json::to_vec(ibis_engine::picker::layout::TOKENS)?,
+        serde_json::to_vec(&serde_json::json!({
+            "tokens": ibis_engine::picker::layout::TOKENS,
+            "collapse": ibis_engine::picker::layout::COLLAPSE_ORDER,
+        }))?,
     )?;
     let design: BTreeMap<_, _> = Platform::ALL
         .into_iter()

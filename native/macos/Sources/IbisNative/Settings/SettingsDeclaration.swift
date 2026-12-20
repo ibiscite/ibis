@@ -182,7 +182,6 @@ struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
     let line: String
     let part: OnboardingPart
-    let rows: Int
     let skippable: Bool
     let title: String
 }
@@ -3164,7 +3163,6 @@ enum SettingsDeclaration {
                 id: .hello,
                 line: "about-mission",
                 part: .setUp,
-                rows: 3,
                 skippable: false,
                 title: "onboarding-title"
             ),
@@ -3172,7 +3170,6 @@ enum SettingsDeclaration {
                 id: .library,
                 line: "settings-welcome-library-line",
                 part: .setUp,
-                rows: 5,
                 skippable: false,
                 title: "settings-welcome-setup"
             ),
@@ -3180,7 +3177,6 @@ enum SettingsDeclaration {
                 id: .practice,
                 line: "settings-welcome-try-line",
                 part: .practice,
-                rows: 3,
                 skippable: true,
                 title: "settings-welcome-try-title"
             ),
@@ -3188,7 +3184,6 @@ enum SettingsDeclaration {
                 id: .moves,
                 line: "settings-welcome-moves-line",
                 part: .practice,
-                rows: 4,
                 skippable: true,
                 title: "settings-welcome-moves-title"
             ),
@@ -3196,7 +3191,6 @@ enum SettingsDeclaration {
                 id: .writing,
                 line: "settings-welcome-writing-line",
                 part: .yours,
-                rows: 5,
                 skippable: false,
                 title: "settings-welcome-writing-title"
             ),
@@ -3204,7 +3198,6 @@ enum SettingsDeclaration {
                 id: .settings,
                 line: "settings-welcome-settings-line",
                 part: .yours,
-                rows: 6,
                 skippable: false,
                 title: "settings-welcome-settings-title"
             ),
@@ -3212,7 +3205,6 @@ enum SettingsDeclaration {
                 id: .ready,
                 line: "settings-welcome-ready-line",
                 part: .yours,
-                rows: 3,
                 skippable: false,
                 title: "settings-welcome-ready-title"
             )

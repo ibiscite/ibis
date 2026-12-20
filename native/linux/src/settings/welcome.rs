@@ -1,16 +1,9 @@
 use super::*;
-use crate::layout_tokens::{WELCOME_COLUMN, WELCOME_HEIGHT, WELCOME_WIDTH};
+use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_WIDTH};
 use ibis_core::contract::settings::{RecommendedState, SettingsRecommendedState, WritingPlace, ZoteroPresence};
 use ibis_engine::settings::declaration::{OnboardingFactId, OnboardingPart, OnboardingStepId, OnboardingTip};
 
-/// Welcome: the engine's seven pages in three parts, the same on every
-/// system. Set up (hello, library), practice (a first citation in the real
-/// picker over sample papers, then a few more moves) and make it yours
-/// (where you write, everyday settings, ready). Each page is two columns
-/// in a fixed window, so nothing scrolls: the left one teaches, the right
-/// one sets something up or lets the person try it. The header bar names
-/// the parts; a flat Back and a suggested Continue sit in the bottom bar.
-/// Closing at any page leaves a working Ibis.
+/// The native header and navigation stay outside each scrolling page.
 pub struct Welcome {
     window: adw::Window,
     pub library: LibraryRow,
@@ -55,8 +48,8 @@ struct Pages {
     ids: Vec<OnboardingStepId>,
     parts: Vec<OnboardingPart>,
     skippable: Vec<bool>,
-    /// Each part's name in the header, and its dots.
-    header: Vec<(OnboardingPart, gtk::Label, Vec<gtk::Box>)>,
+    header: gtk::Label,
+    titles: Vec<&'static str>,
     back: gtk::Button,
     skip: gtk::Button,
     next: gtk::Button,
@@ -105,17 +98,12 @@ impl Pages {
     fn update(&self) {
         let index = self.index();
         let last = index + 1 == self.ids.len();
-        let part = self.parts.get(index).copied();
-        for (id, label, dots) in &self.header {
-            let current = Some(*id) == part;
-            set_class(label, "dim-label", !current);
-            set_class(label, "heading", current);
-            let first = self.parts.iter().position(|shown| shown == id).unwrap_or_default();
-            for (offset, dot) in dots.iter().enumerate() {
-                let page = first + offset;
-                set_class(dot, "ibis-dot-current", page == index);
-                set_class(dot, "ibis-dot-done", page < index);
-            }
+        if let Some(title) = self.titles.get(index) {
+            let progress = self
+                .text("onboarding-progress")
+                .replace("{IBIS_VALUE}", &(index + 1).to_string())
+                .replace("{IBIS_COUNT}", &self.ids.len().to_string());
+            self.header.set_label(&format!("{}\n{progress}", self.text(title)));
         }
         self.back.set_visible(index > 0);
         let landed = self.landed_text.borrow().is_some();
@@ -136,11 +124,16 @@ impl Pages {
         self.keep_open.set_visible(keys.is_some());
         let done = [self.opened.get() || landed, landed, landed];
         for (number, (mark, done)) in self.try_marks.iter().zip(done).enumerate() {
-            // A done step's number turns into a tick, with a small pop.
-            mark.set_label(&if done { "\u{2713}".to_owned() } else { (number + 1).to_string() });
+            // A done step's number turns into a tick, using the native success colour.
+            mark.set_label(&if done {
+                "\u{2713}".to_owned()
+            } else {
+                (number + 1).to_string()
+            });
             set_class(mark, "ibis-step-done", done);
         }
-        self.landed.set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
+        self.landed
+            .set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
         self.landed.set_visible(landed);
         set_class(&self.page_card, "ibis-landed", landed);
         self.try_button
@@ -174,15 +167,13 @@ impl Welcome {
         let onboarding = &declaration.onboarding;
         let words = &declaration.words;
         let text = |id: &str| words.get(id).cloned().unwrap_or_else(|| word(id));
-        // One fixed size on every system: the header bar sits above the page.
         let window = adw::Window::builder()
             .title(text(onboarding.title))
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .resizable(false)
             .default_width(WELCOME_WIDTH as i32)
-            .default_height(WELCOME_HEIGHT as i32 + 47)
+            .default_height(WELCOME_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
 
@@ -214,8 +205,14 @@ impl Welcome {
                 .accessible_role(gtk::AccessibleRole::Presentation)
                 .build(),
         );
-        found.append(&gtk::Label::new(Some(&text(onboarding.hello_found))));
+        found.append(
+            &gtk::Label::builder()
+                .label(text(onboarding.hello_found))
+                .wrap(true)
+                .build(),
+        );
         let landed = gtk::Label::builder()
+            .wrap(true)
             .css_classes(["ibis-landed-citation", "title-4"])
             .visible(false)
             .build();
@@ -226,45 +223,8 @@ impl Welcome {
             .build();
         let keep_open = keycap("");
 
-        // The header: each part's name over one dot per page.
         let parts = onboarding.steps.iter().map(|step| step.part).collect::<Vec<_>>();
-        let strip = gtk::Box::builder()
-            .spacing(design::GAP_PAGE)
-            .halign(gtk::Align::Center)
-            .build();
-        let header = onboarding
-            .parts
-            .iter()
-            .map(|part| {
-                let column = gtk::Box::builder()
-                    .orientation(gtk::Orientation::Vertical)
-                    .spacing(design::GAP_TIGHT)
-                    .build();
-                let label = gtk::Label::new(Some(&text(part.title)));
-                let dots_box = gtk::Box::builder()
-                    .spacing(design::GAP_TIGHT)
-                    .halign(gtk::Align::Center)
-                    .build();
-                let dots = parts
-                    .iter()
-                    .filter(|shown| **shown == part.id)
-                    .map(|_| {
-                        let dot = gtk::Box::builder()
-                            .css_classes(["ibis-dot"])
-                            .valign(gtk::Align::Center)
-                            .accessible_role(gtk::AccessibleRole::Presentation)
-                            .build();
-                        dots_box.append(&dot);
-                        dot
-                    })
-                    .collect::<Vec<_>>();
-                column.append(&label);
-                column.append(&dots_box);
-                strip.append(&column);
-                (part.id, label, dots)
-            })
-            .collect::<Vec<_>>();
-
+        let header = gtk::Label::builder().wrap(true).css_classes(["heading"]).build();
         let try_marks = onboarding
             .try_steps
             .iter()
@@ -287,7 +247,18 @@ impl Welcome {
             ids: onboarding.steps.iter().map(|step| step.id).collect(),
             parts,
             skippable: onboarding.steps.iter().map(|step| step.skippable).collect(),
-            header,
+            header: header.clone(),
+            titles: onboarding
+                .steps
+                .iter()
+                .map(|step| {
+                    onboarding
+                        .parts
+                        .iter()
+                        .find(|part| part.id == step.part)
+                        .map_or(step.title, |part| part.title)
+                })
+                .collect(),
             back: back.clone(),
             skip: skip.clone(),
             next: next.clone(),
@@ -349,7 +320,6 @@ impl Welcome {
         for step in &onboarding.steps {
             let title = text(step.title);
             let line = text(step.line);
-            // The left column teaches; the right one is the page's own rows.
             let teach = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(design::GAP_GROUP)
@@ -401,9 +371,7 @@ impl Welcome {
                         list.attach(&label, 1, row as i32, 1, 1);
                     }
                     teach.append(&list);
-                    // A page of a document: the citation lands at the caret.
-                    let sentence = gtk::Box::builder().spacing(design::GAP_RELATED).build();
-                    sentence.append(
+                    page_card.append(
                         &gtk::Label::builder()
                             .label(text(onboarding.try_sentence))
                             .css_classes(["title-4", "ibis-serif"])
@@ -411,14 +379,7 @@ impl Welcome {
                             .xalign(0.0)
                             .build(),
                     );
-                    sentence.append(&landed);
-                    sentence.append(
-                        &gtk::Separator::builder()
-                            .orientation(gtk::Orientation::Vertical)
-                            .css_classes(["accent", "ibis-caret"])
-                            .build(),
-                    );
-                    page_card.append(&sentence);
+                    page_card.append(&landed);
                     content.append(&page_card);
                     try_button.connect_clicked(glib::clone!(
                         #[strong]
@@ -603,19 +564,21 @@ impl Welcome {
         ));
         pages.update();
 
-        let ends = gtk::Box::builder().spacing(design::GAP_RELATED).build();
-        ends.append(&skip);
-        ends.append(&next);
-        let bar = gtk::CenterBox::builder()
-            .start_widget(&back)
-            .end_widget(&ends)
+        let bar = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
             .margin_top(design::GAP_GROUP)
             .margin_bottom(design::GAP_SECTION)
             .margin_start(design::GAP_PAGE)
             .margin_end(design::GAP_PAGE)
             .build();
+        back.set_hexpand(true);
+        back.set_halign(gtk::Align::Start);
+        bar.append(&back);
+        bar.append(&skip);
+        bar.append(&next);
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&strip).build());
+        toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&header).build());
         toolbar.set_content(Some(&carousel));
         toolbar.add_bottom_bar(&bar);
         window.set_content(Some(&toolbar));
@@ -722,14 +685,13 @@ impl Welcome {
     }
 }
 
-/// One page: the hero, title and line over what it teaches on the left, the
-/// page's own rows on the right. A fixed window, so the page never scrolls.
+/// Let the two groups wrap at their natural widths, keeping reading order.
 fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: &gtk::Box) -> gtk::Widget {
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(design::GAP_GROUP)
         .valign(gtk::Align::Center)
-        .width_request(WELCOME_COLUMN as i32)
+        .hexpand(true)
         .build();
     hero.set_halign(gtk::Align::Start);
     hero.set_margin_bottom(design::GAP_RELATED);
@@ -749,10 +711,11 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     teach.set_margin_top(design::GAP_RELATED);
     left.append(teach);
     content.set_hexpand(true);
-    // Two equal columns, so every page balances the same way.
-    let columns = gtk::Box::builder()
-        .homogeneous(true)
-        .spacing(design::GAP_PAGE + design::GAP_GROUP)
+    let columns = adw::WrapBox::builder()
+        .wrap_policy(adw::WrapPolicy::Natural)
+        .child_spacing(design::GAP_PAGE)
+        .line_spacing(design::GAP_SECTION)
+        .valign(gtk::Align::Center)
         .margin_top(design::GAP_GROUP)
         .margin_bottom(design::GAP_GROUP)
         .margin_start(design::GAP_PAGE + design::GAP_GROUP)
@@ -760,7 +723,11 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
         .build();
     columns.append(&left);
     columns.append(content);
-    columns.upcast()
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&columns)
+        .build()
+        .upcast()
 }
 
 fn dim(text: &str) -> gtk::Label {

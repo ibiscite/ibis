@@ -28,8 +28,8 @@ pub struct Selector {
     pub button: gtk::Button,
     button_label: gtk::Label,
     pub page: gtk::Stack,
-    pub footer: gtk::Box,
-    menu: gtk::Box,
+    pub footer: adw::WrapBox,
+    pub menu: gtk::Box,
     toggled: RefCell<Option<Toggled>>,
     read_menu: RefCell<Option<Box<dyn Fn()>>>,
     select: RefCell<Option<Select>>,
@@ -113,6 +113,8 @@ impl Sample {
 impl Selector {
     pub fn new(find: &gtk::Entry) -> Rc<Self> {
         let button_label = gtk::Label::new(Some(&crate::word("picker-native-format")));
+        button_label.set_wrap(true);
+        button_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         face.append(&button_label);
         face.append(&gtk::Image::from_icon_name("pan-up-symbolic"));
@@ -129,8 +131,9 @@ impl Selector {
             .sensitive(false)
             .css_classes(["suggested-action"])
             .build();
-        let footer = gtk::Box::builder()
-            .spacing(design::GAP_RELATED)
+        let footer = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
             .margin_start(crate::layout_tokens::PICKER_INSET as i32)
             .margin_end(crate::layout_tokens::PICKER_INSET as i32)
             .css_classes(["ibis-action-row"])
@@ -161,6 +164,7 @@ impl Selector {
         list.append(&no_matches);
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&list)
+            .min_content_height(crate::layout_tokens::PICKER_ROW as i32)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();
@@ -207,7 +211,7 @@ impl Selector {
         let side = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_RELATED)
-            .width_request(280)
+            .hexpand(true)
             .build();
         side.append(&preview_title);
         side.append(&paper);
@@ -220,7 +224,7 @@ impl Selector {
             .margin_end(design::GAP_GROUP)
             .build();
         content.append(&scrolled);
-        content.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        content.set_homogeneous(true);
         content.append(&side);
         let page = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
@@ -720,8 +724,8 @@ impl Selector {
             .label(name)
             .xalign(0.0)
             .hexpand(true)
-            .single_line_mode(true)
-            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .build();
         let current = self.format.borrow().as_deref() == Some(id);
         let check = gtk::Image::builder()

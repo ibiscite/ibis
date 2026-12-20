@@ -4,16 +4,11 @@ import XCTest
 @testable import IbisNative
 
 final class RowBylineTests: XCTestCase {
-    /// Laid out right to left, the separator sits on the right of the note, next to the byline
-    /// before it, and between the match reasons; left to right, the mirror image.
     func testSeparatorsStayBetweenPartsInEitherDirection() throws {
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
-            let note = RowByline.line(["p. 417"], after: " · ", direction)
-            XCTAssertEqual(try visual(note).trimmingCharacters(in: .whitespaces),
-                           direction == .leftToRight ? "· p. 417" : "p. 417 ·", "\(direction)")
-            let reasons = RowByline.line(["title", "venue"], after: "  ", direction)
+            let reasons = RowByline.line(["title", "venue", "p. 417"], direction)
             XCTAssertEqual(try visual(reasons).trimmingCharacters(in: .whitespaces),
-                           direction == .leftToRight ? "title · venue" : "venue · title", "\(direction)")
+                           direction == .leftToRight ? "title · venue · p. 417" : "p. 417 · venue · title", "\(direction)")
         }
     }
 

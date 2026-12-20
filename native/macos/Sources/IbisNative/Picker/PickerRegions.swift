@@ -53,6 +53,7 @@ struct PickerShelfRegion: View {
     @State private var showProgress = false
     @ObservedObject var store: PickerStore
     let focus: FocusState<PickerControl?>.Binding
+    let compact: Bool
 
     private var notice: PickerNotice? { store.engineNotice.flatMap { $0.placement == .preview ? $0 : nil } }
 
@@ -78,7 +79,9 @@ struct PickerShelfRegion: View {
     }
 
     private var actions: some View {
-        HStack(spacing: scale.spacing) {
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .trailing, spacing: scale.tightSpacing))
+                             : AnyLayout(HStackLayout(spacing: scale.spacing))
+        return layout {
             format
             if store.keepOpen {
                 // The pin shows the window stays open; it is a switch, so VoiceOver reads it as on,
@@ -90,7 +93,7 @@ struct PickerShelfRegion: View {
                 .buttonStyle(.borderless)
                 .help([store.title(.keepOpen), store.key(for: .keepOpen)?.glyph].compactMap { $0 }.joined(separator: "  "))
             }
-            Spacer(minLength: 0)
+            Color.clear.frame(height: compact && store.isReloading && showProgress ? scale.iconWidth : 0)
                 .overlay(alignment: .trailing) {
                     if store.isReloading && showProgress {
                         ProgressView()
@@ -121,6 +124,7 @@ struct PickerShelfRegion: View {
                 .pickerKeyboardFocus(enabled: store.canHoldFocus(.delivery, focused: focus.wrappedValue),
                                      activate: deliver)
                 .focused(focus, equals: .delivery)
+                .layoutPriority(Double(CollapseRole.content.rawValue))
                 .anchor(.delivery)
                 .pickerKeyHint(store.key(for: store.optionHeld ? .copy : .deliver), shown: store.numbers, reservesSpace: true)
             }
@@ -133,7 +137,8 @@ struct PickerShelfRegion: View {
     private var format: some View {
         Button(action: store.openFormatMenu) {
             HStack(spacing: scale.tightSpacing) {
-                Text(store.screen?.formatName ?? PickerWords.text(.format)).lineLimit(1)
+                Text(store.screen?.formatName ?? PickerWords.text(.format))
+                    .lineLimit(compact ? nil : 1)
                 Image(systemName: "chevron.up.chevron.down").macTextStyle(.caption)
                     .anchor(.formatDisclosure, if: ReviewState.requested != nil)
             }
@@ -160,7 +165,9 @@ struct PickerShelfRegion: View {
     }
 
     @ViewBuilder private func deliveryButton(_ title: String) -> some View {
-        let button = Button(title, action: deliver)
+        let button = Button(action: deliver) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
         .disabled(!enabled)
         .help([store.deliveryTitle, store.deliveryKey, store.key(for: .copy)?.glyph].compactMap { $0 }.joined(separator: "  "))
         .accessibilityLabel(store.deliveryTitle)

@@ -5,7 +5,6 @@ mod delivery;
 mod desktop_focus;
 mod details;
 mod engine;
-mod fitted;
 mod format;
 mod google_docs;
 mod hyprland;
@@ -13,7 +12,6 @@ mod ibis_window;
 mod icons;
 mod keys;
 mod kwin;
-#[allow(dead_code)]
 mod layout_tokens;
 mod portal;
 mod preview_client;
@@ -1425,7 +1423,7 @@ struct Picker {
     replace_library: gtk::Button,
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
-    empty_actions: gtk::Box,
+    empty_actions: adw::WrapBox,
     /// The library button finds a missing file rather than choosing another.
     locating: Cell<bool>,
     /// The chosen library's file, for Locate and Open Library.
@@ -1456,7 +1454,7 @@ struct Picker {
     empty_detail: gtk::Label,
     hint: gtk::Label,
     commands: gtk::Button,
-    footer: gtk::Box,
+    footer: adw::WrapBox,
     footer_shown: Cell<bool>,
     add_reference: gtk::Button,
     details_copy: gtk::Button,
@@ -1465,7 +1463,7 @@ struct Picker {
     start_over: gio::SimpleAction,
     choose_library: gtk::Button,
     /// The picker's frame, held to the preset's width.
-    frame: adw::Clamp,
+    frame: Cell<Option<(i32, i32)>>,
     /// A delivery's receipt, in the action row beside Copy for a few seconds.
     receipt: Receipt,
     shortcut_status: gtk::Label,
@@ -1548,8 +1546,6 @@ impl Picker {
         // The flat bird at the start of Search, as on the Mac and Windows.
         search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some(icons::SYMBOLIC_NAME));
         search.add_css_class("ibis-search");
-        // The query is the picker's headline, as on the Mac and Windows: large text with no field box.
-        search.add_css_class("flat");
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
             .focusable(false)
@@ -1559,12 +1555,11 @@ impl Picker {
         results.update_property(&[gtk::accessible::Property::Label(&word("picker-results"))]);
         search.update_relation(&[gtk::accessible::Relation::Controls(&[results.upcast_ref()])]);
         // Search drives keyboard selection, so Tab skips the whole results subtree.
-        // The list is as tall as its rows, up to the frame's limit, as on the Mac.
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
+            .min_content_height(layout_tokens::PICKER_ROW as i32)
             .focusable(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
             .build();
 
         results.set_adjustment(Some(&scrolled.vadjustment()));
@@ -1614,13 +1609,15 @@ impl Picker {
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
         let empty_title = gtk::Label::builder()
             .xalign(0.0)
-            .ellipsize(pango::EllipsizeMode::End)
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
             .accessible_role(gtk::AccessibleRole::Heading)
             .css_classes(["heading"])
             .build();
         let empty_detail = gtk::Label::builder()
             .xalign(0.0)
-            .ellipsize(pango::EllipsizeMode::End)
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
             .build();
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let copy = gtk::Button::builder()
@@ -1662,8 +1659,9 @@ impl Picker {
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
         let empty_others = [(); 3].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
-        let empty_actions = gtk::Box::builder()
-            .spacing(design::GAP_RELATED)
+        let empty_actions = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
             .halign(gtk::Align::Start)
             .margin_top(design::GAP_TIGHT)
             .build();
@@ -1689,8 +1687,9 @@ impl Picker {
             .visible(false)
             .build();
         // Format leads, with Commands and the primary action together at the trailing edge.
-        let delivery = gtk::Box::builder()
-            .spacing(design::GAP_RELATED)
+        let delivery = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
             .css_classes(["ibis-action-row"])
             .build();
         format.button.set_valign(gtk::Align::Center);
@@ -1835,6 +1834,8 @@ impl Picker {
         let search_line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         search_line.append(&format_mark);
         search_line.append(&search);
+        let tools = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+        search_line.append(&tools);
         let search_tools = [
             (PickerActionId::SearchFromScreen, "applets-screenshooter-symbolic"),
             (PickerActionId::ChooseLibrary, "folder-open-symbolic"),
@@ -1846,7 +1847,7 @@ impl Picker {
                 .focus_on_click(false)
                 .visible(false)
                 .build();
-            search_line.append(&button);
+            tools.append(&button);
             (id, button)
         });
         header.set_title_widget(Some(&search_line));
@@ -1865,14 +1866,13 @@ impl Picker {
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
         toolbar.set_top_bar_style(adw::ToolbarStyle::RaisedBorder);
-        toolbar.set_content(Some(&content));
-        // A window that cannot be resized takes its content's natural size; the clamp
-        // holds that to the frame's width, so long titles ellipsize instead of widening it.
-        let clamp = adw::Clamp::builder()
-            .maximum_size(680)
-            .tightening_threshold(680)
-            .child(&toolbar)
+        // Keep Search anchored. Let the body scroll if even the list minimum
+        // and wrapped actions together are taller than the work area.
+        let body = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&content)
             .build();
+        toolbar.set_content(Some(&body));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -1880,9 +1880,43 @@ impl Picker {
             } else {
                 "Ibis"
             })
-            .resizable(false)
-            .content(&clamp)
+            .content(&toolbar)
+            .width_request(layout_tokens::PICKER_MIN_WIDTH as i32)
+            .height_request(layout_tokens::PICKER_EMPTY_HEIGHT as i32)
             .build();
+        // Tools are duplicates of named Commands. Collapse their container,
+        // leaving the live eligibility and focus state of each button alone.
+        let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            f64::from(layout_tokens::PICKER_COMPACT_DESKTOP_WIDTH),
+            adw::LengthUnit::Sp,
+        ));
+        use ibis_engine::picker::layout::{COLLAPSE_ORDER, CollapseRole};
+        for role in COLLAPSE_ORDER {
+            match role {
+                CollapseRole::Tools => compact.add_setter(&tools, "visible", Some(&false.to_value())),
+                CollapseRole::Sample => compact.add_setter(
+                    &format.menu,
+                    "orientation",
+                    Some(&gtk::Orientation::Vertical.to_value()),
+                ),
+                CollapseRole::Sidebar => {
+                    compact.add_setter(
+                        &results_page,
+                        "orientation",
+                        Some(&gtk::Orientation::Vertical.to_value()),
+                    );
+                    compact.add_setter(
+                        &separator,
+                        "orientation",
+                        Some(&gtk::Orientation::Horizontal.to_value()),
+                    );
+                }
+                // The native scroller already yields only when needed.
+                CollapseRole::Content => {}
+            }
+        }
+        window.add_breakpoint(compact);
         window.add_action(&start_over);
         let picker = Rc::new(Self {
             search_tools,
@@ -1974,7 +2008,7 @@ impl Picker {
             format,
             start_over,
             choose_library,
-            frame: clamp,
+            frame: Cell::default(),
             receipt,
             shortcut_status,
             declaration: OnceCell::new(),
@@ -5635,16 +5669,11 @@ impl Picker {
         }
     }
 
-    /// The engine's height step and the saved size preset, fitted to the display.
+    /// Opening hints for the current state and size preference.
     fn fit_frame(&self) {
         use layout_tokens as layout;
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
-        };
-        let scale = match self.text_size.get() {
-            TextSize::Smaller => 0.85,
-            TextSize::Default => 1.0,
-            TextSize::Larger => 1.5,
         };
         let preset = self.screen_size.get().unwrap_or_else(|| self.picker_size.get());
         let width = match preset {
@@ -5657,47 +5686,11 @@ impl Picker {
             _ if self.tall.get() => layout::PICKER_RESULTS_HEIGHT,
             _ => layout::PICKER_EMPTY_HEIGHT,
         };
-        let screen = window
-            .surface()
-            .and_then(|surface| surface.display().monitor_at_surface(&surface))
-            .map(|monitor| f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
-        let height = screen.map_or(f64::from(height) * scale, |screen| {
-            (f64::from(height) * scale).min(screen)
-        });
-        let size = ((f64::from(width) * scale) as i32, height as i32);
-        if self.frame.maximum_size() != size.0 {
-            self.frame.set_maximum_size(size.0);
-            self.frame.set_tightening_threshold(size.0);
-        }
-        // The frame fits its content; only the list scrolls past the height limit.
-        if self.frame.size_request() != (size.0, -1) {
-            self.frame.set_size_request(size.0, -1);
-        }
-        if let Some(list) = self
-            .results
-            .ancestor(gtk::ScrolledWindow::static_type())
-            .and_downcast::<gtk::ScrolledWindow>()
-        {
-            let (_, whole, _, _) = self.frame.measure(gtk::Orientation::Vertical, size.0);
-            let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
-            // The preview, a notice and the action row never squeeze the list
-            // below a few rows: the frame grows instead, as far as the screen allows.
-            // Rows are measured, since the system font sets their real height.
-            let chrome = whole - body;
-            let token = (f64::from(layout::PICKER_COMPACT_ROW) * scale) as i32;
-            let row = (0..)
-                .map_while(|index| self.results.row_at_index(index))
-                .filter(|row| row.is_selectable())
-                .map(|row| row.measure(gtk::Orientation::Vertical, size.0).1)
-                .next()
-                .map_or(token, |row| row.max(token));
-            let fewest =
-                (f64::from(layout::PICKER_LIST_HEADING) * scale) as i32 + layout::PICKER_MIN_VISIBLE_ROWS as i32 * row;
-            let fewest = screen.map_or(fewest, |screen| fewest.min(screen as i32 - chrome));
-            let room = (size.1 - chrome).max(fewest).max(1);
-            if list.max_content_height() != room {
-                list.set_max_content_height(room);
-            }
+        // A preference is an opening size. Let the compositor constrain it
+        // and preserve a manual resize while the results change.
+        let size = (width as i32, height as i32);
+        if self.frame.replace(Some(size)) != Some(size) {
+            window.set_default_size(size.0, size.1);
         }
     }
 
@@ -6348,7 +6341,8 @@ fn command_row(row: &Row) -> gtk::ListBoxRow {
             .label(&row.title)
             .xalign(0.0)
             .hexpand(true)
-            .ellipsize(pango::EllipsizeMode::End)
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
             .build(),
     );
     // Refusals come back as both row metadata and the palette's reads_as.
@@ -6383,47 +6377,26 @@ fn joined<const N: usize>(parts: [&str; N], separator: &str) -> String {
 fn reference_row(row: &Row, note: Option<&str>, icon: Option<&str>, added: bool) -> (gtk::ListBoxRow, gtk::Box) {
     let date = row_date(row).unwrap_or_default();
     let note = note.unwrap_or_default();
-    let byline = |source| joined([source, date, note], " · ");
-    let options = if row.bylines.is_empty() {
-        vec![byline("")]
-    } else {
-        row.bylines.iter().map(|source| byline(source)).collect()
-    };
-    let spoken = options.first().cloned().unwrap_or_default();
-    let title = gtk::Label::builder()
-        .label(&row.title)
-        .ellipsize(pango::EllipsizeMode::End)
-        .xalign(0.0)
-        .css_classes(["ibis-row-title"])
-        .build();
-    let byline_label = fitted::FittedLabel::new(options);
-    byline_label.add_css_class("dim-label");
-    byline_label.add_css_class("ibis-row-byline");
+    let spoken = joined([row.bylines.first().map_or("", String::as_str), date, note], " · ");
     let reasons = row.match_reasons.join(" · ");
-    let reason_text = if spoken.is_empty() || reasons.is_empty() {
-        reasons.clone()
-    } else {
-        format!(" · {reasons}")
+    let label = |value: &str, classes: &[&str]| {
+        gtk::Label::builder()
+            .label(value)
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
+            .visible(!value.is_empty())
+            .xalign(0.0)
+            .css_classes(classes.to_vec())
+            .build()
     };
-    let reasons_label = gtk::Label::builder()
-        .label(&reason_text)
-        .ellipsize(pango::EllipsizeMode::End)
-        .xalign(0.0)
-        .visible(!reasons.is_empty())
-        .css_classes(["dim-label", "ibis-row-byline", "ibis-match-reason"])
-        .build();
-    let metadata = gtk::Box::builder()
-        .visible(!spoken.is_empty() || !reasons.is_empty())
-        .build();
-    metadata.append(&byline_label);
-    metadata.append(&reasons_label);
     let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&title);
-    text.append(&metadata);
+    text.append(&label(&row.title, &["ibis-row-title"]));
+    text.append(&label(&spoken, &["dim-label", "ibis-row-byline"]));
+    text.append(&label(&reasons, &["dim-label", "ibis-row-byline", "ibis-match-reason"]));
     text.set_accessible_role(gtk::AccessibleRole::Presentation);
     let trailing = gtk::Box::builder()
         .spacing(design::GAP_RELATED)
@@ -6882,12 +6855,16 @@ mod tests {
         let (row, trailing) = reference_row(&reference, None, None, false);
         assert!(trailing.first_child().is_none());
         let content = row.child().unwrap().first_child().unwrap();
-        let metadata = content.first_child().unwrap().last_child().unwrap();
-        let byline = metadata
+        let byline = content
             .first_child()
-            .and_then(|fitted| fitted.first_child())
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .next_sibling()
             .and_downcast::<gtk::Label>()
             .unwrap();
+        let height = |width| byline.measure(gtk::Orientation::Vertical, width).1;
+        assert!(height(160) > height(680));
         assert_eq!(byline.text(), format!("Imani Vale · {date}"));
         assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));

@@ -26,11 +26,12 @@ struct AppearancePreview: View {
         .floatingSurface()
         .environment(\.colorScheme, scheme ?? systemScheme)
         .environment(\.pickerScale, scale)
-        .tint(preferences.accent.pickerColor)
+        .tint(preferences.accent.pickerColor(contrast))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var systemScheme
 
     private var scheme: ColorScheme? {

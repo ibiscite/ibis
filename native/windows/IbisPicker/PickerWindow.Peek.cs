@@ -226,18 +226,13 @@ public sealed partial class PickerWindow
         var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
-        // Peek grows with the picker's text size, as everything does on the Mac.
-        double zoom = Zoom;
-        panel.Measure(new Windows.Foundation.Size(PeekWidth, double.PositiveInfinity));
-        double height = panel.DesiredSize.Height;
-        peekPopup.Child = zoom == 1 ? panel : new Viewbox
-        {
-            Child = panel,
-            Width = PeekWidth * zoom,
-            Height = height * zoom,
-            Stretch = Stretch.Uniform,
-        };
-        PlacePeek(PeekWidth * zoom, height * zoom);
+        double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
+        var work = WorkArea();
+        panel.Width = Math.Min(PeekWidth * TextFactor, work.Width / scale);
+        panel.MaxHeight = work.Height / scale;
+        panel.Measure(new Windows.Foundation.Size(panel.Width, panel.MaxHeight));
+        peekPopup.Child = panel;
+        PlacePeek(panel.Width, panel.DesiredSize.Height);
         peekPopup.IsOpen = true;
     }
 
@@ -250,21 +245,14 @@ public sealed partial class PickerWindow
         double width = AppWindow.Size.Width / scale;
         double right = (work.X + work.Width - picker.X) / scale;
         double left = (picker.X - work.X) / scale;
-        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth || right - width >= left
+        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth
             ? width + PeekGap
-            : -(peekWidth + PeekGap);
+            : left >= peekWidth + PeekGap ? -(peekWidth + PeekGap) : right - peekWidth;
         double below = (work.Y + work.Height - picker.Y) / scale;
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
     private const double SecondaryOpacity = 0.72;
-
-    private const string PeekMarkup = """
-        <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                BorderThickness="1"
-                BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
-                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" />
-        """;
 
     private Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
@@ -370,10 +358,9 @@ public sealed partial class PickerWindow
         // Brushes bound in markup follow the panel's RequestedTheme (the picker's own light or dark); one read from
         // the application's resources keeps the system's theme and left white text on a light panel in dark mode.
         // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
-        var panel = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(PeekMarkup);
-        panel.Width = PeekWidth;
-        panel.Padding = new Thickness(DesignTokens.GapSection);
-        panel.CornerRadius = new CornerRadius(DesignTokens.RadiusCard);
+        var panel = new Border { Style = (Style)Layout.Resources["PeekSurface"] };
+        foreach (var text in stack.Children.OfType<TextBlock>())
+            TrackPickerText(text);
         panel.Child = new ScrollViewer { Content = stack, MaxHeight = 360 };
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
