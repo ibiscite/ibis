@@ -67,7 +67,7 @@ libc = "0.2.191"
 
 [target.'cfg(windows)'.dependencies]
 # Safe directory handles and file identity for keeping a folder's PDFs.
-winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] }
+winsafe = { version = "0.0.29", default-features = false, features = ["advapi", "shell"] }
 
 [build-dependencies]
 serde_json = "1.0.154"

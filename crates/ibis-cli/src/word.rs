@@ -433,7 +433,7 @@ fn report(status: Status, copies: Option<WordCopies>, json: bool, output: &mut i
             yes(status.add_in),
             yes(status.serving),
         )
-        .and_then(|()| match (status.ready(), status.word) {
+        .and_then(|()| match (status.configured(), status.word) {
             (true, _) => writeln!(
                 output,
                 "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
@@ -719,10 +719,6 @@ fn serve(
         .then(|| serve_lock(directory))
         .flatten()
         .filter(|lock| lock.try_lock().is_ok());
-    #[cfg(any(target_os = "macos", windows))]
-    if own && with_app {
-        install::refresh(directory);
-    }
     if with_app {
         serve_status(output, "ready")?;
     } else {

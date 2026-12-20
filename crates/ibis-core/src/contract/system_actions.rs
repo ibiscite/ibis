@@ -361,7 +361,7 @@ pub enum IntegrationAction {
     ObsidianStatus {},
     SetUpVault { path: String },
     RemoveVault { path: String },
-    UpdateVaults {},
+    UpdateVault { path: String },
     LibreOfficeStatus {},
     AddToLibreOffice {},
 }
