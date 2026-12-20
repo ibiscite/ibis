@@ -226,14 +226,19 @@ public sealed partial class PickerWindow
         var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
+        peekPopup.Child = panel;
+        FitPeek(panel);
+        peekPopup.IsOpen = true;
+    }
+
+    private void FitPeek(Border panel)
+    {
         double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
         var work = WorkArea();
         panel.Width = Math.Min(PeekWidth * TextFactor, work.Width / scale);
         panel.MaxHeight = work.Height / scale;
         panel.Measure(new Windows.Foundation.Size(panel.Width, panel.MaxHeight));
-        peekPopup.Child = panel;
         PlacePeek(panel.Width, panel.DesiredSize.Height);
-        peekPopup.IsOpen = true;
     }
 
     // Beside the picker on the side with room, as the Mac places it.

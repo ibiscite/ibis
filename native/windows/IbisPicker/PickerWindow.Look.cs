@@ -227,8 +227,8 @@ public sealed partial class PickerWindow
                 work.X + work.Width - margin - now.Width));
             AppWindow.Move(new PointInt32(x, y));
         }
-        if (peekRequest is not null)
-            UpdatePeek();
+        if (peekPopup.Child is Border peek)
+            FitPeek(peek);
     }
 
     /// <summary>The usable area of the display the picker is on.</summary>
