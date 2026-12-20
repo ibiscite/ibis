@@ -11,7 +11,6 @@
 //! answer has a size bound. Nothing here opens a network connection.
 #![forbid(unsafe_code)]
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ibis_engine::{Cancellation, Engine, protocol};
 use ibis_os::sync::MutexExt;
 use serde_json::{Value, json};

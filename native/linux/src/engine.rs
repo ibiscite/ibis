@@ -11,13 +11,11 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerDragRequest,
-    PickerDragResult, PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest,
-    PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, ShellError,
+    PickerDragResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult,
+    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
+    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
-use ibis_core::contract::preview::PreviewReply;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
     SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
@@ -544,8 +542,10 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let _: ChangeSnapshot =
-            self.call::<shell_methods::ChangesSubscribe>(&Subscribe { desktop: true, ..Subscribe::default() })?;
+        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+            desktop: true,
+            ..Subscribe::default()
+        })?;
         self.subscribed = true;
         Ok(())
     }
@@ -681,6 +681,7 @@ mod tests {
     use super::*;
     use ibis_core::contract::diagnostics::DiagnosticsReport;
     use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
+    use ibis_core::contract::preview::PreviewReply;
 
     #[test]
     fn refusal_keeps_the_code_and_words() {
