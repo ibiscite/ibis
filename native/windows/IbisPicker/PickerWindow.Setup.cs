@@ -21,13 +21,14 @@ public sealed partial class PickerWindow
     private bool preferencesChanged;
     private bool choosingLibraryFile;
 
-    internal void Summon(bool fromShortcut = false, bool forceForeground = false)
+    internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
     {
         if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
             (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
             return;
-        CancelScreenSearch();
-        forceForeground |= fromShortcut;
+        if (pickerLink is null)
+            CancelScreenSearch();
+        forceForeground |= fromShortcut || pickerLink is not null;
         if (welcomeWindow is { } welcome)
         {
             // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
@@ -52,6 +53,17 @@ public sealed partial class PickerWindow
         {
             try
             {
+                string? query = null;
+                if (pickerLink is not null)
+                {
+                    try
+                    {
+                        if (await client.SystemActionAsync(new SystemActionPickerLink(pickerLink), closing.Token)
+                            is not SystemActionResultText link) return;
+                        query = link.Text;
+                    }
+                    catch (PickerRequestException) { return; }
+                }
                 var state = await client.ReadSettingsAsync(closing.Token);
                 if (closing.IsCancellationRequested)
                     return;
@@ -60,10 +72,24 @@ public sealed partial class PickerWindow
                 if (state.Libraries.Length == 0)
                 {
                     ShowWelcome(forceForeground);
-                    await WindowsLoginItem.ApplyDefaultOnceAsync();
+                    if (pickerLink is null)
+                        await WindowsLoginItem.ApplyDefaultOnceAsync();
                 }
-                else
+                else if (query is null)
                     ShowSavedLibrary(forceForeground);
+                else if (editorRequest is null && !composing && !formatOpen)
+                {
+                    CancelScreenSearch();
+                    ShowPopup(forceForeground: true);
+                    // The queued library open restores its draft first. Typing wins.
+                    long input = inputRevision;
+                    Enqueue(_ =>
+                    {
+                        if (AppWindow.IsVisible && Search.IsEnabled && input == inputRevision)
+                            Search.Text = query;
+                        return Task.CompletedTask;
+                    });
+                }
             }
             catch (PickerRequestException refusal)
             {

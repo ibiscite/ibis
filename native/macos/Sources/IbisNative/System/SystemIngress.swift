@@ -4,19 +4,7 @@ import CoreSpotlight
 
 /// External text can only open and fill the picker. It cannot deliver a
 /// citation, change its destination or open a path.
-struct SystemPickerLink {
-    let query: String
-
-    init?(_ url: URL) {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "ibis", parts.host?.lowercased() == "cite",
-              parts.path.isEmpty, parts.user == nil, parts.password == nil, parts.port == nil,
-              parts.fragment == nil, let items = parts.queryItems, items.count == 1, let item = items.first,
-              item.name == "q", let value = item.value, let query = Self.clean(value)
-        else { return nil }
-        self.query = query
-    }
-
+enum SystemPickerLink {
     static func clean(_ text: String) -> String? {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.utf8.count <= 16 * 1024,
@@ -40,9 +28,11 @@ final class SystemIngress: NSObject {
     }
 
     @objc private func openURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        guard let value = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-              let url = URL(string: value), let link = SystemPickerLink(url) else { return }
-        try? actions.present(.picker(link.query))
+        guard let value = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
+        Task {
+            guard let query = try? await actions.text(.pickerLink(url: value)) else { return }
+            try? actions.present(.picker(query))
+        }
     }
 
     @objc(citeWithIbis:userData:error:)

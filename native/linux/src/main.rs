@@ -151,6 +151,16 @@ fn main() -> ExitCode {
     let file = match arguments.as_slice() {
         [] => None,
         _ if service || preview => None,
+        [url] if url.to_str().is_some_and(is_picker_scheme) => url.to_str().map(str::to_owned),
+        [url] if url.as_encoded_bytes().starts_with(b"file:") => {
+            let Some(path) = gio::File::for_uri(&url.to_string_lossy()).path() else {
+                return ExitCode::FAILURE;
+            };
+            let Ok(path) = engine::absolute_filename(path.as_os_str()) else {
+                return ExitCode::FAILURE;
+            };
+            Some(path)
+        }
         [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
@@ -191,11 +201,14 @@ fn main() -> ExitCode {
         #[strong]
         picker,
         move |app, files, _| {
-            if let [file] = files
-                && let Some(path) = file.path()
-                && let Ok(file) = engine::absolute_filename(path.as_os_str())
-            {
-                picker.launch(app.upcast_ref(), Some(file));
+            if let [file] = files {
+                if let Some(path) = file.path()
+                    && let Ok(file) = engine::absolute_filename(path.as_os_str())
+                {
+                    picker.launch(app.upcast_ref(), Some(file));
+                } else if let Some(query) = ibis_engine::picker_link(&file.uri()) {
+                    picker.open_query(app.upcast_ref(), &query);
+                }
             }
         }
     ));
@@ -245,7 +258,14 @@ fn main() -> ExitCode {
                 };
                 picker.open_preview_target(app.upcast_ref(), target, None, page, find);
             } else if let [file] = args {
-                app.open(&[gio::File::for_path(file)], "");
+                if let Some(url) = file.to_str().filter(|s| is_picker_scheme(s)) {
+                    let Some(query) = ibis_engine::picker_link(url) else {
+                        return glib::ExitCode::FAILURE;
+                    };
+                    picker.open_query(app.upcast_ref(), &query);
+                } else {
+                    app.open(&[gio::File::for_path(file)], "");
+                }
             } else {
                 app.activate();
             }
@@ -293,7 +313,19 @@ struct PickerApplication {
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
 }
 
+fn is_picker_scheme(value: &str) -> bool {
+    value.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("ibis:"))
+}
+
 impl PickerApplication {
+    fn open_query(self: &Rc<Self>, app: &adw::Application, query: &str) {
+        self.show(app, None, None, false);
+        if let Some(window) = self.window.borrow().as_ref() {
+            window.picker.search.set_text(query);
+            window.picker.search.set_position(-1);
+        }
+    }
+
     fn start(self: &Rc<Self>, app: &adw::Application) {
         Compositor::current();
         icons::register();
@@ -419,11 +451,7 @@ impl PickerApplication {
             let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
                 return;
             };
-            state.show(&app, None, None, false);
-            if let Some(window) = state.window.borrow().as_ref() {
-                window.picker.search.set_text(&query);
-                window.picker.search.set_position(-1);
-            }
+            state.open_query(&app, &query);
         });
         let quit = gio::SimpleAction::new("quit", None);
         quit.connect_activate(glib::clone!(

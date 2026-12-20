@@ -1198,6 +1198,7 @@ dependencies = [
  "libc",
  "md-5",
  "notify",
+ "percent-encoding",
  "quick-xml",
  "regex",
  "rustix",

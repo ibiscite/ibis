@@ -1196,6 +1196,7 @@ dependencies = [
  "libc",
  "md-5",
  "notify",
+ "percent-encoding",
  "proptest",
  "quick-xml",
  "regex",

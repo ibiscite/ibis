@@ -3,7 +3,10 @@ using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
 CheckTaggedReplies();
-foreach (PreviewLaunch? request in new PreviewLaunch?[] { null, new("invented-\u6587.pdf", "3") })
+const string pickerLink = "ibis://cite?q=Invented%20Book";
+var cold = PreviewLaunch.Parse([pickerLink]);
+if (cold is not { PickerLink: true, Target: pickerLink }) throw new Exception("Lost the cold picker link.");
+foreach (PreviewLaunch? request in new PreviewLaunch?[] { null, new("invented-\u6587.pdf", "3"), cold })
 foreach (bool accept in new[] { false, true })
 {
     string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
@@ -27,6 +30,9 @@ try
     using var engine = new PickerEngine(binary, useDaemon: false);
     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
     var token = deadline.Token;
+    if (await engine.SystemActionAsync(new SystemActionPickerLink(cold.Target), token)
+        is not SystemActionResultText { Text: "Invented Book" })
+        throw new Exception("The URL did not seed the picker.");
     foreach (string header in new[] { "Content-Length: 16777217", "Content-Length: 3", "Content-Length: -1" })
     {
         try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(header + "\r\n\r\n{}"))); }

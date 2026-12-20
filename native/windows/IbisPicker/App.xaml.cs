@@ -174,20 +174,20 @@ public partial class App : Application
         var window = new PickerWindow();
         _ = GoogleDocs.ServeAsync();
         var dispatcher = window.DispatcherQueue;
+        void Open(PreviewLaunch? request)
+        {
+            if (request is null) window.Summon();
+            else if (request.PickerLink) window.Summon(pickerLink: request.Target);
+            else window.OpenPreviewArgument(request);
+        }
         if (activationPipe is not null)
         {
             var listening = new CancellationTokenSource();
             _ = PreviewLaunch.Listen(activationPipe,
-                request => dispatcher.TryEnqueue(() =>
-                {
-                    if (request is null) window.Summon();
-                    else window.OpenPreviewArgument(request);
-                }), listening.Token);
+                request => dispatcher.TryEnqueue(() => Open(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
-        if (preview is not null)
-            window.OpenPreviewArgument(preview);
-        else if (!startup)
-            window.Summon();
+        if (preview is not null || !startup)
+            Open(preview);
     }
 }

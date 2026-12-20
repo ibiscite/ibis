@@ -39,12 +39,44 @@ struct IndexBatch {
     revision: Fingerprint,
 }
 
+/// Cold launches and second-instance opens share this exact, read-only grammar.
+/// Decode once, preserving literal + (including C++), and reject malformed escapes.
+pub fn picker_link(url: &str) -> Option<String> {
+    const MAX: usize = 16 * 1024;
+    let (address, query) = url.split_once("?q=")?;
+    if !address.eq_ignore_ascii_case("ibis://cite")
+        || query.len() > MAX * 3
+        || query.contains(['&', '#'])
+        || query.split('%').skip(1).any(|part| {
+            !part
+                .as_bytes()
+                .get(..2)
+                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        })
+    {
+        return None;
+    }
+    let decoded = percent_encoding::percent_decode_str(query).decode_utf8().ok()?;
+    let text = decoded.trim();
+    (!text.is_empty()
+        && text.len() <= MAX
+        && !decoded
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')))
+    .then(|| text.to_owned())
+}
+
 pub(crate) fn perform(
     request: SystemActionRequest,
     settings: &Path,
     engine: impl FnOnce() -> Result<Engine, EngineError>,
     spotlight: &mut Spotlight,
 ) -> Result<SystemActionResult, EngineError> {
+    if let SystemAction::PickerLink { url } = request.action {
+        return Ok(SystemActionResult::Text {
+            text: picker_link(&url).ok_or(ErrorCode::BadInput)?,
+        });
+    }
     if let SystemAction::FixCitation { text, review, index } = request.action {
         return Ok(SystemActionResult::CitationReview {
             review: fix_citation(request.language, &text, *review, index)?,
@@ -244,7 +276,8 @@ pub(crate) fn perform(
             }
             return Ok(SystemActionResult::Text { text: id });
         }
-        SystemAction::FixCitation { .. }
+        SystemAction::PickerLink { .. }
+        | SystemAction::FixCitation { .. }
         | SystemAction::Recent { .. }
         | SystemAction::McpSetup { .. }
         | SystemAction::McpClients {}
@@ -1114,6 +1147,50 @@ fn maintenance_dialog(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn setup_picker_links_open_only_a_query_without_a_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Spotlight::default();
+        let mut open = |url: &str| {
+            let request = serde_json::from_value(serde_json::json!({
+                "language": "en-US", "action": {"action":"picker-link","url":url}
+            }))
+            .ok()?;
+            match perform(
+                request,
+                &dir.path().join("none"),
+                || panic!("opened a library"),
+                &mut session,
+            )
+            .ok()?
+            {
+                SystemActionResult::Text { text } => Some(text),
+                _ => None,
+            }
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                open("ibis://cite?q=Invented%20C++%20%26%20Book").as_deref(),
+                Some("Invented C++ & Book")
+            );
+            for url in [
+                "ibis://open?q=book",
+                "ibis://cite?file=%2Finvented.bib",
+                "ibis://cite?q=a&q=b",
+                "ibis://user@cite?q=a",
+                "ibis://cite?q=a#write",
+                "ibis://cite?q=hello%00world",
+                "ibis://cite?q=%20",
+                "ibis://cite?q=%FF",
+                "ibis://cite?q=%",
+                "ibis://cite?q=a&paste=1",
+                &format!("ibis://cite?q={}", "a".repeat(16385)),
+            ] {
+                assert!(open(url).is_none(), "{url}");
+            }
+        }
+    }
 
     #[test]
     fn word_recovery_never_prompts_for_trust_to_restart_or_reveal() {
