@@ -975,10 +975,17 @@ def x11_paste(binary):
                 wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
                      "automatic paste was missing before choosing a share preset")
                 open_format_control(wait(lambda: named(frame, "Format, APA"), "the format button is absent"))
-                group = say("picker-share-formats")
-                wait(lambda: named(frame, group), "the Share references group is missing")
-                labels = [plain(node.name) for node in walk(frame)]
-                assert labels.index(say("picker-formatted-styles")) < labels.index(group) < labels.index("BibTeX")
+                styles, share = say("picker-formatted-styles"), say("picker-share-formats")
+
+                def format_labels():
+                    # The chooser can redraw during an AT-SPI walk. Check the order
+                    # in the same complete snapshot that supplied all three labels.
+                    labels = [plain(node.name) for node in walk(frame)]
+                    if all(label in labels for label in (styles, share, "BibTeX")):
+                        return labels
+
+                labels = wait(format_labels, "the citation styles, share group and BibTeX did not appear together")
+                assert labels.index(styles) < labels.index(share) < labels.index("BibTeX")
                 focus_format_search(frame)
                 type_text("BibTeX")
                 wait(lambda: format_choice(frame, "BibTeX"), "BibTeX is absent")
