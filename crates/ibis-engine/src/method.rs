@@ -866,7 +866,7 @@ rows! {
         SettingsDetail "settings/detail": SettingsDetailRequest => crate::settings::detail::SettingsDetailResult { turn: Read, deadline: Read }
         /// The settings file, made if missing, and a note when Ibis cannot use it.
         SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { turn: Read, deadline: Read }
-        /// Windows and Linux updates: check, download and put a newer build in place.
+        /// Desktop update policy, checks and verified downloads.
         Updates "app/updates": ibis_core::contract::settings::UpdatesRequest => ibis_core::contract::settings::UpdatesResult { turn: Change, deadline: Install }
         /// Format, locale and local Zotero profile choices for Settings.
         SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }

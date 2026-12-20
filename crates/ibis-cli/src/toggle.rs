@@ -21,6 +21,10 @@ pub(crate) fn launch_with(app: Option<&Path>, arguments: &[&str]) -> Result<(), 
         .map(Path::to_path_buf)
         .or_else(beside)
         .filter(|path| path.is_file())
+        .or_else(|| {
+            let installed = ibis_engine::updates::Installation::here()?;
+            (app.is_none() && installed.picker().is_file()).then(|| installed.picker())
+        })
         .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
     std::process::Command::new(app)
         .args(arguments)

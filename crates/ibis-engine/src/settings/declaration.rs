@@ -1888,7 +1888,7 @@ fn login_row() -> Row {
     .into()
 }
 
-/// The updater's own setting, so the engine stores no channel.
+/// The release channel shared by the native updaters.
 const UPDATE_CHANNELS: &[OptionLabel] = &[
     OptionLabel {
         id: "stable",
@@ -2783,7 +2783,7 @@ impl Platform {
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
             Capability::ClipboardRestore => matches!(self, Self::MacOS),
-            // Sparkle on the Mac; the engine's updater elsewhere (in place on Windows, the system installer on GNOME).
+            // Sparkle on the Mac and engine-managed per-user installs elsewhere.
             Capability::Updates => true,
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
