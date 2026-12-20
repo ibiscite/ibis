@@ -13,6 +13,7 @@ import json
 import os
 import platform
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -141,6 +142,10 @@ def main(argv):
         print(f"==> {name}: {shlex.join(command)}", flush=True)
         if dry:
             continue
+        # On Windows, CreateProcess searches System32 for bash.exe before PATH.
+        # Use the Bash on PATH so Git Bash checks keep running under Git Bash.
+        if command[0] == "bash":
+            command = [shutil.which("bash") or "bash", *command[1:]]
         if subprocess.run(command, cwd=ROOT).returncode != 0:
             failed.append(name)
     print()
