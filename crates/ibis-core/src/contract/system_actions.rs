@@ -48,8 +48,7 @@ pub enum SystemAction {
         index: usize,
     },
     Recent {
-        id: Fingerprint,
-        bibliography: bool,
+        copy: RecentAction,
     },
     AiStatus {},
     AiAdditions {
@@ -68,6 +67,15 @@ pub enum SystemAction {
     SpotlightOpen {
         id: String,
     },
+}
+
+/// Bound by the engine when it offers a tray item. Only the fingerprint
+/// and the choice of rendering travel back, never the label or rich content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecentAction {
+    pub id: Fingerprint,
+    pub bibliography: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -890,11 +890,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 if let file = library.file { chooseLibrary(missing: URL(fileURLWithPath: file)) }
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
-        case let .copyRecent(id, bibliography):
+        case let .copyRecent(copy):
             let token = ibis_native_begin()
             Task {
                 do {
-                    let content = try await systemActions.citation(.recent(bibliography: bibliography, id: id))
+                    let content = try await systemActions.citation(.recent(copy: copy))
                     if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }

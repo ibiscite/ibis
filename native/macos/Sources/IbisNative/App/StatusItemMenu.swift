@@ -15,7 +15,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case reviewAiAdditions
         case shortcuts
         case library(TrayLibraryCommand, TrayLibrary)
-        case copyRecent(Fingerprint, bibliography: Bool)
+        case copyRecent(RecentAction)
         case undoProjectAppend(ProjectAppendUndo)
         case allowPaste
         case pausePaste(Bool)
@@ -261,9 +261,9 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             guard !state.recent.isEmpty else { return }
             menu.addItem(.sectionHeader(title: word(.recentPickerCitations)))
             for copy in state.recent {
-                let item = add(copy.label, action: .copyRecent(copy.id, bibliography: copy.bibliography),
-                               modifiers: copy.bibliography ? .option : [])
-                item.isAlternate = copy.bibliography
+                let item = add(copy.label, action: .copyRecent(copy.action),
+                               modifiers: copy.action.bibliography ? .option : [])
+                item.isAlternate = copy.action.bibliography
             }
         case .library:
             guard let library = state.library else { return }
@@ -353,8 +353,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             guard snapshot().library == expected else { return }
         case let .undoProjectAppend(append):
             guard projectAppend == append else { return }
-        case let .copyRecent(id, bibliography):
-            guard snapshot().recent.contains(where: { $0.id == id && $0.bibliography == bibliography }) else { return }
+        case let .copyRecent(copy):
+            guard snapshot().recent.contains(where: { $0.action == copy }) else { return }
         default: break
         }
         perform(action)

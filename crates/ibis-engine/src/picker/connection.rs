@@ -13,7 +13,7 @@ use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::system_actions::{SystemAction, SystemActionResult, SystemCitation};
+use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActionResult, SystemCitation};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{AppId, CopyReason, System};
 use ibis_os::file_io::{Admission, Error as WorkerError};
@@ -326,9 +326,11 @@ impl History {
                 let entry =
                     crate::catalogue::say(None, "picker-tray-recent-bibliography", &[("citation", &recent.label)]);
                 [(false, recent.label.clone()), (true, entry)].map(|(bibliography, label)| RecentCopy {
-                    id: recent.id.clone(),
                     label,
-                    bibliography,
+                    action: RecentAction {
+                        id: recent.id.clone(),
+                        bibliography,
+                    },
                 })
             })
             .collect()
@@ -686,15 +688,10 @@ impl<'a> Connection<'a> {
         }
     }
 
-    fn copy_recent(
-        &self,
-        file: Option<String>,
-        id: &Fingerprint,
-        bibliography: bool,
-    ) -> Result<SystemActionResult, EngineError> {
+    fn copy_recent(&self, file: Option<String>, copy: &RecentAction) -> Result<SystemActionResult, EngineError> {
         let history = self.history();
         let (draft, citation) = history
-            .copying(&self.settings, id, bibliography)
+            .copying(&self.settings, &copy.id, copy.bibliography)
             .ok_or(ErrorCode::NotFound)?;
         let loaded = self.owner().read();
         let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
@@ -721,7 +718,7 @@ impl<'a> Connection<'a> {
             .citation_history(&self.settings)
             .recent
             .iter()
-            .any(|recent| &recent.id == id)
+            .any(|recent| recent.id == copy.id)
         {
             return Err(ErrorCode::NotFound.into());
         }
@@ -1130,8 +1127,8 @@ impl<'a> Connection<'a> {
                 self.ai_settings(crate::agent_apps::change_settings(&home, &self.settings, request)?)
             }),
             ShellMethod::SystemAction => answer::<shell_methods::SystemAction>(params, |request| {
-                if let SystemAction::Recent { id, bibliography } = &request.action {
-                    self.copy_recent(request.file, id, *bibliography)
+                if let SystemAction::Recent { copy } = &request.action {
+                    self.copy_recent(request.file, copy)
                 } else {
                     crate::system_actions::perform(request, &self.settings, self.services.engine, &mut self.spotlight)
                 }

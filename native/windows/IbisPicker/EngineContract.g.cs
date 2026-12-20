@@ -5018,9 +5018,12 @@ public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
 
-public sealed partial record RecentCopy(
+public sealed partial record RecentAction(
     [property: JsonPropertyName("bibliography"), JsonRequired] bool Bibliography,
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("id"), JsonRequired] string Id);
+
+public sealed partial record RecentCopy(
+    [property: JsonPropertyName("action"), JsonRequired] RecentAction Action,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(RecommendedStateConverter))]
@@ -6493,8 +6496,7 @@ public sealed partial record SystemActionFixCitation(
     [property: JsonPropertyName("review"), JsonRequired] CitationReview Review,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionRecent(
-    [property: JsonPropertyName("bibliography"), JsonRequired] bool Bibliography,
-    [property: JsonPropertyName("id"), JsonRequired] string Id) : SystemAction;
+    [property: JsonPropertyName("copy"), JsonRequired] RecentAction Copy) : SystemAction;
 public sealed partial record SystemActionAiStatus : SystemAction;
 public sealed partial record SystemActionAiAdditions(
     [property: JsonPropertyName("offset")] ulong? Offset = null) : SystemAction;

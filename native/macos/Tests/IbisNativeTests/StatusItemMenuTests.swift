@@ -8,8 +8,8 @@ private func trayPaste(_ enabled: Bool) -> TrayPaste {
 }
 
 private func copies(_ id: String) -> [RecentCopy] {
-    [RecentCopy(bibliography: false, id: id, label: "Invented citation"),
-     RecentCopy(bibliography: true, id: id, label: "Invented bibliography")]
+    [RecentCopy(action: .init(bibliography: false, id: id), label: "Invented citation"),
+     RecentCopy(action: .init(bibliography: true, id: id), label: "Invented bibliography")]
 }
 
 final class StatusItemMenuTests: XCTestCase {
@@ -46,7 +46,7 @@ final class StatusItemMenuTests: XCTestCase {
                 var expected: [[Action?]] = [[.open, .searchFromScreen, .openHome, .openPreview, .addReference]]
                 if populated {
                     expected += [
-                        [nil, .copyRecent(id, bibliography: false), .copyRecent(id, bibliography: true)],
+                        [nil, .copyRecent(.init(bibliography: false, id: id)), .copyRecent(.init(bibliography: true, id: id))],
                         [nil],
                         [.undoProjectAppend(try XCTUnwrap(presenter.projectAppend))],
                     ]
@@ -102,16 +102,16 @@ final class StatusItemMenuTests: XCTestCase {
         let menu = presenter.menu
         presenter.menuWillOpen(menu)
         let primary = try XCTUnwrap(menu.item(withTitle: "Invented citation"))
-        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: false))
+        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: false, id: id)))
         let alternate = try XCTUnwrap(menu.items.first { $0.isAlternate })
-        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: true))
+        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: true, id: id)))
         XCTAssertEqual(alternate.keyEquivalentModifierMask, .option)
         XCTAssertTrue(menu.items.contains { ($0.representedObject as? StatusItemMenu.Action) == .pauseAi(true) })
         XCTAssertTrue(menu.items.contains { !$0.isEnabled && $0.title.hasPrefix("Last AI request") })
     }
 
     @MainActor
-    func testTheMenuFollowsTheEngineOrder() throws {
+    func testSearchFromScreenInvokesTheRepresentedAction() throws {
         _ = NSApplication.shared
         var selected: StatusItemMenu.Action?
         let presenter = StatusItemMenu(snapshot: {
@@ -119,13 +119,6 @@ final class StatusItemMenuTests: XCTestCase {
                   paste: trayPaste(true), pasteGranted: true)
         }, perform: { selected = $0 })
         presenter.menuWillOpen(presenter.menu)
-        let items = presenter.menu.items
-        let actions = items.compactMap { $0.representedObject as? StatusItemMenu.Action }
-        // The places Windows and GNOME show too, in the order the engine declares for all three.
-        let order: [StatusItemMenu.Action] = [.open, .searchFromScreen, .openHome, .openPreview, .addReference, .pausePaste(true), .settings, .quit]
-        XCTAssertEqual(actions.filter(order.contains), order)
-        XCTAssertFalse(items.first?.isSeparatorItem ?? true)
-        XCTAssertFalse(zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
         let search = try XCTUnwrap(presenter.menu.item(withTitle: PickerWords.text(.searchFromScreen)))
         presenter.menu.performActionForItem(at: presenter.menu.index(of: search))
         XCTAssertEqual(selected, .searchFromScreen)

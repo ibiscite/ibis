@@ -44,11 +44,12 @@ use ibis_core::contract::picker::{
     PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
     PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
     PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction, PickerRowMenu, PickerSection, PickerSectionKind,
-    PickerShelf, PickerState, PickerStayRule, RecentCopy, TrayLibraryCommand,
+    PickerShelf, PickerState, PickerStayRule, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
+use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
@@ -1203,7 +1204,7 @@ enum Input {
     LibraryChanged(Box<PickerOpenResult>),
     ReadSettings,
     ReadAiAdditions,
-    CopyRecent(RecentCopy),
+    CopyRecent(RecentAction),
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),

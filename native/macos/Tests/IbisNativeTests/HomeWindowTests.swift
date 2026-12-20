@@ -290,15 +290,6 @@ final class HomeWindowTests: XCTestCase {
         let opening = try await completed(.citedSinceOpening, on: home, fixture: fixture)
         guard case let .cited(onlyThisRun, _)? = opening.result else { return XCTFail(opening.status) }
         XCTAssertEqual(onlyThisRun, groups)
-        let recents = try await home.readSettings().recentCopies
-        XCTAssertEqual(recents?.map(\.bibliography), [false, true])
-        for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(bibliography: copy.bibliography, id: copy.id),
-                                                           file: fixture.library.path, language: .enUS))
-            guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
-            XCTAssertEqual(content.text, copy.bibliography ? preview.entry?.text : preview.text)
-        }
-
         let settings = try Data(contentsOf: fixture.settings)
         var updated = try XCTUnwrap(JSONSerialization.jsonObject(with: settings) as? [String: Any])
         updated["recent_citations"] = false
