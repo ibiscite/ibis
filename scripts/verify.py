@@ -74,7 +74,7 @@ def plan(paths, system):
         if files:
             steps.append(("format", ["rustfmt", "--edition", "2024", "--check", *files]))
         steps.append(("lint", ["cargo", "clippy", "--locked", "--all-targets", *packages, "--", "-D", "warnings"]))
-        steps.append(("Rust tests", ["bash", "scripts/check.sh", "tests", *packages]))
+        steps.append(("Rust tests", ["bash", "scripts/dev.sh", "check", "tests", *packages]))
     plugins = [name for name in ("word", "obsidian", "libreoffice") if under(f"plugins/{name}/")]
     google_docs = under(
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
@@ -88,8 +88,10 @@ def plan(paths, system):
         filters = [f"plugins::{name}" for name in plugins]
         steps.append(("plugin tests", ["cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact", *filters]))
     generator_inputs = ("crates/ibis-engine/src/method.rs", "crates/ibis-engine/src/picker/layout.rs")
-    if any(path in paths for path in generator_inputs) or under(
-        "locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/", "scripts/gen"
+    if under("scripts/"):
+        steps.append(("script checks", ["bash", "scripts/dev.sh", "check", "scripts"]))
+    elif any(path in paths for path in generator_inputs) or under(
+        "locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/"
     ):
         steps.append(("generated files", ["node", "scripts/gen.mjs", "--check"]))
     if under("plugins/word/"):
@@ -97,8 +99,6 @@ def plan(paths, system):
     if google_docs:
         devices.append("Google Docs: use a throwaway account in Chrome on Mac, Windows and Ubuntu "
                        "for the connection, citation, Undo and copy checks (plugins/google-docs/README.md)")
-    if under("scripts/"):
-        steps.append(("script checks", ["bash", "scripts/check.sh", "scripts"]))
     if under("website/"):
         steps.append(("website", ["node", "website/build.mjs"]))
     apps = {"macos": "native/macos/", "windows": "native/windows/", "linux": "native/linux/"}

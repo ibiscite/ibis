@@ -6,7 +6,9 @@
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
-#   scripts/dev.sh check release              compare Ibis with Zotero Quick Copy
+#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
+#     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
+#   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
 #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
 # Screens land in OUT_DIR/{light,dark}-ID.png on Mac and
 # OUT_DIR/{light,dark}/ID.png on Windows and Linux, with the same shared IDs.
@@ -21,19 +23,38 @@ else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
 command=${1:-}
 shift || true
-if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
-if [[ $command == check && ${1:-} == release ]]; then
-  exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored
-fi
-if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
-library=fixtures/website/sample.bib
-
 case "$(uname -s)" in
   Darwin) system=mac ;;
   Linux) system=linux ;;
-  MINGW* | MSYS* | CYGWIN*) system=windows ;;
+  MINGW* | MSYS* | CYGWIN*) system=windows; export PYTHON="${PYTHON:-python}" ;;
   *) echo "Unknown system: $(uname -s)" >&2; exit 2 ;;
 esac
+
+if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
+if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
+if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
+library=fixtures/website/sample.bib
+
+if [[ $command == check ]]; then
+  suite=${1:-rust}
+  shift || true
+  case "$suite" in
+    rust|tests)
+      if [[ $suite == rust ]]; then
+        cargo fmt --all --check
+        cargo clippy --all-targets --locked -- -D warnings
+      fi
+      exec cargo nextest run --locked --no-fail-fast "$@" ;;
+    scripts)
+      node scripts/gen.mjs --check
+      node --test scripts/*.test.mjs
+      for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
+      exit ;;
+    release) exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored ;;
+    native) ;;
+    *) echo 'Expected rust, tests, scripts, native or release.' >&2; exit 2 ;;
+  esac
+fi
 
 # Read the executable path from the build that produced it.
 cargo_executable() {
@@ -79,6 +100,7 @@ gnome() {
 if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/null && command -v docker >/dev/null; then
   case "$command" in
     run) echo "No display in the container: use shots or smoke." >&2; exit 2 ;;
+    check) gnome bash scripts/dev.sh check native "$@"; exit ;;
     build|shots|smoke) gnome bash scripts/dev.sh "$command" "$@"; exit ;;
   esac
 fi
@@ -87,6 +109,7 @@ windows_app=$bundle/IbisPicker.exe
 
 case "$system:$command" in
   mac:build) exec bash scripts/native-macos.sh build ;;
+  mac:check) exec bash scripts/native-macos.sh test "$@" ;;
   mac:run) exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
   mac:shots) out=${1:-.local/shots/mac}; shift || true
     only=(); for id in "$@"; do only+=(--only "$id"); done
@@ -100,7 +123,18 @@ case "$system:$command" in
   linux:shots) out=${1:-.local/shots/linux}; shift || true
     gtk=$(build_gtk)
     exec xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
-  linux:smoke) gtk=$(build_gtk)
+  linux:check|linux:smoke)
+    if [[ $command == check ]]; then
+      cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+      profile=$(mktemp -d)
+      trap 'rm -rf "$profile"' EXIT
+      GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
+        xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
+          --bin ibis-gtk -- --include-ignored --test-threads=1
+      rm -rf "$profile"
+      trap - EXIT
+    fi
+    gtk=$(build_gtk)
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
@@ -112,8 +146,16 @@ case "$system:$command" in
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
-  windows:smoke) "$0" build
-    exec python native/windows/qualification/check-picker.py "$windows_app" ;;
+  windows:check|windows:smoke)
+    bash scripts/dev.sh build
+    if [[ $command == smoke ]]; then
+      exec python native/windows/qualification/check-picker.py "$windows_app"
+    fi
+    exec python -c '
+import subprocess, sys
+for check in ("tray-menu", "picker-commands"):
+    subprocess.run([sys.argv[1], "--check-" + check], check=True, timeout=30)
+' "$windows_app" ;;
 
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,/^# Screens/{ /^# Screens/d; s/^# \{0,1\}//p; }' "$0" >&2; exit 2 ;;
 esac
