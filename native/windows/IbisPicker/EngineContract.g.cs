@@ -3093,11 +3093,16 @@ public sealed partial record PersonName(
     [property: JsonPropertyName("suffix")] string? Suffix = null);
 
 public sealed partial record PickerAction(
+    [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
+    [property: JsonPropertyName("description"), JsonRequired] string Description,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
     [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
+    [property: JsonPropertyName("edit_item")] ItemRef? EditItem = null,
     [property: JsonPropertyName("group")] string? Group = null,
+    [property: JsonPropertyName("intent")] PickerIntent? Intent = null,
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
@@ -3370,6 +3375,7 @@ public sealed partial record PickerEditorWaitResult(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerEffectRun), "run")]
 [JsonDerivedType(typeof(PickerEffectCopy), "copy")]
+[JsonDerivedType(typeof(PickerEffectCopyCitation), "copy-citation")]
 [JsonDerivedType(typeof(PickerEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerEffectPreview), "preview")]
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
@@ -3380,6 +3386,8 @@ public sealed partial record PickerEffectRun(
     [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
 public sealed partial record PickerEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerEffect;
+public sealed partial record PickerEffectCopyCitation(
+    [property: JsonPropertyName("content"), JsonRequired] PickerDragResult Content) : PickerEffect;
 public sealed partial record PickerEffectOpen(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri,
     [property: JsonPropertyName("page")] ulong? Page = null) : PickerEffect;
@@ -4236,7 +4244,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -4254,6 +4262,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "quick-look-pdf" => PickerRowAction.QuickLookPdf,
         "add-lookup-bibtex" => PickerRowAction.AddLookupBibtex,
         "add-lookup-zotero" => PickerRowAction.AddLookupZotero,
+        "copy-citation" => PickerRowAction.CopyCitation,
         "open-link" => PickerRowAction.OpenLink,
         "open-pdf" => PickerRowAction.OpenPdf,
         "open-pdf-in-zotero" => PickerRowAction.OpenPdfInZotero,
@@ -4280,6 +4289,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.QuickLookPdf => "quick-look-pdf",
         PickerRowAction.AddLookupBibtex => "add-lookup-bibtex",
         PickerRowAction.AddLookupZotero => "add-lookup-zotero",
+        PickerRowAction.CopyCitation => "copy-citation",
         PickerRowAction.OpenLink => "open-link",
         PickerRowAction.OpenPdf => "open-pdf",
         PickerRowAction.OpenPdfInZotero => "open-pdf-in-zotero",
@@ -4383,7 +4393,6 @@ public sealed partial record PickerScopeSuggestion(
 
 public sealed partial record PickerScreen(
     [property: JsonPropertyName("actions"), JsonRequired] PickerAction[] Actions,
-    [property: JsonPropertyName("copy_short_title"), JsonRequired] string CopyShortTitle,
     [property: JsonPropertyName("delivery_plan"), JsonRequired] DeliveryPlan DeliveryPlan,
     [property: JsonPropertyName("escape_steps"), JsonRequired] PickerEscapeStep[] EscapeSteps,
     [property: JsonPropertyName("expanded"), JsonRequired] bool Expanded,

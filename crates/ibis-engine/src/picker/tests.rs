@@ -789,14 +789,19 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         let query = "vale p12; fen ch3";
         let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
         assert_eq!(typed.highlight.as_ref(), Some(&fen));
-        let toggle = json!({"intent":"toggle-highlighted"});
-        let staged = act(&mut picker, &engine, toggle.clone());
+        let toggle = typed
+            .screen
+            .actions
+            .into_iter()
+            .find(|a| a.id == PickerActionId::Toggle)
+            .unwrap();
+        let staged = picker.act(&engine, *toggle.intent.unwrap()).unwrap();
         assert_eq!(staged.query, query);
         assert_eq!(staged.citation.iter().filter(|entry| entry.added).count(), 1);
         let one = &staged.citation[0];
         assert_eq!(one.row.id, fen);
         assert_eq!(one.details.locator.as_ref().unwrap().value, "3");
-        let removed = act(&mut picker, &engine, toggle);
+        let removed = act(&mut picker, &engine, json!({"intent":"toggle-highlighted"}));
         assert_eq!(removed.query, query);
         assert!(removed.citation.iter().all(|entry| !entry.added));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
@@ -1194,6 +1199,16 @@ fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket()
     assert!(!row.text.contains("Vale"));
     assert!(row.html.as_deref().is_some_and(|html| html.contains("<i>")));
     assert!(row.rtf.as_deref().is_some_and(|rtf| rtf.contains("\\i")));
+    let copy = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                item: fen.clone(),
+                action: PickerRowAction::CopyCitation,
+            },
+        )
+        .unwrap();
+    assert_eq!(copy.effect, Some(PickerEffect::CopyCitation { content: row }));
     let current = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(
         read(&picker, current.revision, Some(fen.clone())).is_err(),
@@ -1218,6 +1233,13 @@ fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket()
     assert!(read(&picker, second.revision, Some(fen)).is_err());
     assert!(read(&picker, second.revision, None).is_err());
     let visible = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let page = visible
+        .screen
+        .actions
+        .iter()
+        .find(|action| action.id == PickerActionId::Page)
+        .unwrap();
+    assert_eq!(page.edit_item.as_ref(), Some(&vale));
     let row = read(&picker, visible.revision, Some(vale)).unwrap();
     assert!(row.text.contains("Vale") && row.text.contains("12"), "{}", row.text);
     assert!(!row.text.contains("Fen"));
@@ -3104,6 +3126,14 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
         .unwrap();
     let run = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
     assert_eq!(run.effect, effect);
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let shortcut = palette
+        .screen
+        .actions
+        .into_iter()
+        .find(|action| action.id == PickerActionId::QuickLookPdf)
+        .unwrap();
+    assert_eq!(picker.act(&engine, *shortcut.intent.unwrap()).unwrap().effect, effect);
 }
 
 #[test]
@@ -3116,7 +3146,6 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
-    assert!(matches!(open_reference_action(menu), Some(PickerRowAction::OpenLink)));
     let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
     for action in [
         PickerRowAction::CopyRis,

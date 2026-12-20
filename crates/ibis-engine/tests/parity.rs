@@ -458,7 +458,15 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
             end = label.start();
         }
     }
+    // A bound command travels through one typed runner. Only native commands need a case.
+    let item = ibis_core::contract::ItemRef {
+        library: ibis_core::contract::LibraryId::digest(b"invented library"),
+        key: "invented".into(),
+    };
     missing_runners(System::Windows, |command| {
+        if keys::intent(command, Some(&item), false).is_some() {
+            return execute.contains("SubmitAct(intent,");
+        }
         let variant = format!("{command:?}");
         runners.contains(variant.as_str())
     })

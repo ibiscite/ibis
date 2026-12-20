@@ -10,7 +10,9 @@
 //! uses, so every shell can register the effective keys as they arrive.
 //! Shells receive each key as a [`PickerKeyChord`], never as text to split.
 
-use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
+use ibis_core::contract::picker::{
+    KeyModifier as Modifier, PickerActionId, PickerIntent, PickerKeyChord, PickerRowAction, PickerSort,
+};
 use ibis_core::contract::settings::SettingsRowId;
 use ibis_core::destination::System;
 use std::collections::BTreeMap;
@@ -329,11 +331,55 @@ pub const fn open_default(system: System) -> &'static str {
     }
 }
 
-/// The words naming each command wherever its key is listed.
-pub const fn label_id(command: PickerActionId) -> &'static str {
+/// Bind the request once, for buttons, shortcuts and palette rows alike.
+/// Native operations and commands needing the owning connection stay with their executor.
+pub fn intent(
+    id: PickerActionId,
+    selected: Option<&ibis_core::contract::ItemRef>,
+    keep_order: bool,
+) -> Option<PickerIntent> {
+    use PickerActionId::*;
+    use PickerIntent as Intent;
+    Some(match id {
+        Toggle => Intent::Toggle {
+            item: selected?.clone(),
+        },
+        QuickLookPdf => Intent::RowAction {
+            item: selected?.clone(),
+            action: PickerRowAction::QuickLookPdf,
+        },
+        Undo => Intent::Undo,
+        Redo => Intent::Redo,
+        KeepOrder => Intent::KeepOrder { on: !keep_order },
+        StartOver => Intent::StartOver,
+        ClearSearch => Intent::ClearSearch,
+        LargerPicker => Intent::ToggleLargerPicker {},
+        SortRelevance => Intent::Sort {
+            sort: PickerSort::Relevance,
+        },
+        SortYear => Intent::Sort { sort: PickerSort::Year },
+        SortDateAdded => Intent::Sort {
+            sort: PickerSort::DateAdded,
+        },
+        command if PickerActionId::ONLINE.contains(&command) && command != CopyOnlineResult => {
+            Intent::Online { command }
+        }
+        _ => return None,
+    })
+}
+
+/// Catalogue keys for the command and its presentations.
+pub(crate) struct ActionWords {
+    pub label: &'static str,
+    pub short_label: &'static str,
+    pub description: &'static str,
+    pub accessible_name: &'static str,
+}
+
+pub(crate) const fn words(command: PickerActionId) -> ActionWords {
     use PickerActionId::*;
     use ibis_core::contract::picker::PickerFix;
-    match command {
+    let label = match command {
         FocusFooter => "picker-native-focus-footer",
         Toggle => "key-add-to-citation",
         Page => "picker-native-edit-page",
@@ -398,7 +444,20 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         WordBibliography => "picker-word-bibliography",
         WordRefresh => "picker-word-refresh",
         WordRestyle => "picker-word-restyle",
+    };
+    ActionWords {
+        label,
+        short_label: match command {
+            PickerActionId::Copy => "key-copy",
+            _ => label,
+        },
+        description: label,
+        accessible_name: label,
     }
+}
+
+pub const fn label_id(command: PickerActionId) -> &'static str {
+    words(command).label
 }
 
 /// Whether the picker on `system` offers the command and can run it from a

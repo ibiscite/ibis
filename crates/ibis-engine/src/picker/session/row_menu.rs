@@ -44,6 +44,7 @@ fn bibdesk_link(key: &str) -> String {
 /// What a row's library offers beyond the record itself.
 #[derive(Clone, Copy, Default)]
 struct Offers {
+    copy_citation: bool,
     zotero: bool,
     pdf: bool,
     page: Option<NonZeroU32>,
@@ -62,6 +63,7 @@ const REVEAL_PDF: &str = match crate::SYSTEM {
 fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<Item = (PickerRowAction, &'static str)> {
     use PickerRowAction::*;
     let Offers {
+        copy_citation,
         zotero,
         pdf,
         page,
@@ -69,6 +71,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         bibdesk,
     } = offers;
     [
+        (CopyCitation, crate::keys::label_id(PickerActionId::Copy), copy_citation),
         (CopyKey, "picker-native-copy-key", row.citation_key.is_some()),
         (
             CopyDoi,
@@ -253,6 +256,7 @@ impl PickerSession {
         let zotero = self.zotero_rows();
         let bibdesk = self.bibdesk_rows();
         let online = self.offered_online(engine);
+        let copy_citation = !self.is_editor() && self.format().is_some();
         let mut menus: Vec<PickerRowMenu> = Vec::new();
         let selected_on_shelf = self.reference_target().filter(|row| !self.visible_result(&row.id));
         let rows = sections
@@ -279,6 +283,7 @@ impl PickerSession {
                         row,
                         record,
                         Offers {
+                            copy_citation,
                             zotero: zotero && lookup.is_none(),
                             pdf,
                             page: pdf.then(|| self.row_page(&row.id)).flatten(),
@@ -345,6 +350,7 @@ impl PickerSession {
             .as_ref()
             .is_some_and(|pdfs| pdfs.available && &pdfs.item == item && Arc::ptr_eq(&pdfs.snapshot, &snapshot));
         let offers = Offers {
+            copy_citation: !self.is_editor() && self.format().is_some(),
             zotero,
             pdf,
             page,
@@ -368,6 +374,9 @@ impl PickerSession {
         };
         let cancel = Cancellation::default();
         let effect = match action {
+            CopyCitation => PickerEffect::CopyCitation {
+                content: self.copy_row(engine, row)?,
+            },
             OpenFlagged => PickerEffect::Open {
                 uri: flagged.ok_or(ErrorCode::NotFound)?,
                 page: None,
@@ -497,8 +506,8 @@ impl PickerSession {
                         )
                         .map(|entry| entry.content.text)
                     }
-                    OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf | RevealPdf
-                    | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex
+                    CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf
+                    | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex
                     | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }

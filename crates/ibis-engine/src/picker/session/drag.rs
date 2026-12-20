@@ -1,7 +1,7 @@
 use super::PickerSession;
 use crate::picker::citation_draft;
 use crate::{Cancellation, Engine};
-use ibis_core::contract::picker::{PickerDetails, PickerDragRequest, PickerDragResult};
+use ibis_core::contract::picker::{PickerDetails, PickerDragRequest, PickerDragResult, PickerRow};
 use ibis_core::contract::{CitationResult, EngineError, ErrorCode};
 
 impl PickerSession {
@@ -21,19 +21,7 @@ impl PickerSession {
 
         if let Some(item) = request.item {
             let row = self.rows().find(|row| row.id == item).ok_or(ErrorCode::BadInput)?;
-            let (entries, _) = self.pending_decided();
-            let mut matches = entries.iter().filter(|entry| entry.row.id == item);
-            let defaults = PickerDetails::default();
-            let details = matches
-                .next()
-                .filter(|_| matches.next().is_none())
-                .map_or(&defaults, |entry| &entry.details);
-            let format = self.format().ok_or(ErrorCode::BadInput)?;
-            let mut draft = citation_draft([(row, details)], &format, false);
-            draft.output_locale.clone_from(&self.choices.citation_locale);
-            let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
-            let prepared = engine.prepare_picker_citation(&request, self.online.lookup(), &Cancellation::default())?;
-            return payload(prepared.result(), 1);
+            return self.copy_row(engine, row);
         }
 
         let cached = self.rendered.as_ref().ok_or(ErrorCode::BadInput)?;
@@ -46,6 +34,22 @@ impl PickerSession {
             .prepared(crate::citations::SessionId::PICKER, &shown.ticket, &shown.content_hash)
             .map_err(|_| ErrorCode::BadInput)?;
         payload(prepared.result(), cached.entries.len())
+    }
+
+    pub(super) fn copy_row(&self, engine: &Engine, row: &PickerRow) -> Result<PickerDragResult, EngineError> {
+        let (entries, _) = self.pending_decided();
+        let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
+        let defaults = PickerDetails::default();
+        let details = matches
+            .next()
+            .filter(|_| matches.next().is_none())
+            .map_or(&defaults, |entry| &entry.details);
+        let format = self.format().ok_or(ErrorCode::BadInput)?;
+        let mut draft = citation_draft([(row, details)], &format, false);
+        draft.output_locale.clone_from(&self.choices.citation_locale);
+        let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
+        let prepared = engine.prepare_picker_citation(&request, self.online.lookup(), &Cancellation::default())?;
+        payload(prepared.result(), 1)
     }
 }
 
