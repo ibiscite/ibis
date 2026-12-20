@@ -282,15 +282,8 @@ final class EngineClientTests: XCTestCase {
         let calls = fixture.root.appendingPathComponent("calls")
         let binding = "Control+F18"
         try await writeSettingsReplies(["saved": ["shortcut": binding]], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        IFS= read -r header && IFS= read -r separator || exit 1
-        count=$(printf '%s' "$header" | tr -dc '0-9')
-        request=$(dd bs=1 count="$count" 2>/dev/null)
-        id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+        try (relayFixture + #"""
+        read_request || exit 1
         case "$request" in
           *'"set-shortcut"'*)
             echo write >> calls
@@ -303,8 +296,8 @@ final class EngineClientTests: XCTestCase {
             reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat saved)"'}' ;;
           *) exit 1 ;;
         esac
-        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        send_reply
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         for requested in [binding, "Control+F17", "Rejected"] {
             let client = fixture.client(binary: helper)
@@ -331,14 +324,8 @@ final class EngineClientTests: XCTestCase {
             "initial": [:],
             "saved": ["preferences": ["appearance": "dark", "density": "comfortable", "text_size": "larger", "paste": false]],
         ], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        while IFS= read -r header && IFS= read -r separator; do
-          count=$(printf '%s' "$header" | tr -dc '0-9')
-          request=$(dd bs=1 count="$count" 2>/dev/null)
+        try (relayFixture + #"""
+        while read_request; do
           case "$request" in
             *'"set"'*) echo write >> calls; exit 0 ;;
           esac
@@ -353,11 +340,10 @@ final class EngineClientTests: XCTestCase {
             result=initial
           fi
           echo read >> calls
-          id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
           reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat "$result")"'}'
-          printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+          send_reply
         done
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var applied = 0
         let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _ in applied += 1 }
@@ -450,14 +436,8 @@ final class EngineClientTests: XCTestCase {
                                           "missing": false, "status": "Opens with the picker"]]],
             "choose-zotero": ["libraries": [["name": "Zotero", "missing": false, "status": "Opens with the picker"]]],
         ], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        IFS= read -r header && IFS= read -r separator || exit 1
-        count=$(printf '%s' "$header" | tr -dc '0-9')
-        request=$(dd bs=1 count="$count" 2>/dev/null)
+        try (relayFixture + #"""
+        read_request || exit 1
         case "$request" in
           *'"settings'*'change"'*)
             case "$request" in
@@ -490,10 +470,9 @@ final class EngineClientTests: XCTestCase {
           set|choose-file) result=$mutation ;;
           choose-zotero|restore-nightly) result=choose-zotero ;;
         esac
-        id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
         reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat "$result")"'}'
-        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        send_reply
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
 
         for operation in ["read", "discover", "set", "choose-file", "choose-zotero", "restore-nightly"] {
@@ -836,6 +815,39 @@ final class EngineClientTests: XCTestCase {
 }
 
 extension EngineClientTests {
+    func testCliSettingsEditWakesAppSubscription() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let settings = engine.separateConnection()
+        let before = try await settings.readSettings()
+        let showYear = !before.preferences.rowYear
+        let changes = try await engine.settingsChanges()
+        let initial = expectation(description: "initial settings snapshot")
+        let changed = expectation(description: "external settings change")
+        let listener = Task {
+            var updates = changes.makeAsyncIterator()
+            guard try await updates.next() != nil else { return }
+            initial.fulfill()
+            guard try await updates.next() != nil else { return }
+            changed.fulfill()
+        }
+        defer { listener.cancel() }
+        await fulfillment(of: [initial], timeout: 5)
+
+        let command = Process()
+        command.executableURL = fixture.binary
+        command.environment = fixture.sealed
+        command.arguments = ["settings", "set", "row_year", showYear ? "true" : "false"]
+        command.standardOutput = FileHandle.nullDevice
+        try command.run()
+        command.waitUntilExit()
+        XCTAssertEqual(command.terminationStatus, 0)
+        await fulfillment(of: [changed], timeout: 5)
+        let after = try await settings.readSettings()
+        XCTAssertEqual(after.preferences.rowYear, showYear)
+    }
+
     /// With no daemon to be had, an engine of the app's own answers the same turns.
     func testAPrivateEngineAnswersPickerTurnsOnItsStandardStreams() throws {
         let fixture = try Fixture()
@@ -865,6 +877,33 @@ extension EngineClientTests {
 private func freshDelivery() -> DeliveryId {
     UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 }
+
+private let relayFixture = #"""
+#!/bin/sh
+export LC_ALL=C
+[ "$1" = __picker_daemon ] && [ "$2" = --app ] || exit 69
+cd "$(dirname "$0")" || exit 1
+send_reply() {
+  envelope='{"channel":'"$channel"',"frame":'"$reply"'}'
+  printf 'Content-Length: %s\r\n\r\n%s' "${#envelope}" "$envelope"
+}
+read_request() {
+  while IFS= read -r header && IFS= read -r separator; do
+    count=$(printf '%s' "$header" | tr -dc '0-9')
+    request=$(dd bs=1 count="$count" 2>/dev/null)
+    channel=$(printf '%s' "$request" | sed -n 's/.*"channel":\([0-9][0-9]*\).*/\1/p')
+    id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+    [ -n "$id" ] || continue
+    case "$request" in
+      *'changes'*'subscribe"'*)
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"epoch":1,"sequence":0,"changes":[]}}'
+        send_reply ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+"""# + "\n"
 
 private final class ClosedLink: EngineLink {
     var deadline = ContinuousClock.now

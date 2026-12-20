@@ -33,9 +33,7 @@ final class Frames {
     private let input: Int32
     private let output: Int32
     private var buffer = Data()
-    var deadline = ContinuousClock.now + .milliseconds(PickerHelloMethod.deadlineMs)
-
-    private func waitForOutput() throws {
+    private func waitForOutput(until deadline: ContinuousClock.Instant) throws {
         while true {
             let left = ContinuousClock.now.duration(to: deadline)
             guard left > .zero else { throw LinkError.timedOut }
@@ -54,7 +52,7 @@ final class Frames {
         self.output = output
     }
 
-    func send(_ body: Data) throws {
+    func send(_ body: Data, until deadline: ContinuousClock.Instant) throws {
         guard (1...1024 * 1024).contains(body.count) else { throw LinkError.invalidFrame }
         var frame = Data("\(Self.header)\(body.count)\r\n\r\n".utf8)
         frame.append(body)
@@ -62,7 +60,7 @@ final class Frames {
             guard let base = bytes.baseAddress else { throw LinkError.invalidFrame }
             var sent = 0
             while sent < bytes.count {
-                try waitForOutput()
+                try waitForOutput(until: deadline)
                 let count = Darwin.write(output, base.advanced(by: sent), bytes.count - sent)
                 if count < 0, errno == EINTR || errno == EAGAIN { continue }
                 guard count > 0 else { throw LinkError.disconnected }
@@ -164,14 +162,11 @@ final class EngineProcess: EngineLink {
     private let process: Process
     private let toEngine: FileHandle
     private let frames: Frames
-    var deadline: ContinuousClock.Instant {
-        get { frames.deadline }
-        set { frames.deadline = newValue }
-    }
+    var deadline = ContinuousClock.now + .milliseconds(PickerHelloMethod.deadlineMs)
 
     private let inbox = EngineInbox()
 
-    init(binary: URL, configuration: URL?, arguments: [String],
+    init(binary: URL, configuration: URL?, arguments: [String], multiplexed: Bool = false,
          changed: (@Sendable (Result<Data, Error>) -> Void)? = nil) throws {
         let input = Pipe()
         let output = Pipe()
@@ -207,18 +202,29 @@ final class EngineProcess: EngineLink {
         self.frames = frames
         DispatchQueue.global(qos: .userInitiated).async { [inbox] in
             defer { try? fromEngine.close() }
-            inbox.read(frames, changed: changed)
+            if multiplexed, let changed {
+                do {
+                    while true { changed(.success(try frames.receive())) }
+                } catch {
+                    changed(.failure(error))
+                }
+            } else {
+                inbox.read(frames, changed: changed)
+            }
         }
     }
 
-    /// Closing its input ends the engine; one still running a moment later is stopped.
+    /// Closing input lets the relay release its channels. Foundation reaps its child.
     deinit {
         try? toEngine.close()
-        for _ in 0..<20 where process.isRunning { usleep(10_000) }
-        if process.isRunning { process.terminate() }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(200)) { [process] in
+            if process.isRunning { process.terminate() }
+        }
     }
 
-    func send(_ body: Data) throws { try frames.send(body) }
+    func send(_ body: Data) throws { try send(body, until: deadline) }
+
+    func send(_ body: Data, until deadline: ContinuousClock.Instant) throws { try frames.send(body, until: deadline) }
 
     func receive() throws -> Data { try inbox.receive(until: deadline) }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Keeps the editor wait off the interactive picker connection.
+/// Waits on its own channel so editor traffic cannot hold a picker turn.
 @MainActor
 final class EditorRequests {
     private let engine: EngineClient
@@ -24,9 +24,8 @@ final class EditorRequests {
                 do {
                     let reply = try await engine.waitForEditor(after: generation)
                     guard !Task.isCancelled else { break }
-                    let changed = generation != reply.generation
                     generation = reply.generation
-                    if changed, let previous = shown, previous != reply.request {
+                    if let previous = shown, previous != reply.request {
                         ended(previous)
                         shown = nil
                     }
