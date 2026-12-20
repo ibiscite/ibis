@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -64,9 +63,7 @@ public sealed partial class IbisWindow : Window
         var words = loaded.Words;
         DocumentsHeader.Content = DocumentsTitle.Text = words.Documents;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
-        HomeCheckDocument.Label = words.CheckDocument;
         DropHint.Text = words.DropDocument;
-        OpenDocumentButton.Label = words.OpenDocument;
         CancelButton.Content = words.Cancel;
         LibraryItem.Content = LibraryTitle.Text = words.Library;
         LibraryRefresh.Content = words.Refresh;
@@ -76,12 +73,7 @@ public sealed partial class IbisWindow : Window
         CitedSinceOpening.Content = words.HistorySinceOpening;
         CitedHistory.SelectedItem = pendingCited ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
-        CheckLibrary.Content = words.CheckLibrary;
-        TidyFile.Content = words.TidyFile;
-        RenameFiles.Content = words.RenameFiles;
-        FreePdfs.Content = words.FreePdfs;
         UndoChange.Content = words.Undo;
-        ReviewAdditions.Content = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
         if (!pendingCited)
         {
@@ -492,6 +484,19 @@ public sealed partial class IbisWindow : Window
             ChangeReceipt.IsOpen = false;
         }
         document = opened;
+        DocumentActions.PrimaryCommands.Clear();
+        foreach (var action in opened.Actions)
+        {
+            var button = new AppBarButton { Label = action.Label, Icon = action.Target switch
+            {
+                HomeTargetCheckDocument => new SymbolIcon(Symbol.Find),
+                HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
+                HomeTargetReveal => new SymbolIcon(Symbol.Folder),
+                _ => null,
+            } };
+            BindAction(button, action);
+            DocumentActions.PrimaryCommands.Add(button);
+        }
         HomeDocumentName.Text = opened.Name;
         DocumentItem.Content = opened.Name;
         DocumentItem.Visibility = Visibility.Visible;
@@ -499,18 +504,6 @@ public sealed partial class IbisWindow : Window
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Navigation.SelectedItem = DocumentItem;
         RefreshControls();
-    }
-
-    private async void CheckDocumentClicked(object sender, RoutedEventArgs args)
-    {
-        if (document is { } selected)
-            await RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkCheckDocument(selected.Path))));
-    }
-
-    private async void OpenDocumentClicked(object sender, RoutedEventArgs args)
-    {
-        if (document is { } selected)
-            await OpenDocumentAsync(selected.Path);
     }
 
     private async Task OpenDocumentAsync(string path)
@@ -613,15 +606,29 @@ public sealed partial class IbisWindow : Window
         ReportMessage.Text = report.Message;
         ReportNote.Text = report.Note ?? "";
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding, words)).ToArray();
-        ReviewAdditions.Tag = report.Additions;
+        Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
+        Citations.Children.Clear();
+        if (report.Citations is { Length: > 0 } citations)
+        {
+            var title = ReviewText(words.Citations);
+            AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+            Citations.Children.Add(title);
+            foreach (var citation in citations)
+            {
+                var row = ReviewText(string.Join("\n", new[] { citation.Text }.Concat(citation.Works ?? []).Append(citation.Place)));
+                AutomationProperties.SetAutomationId(row, "HomeCitation");
+                Citations.Children.Add(row);
+            }
+        }
+        ReviewAdditions.Tag = report.Batch;
         Additions.Visibility = Visibility.Collapsed;
-        if (report.Additions is { Batch: true } additions)
+        if (report.Batch is { Target: HomeTargetAdd additions } batch)
         {
             AdditionsFile.Text = Path.GetFileName(additions.File);
             ToolTipService.SetToolTip(AdditionsFile, additions.File);
             AdditionsKeys.Text = string.Join(", ", additions.Entries.Select(entry => entry.Key));
-            AutomationProperties.SetHelpText(ReviewAdditions, $"{additions.File}\n{AdditionsKeys.Text}");
+            ReviewAdditions.Content = batch.Label;
+            Describe(ReviewAdditions, batch);
             Additions.Visibility = Visibility.Visible;
         }
         if (report.Undo is { } undo)
@@ -629,50 +636,6 @@ public sealed partial class IbisWindow : Window
             receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Path, undo.Token));
             ShowReceipt(undo.Text);
         }
-    }
-
-    private async void ReviewAdditionsClicked(object sender, RoutedEventArgs args)
-    {
-        if (document is { } selected && ReviewAdditions.Tag is HomeAdditions { Batch: true } additions)
-            await RunAsync(client => PreviewAdditionsAsync(client, additions, selected.Path));
-    }
-
-    private Task PreviewAdditionsAsync(PickerEngine client, HomeAdditions additions, string path)
-    {
-        var entries = additions.Entries.Select(entry => new CitedAs(new ItemSelectorId(entry.Item), entry.Key)).ToArray();
-        return PreviewAsync(client, apply => new BibRequestAdd(entries, additions.File, apply), path);
-    }
-
-    private async void FixFindingClicked(object sender, RoutedEventArgs args)
-    {
-        if (sender is not Button { DataContext: FindingRow row })
-            return;
-        var finding = row.Finding;
-        await RunAsync(async client =>
-        {
-            if (finding.ArchiveUrl is { } url)
-            {
-                if (await JobAsync(client, new HomeWorkArchiveLink(url)) is HomeResultOpen snapshot &&
-                    (!Uri.TryCreate(snapshot.Uri, UriKind.Absolute, out var link) || link.Scheme is not ("http" or "https")
-                    || !await Launcher.LaunchUriAsync(link)))
-                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
-                return;
-            }
-            switch (finding.Fix)
-            {
-                case HomeFixAdd add:
-                    var entry = new CitedAs(new ItemSelectorId(add.Item), add.Key);
-                    await PreviewAsync(client, apply => new BibRequestAdd([entry], add.File, apply), finding.Document, row);
-                    break;
-                case HomeFixRename rename:
-                    DrawReport(await JobAsync(client,
-                        new HomeWorkRenameKey(rename.From, rename.Line, finding.Document, rename.To)));
-                    break;
-                case null when finding.Document.Length > 0:
-                    await OpenDocumentAsync(finding.Document);
-                    break;
-            }
-        });
     }
 
     private void ShowProblem(string text)
@@ -699,8 +662,10 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
-        HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        LibraryRefresh.IsEnabled = CheckLibrary.IsEnabled = TidyFile.IsEnabled = RenameFiles.IsEnabled = FreePdfs.IsEnabled = !busy;
+        DocumentActions.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        LibraryRefresh.IsEnabled = !busy;
+        foreach (var control in LibraryActions.Children.OfType<Button>())
+            control.IsEnabled = !busy;
         UndoChange.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
@@ -724,32 +689,6 @@ public sealed partial class IbisWindow : Window
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
     }
-}
-
-public sealed class FindingRow(HomeFinding finding, HomeWords words) : INotifyPropertyChanged
-{
-    public HomeFinding Finding { get; } = finding;
-    private HomeWords Words { get; } = words;
-    public StackPanel? Preview { get; private set; }
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    internal void ShowPreview(StackPanel? preview)
-    {
-        Preview = preview;
-        PropertyChanged?.Invoke(this, new(nameof(Preview)));
-        PropertyChanged?.Invoke(this, new(nameof(FixVisibility)));
-    }
-
-    public string? FixLabel => Finding.ArchiveUrl is not null ? Words.ArchiveSnapshot : Finding.Fix switch
-    {
-        HomeFixAdd add => add.Label,
-        HomeFixRename rename => rename.Label,
-        null when Finding.Document.Length > 0 => Words.OpenDocument,
-        _ => null,
-    };
-    public Visibility FixVisibility => FixLabel is null || Preview is not null ? Visibility.Collapsed : Visibility.Visible;
-    public string? RenamePreview => Finding.Fix is HomeFixRename rename ? $"− {rename.Before}\n+ {rename.After}" : null;
-    public Visibility PreviewVisibility => Finding.Fix is HomeFixRename ? Visibility.Visible : Visibility.Collapsed;
 }
 
 public sealed record CitedGroup(string Title, CitedReference[] References, HomeWords Words)

@@ -172,15 +172,10 @@ private struct HomeLibraryView: View {
                     if let problem = overview.problem {
                         Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                     } else {
-                        // Check Library reports what to fix; Tidy File shows its changes first.
                         LabeledContent {
                             HStack {
-                                if overview.bib {
-                                    Button(words.tidyFile, action: store.tidyLibrary)
-                                }
-                                Button(words.checkLibrary, action: store.checkLibraryHere)
+                                HomeActionList(store: store, actions: overview.actions)
                             }
-                            .disabled(store.busy)
                         } label: {
                             Text(overview.checked)
                         }
@@ -278,13 +273,15 @@ private struct HomeDocumentView: View {
     private var report: HomeReport? { store.reports[.thisDocument] }
 
     var body: some View {
-        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy {
+        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
                 if let note = report.note { Text(note) }
             } actions: {
-                Button(words.refresh, action: store.refreshShown)
+                if let action = store.document?.checkAction {
+                    HomeActionButton(store: store, action: action)
+                }
             }
         } else {
             Form {
@@ -292,12 +289,12 @@ private struct HomeDocumentView: View {
                 if let report {
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
-                            if let additions = report.additions, additions.batch {
+                            if let action = report.batch, case let .add(entries, file, _) = action.target {
                                 LabeledContent {
-                                    Button(words.reviewChanges, action: store.reviewAdditions).disabled(store.busy)
+                                    HomeActionButton(store: store, action: action)
                                 } label: {
-                                    Text(URL(fileURLWithPath: additions.file).lastPathComponent)
-                                    Text(additions.entries.map(\.key).joined(separator: ", "))
+                                    Text(URL(fileURLWithPath: file).lastPathComponent)
+                                    Text(entries.map(\.key).joined(separator: ", "))
                                 }
                                 if let review = store.inlineReview() {
                                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
@@ -310,7 +307,7 @@ private struct HomeDocumentView: View {
                     }
                     if let citations = report.citations, !citations.isEmpty {
                         Section {
-                            ForEach(citations, id: \.self) { HomeCitationRow(citation: $0) }
+                            ForEach(citations.indices, id: \.self) { HomeCitationRow(citation: citations[$0]) }
                         } header: {
                             Text(words.citations)
                         } footer: {
@@ -324,50 +321,6 @@ private struct HomeDocumentView: View {
             }
             .formStyle(.grouped)
             .disabled(store.busy && store.job == nil)
-        }
-    }
-}
-
-/// A finding: what is wrong and where, with the one action that helps.
-private struct HomeFindingRow: View {
-    @ObservedObject var store: HomeStore
-    let index: Int
-    let finding: HomeFinding
-    let words: HomeWords
-
-    var body: some View {
-        LabeledContent {
-            if let url = finding.archiveUrl {
-                Button(words.archiveSnapshot) { store.archive(url) }.disabled(store.busy)
-            } else if store.inlineReview(at: index) != nil {
-                EmptyView()
-            } else if case let .add(_, _, _, label)? = finding.fix {
-                Button(label) { store.fix(finding, at: index) }.disabled(store.busy)
-            } else if case let .rename(_, _, _, label, _, _)? = finding.fix {
-                Button(label) { store.fix(finding, at: index) }.disabled(store.busy)
-            } else {
-                Button(words.openDocument) { store.openDocument(finding.document) }
-            }
-        } label: {
-            Label {
-                Text(finding.text).textSelection(.enabled)
-                if case let .rename(after, before, _, _, _, _)? = finding.fix {
-                    // The one change, before and after, as a two-line diff.
-                    Text("− " + before).font(.callout.monospaced()).foregroundStyle(supportingInk)
-                    Text("+ " + after).font(.callout.monospaced())
-                }
-                if let location = finding.location {
-                    Text(location).foregroundStyle(supportingInk)
-                }
-            } icon: {
-                Image(systemName: finding.kind == .retraction ? "exclamationmark.octagon.fill"
-                                                                : "exclamationmark.triangle.fill")
-                    .symbolRenderingMode(.multicolor)
-                    .accessibilityHidden(true)
-            }
-        }
-        if let review = store.inlineReview(at: index) {
-            ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
         }
     }
 }
@@ -542,11 +495,12 @@ private struct HomeCitedView: View {
     @State private var failure: String?
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasLibraryActions: Bool { store.overview?.actions.isEmpty == false }
 
     var body: some View {
         Form {
             HomeStatusRows(store: store, words: words,
-                           showsMessage: searching || !store.groups.isEmpty || store.bibFile != nil)
+                           showsMessage: searching || !store.groups.isEmpty || hasLibraryActions)
             Section {
                 HStack {
                     NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
@@ -562,18 +516,13 @@ private struct HomeCitedView: View {
                         .disabled(store.busy)
                     }
                 }
-                if let file = store.bibFile {
+                if let overview = store.overview, !overview.actions.isEmpty {
                     LabeledContent {
                         HStack {
-                            Button(words.tidyFile, action: store.tidyLibrary)
-                            Button(words.renameFiles, action: store.renameFiles)
-                            Button(words.freePdfs, action: store.freePdfs)
-                            Button(words.checkLibrary, action: store.checkLibrary)
-                                .onAppear { store.didShowCheckLibrary?() }
+                            HomeActionList(store: store, actions: overview.actions)
                         }
-                        .disabled(store.busy)
                     } label: {
-                        Label(file.lastPathComponent, systemImage: "books.vertical")
+                        Label(overview.name, systemImage: "books.vertical")
                     }
                 }
                 if let review = store.inlineReview() {
@@ -583,12 +532,8 @@ private struct HomeCitedView: View {
             if let report = store.reports[.cited] {
                 Section {
                     Text(report.message).textSelection(.enabled)
-                    ForEach(report.findings, id: \.self) { finding in
-                        if let url = finding.freeCopyURL {
-                            Link(finding.text, destination: url)
-                        } else {
-                            Text(finding.text).textSelection(.enabled)
-                        }
+                    ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
+                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
                     }
                     if let note = report.note {
                         Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
@@ -630,7 +575,7 @@ private struct HomeCitedView: View {
         }
         .formStyle(.grouped)
         .overlay {
-            if store.bibFile == nil, !searching, store.groups.isEmpty, !store.busy,
+            if !hasLibraryActions, !searching, store.groups.isEmpty, !store.busy,
                let message = store.messages[.cited] {
                 ContentUnavailableView(message, systemImage: "clock")
             }
@@ -678,14 +623,6 @@ private struct HomeCitedView: View {
 
     @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
         HomeExportOptions(words: words) { store.exportReferences(items, format: $0) }
-    }
-}
-
-extension HomeFinding {
-    var freeCopyURL: URL? {
-        guard kind == .freeCopy, let link, let url = URL(string: link),
-              ["https", "http"].contains(url.scheme?.lowercased()), url.host() != nil else { return nil }
-        return url
     }
 }
 

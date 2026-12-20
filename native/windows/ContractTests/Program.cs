@@ -67,9 +67,10 @@ try
         job = await engine.PollHomeAsync(job.Id, false, timeout.Token);
     }
     if (job.Result is not HomeResultReport { Report: var report }
-        || report.Findings.Select(f => f.Fix).OfType<HomeFixAdd>().SingleOrDefault() is not { } add)
-        throw new Exception($"Missing Add fix in document report: {job.Status}");
-    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(add.Item), add.Key)], add.File);
+        || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetAdd)
+            is not { Target: HomeTargetAdd { Entries: [var entry] } add } action)
+        throw new Exception($"Missing Add action in document report: {job.Status}");
+    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], add.File, Revision: action.Revision);
     if (await engine.BibAsync(request, token) is not BibResultPreview review
         || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
         || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
@@ -86,12 +87,16 @@ static void CheckTaggedReplies()
     static string Report(string outcome, string fix) => $$$"""
         {"cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
-            {"document":"draft.tex","kind":"citation","text":"Rename","fix":{
-              "after":"new","before":"old","from":"old","label":"Rename","line":1,"to":"new","fix":"{{{fix}}}"}}
+            {"kind":"citation","text":"Rename","action":{
+              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename",
+              "short_label":"Use new","short_label_id":"home-fix-rename","help":"Use new","help_id":"home-fix-rename",
+              "accessible_name":"Use new","accessible_name_id":"home-fix-rename",
+              "target":{"after":"new","before":"old","from":"old","line":1,"path":"draft.tex","to":"new","command":"{{{fix}}}"}
+            }}
           ]},"outcome":"{{{outcome}}}"}}
         """;
     var job = JsonSerializer.Deserialize(Report("report", "rename"), EngineMethods.HomePoll.Reply);
-    if (job?.Result is not HomeResultReport { Report.Findings: [{ Fix: HomeFixRename { From: "old", To: "new" } }] })
+    if (job?.Result is not HomeResultReport { Report.Findings: [{ Action.Target: HomeTargetRename { From: "old", To: "new" } }] })
         throw new Exception("Expected a nested rename with both tags last.");
 
     foreach (string json in new[] { """{"outcome":"checked","findings":[]}""", """{"findings":[],"outcome":"checked"}""" })

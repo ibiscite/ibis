@@ -1,6 +1,7 @@
 //! Product actions and their existing execution paths. A public action uses
 //! the typed engine handler. A shell action stays on its owning connection,
 //! including that connection's revision checks and held delivery grants.
+pub(crate) mod home;
 pub use crate::method::ActionId;
 use crate::{Cancellation, DispatchResult, Engine, Method, ShellMethod, Turn, keys};
 use ibis_core::contract::actions::{Confirmation, Surface};

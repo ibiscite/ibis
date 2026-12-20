@@ -24,6 +24,13 @@ impl Work {
             return Err(self.words.get("home-unsupported-document"));
         }
         Ok(HomeDocument {
+            actions: [
+                HomeTarget::CheckDocument { path: path.clone() },
+                HomeTarget::OpenDocument { path: path.clone() },
+                HomeTarget::Reveal { path: path.clone() },
+            ]
+            .map(|target| self.words.action(self.revision, target))
+            .into(),
             name: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             finish_extension: Kind::of(document).and(extension),
             path,
@@ -45,7 +52,7 @@ impl Work {
         };
         let read = checked.read;
         let additions = additions(Path::new(&document.path), &read.findings);
-        let mut findings = self.findings(&document, read.findings, additions.as_ref());
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -92,7 +99,10 @@ impl Work {
                         findings.extend(urls.into_iter().filter_map(|check| {
                             let text = self.words.link(&check)?;
                             let mut finding = self.finding(&document, text, None, HomeFindingKind::Link);
-                            finding.archive_url = (check.status == online::LinkStatus::Dead).then_some(check.url);
+                            if check.status == online::LinkStatus::Dead && crate::actions::home::web_link(&check.url) {
+                                finding.action =
+                                    Some(self.words.action(self.revision, HomeTarget::Archive { url: check.url }));
+                            }
                             Some(finding)
                         }));
                         findings.extend(dois.into_iter().filter_map(|check| {
@@ -136,30 +146,53 @@ impl Work {
         };
         report.citations = citations;
         report.note = caveat;
-        report.additions = additions.map(|(file, entries)| {
-            Box::new(HomeAdditions {
-                batch: ChangePresentation::for_file(entries.len(), false) == ChangePresentation::Batch,
-                file: file.display().to_string(),
-                entries,
-            })
-        });
+        if let Some((file, entries)) = additions
+            && ChangePresentation::for_file(entries.len(), false) == ChangePresentation::Batch
+        {
+            report.batch = Some(Box::new(self.words.action(
+                self.revision,
+                HomeTarget::Add {
+                    path: document.path,
+                    file: file.display().to_string(),
+                    entries,
+                },
+            )));
+        }
         Ok(HomeResult::Report { report })
     }
 
     /// A finding's rename fix, written with its undo, then the document checked again.
-    pub(super) fn rename_key(&self, path: String, line: usize, from: &str, to: &str) -> Result<HomeResult, String> {
+    pub(super) fn rename_key(
+        &self,
+        path: String,
+        line: usize,
+        from: &str,
+        to: &str,
+        original: &ibis_core::contract::Fingerprint,
+    ) -> Result<HomeResult, String> {
         let document = self.document(path)?;
         let token = self
             .engine
             .project_store()
             .and_then(|store| {
-                crate::write::manuscript::rename_key(&store, Path::new(&document.path), line, from, to, &self.cancel)
+                crate::write::manuscript::rename_key(
+                    &store,
+                    Path::new(&document.path),
+                    line,
+                    from,
+                    to,
+                    original,
+                    &self.cancel,
+                )
             })
             .map_err(|error| self.words.error(error.into()))?;
         let text = self
             .words
             .with("home-fix-renamed", &[("document", &document.name), ("key", to)]);
-        let mut result = self.check(document.path.clone(), false)?;
+        // A failed or cancelled recheck must not lose the receipt for a completed write.
+        let mut result = self
+            .check(document.path.clone(), false)
+            .unwrap_or_else(|message| report(message, Vec::new(), None));
         if let HomeResult::Report { report } = &mut result {
             report.undo = Some(Box::new(HomeUndo {
                 path: document.path,
@@ -240,7 +273,7 @@ impl Work {
                 });
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None),
+                    self.findings(&document, read.findings, None, false),
                     written.then_some(destination),
                 ))
             }
@@ -344,6 +377,7 @@ impl Work {
         result
             .data
             .snapshot_url
+            .filter(|url| crate::actions::home::web_link(url))
             .map(|uri| HomeResult::Open { uri })
             .ok_or_else(|| self.words.get("home-no-snapshot"))
     }
@@ -358,13 +392,15 @@ impl Work {
         let paragraphs = Kind::of(Path::new(&document.path)).is_some();
         HomeFinding {
             kind,
-            document: document.path.clone(),
             text,
             location: place.as_ref().map(|place| self.place(paragraphs, place)),
             place,
-            archive_url: None,
-            link: None,
-            fix: None,
+            action: Some(self.words.action(
+                self.revision,
+                HomeTarget::OpenDocument {
+                    path: document.path.clone(),
+                },
+            )),
         }
     }
 
@@ -385,6 +421,7 @@ impl Work {
         document: &HomeDocument,
         findings: Vec<Finding>,
         additions: Option<&(std::path::PathBuf, Vec<HomeAddition>)>,
+        allow_rename: bool,
     ) -> Vec<HomeFinding> {
         findings
             .into_iter()
@@ -403,17 +440,23 @@ impl Work {
                         .as_deref()
                         .filter(|_| finding.problem == DocumentProblem::Missing)?;
                     let added = entries.iter().find(|added| added.key == key)?;
-                    let name = file.file_name().unwrap_or_default().to_string_lossy();
-                    Some(HomeFix::Add {
-                        label: self.words.with("home-fix-add", &[("file", &name)]),
+                    Some(HomeTarget::Add {
+                        path: document.path.clone(),
                         file: file.display().to_string(),
-                        key: added.key.clone(),
-                        item: added.item.clone(),
+                        entries: vec![added.clone()],
                     })
                 });
-                let fix = fix.or_else(|| self.rename_fix(document, &finding));
+                let fix = fix.or_else(|| {
+                    if allow_rename {
+                        self.rename_fix(document, &finding)
+                    } else {
+                        None
+                    }
+                });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
-                shown.fix = fix;
+                if let Some(target) = fix {
+                    shown.action = Some(self.words.action(self.revision, target));
+                }
                 shown
             })
             .collect()
@@ -424,7 +467,7 @@ impl Work {
     /// A plain-text manuscript's one clear key change: the key the library
     /// renamed it to, or the one library key a missing key is a typo of,
     /// when its words name no other reference.
-    fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<HomeFix> {
+    fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<HomeTarget> {
         let from = finding.key.as_deref()?;
         let to = match finding.problem {
             DocumentProblem::Renamed => finding.current.clone()?,
@@ -445,11 +488,14 @@ impl Work {
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
         }
-        let text = std::fs::read_to_string(&document.path).ok()?;
+        let text = self
+            .manuscript
+            .get_or_init(|| std::fs::read_to_string(&document.path).ok())
+            .as_ref()?;
         let before = text.lines().nth(line.checked_sub(1)?)?;
         let after = crate::write::manuscript::renamed_line(before, from, &to)?;
-        Some(HomeFix::Rename {
-            label: self.words.with("home-fix-rename", &[("key", &to)]),
+        Some(HomeTarget::Rename {
+            path: document.path.clone(),
             line,
             from: from.to_owned(),
             before: excerpt(before, from),
@@ -524,7 +570,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             note: None,
             fixes: Vec::new(),
             fixes_file: None,
-            additions: None,
+            batch: None,
             link: None,
             undo: None,
         },

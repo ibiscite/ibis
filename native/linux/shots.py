@@ -185,6 +185,23 @@ def check_home_document(window, frame, document, out, appearance):
     check.wait(lambda: missing() and check.named(frame, offline),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
+    actions = [check.say(key, key="clouds2025") for key in
+               ("home-check-document", "home-open-document", "home-reveal-file", "home-fix-rename")]
+    buttons = [node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+               and check.plain(node.name) in actions]
+    assert [check.plain(node.name) for node in buttons] == actions
+    assert all(node.getState().contains(pyatspi.STATE_SENSITIVE) for node in buttons)
+    citations = ["atlas2026, 12", "clouds2025, 12", "clouds2052, 14"]
+    assert [title for title, _ in check.result_rows(frame, citations)] == citations
+    original = document.read_bytes()
+    for label, expected in [(actions[-1], original.replace(b"clouds2052", b"clouds2025")),
+                            (check.say("picker-undo"), original)]:
+        control = check.wait(lambda: check.named(frame, label, pyatspi.ROLE_PUSH_BUTTON), label)
+        control.queryComponent().grabFocus()
+        check.wait(lambda: control.getState().contains(pyatspi.STATE_FOCUSED), f"focus on {label}")
+        check.click(frame, label)
+        check.wait(lambda: document.read_bytes() == expected, f"the manuscript after {label}")
+    check.wait(missing, "the original finding after Undo")
 
     # An unknown key without a suggested repair offers Open Document.
     with document.open("a") as manuscript:

@@ -105,12 +105,32 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
 
     let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
-    assert_eq!(opened.opened_document.unwrap().path, path);
+    let document = opened.opened_document.unwrap();
+    assert_eq!(document.path, path);
+    assert_eq!(
+        document
+            .actions
+            .iter()
+            .map(|action| action.label_id.as_str())
+            .collect::<Vec<_>>(),
+        ["home-check-document", "home-open-document", "home-reveal-file"]
+    );
+    assert!(matches!(&document.actions[1].target, HomeTarget::OpenDocument {path:p} if p == &path));
+    assert!(matches!(&document.actions[2].target, HomeTarget::Reveal {path:p} if p == &path));
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
     assert_eq!(report.note, Some(Words(Language::default()).get("home-local-check")));
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+    assert!(
+        fixture
+            .run(HomeWork::ArchiveLink {
+                revision: opened.id,
+                url: "https://example.org/not-offered".into()
+            })
+            .result
+            .is_none()
+    );
 }
 
 #[test]
@@ -188,7 +208,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     );
     assert!(report.findings.iter().any(|finding| {
         finding.text.contains("missingWork")
-            && finding.document == path
+            && matches!(&finding.action, Some(HomeAction {target: HomeTarget::OpenDocument { path: p }, ..}) if p == &path)
             && finding
                 .location
                 .as_deref()
@@ -324,6 +344,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.message, "1 change to review, 1 other finding.");
     assert_eq!(report.findings.len(), 1);
     assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
+    assert!(report.findings[0].action.is_none());
     assert!(
         report.findings[0].text.contains("not-a-doi"),
         "{}",
@@ -358,16 +379,18 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     )
     .unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
-    let additions = report.additions.unwrap();
-    assert!(additions.batch);
-    assert_eq!(additions.file, refs);
-    assert_eq!(additions.entries.len(), 2);
-    assert_ne!(additions.entries[0].key, additions.entries[1].key);
+    let batch = report.batch.unwrap();
+    let HomeTarget::Add { file, entries, .. } = batch.target else {
+        panic!("no batch")
+    };
+    assert_eq!(file, refs);
+    assert_eq!(entries.len(), 2);
+    assert_ne!(entries[0].key, entries[1].key);
 
     let add = |apply| BibRequest::Add {
         path: refs.clone().into(),
-        entries: additions
-            .entries
+        revision: Some(batch.revision),
+        entries: entries
             .iter()
             .map(|entry| CitedAs {
                 key: entry.key.clone(),
@@ -376,7 +399,12 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
             .collect(),
         apply,
     };
-    let engine = fixture.jobs.addition_engine(&add(None)).unwrap();
+    let mut reversed = add(None);
+    if let BibRequest::Add { entries, .. } = &mut reversed {
+        entries.reverse();
+    }
+    assert!(fixture.jobs.addition_engine(&reversed).is_err());
+    let engine = fixture.jobs.addition_engine(&add(None)).unwrap().unwrap();
     let run = |request| engine.bib(&request, &Cancellation::default()).unwrap();
     let BibResult::Preview(preview) = run(add(None)) else {
         panic!("expected a batch preview")
@@ -389,7 +417,7 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
         panic!("expected the reviewed batch")
     };
     let written = fs::read_to_string(&refs).unwrap();
-    for entry in &additions.entries {
+    for entry in &entries {
         assert!(written.contains(&entry.key));
     }
     assert!(matches!(run(confirmed), BibResult::Refused { .. }));
@@ -419,7 +447,12 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
     };
     // The key's words point to the very reference the typo is near.
     assert!(finding.text.contains("Okafor (2019)"), "{}", finding.text);
-    let Some(HomeFix::Rename { label, to, .. }) = &finding.fix else {
+    let Some(HomeAction {
+        label,
+        target: HomeTarget::Rename { to, .. },
+        ..
+    }) = &finding.action
+    else {
         panic!("No key change offered: {}", finding.text);
     };
     assert_eq!((label.as_str(), to.as_str()), ("Use okafor2019", "okafor2019"));
@@ -432,37 +465,41 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let renames: Vec<_> = report
+    let action = report
         .findings
         .iter()
-        .filter_map(|finding| match finding.fix.as_ref()? {
-            HomeFix::Rename {
-                label,
-                line,
-                from,
-                to,
-                before,
-                after,
-            } => Some((
-                label.clone(),
-                *line,
-                from.clone(),
-                to.clone(),
-                before.clone(),
-                after.clone(),
-            )),
-            HomeFix::Add { .. } => None,
-        })
-        .collect();
-    let [(label, line, from, to, before, after)] = renames.as_slice() else {
-        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+        .filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Rename { .. }))
+        .unwrap();
+    let HomeTarget::Rename {
+        line,
+        from,
+        to,
+        before,
+        after,
+        ..
+    } = &action.target
+    else {
+        unreachable!()
     };
+    let label = &action.label;
     assert_eq!(label, "Use lantern2026");
     assert_eq!((*line, from.as_str(), to.as_str()), (3, "lantern2025", "lantern2026"));
     assert_eq!(before, "As shown [@lantern2025, p. 4].");
     assert_eq!(after, "As shown [@lantern2026, p. 4].");
 
+    let denied = fixture.run(HomeWork::RenameKey {
+        revision: action.revision,
+        path: path.clone(),
+        line: *line,
+        from: from.clone(),
+        to: "other".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
     let fixed = fixture.report(HomeWork::RenameKey {
+        revision: action.revision,
         path: path.clone(),
         line: *line,
         from: from.clone(),
@@ -473,7 +510,10 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
     );
     assert!(
-        fixed.findings.iter().all(|finding| finding.fix.is_none()),
+        fixed.findings.iter().all(|finding| !matches!(
+            finding.action.as_ref().map(|a| &a.target),
+            Some(HomeTarget::Rename { .. })
+        )),
         "{:?}",
         fixed.message
     );
@@ -482,6 +522,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
 
     // A second rename of the same line finds nothing to change.
     let job = fixture.run(HomeWork::RenameKey {
+        revision: action.revision,
         path: path.clone(),
         line: 3,
         from: "lantern2025".into(),
@@ -495,7 +536,10 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
-    assert!(undone.findings.iter().any(|finding| finding.fix.is_some()));
+    assert!(undone.findings.iter().any(|finding| matches!(
+        finding.action.as_ref().map(|a| &a.target),
+        Some(HomeTarget::Rename { .. })
+    )));
     // The undo is spent once the file is back.
     let job = fixture.run(HomeWork::UndoRename {
         path: undo.path,
@@ -532,4 +576,50 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
         trials[0].text
     );
     assert_eq!(trials[0].place.as_ref().map(|place| place.line), Some(3));
+}
+
+#[test]
+fn citations_preserve_reverse_library_order_and_repetitions() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{atlas, title={{Atlas}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    let path = fixture.path("reverse.md");
+    fs::write(&path, "[@lantern2026] then [@atlas] then [@lantern2026].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert_eq!(
+        report.citations.iter().flat_map(|row| &row.works).collect::<Vec<_>>(),
+        ["An Invented Lantern", "Atlas", "An Invented Lantern"]
+    );
+}
+
+#[test]
+fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
+    for switch in [true, false] {
+        let mut fixture = Fixture::new();
+        let path = fixture.path("first.md");
+        let original = "See [@lantern2025].\n";
+        fs::write(&path, original).unwrap();
+        let first = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+        assert!(first.result.is_some());
+        if switch {
+            let other = fixture.path("second.md");
+            fs::write(&other, original).unwrap();
+            fixture.report(HomeWork::OpenDocument { path: other });
+        } else {
+            fs::write(&path, "Different text [@lantern2025].\n").unwrap();
+        }
+        let changed = fs::read_to_string(&path).unwrap();
+        let denied = fixture.run(HomeWork::RenameKey {
+            revision: first.id,
+            path: path.clone(),
+            line: 1,
+            from: "lantern2025".into(),
+            to: "lantern2026".into(),
+        });
+        assert!(denied.result.is_none());
+        assert_eq!(fs::read_to_string(path).unwrap(), changed);
+    }
 }

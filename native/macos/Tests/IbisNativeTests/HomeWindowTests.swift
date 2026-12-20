@@ -85,10 +85,50 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testManuscriptButtonRunsTheDisplayedRename() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let samples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("fixtures/manuscripts")
+        let document = fixture.root.appendingPathComponent("lanterns.qmd")
+        let library = fixture.root.appendingPathComponent("References.bib")
+        try FileManager.default.copyItem(at: samples.appendingPathComponent("lanterns.qmd"), to: document)
+        try FileManager.default.copyItem(at: samples.appendingPathComponent("lanterns.bib"), to: library)
+        let original = try Data(contentsOf: document)
+        let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              noteRecentDocument: { _ in })
+        var rename: (() -> Void)?
+        store.didShowAction = { action, perform in
+            if case let .rename(_, _, from, line, path, to) = action.target {
+                XCTAssertEqual(action.labelId, "home-fix-rename")
+                XCTAssertEqual([from, to, path], ["clouds2052", "clouds2025", document.path])
+                XCTAssertEqual(line, 8)
+                rename = perform
+            }
+        }
+        defer { store.didShowAction = nil }
+        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        try await eventually { store.model != nil }
+        XCTAssertTrue(store.open(document))
+        try await eventually { rename != nil && !store.busy }
+        try XCTUnwrap(rename)()
+        try await eventually { store.receipt?.document == document.path && !store.busy }
+        store.undoReceipt()
+        try await eventually { !store.busy }
+        XCTAssertEqual(try Data(contentsOf: document), original)
+    }
+
+    @MainActor
     func testCancellingANormalOpenKeepsTheDocumentAlreadyShown() async throws {
         let fixture = try Fixture()
         let manuscript = fixture.root.appendingPathComponent("Cancelled.md")
-        let document = HomeDocument(finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
+        let document = HomeDocument(actions: [], finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
         let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
                                     running: true, status: "Checking citations…")
         let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
@@ -138,10 +178,10 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
         let index = try XCTUnwrap(report.findings.firstIndex {
-            if case .add? = $0.fix { return true }
+            if case .add? = $0.action?.target { return true }
             return false
         })
-        store.fix(report.findings[index], at: index)
+        store.perform(try XCTUnwrap(report.findings[index].action), finding: index)
         try await eventually { !store.busy }
         let review = try XCTUnwrap(store.inlineReview(at: index))
         XCTAssertNil(store.inlineReview(at: index + 1))
@@ -173,17 +213,20 @@ final class HomeWindowTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
-        var showedCheckLibrary = false
-        store.didShowCheckLibrary = { showedCheckLibrary = true }
+        var checkLibrary: (() -> Void)?
+        store.didShowAction = { action, perform in
+            if case .checkLibrary = action.target, store.section == .cited { checkLibrary = perform }
+        }
+        defer { store.didShowAction = nil }
         let controller = HomeWindow(store: store, additions: nil, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }
         try await eventually { store.model != nil }
         store.select(.cited)
         try await eventually(details: "The Cited view should show Check Library.") {
-            showedCheckLibrary && !store.busy
+            checkLibrary != nil && !store.busy
         }
-        store.checkLibrary()
+        try XCTUnwrap(checkLibrary)()
         try await eventually(details: "The library check should preview one DOI correction inline.",
                              observed: store.messages[.cited]) {
             !store.busy && store.inlineReview() != nil
@@ -195,7 +238,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(cancelled.changes.presentation, .inline)
         store.cancelReview(cancelled)
         XCTAssertNil(store.reviewing)
-        store.checkLibrary()
+        try XCTUnwrap(checkLibrary)()
         try await eventually { !store.busy && store.inlineReview() != nil }
         let review = try XCTUnwrap(store.inlineReview())
         store.applyReview(cancelled)
@@ -208,19 +251,5 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.receipt != nil && !store.busy }
         store.undoReceipt()
         try await eventually { store.receipt == nil && !store.busy }
-    }
-
-    func testFreeCopyFindingExposesItsLink() throws {
-        let reply = Data("""
-            {"outcome":"report","report":{"files":[],"findings":[
-              {"kind":"free-copy","document":"","text":"A free copy of Invented Bridges",
-               "link":"https://example.org/invented-bridges.pdf"}
-            ],"message":"1 finding"}}
-            """.utf8)
-        guard case let .report(report) = try JSONDecoder().decode(HomeResult.self, from: reply) else {
-            return XCTFail("Expected a Home report.")
-        }
-        let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.freeCopyURL?.absoluteString, "https://example.org/invented-bridges.pdf")
     }
 }

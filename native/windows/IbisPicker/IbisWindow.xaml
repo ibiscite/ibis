@@ -33,10 +33,7 @@
             <StackPanel x:Name="DocumentHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="HomeDocumentName" Style="{ThemeResource TitleTextBlockStyle}"
                            TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
-                <CommandBar DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent">
-                    <AppBarButton x:Name="HomeCheckDocument" Icon="Find" Click="CheckDocumentClicked" />
-                    <AppBarButton x:Name="OpenDocumentButton" Icon="OpenFile" Click="OpenDocumentClicked" />
-                </CommandBar>
+                <CommandBar x:Name="DocumentActions" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" />
             </StackPanel>
             <StackPanel x:Name="CitedHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
@@ -113,6 +110,9 @@
                         <ContentPresenter x:Name="AdditionsPreview" />
                     </StackPanel>
                 </ListView.Header>
+                <ListView.Footer>
+                    <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
+                </ListView.Footer>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:FindingRow">
                         <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource GapRelatedVerticalInset}">
@@ -132,7 +132,9 @@
                                 <ContentPresenter Content="{x:Bind Preview, Mode=OneWay}" />
                             </StackPanel>
                             <Button Grid.Column="2" Content="{x:Bind FixLabel}" Visibility="{x:Bind FixVisibility, Mode=OneWay}"
-                                    AutomationProperties.HelpText="{x:Bind Finding.Text}" Click="FixFindingClicked" />
+                                    AutomationProperties.AutomationId="{x:Bind ActionId}" AutomationProperties.Name="{x:Bind ActionName}"
+                                    AutomationProperties.HelpText="{x:Bind ActionHelp}" ToolTipService.ToolTip="{x:Bind ActionHelp}"
+                                    Click="FixFindingClicked" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -154,12 +156,7 @@
                                        AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </local:PickerFooter>
                         <InfoBar x:Name="LibraryProblem" Severity="Warning" IsClosable="False" />
-                        <local:PickerFooter x:Name="LibraryActions">
-                            <Button x:Name="CheckLibrary" Style="{StaticResource AccentButtonStyle}" Click="CheckLibraryClicked" />
-                            <Button x:Name="TidyFile" Click="TidyFileClicked" />
-                            <Button x:Name="RenameFiles" Click="RenameFilesClicked" />
-                            <Button x:Name="FreePdfs" Click="FreePdfsClicked" />
-                        </local:PickerFooter>
+                        <local:PickerFooter x:Name="LibraryActions" />
                     </StackPanel>
                     <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                         <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"

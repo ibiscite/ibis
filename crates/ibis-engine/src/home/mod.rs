@@ -10,7 +10,7 @@ use crate::catalogue::{self, Audience};
 use crate::request::{BibRequest, ItemSelector};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -35,8 +35,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         words: HomeWords {
             choose_document: words.get("home-choose-document"),
             drop_document: words.get("home-drop-document"),
-            check_document: words.get("home-check-document"),
-            check_library: words.get("home-check-library"),
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
             export_bibtex: words.get("home-export-bibtex"),
@@ -69,7 +67,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             copy_hint_files: words.get("home-copy-hint-files"),
             pack_references: words.get("home-pack-references"),
             pack_zip: words.get("home-pack-zip"),
-            archive_snapshot: words.get("home-archive-snapshot"),
             recopy: words.get("home-recopy"),
             open_reference: words.get("home-open-reference"),
             refresh: words.get("home-refresh"),
@@ -97,9 +94,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             share: words.get("home-share-action"),
             no_citations: words.get("home-document-no-citations"),
             review_changes: words.get("home-review-changes"),
-            tidy_file: words.get("home-tidy-file"),
-            rename_files: words.get("home-rename-files"),
-            free_pdfs: words.get("home-free-pdfs"),
             show_diff: words.get("home-show-diff"),
             change_added: words.get("home-change-added"),
             change_removed: words.get("home-change-removed"),
@@ -134,6 +128,8 @@ pub fn overview(
     let saved = loaded.cites().unwrap_or(&defaults);
     let source = library_source(request.library_file, saved)?;
     let work = Work {
+        revision: 0,
+        manuscript: Default::default(),
         engine: engine.with_online_settings(settings.clone()),
         settings,
         opening: None,
@@ -152,11 +148,13 @@ pub(crate) struct Session {
     last: Option<Job>,
     next: u64,
     /// The document report can stay visible while the window runs other jobs.
-    additions: Option<DocumentAdditions>,
+    document: Option<DocumentActions>,
 }
 
-struct DocumentAdditions {
-    offered: Box<HomeAdditions>,
+struct DocumentActions {
+    revision: u64,
+    targets: Vec<HomeTarget>,
+    original: Option<Fingerprint>,
     engine: Engine,
 }
 
@@ -165,7 +163,7 @@ struct Job {
     words: Words,
     cancel: Cancellation,
     progress: Arc<Mutex<Progress>>,
-    result: mpsc::Receiver<Result<(HomeResult, Option<Engine>), String>>,
+    result: mpsc::Receiver<Result<(HomeResult, Option<DocumentActions>), String>>,
     finished: Option<HomeJobState>,
 }
 
@@ -181,7 +179,7 @@ impl Drop for Job {
 }
 
 impl Job {
-    fn state(&mut self, additions: &mut Option<DocumentAdditions>) -> HomeJobState {
+    fn state(&mut self, document: &mut Option<DocumentActions>) -> HomeJobState {
         if let Some(finished) = &self.finished {
             return finished.clone();
         }
@@ -204,12 +202,9 @@ impl Job {
             }
         };
         let (status, result) = match result {
-            Ok((result, engine)) => {
-                if let (HomeResult::Report { report }, Some(engine)) = (&result, engine) {
-                    *additions = report
-                        .additions
-                        .clone()
-                        .map(|offered| DocumentAdditions { offered, engine });
+            Ok((result, actions)) => {
+                if actions.is_some() {
+                    *document = actions;
                 }
                 (self.words.get("home-done"), Some(result))
             }
@@ -229,19 +224,74 @@ impl Job {
 }
 
 impl Session {
-    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Option<&Engine> {
-        let BibRequest::Add { path, entries, .. } = request else {
-            return None;
+    /// A shell Add must be exactly one offered row or the whole ordered batch.
+    /// Never fall back to the picker's (possibly newer) library.
+    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Result<Option<&Engine>, EngineError> {
+        let BibRequest::Add {
+            path,
+            entries,
+            revision,
+            ..
+        } = request
+        else {
+            return Ok(None);
         };
-        let additions = self.additions.as_ref()?;
-        let offered = &additions.offered;
-        (path == Path::new(&offered.file)
-            && entries.iter().all(|entry| {
-                offered.entries.iter().any(|fix| {
-                    entry.key == fix.key && matches!(&entry.item, ItemSelector::Id(item) if *item == fix.item)
-                })
-            }))
-        .then_some(&additions.engine)
+        if let Some(document) = &self.document
+            && Some(document.revision) == *revision
+            && document.targets.iter().any(|target| {
+                let HomeTarget::Add {
+                    file, entries: offered, ..
+                } = target
+                else {
+                    return false;
+                };
+                path == Path::new(file)
+                    && entries.len() == offered.len()
+                    && entries.iter().zip(offered).all(|(entry, fix)| {
+                        entry.key == fix.key && matches!(&entry.item, ItemSelector::Id(item) if *item == fix.item)
+                    })
+            })
+        {
+            return Ok(Some(&document.engine));
+        }
+        Err(EngineError::because(
+            ErrorCode::BadInput,
+            ibis_core::contract::ErrorReason::AdditionChanged,
+        ))
+    }
+
+    fn offered(&self, work: &HomeWork) -> bool {
+        let targets = |revision| {
+            self.document
+                .as_ref()
+                .filter(|doc| doc.revision == revision)
+                .into_iter()
+                .flat_map(|doc| &doc.targets)
+        };
+        match work {
+            HomeWork::RenameKey {
+                revision,
+                path,
+                line,
+                from,
+                to,
+            } => targets(*revision).any(|target| {
+                let HomeTarget::Rename {
+                    path: document,
+                    line: row,
+                    from: old,
+                    to: new,
+                    ..
+                } = target
+                else {
+                    return false;
+                };
+                path == document && line == row && from == old && to == new
+            }),
+            HomeWork::ArchiveLink { revision, url } => targets(*revision)
+                .any(|target| matches!(target, HomeTarget::Archive { url: offered } if url == offered)),
+            _ => true,
+        }
     }
 
     pub(crate) fn start(
@@ -254,7 +304,7 @@ impl Session {
         if self
             .last
             .as_mut()
-            .is_some_and(|job| job.state(&mut self.additions).running)
+            .is_some_and(|job| job.state(&mut self.document).running)
         {
             return Err(ErrorCode::BadInput.into());
         }
@@ -274,8 +324,12 @@ impl Session {
                 | HomeWork::RenameKey { .. }
                 | HomeWork::UndoRename { .. }
         );
+        let offered = self.offered(&request.work);
+        let original = self.document.as_ref().and_then(|doc| doc.original.clone());
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
+            revision: self.next,
+            manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
                 engine.without_file_watches()
@@ -288,14 +342,25 @@ impl Session {
             cancel: cancel.clone(),
             progress: Arc::clone(&progress),
         };
+        if offered && (checks_document || matches!(request.work, HomeWork::ChooseDocument { .. })) {
+            self.document = None;
+        }
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
-                let result = work.run(request).and_then(|result| {
+                if !offered {
+                    let _ = send.send(Err(words.get("home-report-changed")));
+                    return;
+                }
+                let result = work.run(request, original.as_ref()).and_then(|result| {
                     let document = work.progress.recover_lock().opened_document.clone();
                     crate::wire::serialized_size(&(&result, document), crate::protocol::MAX_RESULT_BYTES - 8192)
                         .map_err(|_| words.error(ErrorCode::ResourceLimit.into()))?;
-                    Ok((result, checks_document.then_some(work.engine)))
+                    let actions = match &result {
+                        HomeResult::Report { report } if checks_document => Some(work.bind(report)),
+                        _ => None,
+                    };
+                    Ok((result, actions))
                 });
                 let _ = send.send(result);
             })
@@ -320,11 +385,14 @@ impl Session {
         if cancel {
             job.cancel.cancel();
         }
-        Ok(job.state(&mut self.additions))
+        Ok(job.state(&mut self.document))
     }
 }
 
 struct Work {
+    // All rename previews use the same bytes. Only their fingerprint survives the job.
+    manuscript: std::cell::OnceCell<Option<String>>,
+    revision: u64,
     engine: Engine,
     settings: PathBuf,
     opening: Option<Vec<crate::recents::RecentGroup>>,
@@ -340,7 +408,34 @@ impl Work {
         Ok(())
     }
 
-    fn run(&self, request: HomeStartRequest) -> Result<HomeResult, String> {
+    fn bind(self, report: &HomeReport) -> DocumentActions {
+        let targets = report
+            .findings
+            .iter()
+            .filter_map(|finding| finding.action.as_ref())
+            .chain(report.batch.as_deref())
+            .filter(|action| {
+                matches!(
+                    action.target,
+                    HomeTarget::Add { .. } | HomeTarget::Archive { .. } | HomeTarget::Rename { .. }
+                )
+            })
+            .map(|action| action.target.clone())
+            .collect();
+        let original = self
+            .manuscript
+            .into_inner()
+            .flatten()
+            .map(|text| Fingerprint::of_bytes(text.as_bytes()));
+        DocumentActions {
+            revision: self.revision,
+            targets,
+            engine: self.engine,
+            original,
+        }
+    }
+
+    fn run(&self, request: HomeStartRequest, original: Option<&Fingerprint>) -> Result<HomeResult, String> {
         use HomeWork::*;
         if let OpenDocument { path } = &request.work {
             self.phase("home-opening")?;
@@ -378,7 +473,15 @@ impl Work {
             }),
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
-            RenameKey { path, line, from, to } => self.rename_key(path, line, &from, &to),
+            RenameKey {
+                path, line, from, to, ..
+            } => self.rename_key(
+                path,
+                line,
+                &from,
+                &to,
+                original.ok_or_else(|| self.words.get("home-report-changed"))?,
+            ),
             UndoRename { path, token } => self.undo_rename(path, &token),
             ExportDocument {
                 path,
@@ -441,7 +544,7 @@ impl Work {
                 to,
                 saved,
             ),
-            ArchiveLink { url } => self.archive(url),
+            ArchiveLink { url, .. } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {
                 let result = self.check_library(match &source {
@@ -461,11 +564,11 @@ impl Work {
 pub(crate) struct Words(pub(crate) Language);
 
 impl Words {
-    fn get(self, id: &str) -> String {
+    pub(crate) fn get(self, id: &str) -> String {
         self.with(id, &[])
     }
 
-    fn with(self, id: &str, args: &[(&str, &str)]) -> String {
+    pub(crate) fn with(self, id: &str, args: &[(&str, &str)]) -> String {
         catalogue::text_in(self.0, id, None, args).unwrap_or_else(|| id.to_owned())
     }
 

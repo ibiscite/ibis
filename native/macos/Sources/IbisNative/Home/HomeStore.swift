@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 final class HomeStore: ObservableObject {
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
-    var didShowCheckLibrary: (() -> Void)?
+    var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
     @Published private(set) var model: HomeModel?
     @Published private(set) var section: HomeSection = .thisDocument
     @Published private(set) var document: HomeDocument?
@@ -188,9 +188,6 @@ final class HomeStore: ObservableObject {
         return (open.map { [$0] } ?? []) + recent
     }
 
-    /// The library file Review Changes can tidy, when it is a `.bib`.
-    var bibFile: URL? { libraryFile.flatMap { $0.pathExtension.lowercased() == "bib" ? $0 : nil } }
-
     init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
          useLibrary: @escaping (URL) -> Void,
          dropPDF: @escaping (URL) -> Void, lookup: @escaping (String) -> Void,
@@ -282,15 +279,12 @@ final class HomeStore: ObservableObject {
 
     func refresh() {
         switch section {
-        case .cited: run(citedSinceOpening ? .citedSinceOpening : .cited)
+        case .cited:
+            readOverview()
+            run(citedSinceOpening ? .citedSinceOpening : .cited)
         case .thisDocument: readOverview()
         case .addedByAi, .share: break
         }
-    }
-
-    /// The toolbar's Refresh: check the document again, or read the list again.
-    func refreshShown() {
-        if section == .thisDocument, document != nil { checkDocument() } else if !busy { refresh() }
     }
 
     func hideHistory() {
@@ -345,10 +339,6 @@ final class HomeStore: ObservableObject {
     func didChooseDocument(_ url: URL, forSharing: Bool) {
         if forSharing { run(.chooseDocument(path: url.path)) }
         else { open(url) }
-    }
-
-    func checkDocument() {
-        if let document { run(.checkDocument(path: document.path)) }
     }
 
     func openAndCheck(_ file: URL) {
@@ -416,40 +406,18 @@ final class HomeStore: ObservableObject {
 
     // MARK: Review Changes
 
-    /// Tidies the `.bib` library: journal names and protected capitals, shown first.
-    func tidyLibrary() {
-        guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
-    }
-
-    /// Renames the `.bib` library's attached files after their references, shown first.
-    func renameFiles() {
-        guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: nil, documents: nil, files: true, journals: nil, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
-    }
-
-    /// Saves free PDFs beside the `.bib` library and attaches them, shown first.
-    func freePdfs() {
-        guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: true, set: nil, sort: nil) }
-    }
-
-    func checkLibrary() { run(.checkLibrary, in: .cited) }
-
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     private func readOverview() {
-        guard document == nil, model != nil else { return }
+        guard model != nil else { return }
         overviewTask?.cancel()
         let source = libraryFile
         overviewTask = Task { [weak self, engine] in
             guard let overview = try? await engine.homeOverview(PickerWords.language, libraryFile: source),
                   !Task.isCancelled else { return }
+            guard self?.libraryFile == source else { return }
             self?.overview = overview
         }
     }
-
-    /// Check Library from the Library page: its findings show on that page.
-    func checkLibraryHere() { run(.checkLibrary, in: .thisDocument) }
 
     /// Only a batch opens a sheet. A no-op leaves no pending confirmation.
     func preview(in destination: HomeSection? = nil, finding: Int? = nil, recheck: String? = nil,
@@ -479,27 +447,41 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func reviewAdditions() {
-        guard let document, let additions = reports[.thisDocument]?.additions, additions.batch else { return }
-        let entries = additions.entries.map { CitedAs(item: .id(value: $0.item), key: $0.key) }
-        preview(in: .thisDocument, recheck: document.path) {
-            .add(apply: $0, entries: entries, path: additions.file)
+    func perform(_ action: HomeAction, finding: Int? = nil) {
+        guard !busy else { return }
+        if let finding {
+            guard let findings = reports[section]?.findings, findings.indices.contains(finding),
+                  findings[finding].action == action else { return }
         }
-    }
-
-    /// A finding's own fix: an added entry shown first, or a key the
-    /// finding already shows before and after; then the document checked again.
-    func fix(_ finding: HomeFinding, at index: Int) {
-        guard !busy, let findings = reports[.thisDocument]?.findings,
-              findings.indices.contains(index), findings[index] == finding else { return }
-        switch finding.fix {
-        case let .add(file, item, key, _)?:
-            preview(in: .thisDocument, finding: index, recheck: finding.document) {
-                .add(apply: $0, entries: [CitedAs(item: .id(value: item), key: key)], path: file)
+        switch action.target {
+        case let .add(entries, file, path):
+            let citations = entries.map { CitedAs(item: .id(value: $0.item), key: $0.key) }
+            preview(finding: finding, recheck: path) {
+                .add(apply: $0, entries: citations, path: file, revision: action.revision)
             }
-        case let .rename(_, _, from, _, line, to)?:
-            run(.renameKey(from: from, line: line, path: finding.document, to: to), in: .thisDocument)
-        case nil: break
+        case let .rename(_, _, from, line, path, to):
+            run(.renameKey(from: from, line: line, path: path, revision: action.revision, to: to))
+        case let .archive(url):
+            run(.archiveLink(revision: action.revision, url: url))
+        case let .openDocument(path):
+            openDocument(path)
+        case let .reveal(path):
+            reveal(path)
+        case let .openLink(url):
+            guard let destination = URL(string: url), NSWorkspace.shared.open(destination) else {
+                messages[section] = PickerWords.text(.requestFailed)
+                return
+            }
+        case let .checkDocument(path):
+            run(.checkDocument(path: path))
+        case .checkLibrary:
+            run(.checkLibrary)
+        case let .tidyFile(path):
+            preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
+        case let .renameFiles(path):
+            preview { .fix(apply: $0, capitals: nil, documents: nil, files: true, journals: nil, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
+        case let .freePdfs(path):
+            preview { .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: true, set: nil, sort: nil) }
         }
     }
 
@@ -765,9 +747,8 @@ final class HomeStore: ObservableObject {
         try await engine.citationFormats(matching: query)
     }
 
-    func archive(_ url: String) { run(.archiveLink(url: url)) }
-
-    func openDocument(_ path: String) {
+    private func openDocument(_ path: String) {
+        guard !path.isEmpty else { return }
         if !NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
             messages[section] = PickerWords.text(.requestFailed)
         }
@@ -781,6 +762,7 @@ final class HomeStore: ObservableObject {
     }
 
     func reveal(_ path: String) {
+        guard !path.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
@@ -875,6 +857,7 @@ final class HomeStore: ObservableObject {
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file
+            overview = nil
             referenceSearch = nil
             useLibrary(file)
             if addingReference { referenceTarget = file.lastPathComponent }
@@ -890,7 +873,7 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
-        } else if document == nil {
+        } else if document == nil || section == .cited {
             // A check, a tidy or a new library changes what the Library page says.
             readOverview()
         }
@@ -991,7 +974,7 @@ extension BibRequest {
         case let .fix(_, _, _, _, _, _, path, _, _, _): path
         case let .replace(_, _, _, path, _): path
         case let .merge(_, _, path): path
-        case let .add(_, _, path): path
+        case let .add(_, _, path, _): path
         case let .extract(_, _, path, _): path
         }
     }

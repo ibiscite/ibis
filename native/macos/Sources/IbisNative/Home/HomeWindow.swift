@@ -119,9 +119,15 @@ private struct HomeRoot: View {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         if let words = store.model?.words {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(words.refresh, systemImage: "arrow.clockwise", action: store.refreshShown)
-                    .help(words.refresh)
-                    .disabled(store.busy)
+                if store.section == .thisDocument, let document = store.document {
+                    if let action = document.checkAction {
+                        HomeActionButton(store: store, action: action, symbol: "arrow.clockwise")
+                    }
+                } else {
+                    Button(words.refresh, systemImage: "arrow.clockwise", action: store.refresh)
+                        .help(words.refresh)
+                        .disabled(store.busy)
+                }
                 Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
                     .help(words.share)
                     // The Library start page has nothing of its own to share.
@@ -136,9 +142,11 @@ private struct HomeRoot: View {
                             Divider()
                             Button(words.finishDocument) { store.finishDocument(style: store.style?.id) }
                         }
-                        Divider()
-                        Button(words.openDocument) { store.openDocument(document.path) }
-                        Button(words.revealFile) { store.reveal(document.path) }
+                        let actions = document.actions.filter { $0 != document.checkAction }
+                        if !actions.isEmpty {
+                            Divider()
+                            HomeActionList(store: store, actions: actions, compact: false)
+                        }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
                     }
