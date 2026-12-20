@@ -1,21 +1,10 @@
 //! Through the actual engine job API and the real child executable.
 use super::fixtures::*;
 use ibis_engine::{Cancellation, Engine, preview::*, request::ItemSelector};
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::path::PathBuf;
 
 fn finish(session: &mut PreviewSession, job: PreviewJob) -> Result<PreviewResult, PreviewError> {
-    let since = Instant::now();
-    loop {
-        if let Some(reply) = session.poll(job)? {
-            assert_eq!(reply.job, job);
-            return reply.result;
-        }
-        assert!(since.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    session.finish(job)?.result
 }
 
 fn tile(session: &mut PreviewSession, view: PreviewView, generation: u64) -> TileLease {

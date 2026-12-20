@@ -98,6 +98,7 @@ pub struct PickerSession {
     palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
+    pub(super) wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     suggestion_read: Option<SuggestionRead>,
     suggestion_card: Option<SuggestionCard>,
     /// The format a suggestion over Zotero cites in, once one may be offered.
@@ -244,6 +245,7 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
+            wake: self.wake.take(),
             language,
             opened_for_editor: opening.editor_form.is_some(),
             presentation: std::mem::take(&mut opening.presentation),
@@ -613,8 +615,15 @@ impl PickerSession {
             && let Some(format) = self.suggestion_format.clone()
         {
             let selection = !self.word_pane();
-            self.suggestion_read =
-                SuggestionRead::start(engine, format, self.language, self.choices.details, selection, titles);
+            self.suggestion_read = SuggestionRead::start(
+                engine,
+                format,
+                self.language,
+                self.choices.details,
+                selection,
+                titles,
+                self.wake.clone(),
+            );
         }
         self.suggestion_read.is_some()
     }
@@ -634,6 +643,16 @@ impl PickerSession {
             return;
         }
         self.start_suggestion(engine, titles);
+    }
+
+    pub(super) fn take_suggestion(&mut self) -> Option<(u64, Option<PickerSuggestion>)> {
+        let card = self.suggestion_read.as_ref()?.take()?;
+        self.suggestion_read = None;
+        self.suggestion_card = card;
+        Some((
+            self.revision,
+            self.suggestion_card.as_ref().map(|card| card.shown.clone()),
+        ))
     }
 
     pub(super) fn clear_suggestion(&mut self) {
@@ -1674,10 +1693,7 @@ impl PickerSession {
             self.delivered();
             let _ = self.search(engine);
         }
-        if let Some(card) = self.suggestion_read.as_ref().and_then(SuggestionRead::poll) {
-            self.suggestion_read = None;
-            self.suggestion_card = card;
-        }
+        self.take_suggestion();
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();

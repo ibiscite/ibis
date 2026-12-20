@@ -22,6 +22,7 @@ impl SuggestionRead {
         details: RowDetails,
         selection: bool,
         titles: Vec<String>,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Option<Self> {
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
@@ -59,13 +60,17 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                let _ = send.send(found);
+                if send.send(found).is_ok()
+                    && let Some(wake) = wake
+                {
+                    wake();
+                }
             }))
             .ok()?;
         Some(Self { received, cancel })
     }
 
-    pub(super) fn poll(&self) -> Option<Option<SuggestionCard>> {
+    pub(super) fn take(&self) -> Option<Option<SuggestionCard>> {
         match self.received.try_recv() {
             Ok(card) => Some(card),
             Err(mpsc::TryRecvError::Disconnected) => Some(None),

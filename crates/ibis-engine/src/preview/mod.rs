@@ -1,5 +1,5 @@
 //! Engine-side preview state. A host shares one pool across connections and
-//! gives each connection its own session. Only a poll may install a new view.
+//! gives each connection its own session. Only a completed open may install a new view.
 //! No methods here are exposed through public RPC, MCP, Word or shell dispatch.
 mod cache;
 pub(crate) mod contract;
@@ -65,6 +65,7 @@ pub struct PreviewDocument {
     // A failed first page should not prevent viewing the remaining pages.
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
+    pub hit: Option<contract::PreviewHit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +94,7 @@ pub enum PreviewWork {
     OpenConfigured {
         target: PreviewTarget,
         printed: Option<String>,
+        quote: Option<String>,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
@@ -170,6 +172,7 @@ impl Shared {
         engine: &Engine,
         target: PreviewTarget,
         printed: Option<&str>,
+        quote: Option<&str>,
         cancel: &Cancellation,
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
@@ -214,6 +217,12 @@ impl Shared {
                     .is_some_and(|label| label.eq_ignore_ascii_case(printed))
             })
         });
+        let hit = quote.zip(at).and_then(|(quote, n)| {
+            let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
+                return None;
+            };
+            shell::quote_hit(n, &text, quote)
+        });
         drop(guard);
         cancel.check()?;
         Ok((
@@ -224,6 +233,7 @@ impl Shared {
                 pages,
                 first,
                 at,
+                hit,
             },
         ))
     }

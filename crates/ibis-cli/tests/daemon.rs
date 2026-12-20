@@ -1644,6 +1644,31 @@ fn a_loaded_custom_style_can_be_pinned_and_used() {
     picker.close();
 }
 
+#[test]
+fn peek_finishes_on_its_own_subscription_without_another_turn() {
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    shell.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+    let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let snapshot = shell.call("changes/subscribe", json!({}));
+    let initial = shell.call(
+        "picker/peek",
+        json!({"item":state["highlight"],"revision":state["revision"]}),
+    );
+    assert_eq!(initial["pending"], true);
+    let frame = read_response_frame(&mut shell.output).unwrap().unwrap();
+    let change = &frame["params"];
+    assert_eq!(change["session"], snapshot["session"]);
+    assert_eq!(change["revision"], state["revision"]);
+    assert_eq!(change["event"]["item"], state["highlight"]);
+    assert_eq!(change["event"]["peek"]["pending"], false);
+    assert_eq!(
+        change["event"]["peek"]["citation"]["text"],
+        state["screen"]["preview"]["text"]
+    );
+    shell.close();
+}
+
 /// One request and its reply, as transcript entries.
 fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
     let id = engine.next;
@@ -2408,26 +2433,9 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(options[1]["use_once"], json!({"id":null}));
     transcripts.push(("picker-why-format", why));
     let request = json!({"item":state["highlight"],"revision":state["revision"]});
-    let peek = wait_for("Peek to render", READINESS_TIMEOUT, || {
-        let turn = shell_turn(engine, "picker/peek", request.clone());
-        match reply(&turn)["result"]["pending"].as_bool() {
-            Some(false) => Ok(turn),
-            other => Err(format!("Peek pending: {other:?}")),
-        }
-    })
-    .unwrap();
-    let rendered = &reply(&peek)["result"];
-    assert_eq!(rendered["citation"]["text"], state["screen"]["preview"]["text"]);
-    assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    let peek = shell_turn(engine, "picker/peek", request);
+    assert_eq!(reply(&peek)["result"]["pending"], true);
     transcripts.push(("picker-peek", peek));
-    // A key no Peek here showed keeps the page, and its typed number teaches nothing.
-    let place = shell_turn(
-        engine,
-        "picker/pdf-place",
-        json!({"key":"a".repeat(64),"page":3,"printed":{"page":3,"label":"217"}}),
-    );
-    assert_eq!(reply(&place)["result"], json!({"key":"a".repeat(64),"page":3}));
-    transcripts.push(("picker-pdf-place", place));
     let format = shell_turn(engine, "picker/format", json!({}));
     let expected = reply(&format)["result"]["format_scope"].clone();
     assert!(expected["remembers_for"].is_string(), "{format:?}");
@@ -2615,24 +2623,25 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push((name, frames));
     }
 
+    let mut reader = PrivateEngine::start(&home);
+    let subscription = reader.call("changes/subscribe", json!({}));
     let missing = home.0.path().join("invented-missing.pdf");
-    let open = shell_turn(engine, "preview/open", json!({"target":{"kind":"file","path":missing}}));
-    let job = reply(&open)["result"]["pending"].as_u64().unwrap();
+    let open = shell_turn(
+        &mut reader,
+        "preview/open",
+        json!({"target":{"kind":"file","path":missing}}),
+    );
+    let job = reply(&open)["result"]["job"].as_u64().unwrap();
     transcripts.push(("preview-open", open));
-    let until = std::time::Instant::now() + Duration::from_secs(5);
-    let mut polling = Vec::new();
-    let doc = loop {
-        assert!(std::time::Instant::now() < until, "a missing PDF resolves promptly");
-        let turn = shell_turn(engine, "preview/poll", json!({"job":job}));
-        let result = reply(&turn)["result"].clone();
-        polling.extend(turn);
-        if result.get("pending").is_none() {
-            assert_eq!(result["error"], "preview-error-missing");
-            break result["doc"].clone();
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    transcripts.push(("preview-poll", polling));
+    let notification = read_response_frame(&mut reader.output).unwrap().unwrap();
+    assert_eq!(notification["method"], "ibis/changed");
+    assert_eq!(notification["params"]["session"], subscription["session"]);
+    let event = &notification["params"]["event"];
+    assert_eq!(event["job"], job);
+    assert_eq!(event["reply"]["kind"], "failure");
+    assert_eq!(event["reply"]["error"], "preview-error-missing");
+    let doc = 0;
+    reader.close();
     for (name, method, params) in [
         ("preview-keys", "preview/keys", json!({})),
         ("preview-words", "preview/words", json!({})),

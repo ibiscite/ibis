@@ -165,12 +165,24 @@ impl Subscription {
     }
 
     pub fn drain(&self) -> VecDeque<Change> {
-        self.state
-            .recover_lock()
-            .listeners
-            .get_mut(&self.id)
-            .map(|listener| std::mem::take(&mut listener.pending))
-            .unwrap_or_default()
+        self.drain_workers(Vec::new())
+    }
+
+    /// Completed worker results are already bounded by the session's job
+    /// permits. Stamp them on the writer's drain, so a coalesced wake or an
+    /// overflowing settings queue cannot lose a terminal result or its lease.
+    pub(crate) fn drain_workers(&self, workers: Vec<(u64, Event)>) -> VecDeque<Change> {
+        let mut state = self.state.recover_lock();
+        let Some(listener) = state.listeners.get_mut(&self.id) else {
+            return VecDeque::new();
+        };
+        let mut pending = std::mem::take(&mut listener.pending);
+        for (revision, event) in workers {
+            let mut change = state.change(Some(self.id.clone()), event);
+            change.revision = revision;
+            pending.push_back(change);
+        }
+        pending
     }
 
     pub(crate) fn clear_opening(&self) {

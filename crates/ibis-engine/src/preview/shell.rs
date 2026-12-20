@@ -1,5 +1,12 @@
 //! Connection-scoped handles for the native preview window and Peek.
-use super::contract::PreviewCatalogueWord;
+use super::contract::{
+    PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
+    PreviewEffect as Effect, PreviewFindRequest as Find, PreviewHit, PreviewHits, PreviewOpenRequest as Open,
+    PreviewOutline, PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place,
+    PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
+    PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
+    PreviewTileRequest as TileRequest,
+};
 use super::*;
 use crate::{
     ShellMethod, catalogue,
@@ -11,8 +18,7 @@ use ibis_core::contract::{
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_sources::pdf::citable_label;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, VecDeque},
     io::Write,
@@ -23,105 +29,14 @@ const SEARCH_PAGES: u32 = 2;
 const LABEL_SEARCH_PAGES: u32 = 64;
 const MAX_SELECTION_PAGES: u32 = 16;
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-enum Target {
-    Item {
-        item: ItemSelector,
-        attachment: Option<Fingerprint>,
-    },
-    Key {
-        key: String,
-    },
-    File {
-        path: PathBuf,
-    },
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Open {
-    target: Target,
-    printed: Option<String>,
-    library_file: Option<PathBuf>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-struct Point {
-    page: u32,
-    x: i32,
-    y: i32,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Mode {
-    Text,
-    Region,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Action {
-    Cite,
-    Copy,
-    CopyWithCitation,
-    CiteSelection,
-    Share,
-    Open,
-    Zotero,
-}
-
-#[derive(Deserialize)]
-struct Act {
-    action: Action,
-    page: Option<u32>,
-    from_page: Option<u32>,
-    selection: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct PageRequest {
-    page: u32,
-}
-
-#[derive(Deserialize)]
-struct TileRequest {
-    page: u32,
-    scale: u32,
-    clip: Option<PixelRect>,
-    #[serde(default)]
-    prefetch: bool,
-}
-
-#[derive(Deserialize)]
-struct Find {
-    query: String,
-    #[serde(default)]
-    from: u32,
-}
-
-#[derive(Deserialize)]
-struct Select {
-    from: Point,
-    to: Point,
-    mode: Mode,
-}
-
-#[derive(Deserialize)]
-struct Place {
-    page: u32,
-    #[serde(default)]
-    y: i32,
-    printed: Option<String>,
-}
-
 enum ReplyTo {
     Open {
         title: String,
         requested: Option<String>,
         item: Option<ItemSelector>,
         library_file: Option<PathBuf>,
+        peek: Option<u64>,
+        handoff: Option<Box<PreviewAnchor>>,
     },
     Page,
     Text,
@@ -144,6 +59,7 @@ struct Pending {
 
 #[derive(Default)]
 struct View {
+    opening: u64,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
     confirmed: BTreeMap<u32, String>,
@@ -159,7 +75,7 @@ struct Selection {
     text: String,
     first: u32,
     last: u32,
-    rects: Vec<Value>,
+    rects: Vec<PreviewSelectionPage>,
     region: Option<PreviewRect>,
 }
 
@@ -170,6 +86,10 @@ pub(crate) struct Shell {
     pending: HashMap<u64, Pending>,
     remembered: HashMap<String, PreviewPlace>,
     next: u64,
+    ready: Arc<Mutex<Vec<u64>>>,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    cancelled: Vec<u64>,
+    last_peek: Option<(ItemRef, Option<Fingerprint>, PreviewAnchor)>,
 }
 
 pub(crate) struct Context<'a> {
@@ -314,37 +234,42 @@ impl Shell {
         method: ShellMethod,
         params: Value,
         mut cx: Context<'_>,
-    ) -> Result<Value, EngineError> {
+    ) -> Result<Reply, EngineError> {
         match method {
             ShellMethod::PreviewOpen => return self.open(decode(params)?, &mut cx),
-            ShellMethod::PreviewPoll => return self.poll(number(&params, "job")?, &mut cx),
             ShellMethod::PreviewCancel => {
                 self.cancel(number(&params, "job")?);
-                return Ok(json!({}));
+                return Ok(Reply::Empty {});
             }
-            ShellMethod::PreviewKeys => return Ok(json!({"shortcuts":crate::keys::preview_shortcuts()})),
-            ShellMethod::PreviewWords => return Ok(json!({"words":words()})),
+            ShellMethod::PreviewKeys => {
+                return Ok(Reply::Keys {
+                    shortcuts: crate::keys::preview_shortcuts(),
+                });
+            }
+            ShellMethod::PreviewWords => return Ok(Reply::Words { words: words() }),
             _ => {}
         }
         let doc = number(&params, "doc")?;
         if method == ShellMethod::PreviewClose {
             self.close(doc);
-            return Ok(json!({}));
+            return Ok(Reply::Empty {});
         }
         let (_, view) = self.views.get_mut(&doc).ok_or(ErrorCode::NotFound)?;
         let info = view.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let count = info.pages;
         let (work, reply) = match method {
             ShellMethod::PreviewPage => {
-                let PageRequest { page } = decode(params)?;
+                let PageRequest { page, .. } = decode(params)?;
                 if let Some(info) = view.pages.get(&page) {
-                    return Ok(view.page(info, count));
+                    return Ok(Reply::Page {
+                        value: view.page(info, count),
+                    });
                 }
                 (PreviewWork::Page(page), ReplyTo::Page)
             }
             ShellMethod::PreviewOutline => (PreviewWork::Contents, ReplyTo::Outline),
             ShellMethod::PreviewText => {
-                let PageRequest { page } = decode(params)?;
+                let PageRequest { page, .. } = decode(params)?;
                 (PreviewWork::Text(page), ReplyTo::Text)
             }
             ShellMethod::PreviewTile => {
@@ -353,18 +278,19 @@ impl Shell {
                     scale,
                     clip,
                     prefetch,
+                    ..
                 } = decode(params)?;
                 (
                     PreviewWork::Tile {
                         tile: Tile { page, scale, clip },
-                        prefetch,
+                        prefetch: prefetch.unwrap_or_default(),
                     },
                     ReplyTo::Tile,
                 )
             }
             ShellMethod::PreviewRelease => {
                 view.leases.remove(&number(&params, "lease")?);
-                return Ok(json!({}));
+                return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewPlace => {
                 let place: Place = decode(params)?;
@@ -377,7 +303,7 @@ impl Shell {
                 }
                 let current = PreviewPlace {
                     page: place.page,
-                    y: place.y.max(0),
+                    y: place.y.unwrap_or_default().max(0),
                 };
                 view.place = Some(current);
                 if self.remembered.len() >= 200 && !self.remembered.contains_key(info.source.identity.as_str()) {
@@ -400,14 +326,25 @@ impl Shell {
                         .and_then(|p| p.label.as_deref())
                         .and_then(citable_label)
                         .is_some();
-                    let _ = places.remember(&request, labeled);
+                    if places.remember(&request, labeled).is_ok()
+                        && let Some(picker) = cx.picker.as_mut()
+                    {
+                        picker.forget_file_pages();
+                    }
                 }
-                return Ok(json!({}));
+                return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewFind => {
                 let find: Find = decode(params)?;
-                if find.query.trim().is_empty() || find.from >= count {
-                    return Ok(json!({"hits":[],"searched_pages":find.from.min(count),"done":true}));
+                let from = find.from.unwrap_or_default();
+                if find.query.trim().is_empty() || from >= count {
+                    return Ok(Reply::Hits {
+                        value: PreviewHits {
+                            hits: vec![],
+                            searched_pages: from.min(count),
+                            done: true,
+                        },
+                    });
                 }
                 if find.query.len() > 512 {
                     return Err(ErrorCode::BadInput.into());
@@ -415,10 +352,10 @@ impl Shell {
                 let query = find.query.trim().to_lowercase();
                 let text = printed_query(&query).is_none();
                 let batch = if text { SEARCH_PAGES } else { LABEL_SEARCH_PAGES };
-                let end = count.min(find.from + batch);
+                let end = count.min(from + batch);
                 (
                     PreviewWork::Inspect {
-                        start: find.from + 1,
+                        start: from + 1,
                         end,
                         text,
                     },
@@ -487,13 +424,14 @@ impl Shell {
         self.start(doc, work, reply)
     }
 
-    fn open(&mut self, open: Open, cx: &mut Context<'_>) -> Result<Value, EngineError> {
+    fn open(&mut self, open: Open, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         static POOL: OnceLock<Option<PreviewPool>> = OnceLock::new();
         let Some(pool) = POOL.get_or_init(|| PreviewPool::new(std::env::current_exe().ok()?).ok()) else {
             return Err(unavailable());
         };
         let (target, title) = match open.target {
             Target::File { path } => {
+                let path = PathBuf::from(path);
                 let title = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
                 (PreviewTarget::File(path), title)
             }
@@ -510,8 +448,32 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
+        let (mut printed, mut quote) = if let Some(revision) = open.peek {
+            let Some(ItemSelector::Id(id)) = &item else {
+                return Err(ErrorCode::BadInput.into());
+            };
+            cx.picker
+                .as_ref()
+                .ok_or(ErrorCode::BadInput)?
+                .peek_location(revision, id)?
+        } else {
+            (open.printed, None)
+        };
+        if let Some(anchor) = &open.handoff
+            && (open.peek.is_none()
+                || !self.last_peek.as_ref().is_some_and(|(id, _, issued)| {
+                    matches!(&item,Some(ItemSelector::Id(item)) if item==id) && issued == anchor
+                }))
+        {
+            return Err(ErrorCode::BadInput.into());
+        }
+        if open.handoff.is_some() {
+            printed = None;
+            quote = None;
+        }
         let library = if item.is_some() {
             open.library_file
+                .map(PathBuf::from)
                 .map(crate::settings::LibrarySetting::Bibtex)
                 .or(cx.library.take())
         } else {
@@ -529,7 +491,8 @@ impl Shell {
         self.views.insert(doc, (view, View::default()));
         let work = PreviewWork::OpenConfigured {
             target,
-            printed: open.printed.clone(),
+            printed: printed.clone(),
+            quote,
             library,
             profile: cx.profile.take(),
         };
@@ -538,7 +501,9 @@ impl Shell {
             work,
             ReplyTo::Open {
                 title,
-                requested: open.printed,
+                requested: printed,
+                peek: open.peek,
+                handoff: open.handoff.map(Box::new),
                 item,
                 library_file,
             },
@@ -549,25 +514,43 @@ impl Shell {
         result
     }
 
-    fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Value, EngineError> {
+    fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
         let (view, _) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
+        let ready = self.ready.clone();
+        let wake = self.wake.clone().ok_or(ErrorCode::BadInput)?;
         let job = self
             .session
             .as_mut()
             .ok_or_else(unavailable)?
-            .start(*view, 1, work)
+            .start_notifying(*view, 1, work, move |id| {
+                ready.recover_lock().push(id);
+                wake();
+            })
             .map_err(|_| unavailable())?;
         self.pending.insert(job.id, Pending { job, doc, reply });
-        Ok(json!({"pending":job.id}))
+        Ok(Reply::Started { job: job.id })
     }
 
     fn cancel(&mut self, id: u64) {
         if let Some(pending) = self.pending.remove(&id) {
+            self.cancelled.push(id);
             if let Some(session) = &mut self.session {
                 session.cancel(pending.job);
             }
             if matches!(pending.reply, ReplyTo::Open { .. }) {
                 self.close(pending.doc);
+            }
+        } else if let Some(doc) = self
+            .views
+            .iter()
+            .find_map(|(doc, (_, view))| (view.opening == id && id != 0).then_some(*doc))
+        {
+            self.close(doc);
+        } else {
+            for (_, view) in self.views.values_mut() {
+                if view.leases.remove(&id).is_some() {
+                    break;
+                }
             }
         }
     }
@@ -577,18 +560,60 @@ impl Shell {
             if let Some(session) = &mut self.session {
                 session.close(view);
             }
-            self.pending.retain(|_, pending| pending.doc != doc);
+            self.pending.retain(|id, pending| {
+                if pending.doc == doc {
+                    self.cancelled.push(*id);
+                    false
+                } else {
+                    true
+                }
+            });
         }
     }
 
-    fn poll(&mut self, id: u64, cx: &mut Context<'_>) -> Result<Value, EngineError> {
-        let job = self.pending.get(&id).ok_or(ErrorCode::NotFound)?.job;
-        let answer = self.session.as_mut().ok_or_else(unavailable)?.poll(job);
-        if matches!(answer, Ok(None)) {
-            return Ok(json!({"pending":id}));
+    pub(crate) fn subscribe(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.wake = Some(wake);
+    }
+
+    pub(crate) fn ready(&mut self) -> Vec<u64> {
+        let mut jobs = std::mem::take(&mut self.cancelled);
+        jobs.extend(
+            std::mem::take(&mut *self.ready.recover_lock())
+                .into_iter()
+                .filter(|id| self.pending.contains_key(id)),
+        );
+        jobs
+    }
+
+    pub(crate) fn finish(&mut self, id: u64, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
+        let Some(pending) = self.pending.remove(&id) else {
+            return Ok(Reply::Cancelled {});
+        };
+        let result = self
+            .session
+            .as_mut()
+            .ok_or_else(unavailable)?
+            .finish(pending.job)
+            .and_then(|reply| reply.result);
+        if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
+            let source = &info.source;
+            if peek.is_some_and(|revision| {
+                !cx.picker
+                    .as_ref()
+                    .zip(source.reference.as_ref())
+                    .is_some_and(|(picker, id)| picker.peek_location(revision, id).is_ok())
+            }) || handoff.as_ref().is_some_and(|anchor| {
+                !self.last_peek.as_ref().is_some_and(|(id, library, issued)| {
+                    Some(id) == source.reference.as_ref()
+                        && library == &source.library_revision
+                        && issued == anchor.as_ref()
+                        && anchor.revision == info.revision
+                })
+            }) {
+                self.close(pending.doc);
+                return Ok(Reply::Cancelled {});
+            }
         }
-        let pending = self.pending.remove(&id).ok_or(ErrorCode::NotFound)?;
-        let result = answer.and_then(|reply| reply.ok_or(PreviewError::Stale)?.result);
         let (_, view) = self.views.get_mut(&pending.doc).ok_or(ErrorCode::NotFound)?;
         if let Err(error) = result {
             let word = failure(error);
@@ -627,22 +652,32 @@ impl Shell {
                                 .flatten()
                         });
                     self.close(pending.doc);
-                    Ok(
-                        json!({"doc":0,"title":title,"pages":0,"open_at":{"page":1,"y":0},"error":word,"recovery_uri":recovery_uri}),
-                    )
+                    Ok(Reply::Failure {
+                        title,
+                        error: word.into(),
+                        recovery_uri,
+                        retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
+                    })
                 }
-                _ => Err(EngineError::because(
-                    ErrorCode::SourceUnavailable,
-                    match error {
-                        PreviewError::Renderer(RenderError::Timeout) => ErrorReason::FileReadTimeout,
-                        _ => ErrorReason::NoPdfText,
-                    },
-                )),
+                _ => Ok(Reply::Failure {
+                    title: String::new(),
+                    error: word.into(),
+                    recovery_uri: None,
+                    retry: false,
+                }),
             };
         }
         let result = result.map_err(|_| unavailable())?;
         match (pending.reply, result) {
-            (ReplyTo::Open { requested, .. }, PreviewResult::Opened(info)) => {
+            (
+                ReplyTo::Open {
+                    requested,
+                    peek,
+                    handoff,
+                    ..
+                },
+                PreviewResult::Opened(info),
+            ) => {
                 let source = &info.source;
                 let remembered = cx.places.as_ref().map(|places| places.place(&source.identity, false));
                 view.offset = remembered.as_ref().and_then(|place| place.offset);
@@ -668,40 +703,84 @@ impl Shell {
                     .map(|page| PreviewPlace { page, y: 0 })
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
-                view.place = Some(at);
+                let anchor = handoff.map(|value| *value).unwrap_or_else(|| PreviewAnchor {
+                    revision: info.revision.clone(),
+                    place: info.hit.as_ref().map_or(at, |hit| hit.place),
+                    quote: info.hit.as_ref().map(|hit| hit.snippet.clone()),
+                    hit: info.hit.clone(),
+                });
+                if peek.is_some()
+                    && let Some(item) = &source.reference
+                {
+                    self.last_peek = Some((item.clone(), source.library_revision.clone(), anchor.clone()));
+                }
+                view.place = Some(anchor.place);
                 if let Ok(first) = &info.first {
                     view.pages.insert(first.page, first.clone());
                 }
-                let reply = json!({
-                    "doc":pending.doc,"identity":source.identity,"title":source.title.as_deref().unwrap_or(&word("preview-window",&[])),
-                    "authors":source.authors,"year":source.year,"reference":source.reference,"pages":info.pages,
-                    "first":info.first.as_ref().ok().map(|p| view.page(p, info.pages)), "open_at":at,
-                    "requested_missing":requested.filter(|_| info.at.or(inferred).is_none())
+                let zotero = source.reference.as_ref().is_some_and(|item| {
+                    cx.engine
+                        .zotero_link(
+                            &ZoteroLinkRequest {
+                                item: ItemSelector::Id(item.clone()),
+                                target: ZoteroLinkTarget::Reveal {},
+                            },
+                            &Cancellation::default(),
+                        )
+                        .is_ok()
                 });
+                let reply = Reply::Open {
+                    value: Box::new(Opened {
+                        doc: pending.doc,
+                        identity: source.identity.clone(),
+                        title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
+                        authors: source.authors.clone(),
+                        year: source.year.clone(),
+                        reference: source.reference.clone(),
+                        pages: info.pages,
+                        first: info.first.as_ref().ok().map(|p| view.page(p, info.pages)),
+                        open_at: anchor.place,
+                        anchor,
+                        zotero,
+                        requested_missing: requested.filter(|_| info.at.or(inferred).is_none()),
+                    }),
+                };
+                view.opening = id;
                 view.info = Some(info);
                 Ok(reply)
             }
             (ReplyTo::Page, PreviewResult::Page(info)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                let result = view.page(&info, count);
+                let result = Reply::Page {
+                    value: view.page(&info, count),
+                };
                 view.pages.insert(info.page, info);
                 Ok(result)
             }
-            (ReplyTo::Text, PreviewResult::Text(text)) => Ok(json!(text)),
+            (ReplyTo::Text, PreviewResult::Text(text)) => Ok(Reply::Text { value: text }),
             (ReplyTo::Tile, PreviewResult::Tile(tile)) => {
                 // Leases are short-lived and independently released by a decoder.
                 if view.leases.len() >= 32 {
                     return Err(ErrorCode::ResourceLimit.into());
                 }
                 let clip = tile.clip;
-                let result = json!({"path":tile.path(),"x":clip.x,"y":clip.y,"width":clip.width,"height":clip.height,"lease":id});
+                let result = Reply::Tile {
+                    value: PreviewTile {
+                        path: tile.path().to_str().ok_or_else(unavailable)?.into(),
+                        x: clip.x,
+                        y: clip.y,
+                        width: clip.width,
+                        height: clip.height,
+                        lease: id,
+                    },
+                };
                 view.leases.insert(id, tile);
                 Ok(result)
             }
             (ReplyTo::ShareRegion, PreviewResult::Tile(tile)) => view.export("bmp", |file| write_bitmap(file, &tile)),
-            (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => {
-                Ok(json!({"entries":entries,"inferred":inferred}))
-            }
+            (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
+                value: PreviewOutline { entries, inferred },
+            }),
             (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
@@ -709,13 +788,28 @@ impl Shell {
                     find_page(&query, &info, text.as_ref(), view.label(&info).as_deref(), &mut hits);
                     view.pages.insert(info.page, info);
                 }
-                Ok(json!({"hits":hits,"searched_pages":end,"done":end == count}))
+                Ok(Reply::Hits {
+                    value: PreviewHits {
+                        hits,
+                        searched_pages: end,
+                        done: end == count,
+                    },
+                })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
-                let selection = select_pages(id, &select, &pages);
+                let mut selection = select_pages(id, &select, &pages);
                 view.pages.extend(pages.into_iter().map(|(page, _)| (page.page, page)));
                 let (from, to, unknown) = view.range(selection.first, selection.last);
-                let result = json!({"id":id,"text":selection.text,"rects_by_page":selection.rects,"from":from,"to":to,"unknown_page":unknown});
+                let result = Reply::Selection {
+                    value: PreviewSelection {
+                        id,
+                        text: selection.text.clone(),
+                        rects_by_page: std::mem::take(&mut selection.rects),
+                        from,
+                        to,
+                        unknown_page: unknown,
+                    },
+                };
                 view.selection = Some(selection);
                 Ok(result)
             }
@@ -742,7 +836,7 @@ impl View {
             })
     }
 
-    fn page(&self, info: &PageInfo, count: u32) -> Value {
+    fn page(&self, info: &PageInfo, count: u32) -> PreviewPageReply {
         let label = self.label(info);
         let page = info.page.to_string();
         let count = count.to_string();
@@ -768,8 +862,15 @@ impl View {
         } else {
             String::new()
         };
-        json!({"page":info.page,"width":info.width,"height":info.height,"rotation":info.rotation,
-            "label":label,"indicator":indicator,"description":description})
+        PreviewPageReply {
+            page: info.page,
+            width: info.width,
+            height: info.height,
+            rotation: info.rotation,
+            label,
+            indicator,
+            description,
+        }
     }
 
     fn range(&self, first: u32, last: u32) -> (Option<String>, Option<String>, Option<u32>) {
@@ -790,7 +891,7 @@ impl View {
         &mut self,
         extension: &str,
         save: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-    ) -> Result<Value, EngineError> {
+    ) -> Result<Reply, EngineError> {
         let directory = tempfile::Builder::new()
             .prefix("ibis-preview-export-")
             .tempdir()
@@ -803,10 +904,13 @@ impl View {
             self.exports.pop_front();
         }
         self.exports.push_back(directory);
-        Ok(json!({"kind":"file","path":path,"name":name}))
+        Ok(effect(Effect::File {
+            path: path.to_str().ok_or_else(unavailable)?.into(),
+            name,
+        }))
     }
 
-    fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Value, EngineError> {
+    fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let selection = act
@@ -819,14 +923,20 @@ impl View {
             })
             .transpose()?;
         match act.action {
-            Action::Copy => return Ok(json!({"kind":"copy","text":selection.map(|s| &s.text)})),
+            Action::Copy => {
+                return Ok(effect(Effect::Copy {
+                    text: selection.ok_or(ErrorCode::BadInput)?.text.clone(),
+                    html: None,
+                    rtf: None,
+                }));
+            }
             Action::Open | Action::Share => {
                 if matches!(act.action, Action::Share)
                     && let Some(selection) = selection
                 {
                     let text = selection.text.clone();
                     return if text.is_empty() {
-                        Ok(json!({"kind":"none"}))
+                        Ok(effect(Effect::None {}))
                     } else {
                         self.export("txt", |file| file.write_all(text.as_bytes()))
                     };
@@ -838,16 +948,23 @@ impl View {
                     && let Ok(uri) = url::Url::from_file_path(&path)
                 {
                     return Ok(if matches!(act.action, Action::Share) {
-                        json!({"kind":"file","path":path,"name":path.file_name()})
+                        effect(Effect::File {
+                            path: path.to_str().ok_or_else(unavailable)?.into(),
+                            name: path
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .ok_or_else(unavailable)?
+                                .into(),
+                        })
                     } else {
-                        json!({"kind":"uri","uri":uri.as_str()})
+                        effect(Effect::Uri { uri: uri.into() })
                     });
                 }
-                return Ok(json!({"kind":"none"}));
+                return Ok(effect(Effect::None {}));
             }
             Action::Zotero => {
                 let Some(item) = info.source.reference.clone() else {
-                    return Ok(json!({"kind":"none"}));
+                    return Ok(effect(Effect::None {}));
                 };
                 return Ok(
                     match cx.engine.zotero_link(
@@ -857,8 +974,8 @@ impl View {
                         },
                         &Cancellation::default(),
                     ) {
-                        Ok(reply) => json!({"kind":"uri","uri":reply.value.uri}),
-                        Err(_) => json!({"kind":"none"}),
+                        Ok(reply) => effect(Effect::Uri { uri: reply.value.uri }),
+                        Err(_) => effect(Effect::None {}),
                     },
                 );
             }
@@ -873,7 +990,7 @@ impl View {
         );
         let (from, to, unknown) = self.range(first, last);
         if let Some(page) = unknown {
-            return Ok(json!({"kind":"ask","page":page}));
+            return Ok(effect(Effect::Ask { page }));
         }
         let Some(from) = from else {
             return Err(ErrorCode::Internal.into());
@@ -884,7 +1001,7 @@ impl View {
             value,
         };
         let Some(item) = info.source.reference.clone() else {
-            return Ok(json!({"kind":"none"}));
+            return Ok(effect(Effect::None {}));
         };
         check_snapshot(&info.source)?;
         if info.source.library_revision.as_ref() != Some(&cx.engine.reader_generation(&item.library)?) {
@@ -897,7 +1014,7 @@ impl View {
             && let Some(picker) = &mut cx.picker
         {
             picker.stage_preview(cx.engine, &item, locator.clone())?;
-            return Ok(json!({"kind":"added"}));
+            return Ok(effect(Effect::Added {}));
         }
         let request = CitationRequest {
             strict: true,
@@ -924,10 +1041,18 @@ impl View {
             let text = format!("{quote} {}", cite.text);
             let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
             let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
-            return Ok(json!({"kind":"copy","text":text,"html":html,"rtf":rtf}));
+            return Ok(effect(Effect::Copy { text, html, rtf }));
         }
-        Ok(json!({"kind":"copy","text":cite.text,"html":cite.html,"rtf":cite.rtf}))
+        Ok(effect(Effect::Copy {
+            text: cite.text,
+            html: cite.html,
+            rtf: cite.rtf,
+        }))
     }
+}
+
+fn effect(value: Effect) -> Reply {
+    Reply::Effect { value }
 }
 
 fn default_output() -> OutputSpec {
@@ -960,10 +1085,34 @@ fn printed_query(query: &str) -> Option<&str> {
     query.strip_prefix("p. ").or_else(|| query.strip_prefix("page "))
 }
 
-fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Option<&str>, hits: &mut Vec<Value>) {
+pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
+    let quote = quote.trim();
+    if quote.is_empty() {
+        return None;
+    }
+    let start = text.text.find(quote)?;
+    let first = text.text[..start].chars().count();
+    let rect = text
+        .chars
+        .get(first..first + quote.chars().count())?
+        .iter()
+        .filter_map(|ch| ch.rect)
+        .reduce(PreviewRect::union)?;
+    Some(PreviewHit {
+        place: PreviewPlace { page, y: rect.top },
+        rects: vec![rect],
+        snippet: quote.into(),
+    })
+}
+
+fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Option<&str>, hits: &mut Vec<PreviewHit>) {
     if let Some(printed) = printed_query(query) {
         if label.is_some_and(|label| label.eq_ignore_ascii_case(printed)) {
-            hits.push(json!({"place":{"page":page.page,"y":0},"rects":[],"snippet":label}));
+            hits.push(PreviewHit {
+                place: PreviewPlace { page: page.page, y: 0 },
+                rects: vec![],
+                snippet: printed.into(),
+            });
         }
         return;
     }
@@ -997,7 +1146,11 @@ fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Opti
             .into_iter()
             .collect::<Vec<_>>();
         let y = rects.first().map_or(0, |r| r.top);
-        hits.push(json!({"place":{"page":page.page,"y":y}, "rects":rects, "snippet":snippet}));
+        hits.push(PreviewHit {
+            place: PreviewPlace { page: page.page, y },
+            rects,
+            snippet: snippet.into(),
+        });
     };
     if let Some((table, number)) = caption {
         let mut start = 0;
@@ -1095,7 +1248,10 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 .filter(|rect| rect.left < rect.right && rect.top < rect.bottom);
         }
         if !selected.is_empty() {
-            rects.push(json!({"page":n,"rects":selected}));
+            rects.push(PreviewSelectionPage {
+                page: n,
+                rects: selected,
+            });
         }
     }
     Selection {
