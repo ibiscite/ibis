@@ -155,7 +155,8 @@ def verify(archive, folder, version, signed):
         verify_signatures(folder)
     engine = folder / "ibis.exe"
     with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as profile:
-        environment = dict(without_azure_credentials(), IBIS_CONFIG_DIR=profile,
+        environment = dict(without_azure_credentials(), IBIS_CONFIG_DIR=profile, USERPROFILE=profile,
+                           HOME=profile, LOCALAPPDATA=profile, APPDATA=profile,
                            IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
 
         def run(*args):
