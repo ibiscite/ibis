@@ -227,7 +227,7 @@ impl Endpoint {
         let build = Build::here();
         // Only an active delivery needs the longer startup window. A
         // nonresponsive listener still gets the ordinary startup grace.
-        let delivering = self.0.lock("delivery")?.is_none();
+        let mut delivering = self.0.lock("delivery")?.is_none();
         if delivering && matches!(mode, Mode::Cli) {
             // A starter (or a concurrent probe) can hold the delivery fence
             // briefly. Give it time to clear before falling back. During an
@@ -235,14 +235,19 @@ impl Endpoint {
             // live daemon, since the successor is waiting for Word to finish.
             let until = Instant::now() + HELLO_TIMEOUT;
             loop {
-                match self.open(&mode, build) {
+                let connection = self
+                    .0
+                    .connect()
+                    .and_then(|stream| Self::handshake(stream, &mode, build, until));
+                match connection {
                     Err(error) if unavailable(&error) && Instant::now() < until => {}
                     result => return result,
                 }
                 if self.0.lock("delivery")?.is_some() {
+                    delivering = false;
                     break;
                 }
-                std::thread::sleep(ACCEPT_RETRY);
+                std::thread::sleep(ACCEPT_RETRY.min(until.saturating_duration_since(Instant::now())));
             }
         }
         let deadline = Instant::now()
