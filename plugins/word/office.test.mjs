@@ -497,7 +497,7 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   assert.equal((await citations(doc))[0].missing, false);
 });
 
-test("Save applies every edited page together and leaves them alone when a swap is refused", async () => {
+test("Update Citation applies every edited page together and leaves them alone when a swap is refused", async () => {
   const word = new Word();
   const doc = document(word.context);
   word.type("[cite: Fen invented hills, p. 2; Vale lanterns, p. 7]");
