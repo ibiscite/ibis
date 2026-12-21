@@ -23,8 +23,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The password-store account that holds the key.
-pub const ACCOUNT: &str = "zotero.org";
+use super::accounts;
 /// An automatic sync waits this long after the last one.
 const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 /// One sync stops after this long, inside the app's two-minute bound for a
@@ -147,10 +146,6 @@ pub(crate) fn web_error(failure: WebError) -> EngineError {
     }
 }
 
-fn store_error(_: ibis_os::secrets::SecretError) -> EngineError {
-    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyStore)
-}
-
 struct Transport<'a> {
     web: &'a WebLock,
     http: crate::online::http::Http,
@@ -231,10 +226,7 @@ impl WebOwner {
         if let Some(test) = &self.test {
             return Ok(test.key.recover_lock().clone());
         }
-        if crate::settings::test_profile() {
-            return Ok(None);
-        }
-        ibis_os::secrets::read(ACCOUNT).map_err(store_error)
+        accounts::read(accounts::ZOTERO)
     }
 
     fn write_key(&self, key: Option<&str>) -> Result<(), EngineError> {
@@ -243,11 +235,7 @@ impl WebOwner {
             *test.key.recover_lock() = key.map(str::to_owned);
             return Ok(());
         }
-        match key {
-            Some(key) => ibis_os::secrets::write(ACCOUNT, key),
-            None => ibis_os::secrets::delete(ACCOUNT),
-        }
-        .map_err(store_error)
+        accounts::change(accounts::ZOTERO, key)
     }
 }
 

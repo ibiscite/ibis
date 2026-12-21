@@ -1,7 +1,7 @@
 //! The Ibis window, for jobs that take minutes: Library, This Document, Cited and Added by AI in an
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
 //! and every job. This window draws updates from its session on the shared relay.
-//! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
+//! Ctrl+1 to 3 pick a section; dropping a document on the window opens This Document.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
 use crate::engine::{Notice, Process, Stream};
 use crate::layout_tokens::design;
@@ -10,8 +10,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeLibraryPage,
-    HomeLibraryQuery, HomeModel, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords,
+    HomeCitedGroup, HomeDocument, HomeExport, HomeJobState, HomeLibraryOverview, HomeLibraryPage, HomeLibraryQuery,
+    HomeModel, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords,
     HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -25,7 +25,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tokio::sync::oneshot;
 
+mod document_tools;
 mod findings;
+mod share;
 
 /// What the window asks of the rest of Ibis.
 pub struct Hooks {
@@ -49,6 +51,12 @@ struct Receipt {
     undo: Undo,
 }
 
+struct Bibliography {
+    text: String,
+    html: Option<String>,
+    rtf: Option<String>,
+}
+
 enum Undo {
     Manuscript {
         path: String,
@@ -61,19 +69,8 @@ enum Undo {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ShareSource {
-    Draft,
-    Document,
-    Chosen,
-}
-
 fn slot(section: HomeSection) -> usize {
     section as usize
-}
-
-fn destinations(model: &HomeModel) -> impl Iterator<Item = &ibis_core::contract::home::HomeSectionRow> {
-    model.sections.iter().filter(|row| row.section != HomeSection::Share)
 }
 
 fn icon(section: HomeSection) -> &'static str {
@@ -82,7 +79,6 @@ fn icon(section: HomeSection) -> &'static str {
         HomeSection::ThisDocument => "x-office-document-symbolic",
         HomeSection::Cited => "document-open-recent-symbolic",
         HomeSection::AddedByAi => "applications-science-symbolic",
-        HomeSection::Share => "send-to-symbolic",
     }
 }
 
@@ -105,7 +101,8 @@ struct Home {
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     groups: RefCell<Vec<HomeCitedGroup>>,
-    cited_bibliography: RefCell<Option<String>>,
+    bibliographies: RefCell<[Option<Bibliography>; 4]>,
+    styles: RefCell<[Option<String>; 4]>,
     cited_refresh_pending: Cell<bool>,
     /// Cited lists only what was cited since Ibis opened, as Cited Since Opening asks.
     since_opening: Cell<bool>,
@@ -113,18 +110,17 @@ struct Home {
     focus_input: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
-    reports: RefCell<[Option<HomeReport>; 5]>,
+    reports: RefCell<[Option<HomeReport>; 4]>,
+    output_reports: RefCell<[Option<HomeReport>; 4]>,
+    recent_documents: RefCell<Vec<String>>,
     overview: RefCell<Option<HomeLibraryOverview>>,
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
-    messages: RefCell<[Option<String>; 5]>,
+    messages: RefCell<[Option<String>; 4]>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
-    chosen: RefCell<Vec<HomeReference>>,
-    share_source: Cell<ShareSource>,
-    include_pdfs: Cell<bool>,
-    include_reference_files: Cell<bool>,
+    pending_share: RefCell<Option<HomePackSource>>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
@@ -186,30 +182,23 @@ fn buttons() -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED)
 }
 
-/// The file name without its extension.
-fn stem(name: &str) -> &str {
-    std::path::Path::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(name)
-}
-
-fn extension(format: HomeExportFormat) -> &'static str {
-    match format {
-        HomeExportFormat::Bibtex => "bib",
-        HomeExportFormat::Ris => "ris",
-        HomeExportFormat::CslJson => "json",
-        HomeExportFormat::Csv => "csv",
-        HomeExportFormat::CitationCff => "cff",
-        HomeExportFormat::ReadingListHtml => "html",
-        HomeExportFormat::ReadingListMarkdown => "md",
-        HomeExportFormat::ReadingListText => "txt",
-    }
-}
-
 fn problem(error: &io::Error) -> String {
     if error.kind() == io::ErrorKind::InvalidInput {
         error.to_string()
     } else {
         word("picker-native-request-failed")
     }
+}
+
+fn document_check(work: &HomeWork) -> bool {
+    matches!(
+        work,
+        HomeWork::OpenDocument { .. }
+            | HomeWork::CheckDocument { .. }
+            | HomeWork::CheckDocumentLocal { .. }
+            | HomeWork::RenameKey { .. }
+            | HomeWork::UndoRename { .. }
+    )
 }
 
 impl IbisWindow {
@@ -231,13 +220,20 @@ impl IbisWindow {
         let title = adw::WindowTitle::new(&word("picker-native-app"), "");
         let choose = gtk::Button::from_icon_name("document-open-symbolic");
         let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
-        let job_status = gtk::Label::builder().xalign(0.0).hexpand(true).css_classes(["dim-label"]).build();
+        let job_status = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .css_classes(["dim-label"])
+            .build();
         let cancel = gtk::Button::new();
         let busy_bar = gtk::Box::builder().spacing(design::GAP_GROUP).visible(false).build();
         busy_bar.append(&gtk::Spinner::builder().spinning(true).build());
         busy_bar.append(&job_status);
         busy_bar.append(&cancel);
-        let page = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(design::GAP_SECTION).build();
+        let page = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(design::GAP_SECTION)
+            .build();
         let home = Rc::new(Home {
             window,
             sidebar,
@@ -254,21 +250,21 @@ impl IbisWindow {
             section: Cell::new(HomeSection::Library),
             document: RefCell::default(),
             groups: RefCell::default(),
-            cited_bibliography: RefCell::default(),
+            bibliographies: RefCell::default(),
+            styles: RefCell::default(),
             cited_refresh_pending: Cell::new(false),
             ai_additions: RefCell::default(),
             ai_offset: Cell::new(0),
             reports: RefCell::default(),
+            output_reports: RefCell::default(),
+            recent_documents: RefCell::default(),
             overview: RefCell::default(),
             overview_stale: Cell::new(false),
             messages: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
             cancel_job: RefCell::default(),
-            chosen: RefCell::default(),
-            share_source: Cell::new(ShareSource::Draft),
-            include_pdfs: Cell::new(false),
-            include_reference_files: Cell::new(false),
+            pending_share: RefCell::default(),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             reviewing: RefCell::default(),
@@ -289,30 +285,26 @@ impl IbisWindow {
     /// Bring the window forward with the picker's draft, and with references to share or a section to show.
     pub fn present(&self, draft: Vec<ItemRef>, references: Vec<HomeReference>, section: Option<HomeSection>) {
         let home = &self.0;
-        if *home.draft.borrow() != draft {
-            home.draft.replace(draft);
-            if home.share_source.get() == ShareSource::Draft {
-                home.clear_share_report();
-            }
+        home.draft.replace(draft);
+        let share = !references.is_empty();
+        if share {
+            home.pending_share.replace(Some(HomePackSource::Selection {
+                items: references.into_iter().map(|reference| reference.item).collect(),
+            }));
         }
         home.window.present();
         if home.model.borrow().is_none() {
             home.load();
         } else if let Some(section) = section.filter(|section| home.section.get() != *section) {
             home.select(section);
-        } else if !home.busy.get() {
+        } else if !share && !home.busy.get() {
             home.refresh();
         }
         if let Some(section) = section {
             home.section.set(section);
         }
-        if !references.is_empty() {
-            home.chosen.replace(references);
-            home.share_source.set(ShareSource::Chosen);
-            home.clear_share_report();
-            home.select(HomeSection::Share);
-        }
         home.render();
+        home.show_pending_share();
     }
 
     /// Cited, filtered to what was cited since Ibis opened, as the picker's Cited Since Opening asks.
@@ -362,11 +354,18 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
-        let share = gtk::Button::from_icon_name(icon(HomeSection::Share));
+        let share = gtk::Button::from_icon_name("send-to-symbolic");
         let title = word("home-share-action");
         share.set_tooltip_text(Some(&title));
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
-        self.on_click(&share, |home| home.select(HomeSection::Share));
+        self.on_click(&share, |home| {
+            let items = home.draft.borrow().clone();
+            if items.is_empty() {
+                (home.hooks.open_picker)();
+            } else {
+                home.share_options(HomePackSource::Selection { items }, None);
+            }
+        });
         header.pack_end(&share);
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
@@ -389,8 +388,18 @@ impl Home {
                 .build(),
         ));
         let split = adw::NavigationSplitView::builder()
-            .sidebar(&adw::NavigationPage::builder().title(word("picker-native-app")).child(&side).build())
-            .content(&adw::NavigationPage::builder().title(word("picker-native-app")).child(&content).build())
+            .sidebar(
+                &adw::NavigationPage::builder()
+                    .title(word("picker-native-app"))
+                    .child(&side)
+                    .build(),
+            )
+            .content(
+                &adw::NavigationPage::builder()
+                    .title(word("picker-native-app"))
+                    .child(&content)
+                    .build(),
+            )
             .min_sidebar_width(200.0)
             .max_sidebar_width(200.0)
             .show_content(true)
@@ -414,7 +423,7 @@ impl Home {
         self.sidebar.connect_row_selected(move |_, row| {
             if let (Some(home), Some(row)) = (home.upgrade(), row)
                 && let Some(model) = home.model.borrow().as_ref()
-                && let Some(item) = destinations(model).nth(row.index() as usize)
+                && let Some(item) = model.sections.get(row.index() as usize)
             {
                 home.select(item.section);
             }
@@ -459,6 +468,7 @@ impl Home {
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
+                home.pending_share.take();
                 home.reviewing.take();
                 home.receipt.take();
                 home.cited_refresh_pending.set(false);
@@ -474,7 +484,10 @@ impl Home {
                 .get::<gdk::FileList>()
                 .ok()
                 .and_then(|files| files.files().into_iter().find_map(|file| file.path()));
-            match (home.upgrade(), file.and_then(|path| path.into_os_string().into_string().ok())) {
+            match (
+                home.upgrade(),
+                file.and_then(|path| path.into_os_string().into_string().ok()),
+            ) {
                 (Some(home), Some(path)) => {
                     home.open(path);
                     true
@@ -530,7 +543,7 @@ impl Home {
                     home.sidebar.remove_all();
                     let keys = gtk::ShortcutController::new();
                     keys.set_scope(gtk::ShortcutScope::Managed);
-                    for (index, row) in destinations(&model).enumerate() {
+                    for (index, row) in model.sections.iter().enumerate() {
                         let window = Rc::downgrade(&home);
                         let section = row.section;
                         keys.add_shortcut(gtk::Shortcut::new(
@@ -551,9 +564,11 @@ impl Home {
                     }
                     home.window.add_controller(keys);
                     home.choose.set_tooltip_text(Some(&model.words.choose_document));
-                    home.choose.update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
+                    home.choose
+                        .update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
                     home.refresh.set_tooltip_text(Some(&model.words.refresh));
-                    home.refresh.update_property(&[gtk::accessible::Property::Label(&model.words.refresh)]);
+                    home.refresh
+                        .update_property(&[gtk::accessible::Property::Label(&model.words.refresh)]);
                     home.cancel.set_label(&model.words.cancel);
                     home.model.replace(Some(model));
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
@@ -561,7 +576,7 @@ impl Home {
                     if !home.busy.get() {
                         if let Some(path) = home.pending_document.take() {
                             home.open(path);
-                        } else {
+                        } else if home.pending_share.borrow().is_none() {
                             home.refresh();
                         }
                     }
@@ -570,6 +585,7 @@ impl Home {
                 Err(error) => home.messages.borrow_mut()[slot(home.section.get())] = Some(problem(&error)),
             }
             home.render();
+            home.show_pending_share();
         });
     }
 
@@ -595,7 +611,7 @@ impl Home {
             .model
             .borrow()
             .as_ref()
-            .and_then(|model| destinations(model).position(|row| row.section == section));
+            .and_then(|model| model.sections.iter().position(|row| row.section == section));
         let row = index.and_then(|index| self.sidebar.row_at_index(index as i32));
         if self.sidebar.selected_row() != row {
             self.sidebar.select_row(row.as_ref());
@@ -624,7 +640,7 @@ impl Home {
             HomeSection::Cited => self.run(HomeWork::Cited {}),
             HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
             HomeSection::Library => self.read_overview(None),
-            HomeSection::ThisDocument | HomeSection::Share => {}
+            HomeSection::ThisDocument => {}
         }
     }
 
@@ -726,9 +742,12 @@ impl Home {
     }
 
     fn choose_document(self: &Rc<Self>) {
-        let Some(model) = self.model.borrow().as_ref().map(|model| {
-            (model.words.choose_document.clone(), model.document_extensions.clone())
-        }) else {
+        let Some(model) = self
+            .model
+            .borrow()
+            .as_ref()
+            .map(|model| (model.words.choose_document.clone(), model.document_extensions.clone()))
+        else {
             return;
         };
         if self.busy.get() {
@@ -747,18 +766,16 @@ impl Home {
             .filters(&filters)
             .default_filter(&filter)
             .build();
-        let sharing = self.section.get() == HomeSection::Share && self.share_source.get() == ShareSource::Document;
         let home = self.clone();
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
-            let Some(path) = chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok())
+            let Some(path) = chosen
+                .ok()
+                .and_then(|file| file.path())
+                .and_then(|path| path.into_os_string().into_string().ok())
             else {
                 return;
             };
-            if sharing {
-                home.run(HomeWork::ChooseDocument { path });
-            } else {
-                home.open(path);
-            }
+            home.open(path);
         });
     }
 
@@ -768,11 +785,16 @@ impl Home {
         }
         let dialog = gtk::FileDialog::builder().initial_name(name).build();
         let home = self.clone();
+        let generation = self.generation.get();
+        let section = self.section.get();
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
-            if let Some(path) =
-                chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok())
+            if generation == home.generation.get()
+                && let Some(path) = chosen
+                    .ok()
+                    .and_then(|file| file.path())
+                    .and_then(|path| path.into_os_string().into_string().ok())
             {
-                home.run(work(path));
+                home.run_in(work(path), section);
             }
         });
     }
@@ -781,78 +803,10 @@ impl Home {
         self.model.borrow().as_ref().map(|model| read(&model.words))
     }
 
-    fn finish_document(self: &Rc<Self>) {
-        let Some(document) = self.document.borrow().clone() else {
-            return;
-        };
-        let (Some(extension), Some(suffix)) =
-            (document.finish_extension.clone(), self.words(|words| words.finished_suffix.clone()))
-        else {
-            return;
-        };
-        let path = document.path.clone();
-        self.save(format!("{}-{suffix}.{extension}", stem(&document.name)), move |destination| {
-            HomeWork::FinishDocument { path, destination, style: None }
-        });
-    }
-
-    fn export_document(self: &Rc<Self>, format: HomeExportFormat) {
-        let Some(document) = self.document.borrow().clone() else {
-            return;
-        };
-        let path = document.path.clone();
-        self.save(format!("{}.{}", stem(&document.name), extension(format)), move |destination| {
-            HomeWork::ExportDocument { path, format, destination }
-        });
-    }
-
-    fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, format: HomeExportFormat) {
-        if let Some(name) = self.words(|words| words.references_filename.clone()) {
-            self.save(format!("{name}.{}", extension(format)), move |destination| {
-                HomeWork::ExportReferences { items, format, destination }
-            });
-        }
-    }
-
     fn start_references(self: &Rc<Self>) {
         if let Some(name) = self.words(|words| words.references_filename.clone()) {
-            self.save(format!("{name}.bib"), |destination| HomeWork::StartReferences { destination });
-        }
-    }
-
-    fn pack_source(&self) -> Option<HomePackSource> {
-        match self.share_source.get() {
-            ShareSource::Draft => Some(match self.draft.borrow().as_slice() {
-                [] => HomePackSource::Draft {},
-                items => HomePackSource::Selection { items: items.to_vec() },
-            }),
-            ShareSource::Document => {
-                self.document.borrow().as_ref().map(|document| HomePackSource::Document { path: document.path.clone() })
-            }
-            ShareSource::Chosen => {
-                let chosen = self.chosen.borrow();
-                (!chosen.is_empty()).then(|| HomePackSource::Selection {
-                    items: chosen.iter().map(|reference| reference.item.clone()).collect(),
-                })
-            }
-        }
-    }
-
-    fn pack(self: &Rc<Self>) {
-        let Some(source) = self.pack_source() else {
-            return;
-        };
-        let pdfs = self.include_pdfs.get();
-        let reference_files = self.include_reference_files.get();
-        if let Some(name) = self.words(|words| words.references_filename.clone()) {
-            self.save(format!("{name}.zip"), move |destination| HomeWork::Share {
-                source,
-                pdfs,
-                reference_files,
-                destination: Some(destination),
-                style: None,
-                folder: false,
-                numbered: false,
+            self.save(format!("{name}.bib"), |destination| HomeWork::StartReferences {
+                destination,
             });
         }
     }
@@ -876,9 +830,12 @@ impl Home {
         );
     }
 
-    fn clear_share_report(&self) {
-        self.reports.borrow_mut()[slot(HomeSection::Share)] = None;
-        self.messages.borrow_mut()[slot(HomeSection::Share)] = None;
+    fn launch_file(self: &Rc<Self>, path: &str) {
+        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
+            Some(&self.window),
+            gio::Cancellable::NONE,
+            self.launch_result(),
+        );
     }
 
     fn set_document(&self, document: HomeDocument) {
@@ -897,10 +854,25 @@ impl Home {
         {
             self.receipt.take();
         }
+        let index = slot(HomeSection::ThisDocument);
+        if self
+            .document
+            .borrow()
+            .as_ref()
+            .is_none_or(|open| open.path != document.path)
+        {
+            self.styles.borrow_mut()[index] = None;
+        }
         self.document.replace(Some(document));
-        self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
-        self.messages.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
-        self.clear_share_report();
+        self.clear_document_report();
+        self.messages.borrow_mut()[index] = None;
+    }
+
+    fn clear_document_report(&self) {
+        let index = slot(HomeSection::ThisDocument);
+        self.reports.borrow_mut()[index] = None;
+        self.bibliographies.borrow_mut()[index] = None;
+        self.output_reports.borrow_mut()[index] = None;
     }
 
     fn run(self: &Rc<Self>, work: HomeWork) {
@@ -912,15 +884,19 @@ impl Home {
             return;
         }
         self.reviewing.take();
+        let share_work = matches!(work, HomeWork::Share { .. } | HomeWork::Upload { .. });
         // A check or a new library changes what the Library page says.
         if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
         self.job.replace(None);
-        self.messages.borrow_mut()[slot(destination)] = None;
+        if !share_work {
+            self.messages.borrow_mut()[slot(destination)] = None;
+            self.output_reports.borrow_mut()[slot(destination)] = None;
+        }
         if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
-            self.cited_bibliography.take();
+            self.bibliographies.borrow_mut()[slot(destination)] = None;
             self.cited_refresh_pending.set(false);
         }
         self.render();
@@ -953,8 +929,21 @@ impl Home {
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
-                    home.messages.borrow_mut()[slot(destination)] = Some(problem(&error));
-                    home.end(destination);
+                    if document_check(&work) {
+                        home.clear_document_report();
+                    }
+                    let message = problem(&error);
+                    if let HomeWork::Share { source, options } = work {
+                        home.resume_share(source, options, &message);
+                    } else if matches!(work, HomeWork::Upload { .. }) {
+                        home.end(destination);
+                        if let Some(model) = home.model.borrow().as_ref() {
+                            home.upload_result(&model.words, &model.words.upload_unknown, None);
+                        }
+                    } else {
+                        home.messages.borrow_mut()[slot(destination)] = Some(message);
+                        home.end(destination);
+                    }
                 }
             }
         });
@@ -972,23 +961,13 @@ impl Home {
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
         self.cancel_job.replace(Some(send));
-        let mut selected = false;
         loop {
-            let opened = job.opened_document.as_ref().filter(|_| !selected);
-            if let Some(document) = opened {
-                self.set_document(document.clone());
-                selected = true;
-            }
             if !job.running {
                 return Ok(job);
             }
             let id = job.id;
             self.job.replace(Some(job.clone()));
-            if opened.is_some() {
-                self.render();
-            } else {
-                self.show_busy();
-            }
+            self.show_busy();
             'waiting: loop {
                 let mut stream = self.stream.take().ok_or(io::ErrorKind::BrokenPipe)?;
                 let changes = stream.changes.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
@@ -1019,7 +998,24 @@ impl Home {
     }
 
     fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
+        if let Some(document) = answer.opened_document {
+            self.set_document(document);
+        }
         let Some(result) = answer.result else {
+            if document_check(&work) {
+                self.clear_document_report();
+            }
+            if let HomeWork::Share { source, options } = work {
+                self.resume_share(source, options, &answer.status);
+                return;
+            }
+            if matches!(work, HomeWork::Upload { .. }) {
+                self.end(destination);
+                if let Some(model) = self.model.borrow().as_ref() {
+                    self.upload_result(&model.words, &answer.status, None);
+                }
+                return;
+            }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
             self.end(destination);
             return;
@@ -1033,63 +1029,77 @@ impl Home {
                 .map(|path| (PathBuf::from(path), report.fixes.clone())),
             _ => None,
         };
+        let mut bibliography_items = Vec::new();
         match result {
             HomeResult::Document { document } => self.set_document(document),
+            HomeResult::Report { report } if matches!(work, HomeWork::Upload { .. }) => {
+                self.end(destination);
+                if let Some(model) = self.model.borrow().as_ref() {
+                    self.upload_result(&model.words, &report.message, report.link.as_deref());
+                }
+                return;
+            }
+            HomeResult::Report { report }
+                if matches!(
+                    work,
+                    HomeWork::ExportDocument { .. }
+                        | HomeWork::ExportReferences { .. }
+                        | HomeWork::FinishDocument { .. }
+                ) =>
+            {
+                self.output_reports.borrow_mut()[slot(destination)] = Some(report);
+            }
             HomeResult::Report { report } => {
                 if let Some(append) = report.project_append.as_deref() {
                     crate::tray::set_append(append.clone());
                 }
-                let stale = match &work {
-                    HomeWork::Share { destination: None, pdfs, source, .. } => {
-                        *pdfs != self.include_pdfs.get()
-                            || serde_json::to_value(source).ok()
-                                != self.pack_source().and_then(|now| serde_json::to_value(now).ok())
+                if let Some(tools) = &report.tools {
+                    bibliography_items.clone_from(&tools.items);
+                    self.bibliographies.borrow_mut()[slot(destination)] = None;
+                    if matches!(work, HomeWork::OpenDocument { .. }) {
+                        self.remember_document(&tools.path);
                     }
-                    _ => false,
-                };
-                if !stale {
-                    if let Some(undo) = &report.undo {
-                        self.receipt.replace(Some(Receipt {
-                            text: undo.text.clone(),
-                            undo: Undo::Manuscript {
-                                path: undo.path.clone(),
-                                token: undo.token.clone(),
-                            },
-                        }));
-                    }
-                    self.reports.borrow_mut()[slot(destination)] = Some(report);
                 }
+                if let Some(undo) = &report.undo {
+                    self.receipt.replace(Some(Receipt {
+                        text: undo.text.clone(),
+                        undo: Undo::Manuscript {
+                            path: undo.path.clone(),
+                            token: undo.token.clone(),
+                        },
+                    }));
+                }
+                self.reports.borrow_mut()[slot(destination)] = Some(report);
+            }
+            HomeResult::Pack { pack } => {
+                self.end(destination);
+                if let HomeWork::Share { source, options } = work {
+                    self.review_pack(pack, source, options);
+                }
+                return;
             }
             HomeResult::Cited { groups, message } => {
                 if groups.is_empty() {
                     say(message);
                 }
                 self.groups.replace(groups);
-                let items = self.cited_items();
-                if !items.is_empty()
-                    && self.section.get() == destination
-                    && self.pending_document.borrow().is_none()
-                    && !self.cited_refresh_pending.get()
-                {
-                    self.busy.set(false);
-                    self.run(HomeWork::ReviewBibliography { items, style: None });
-                    return;
-                }
+                bibliography_items = self.cited_items();
             }
-            HomeResult::Copied { text, html, rtf, message } => {
+            HomeResult::Copied {
+                text,
+                html,
+                rtf,
+                message,
+            } => {
                 // GNOME lets only the focused app set the clipboard; this window is in front.
                 self.window
                     .clipboard()
                     .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
                     .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
             }
-            HomeResult::Bibliography { text, .. } => {
-                if destination == HomeSection::Cited
-                    && self.section.get() == destination
-                    && !self.cited_refresh_pending.get()
-                    && !text.trim().is_empty()
-                {
-                    self.cited_bibliography.replace(Some(text));
+            HomeResult::Bibliography { text, html, rtf } => {
+                if (destination != HomeSection::Cited || !self.cited_refresh_pending.get()) && !text.trim().is_empty() {
+                    self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
             HomeResult::Open { uri } => {
@@ -1103,7 +1113,14 @@ impl Home {
                 self.overview_stale.set(true);
             }
         }
-        if let Some((path, set)) = fixes
+        if !bibliography_items.is_empty()
+            && self.pending_document.borrow().is_none()
+            && (destination != HomeSection::Cited
+                || (self.section.get() == destination && !self.cited_refresh_pending.get()))
+        {
+            self.busy.set(false);
+            self.review_bibliography(destination, bibliography_items);
+        } else if let Some((path, set)) = fixes
             && self.section.get() == destination
             && self.pending_document.borrow().is_none()
         {
@@ -1335,13 +1352,15 @@ impl Home {
             self.refresh();
         }
         self.render();
+        self.show_pending_share();
     }
 
     fn show_busy(&self) {
         self.busy_bar.set_visible(self.busy.get());
         let job = self.job.borrow();
         self.cancel.set_visible(job.is_some());
-        self.job_status.set_label(job.as_ref().map_or("", |job| job.status.as_str()));
+        self.job_status
+            .set_label(job.as_ref().map_or("", |job| job.status.as_str()));
         self.cancel
             .set_sensitive(self.cancel_job.borrow().is_some() && job.as_ref().is_some_and(|job| job.cancellable));
         self.page.set_sensitive(!self.busy.get());
@@ -1359,7 +1378,10 @@ impl Home {
         }
         self.show_busy();
         let section = self.section.get();
-        self.refresh.set_visible(matches!(section, HomeSection::Library | HomeSection::Cited | HomeSection::AddedByAi));
+        self.refresh.set_visible(matches!(
+            section,
+            HomeSection::Library | HomeSection::Cited | HomeSection::AddedByAi
+        ));
         self.choose.set_visible(self.model.borrow().is_some());
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else {
@@ -1375,7 +1397,12 @@ impl Home {
                 });
                 self.page.append(&again);
             } else {
-                self.page.append(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Center).build());
+                self.page.append(
+                    &gtk::Spinner::builder()
+                        .spinning(true)
+                        .halign(gtk::Align::Center)
+                        .build(),
+                );
             }
             return;
         };
@@ -1390,15 +1417,17 @@ impl Home {
         }
         let actions = gio::SimpleActionGroup::new();
         self.page.insert_action_group("home", Some(&actions));
+        if let Some(output) = &self.output_reports.borrow()[slot(section)] {
+            self.report(model, &actions, output, true);
+        }
         match section {
             HomeSection::Library => self.library_page(model),
             HomeSection::ThisDocument => self.document_section(model, &actions),
             HomeSection::Cited => self.cited_section(model, &actions),
             HomeSection::AddedByAi => self.additions_section(),
-            HomeSection::Share => self.share_section(model),
         }
         if let Some(report) = &self.reports.borrow()[slot(section)] {
-            self.report(model, report);
+            self.report(model, &actions, report, false);
         }
         if had_focus && GtkWindowExt::focus(&self.window).is_none() {
             self.page.child_focus(gtk::DirectionType::TabForward);
@@ -1426,29 +1455,12 @@ impl Home {
         });
     }
 
-    fn append_exports(
-        menu: &gio::Menu,
-        words: &HomeWords,
-        prefix: &str,
-        mut bind: impl FnMut(&str, HomeExportFormat),
-    ) {
-        use HomeExportFormat::*;
-        let reading = gio::Menu::new();
-        for (target, label, format) in [
-            (menu, &words.export_bibtex, Bibtex),
-            (menu, &words.export_ris, Ris),
-            (menu, &words.export_csl_json, CslJson),
-            (menu, &words.export_csv, Csv),
-            (menu, &words.export_cff, CitationCff),
-            (&reading, &words.export_html, ReadingListHtml),
-            (&reading, &words.export_markdown, ReadingListMarkdown),
-            (&reading, &words.export_text, ReadingListText),
-        ] {
-            let name = format!("{prefix}-{}", extension(format));
-            target.append(Some(label), Some(&format!("home.{name}")));
-            bind(&name, format);
+    fn append_exports(menu: &gio::Menu, exports: &[HomeExport], prefix: &str, mut bind: impl FnMut(&str, &HomeExport)) {
+        for (index, export) in exports.iter().enumerate() {
+            let name = format!("{prefix}-export{index}");
+            menu.append(Some(&export.label), Some(&format!("home.{name}")));
+            bind(&name, export);
         }
-        menu.append_submenu(Some(&words.reading_list), &reading);
     }
 
     fn export_menu(
@@ -1456,12 +1468,13 @@ impl Home {
         actions: &gio::SimpleActionGroup,
         words: &HomeWords,
         prefix: &str,
-        export: impl Fn(&Rc<Self>, HomeExportFormat) + Clone + 'static,
+        exports: &[HomeExport],
+        export: impl Fn(&Rc<Self>, &HomeExport) + Clone + 'static,
     ) -> gtk::MenuButton {
         let menu = gio::Menu::new();
-        Self::append_exports(&menu, words, prefix, |name, format| {
-            let export = export.clone();
-            self.action(actions, name, move |home| export(home, format));
+        Self::append_exports(&menu, exports, prefix, |name, choice| {
+            let (export, choice) = (export.clone(), choice.clone());
+            self.action(actions, name, move |home| export(home, &choice));
         });
         gtk::MenuButton::builder()
             .label(&words.export_references)
@@ -1485,7 +1498,12 @@ impl Home {
                 "accessories-dictionary-symbolic"
             }));
             if let Some(references) = &overview.references {
-                row.add_suffix(&gtk::Label::builder().label(references).css_classes(["dim-label"]).build());
+                row.add_suffix(
+                    &gtk::Label::builder()
+                        .label(references)
+                        .css_classes(["dim-label"])
+                        .build(),
+                );
             }
             library.add(&row);
             if let Some(problem) = &overview.problem {
@@ -1504,7 +1522,11 @@ impl Home {
                 library.add(&self.library_tools(&overview.actions));
             }
         } else {
-            library.add(&adw::ActionRow::builder().child(&gtk::Spinner::builder().spinning(true).build()).build());
+            library.add(
+                &adw::ActionRow::builder()
+                    .child(&gtk::Spinner::builder().spinning(true).build())
+                    .build(),
+            );
         }
         self.page.append(&library);
         if let Some(review) = self.inline_review(model, None) {
@@ -1512,36 +1534,40 @@ impl Home {
         }
 
         self.reference_input(words);
-        if let Some(page) = self.overview.borrow().as_ref().and_then(|overview| overview.page.as_ref()) {
+        if let Some(page) = self
+            .overview
+            .borrow()
+            .as_ref()
+            .and_then(|overview| overview.page.as_ref())
+        {
             self.browser(words, page);
         }
         let documents = adw::PreferencesGroup::builder()
             .title(&words.documents)
             .description(&words.drop_document)
             .build();
-        let readable = &model.document_extensions;
-        let recent = gtk::RecentManager::default()
-            .items()
-            .into_iter()
-            .filter_map(|item| gio::File::for_uri(&item.uri()).path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|ext| readable.iter().any(|known| ext.eq_ignore_ascii_case(known.as_str())))
-                    && path.exists()
-            })
-            .take(8);
-        for path in recent {
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let recent = self.recent_documents(&model.document_extensions);
+        for local in &recent {
+            let path = std::path::Path::new(local);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let location = if recent
+                .iter()
+                .any(|other| other != local && std::path::Path::new(other).file_name() == path.file_name())
+            {
+                path.parent().and_then(|dir| dir.to_str()).unwrap_or_default()
+            } else {
+                ""
+            };
             let row = adw::ActionRow::builder()
                 .title(glib::markup_escape_text(&name).as_str())
-                .subtitle(glib::markup_escape_text(&path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default()).as_str())
+                .subtitle(glib::markup_escape_text(location).as_str())
                 .subtitle_lines(1)
                 .activatable(true)
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
             let home = Rc::downgrade(self);
-            let path = path.to_string_lossy().into_owned();
+            let path = local.to_owned();
             row.connect_activated(move |_| {
                 if let Some(home) = home.upgrade() {
                     home.open(path.clone());
@@ -1677,9 +1703,28 @@ impl Home {
 
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
+        if !self.draft.borrow().is_empty() {
+            let share = button(&words.current_draft, false);
+            share.set_tooltip_text(Some(&words.share_pack));
+            share.set_halign(gtk::Align::Start);
+            self.on_click(&share, |home| {
+                let items = home.draft.borrow().clone();
+                home.share_options(HomePackSource::Selection { items }, None);
+            });
+            self.page.append(&share);
+        } else if self.document.borrow().is_none() {
+            let choose = button(&words.choose_references, false);
+            choose.set_halign(gtk::Align::Start);
+            self.on_click(&choose, |home| (home.hooks.open_picker)());
+            self.page.append(&choose);
+        }
         if let Some(document) = self.document.borrow().as_ref() {
             let group = adw::PreferencesGroup::new();
-            let row = adw::ActionRow::builder().title(&document.name).use_markup(false).title_selectable(true).build();
+            let row = adw::ActionRow::builder()
+                .title(&document.name)
+                .use_markup(false)
+                .title_selectable(true)
+                .build();
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
             group.add(&row);
             self.page.append(&group);
@@ -1690,13 +1735,31 @@ impl Home {
             for action in &document.actions {
                 line.append(&self.home_action(action, None));
             }
-            line.append(&self.export_menu(actions, words, "document", Self::export_document));
-            if document.finish_extension.is_some() {
-                let finish = button(&words.finish_document, false);
-                self.on_click(&finish, |home| home.finish_document());
-                line.append(&finish);
+            let reports = self.reports.borrow();
+            let tools = reports[slot(HomeSection::ThisDocument)]
+                .as_ref()
+                .and_then(|report| report.tools.as_deref())
+                .filter(|tools| tools.path == document.path);
+            if let Some(tools) = tools {
+                if !tools.items.is_empty() {
+                    let path = document.path.clone();
+                    let share = button(&words.share_pack, false);
+                    self.on_click(&share, move |home| {
+                        home.share_options(
+                            HomePackSource::Document { path: path.clone() },
+                            Some(HomeSection::ThisDocument),
+                        )
+                    });
+                    line.append(&share);
+                }
+                self.document_tools(model, actions, &line, tools);
             }
             self.page.append(&line);
+            if let Some(tools) = tools
+                && !tools.summary.is_empty()
+            {
+                self.page.append(&dim(&tools.summary));
+            }
         } else {
             let choose = button(&words.choose_document, true);
             self.on_click(&choose, |home| home.choose_document());
@@ -1706,10 +1769,10 @@ impl Home {
 
     fn reference_input(self: &Rc<Self>, words: &HomeWords) {
         let line = buttons();
-        let start = button(&words.start_references, false);
-        self.on_click(&start, |home| home.start_references());
-        line.append(&start);
-        let paste = gtk::ToggleButton::builder().label(&words.paste_to_add).active(self.paste_open.get()).build();
+        let paste = gtk::ToggleButton::builder()
+            .label(&words.paste_to_add)
+            .active(self.paste_open.get())
+            .build();
         let home = Rc::downgrade(self);
         paste.connect_toggled(move |paste| {
             if let Some(home) = home.upgrade() {
@@ -1723,9 +1786,13 @@ impl Home {
         line.append(&paste);
         self.page.append(&line);
         if self.paste_open.get() {
-            let holder = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(design::GAP_GROUP).build();
+            let holder = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(design::GAP_GROUP)
+                .build();
             holder.append(&dim(&words.reference_input));
-            self.input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
+            self.input
+                .update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
             holder.append(&framed(&self.input, 72));
             let lookup = button(&words.add_reference, true);
             lookup.set_halign(gtk::Align::Start);
@@ -1760,7 +1827,12 @@ impl Home {
             .css_classes(["ibis-receipt"])
             .build();
         // A done change reads as done: the success colour, as Windows shows a success InfoBar.
-        row.add_prefix(&gtk::Image::builder().icon_name("object-select-symbolic").css_classes(["success"]).build());
+        row.add_prefix(
+            &gtk::Image::builder()
+                .icon_name("object-select-symbolic")
+                .css_classes(["success"])
+                .build(),
+        );
         let undo = gtk::Button::builder()
             .label(&words.undo)
             .valign(gtk::Align::Center)
@@ -1787,7 +1859,12 @@ impl Home {
 
     fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
-        if let Some(overview) = self.overview.borrow().as_ref().filter(|overview| !overview.actions.is_empty()) {
+        if let Some(overview) = self
+            .overview
+            .borrow()
+            .as_ref()
+            .filter(|overview| !overview.actions.is_empty())
+        {
             let row = adw::ActionRow::builder()
                 .title(glib::markup_escape_text(&overview.name).as_str())
                 .build();
@@ -1803,9 +1880,20 @@ impl Home {
         // The history's filter, as on Windows: everything, or what was cited since Ibis opened.
         let filter = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
         filter.add(adw::Toggle::builder().name("all").label(&words.history_all).build());
-        filter.add(adw::Toggle::builder().name("since-opening").label(&words.history_since_opening).build());
-        filter.set_active_name(Some(if self.since_opening.get() { "since-opening" } else { "all" }));
-        filter.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(&words.history)]);
+        filter.add(
+            adw::Toggle::builder()
+                .name("since-opening")
+                .label(&words.history_since_opening)
+                .build(),
+        );
+        filter.set_active_name(Some(if self.since_opening.get() {
+            "since-opening"
+        } else {
+            "all"
+        }));
+        filter
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&words.history)]);
         filter.set_sensitive(!self.busy.get());
         let home = Rc::downgrade(self);
         filter.connect_active_name_notify(move |filter| {
@@ -1819,22 +1907,54 @@ impl Home {
         let holder = adw::PreferencesGroup::new();
         holder.add(&history);
         self.page.append(&holder);
+        let items = self.cited_items();
+        if !items.is_empty() {
+            self.show_style(model, HomeSection::Cited, items);
+        }
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
             let shown = adw::PreferencesGroup::builder().title(&group.title).build();
             let prefix = format!("group{group_index}");
-            let items: Vec<_> = group.references.iter().map(|reference| reference.item.clone()).collect();
-            let menu = self.export_menu(actions, words, &prefix, move |home, format| {
-                home.export_references(items.clone(), format);
-            });
-            menu.add_css_class("flat");
-            shown.set_header_suffix(Some(&menu));
+            let items: Vec<_> = group
+                .references
+                .iter()
+                .map(|reference| reference.item.clone())
+                .collect();
+            if !items.is_empty() && !model.exports.is_empty() {
+                let menu = self.export_menu(actions, words, &prefix, &model.exports, move |home, export| {
+                    home.export_references(items.clone(), export);
+                });
+                menu.add_css_class("flat");
+                shown.set_header_suffix(Some(&menu));
+            }
+            if !group.references.is_empty() {
+                let share = button(&words.share_pack, false);
+                share.set_halign(gtk::Align::Start);
+                let items: Vec<_> = group
+                    .references
+                    .iter()
+                    .map(|reference| reference.item.clone())
+                    .collect();
+                self.on_click(&share, move |home| {
+                    home.share_options(
+                        HomePackSource::Selection { items: items.clone() },
+                        Some(HomeSection::Cited),
+                    )
+                });
+                self.page.append(&share);
+            }
             for (index, reference) in group.references.iter().enumerate() {
                 let row = adw::ActionRow::builder().title(&reference.title).title_lines(2).build();
-                let copy = gtk::Button::builder().label(&words.recopy).valign(gtk::Align::Center).build();
+                let copy = gtk::Button::builder()
+                    .label(&words.recopy)
+                    .valign(gtk::Align::Center)
+                    .build();
                 let (item, app) = (reference.item.clone(), group.app.clone());
                 self.on_click(&copy, move |home| {
                     if !home.busy.get() {
-                        home.run(HomeWork::CopyCitation { items: vec![item.clone()], app: app.clone() });
+                        home.run(HomeWork::CopyCitation {
+                            items: vec![item.clone()],
+                            app: app.clone(),
+                        });
                     }
                 });
                 row.add_suffix(&copy);
@@ -1845,9 +1965,11 @@ impl Home {
                     Some(&format!("home.{name}-preview")),
                 );
                 menu.append(Some(&words.open_reference), Some(&format!("home.{name}-open")));
-                Self::append_exports(&menu, words, &name, |action, format| {
-                    let item = reference.item.clone();
-                    self.action(actions, action, move |home| home.export_references(vec![item.clone()], format));
+                Self::append_exports(&menu, &model.exports, &name, |action, export| {
+                    let (item, export) = (reference.item.clone(), export.clone());
+                    self.action(actions, action, move |home| {
+                        home.export_references(vec![item.clone()], &export)
+                    });
                 });
                 let more = gtk::MenuButton::builder()
                     .icon_name("view-more-symbolic")
@@ -1870,12 +1992,7 @@ impl Home {
             }
             self.page.append(&shown);
         }
-        if let Some(text) = self.cited_bibliography.borrow().as_deref() {
-            let shown = adw::PreferencesGroup::builder().title(&words.bibliography).build();
-            let row = adw::ActionRow::builder().title(text).title_selectable(true).use_markup(false).build();
-            shown.add(&row);
-            self.page.append(&shown);
-        }
+        self.show_bibliography(words, HomeSection::Cited);
     }
 
     fn addition_button(self: &Rc<Self>, label: &str, decide: impl Fn() -> AiAdditionDecision + 'static) -> gtk::Button {
@@ -1897,9 +2014,15 @@ impl Home {
             self.page.append(&label(&request.explanation));
             let line = buttons();
             let id = request.id.clone();
-            line.append(&self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }));
+            line.append(
+                &self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }),
+            );
             let id = request.id.clone();
-            line.append(&self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd { id: id.clone() }));
+            line.append(
+                &self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd {
+                    id: id.clone(),
+                }),
+            );
             self.page.append(&line);
         }
         if !state.unreviewed.is_empty() {
@@ -1914,9 +2037,12 @@ impl Home {
                     .use_markup(false)
                     .build();
                 let id = entry.id.clone();
-                row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+                row.add_suffix(
+                    &self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }),
+                );
                 let id = entry.id.clone();
-                let remove = self.addition_button("ai-add-remove", move || AiAdditionDecision::Remove { id: id.clone() });
+                let remove =
+                    self.addition_button("ai-add-remove", move || AiAdditionDecision::Remove { id: id.clone() });
                 remove.add_css_class("destructive-action");
                 row.add_suffix(&remove);
                 group.add(&row);
@@ -1924,7 +2050,10 @@ impl Home {
             self.page.append(&group);
         }
         let line = buttons();
-        for (offset, text) in [(state.previous, "ai-add-review-previous"), (state.next, "ai-add-review-next")] {
+        for (offset, text) in [
+            (state.previous, "ai-add-review-previous"),
+            (state.next, "ai-add-review-next"),
+        ] {
             if let Some(offset) = offset {
                 let page = button(&word(text), false);
                 self.on_click(&page, move |home| home.read_ai_additions(offset, None));
@@ -1934,106 +2063,16 @@ impl Home {
         if state.authorize_zotero {
             let authorize = button(&word("ai-add-zotero-authorize"), false);
             self.on_click(&authorize, |home| {
-                home.read_ai_additions(home.ai_offset.get(), Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
+                home.read_ai_additions(
+                    home.ai_offset.get(),
+                    Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
+                );
             });
             line.append(&authorize);
         }
         if line.first_child().is_some() {
             self.page.append(&line);
         }
-    }
-
-    fn share_section(self: &Rc<Self>, model: &HomeModel) {
-        let words = &model.words;
-        let source = self.share_source.get();
-        let switcher = gtk::Box::builder().css_classes(["linked"]).halign(gtk::Align::Start).build();
-        switcher.update_property(&[gtk::accessible::Property::Label(&words.chosen_references)]);
-        let document = self.document.borrow().as_ref().map(|document| document.name.clone());
-        let mut first: Option<gtk::ToggleButton> = None;
-        for (choice, text) in [
-            (ShareSource::Draft, words.current_draft.clone()),
-            (ShareSource::Document, document.unwrap_or_else(|| words.choose_document.clone())),
-            (ShareSource::Chosen, words.chosen_references.clone()),
-        ] {
-            let toggle = gtk::ToggleButton::builder().label(text).active(source == choice).build();
-            if let Some(first) = &first {
-                toggle.set_group(Some(first));
-            } else {
-                first = Some(toggle.clone());
-            }
-            let home = Rc::downgrade(self);
-            toggle.connect_toggled(move |toggle| {
-                if let Some(home) = home.upgrade()
-                    && toggle.is_active()
-                    && home.share_source.get() != choice
-                {
-                    home.share_source.set(choice);
-                    home.clear_share_report();
-                    // Redraw once this click has finished with its button.
-                    glib::idle_add_local_once(move || home.render());
-                }
-            });
-            switcher.append(&toggle);
-        }
-        self.page.append(&switcher);
-        match source {
-            ShareSource::Chosen => {
-                let chosen = self.chosen.borrow();
-                if !chosen.is_empty() {
-                    let group = adw::PreferencesGroup::new();
-                    for reference in chosen.iter() {
-                        group.add(&adw::ActionRow::builder().title(&reference.title).title_lines(2).build());
-                    }
-                    self.page.append(&group);
-                }
-                let choose = button(&words.choose_references, false);
-                choose.set_halign(gtk::Align::Start);
-                self.on_click(&choose, |home| (home.hooks.open_picker)());
-                self.page.append(&choose);
-            }
-            ShareSource::Document if self.document.borrow().is_none() => {
-                let choose = button(&words.choose_document, false);
-                choose.set_halign(gtk::Align::Start);
-                self.on_click(&choose, |home| home.choose_document());
-                self.page.append(&choose);
-            }
-            _ => {}
-        }
-        let options = adw::PreferencesGroup::new();
-        let pdfs = adw::SwitchRow::builder().title(&words.include_pdfs).active(self.include_pdfs.get()).build();
-        let home = Rc::downgrade(self);
-        pdfs.connect_active_notify(move |pdfs| {
-            if let Some(home) = home.upgrade()
-                && home.include_pdfs.get() != pdfs.is_active()
-            {
-                home.include_pdfs.set(pdfs.is_active());
-                home.clear_share_report();
-                glib::idle_add_local_once(move || home.render());
-            }
-        });
-        options.add(&pdfs);
-        let files = adw::SwitchRow::builder()
-            .title(&words.include_reference_files)
-            .active(self.include_reference_files.get())
-            .build();
-        let home = Rc::downgrade(self);
-        files.connect_active_notify(move |files| {
-            if let Some(home) = home.upgrade()
-                && home.include_reference_files.get() != files.is_active()
-            {
-                home.include_reference_files.set(files.is_active());
-                home.clear_share_report();
-                glib::idle_add_local_once(move || home.render());
-            }
-        });
-        options.add(&files);
-        self.page.append(&options);
-        let line = buttons();
-        line.set_sensitive(self.pack_source().is_some());
-        let save = button(&words.save_pack, true);
-        self.on_click(&save, |home| home.pack());
-        line.append(&save);
-        self.page.append(&line);
     }
 }
 
@@ -2042,24 +2081,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn export_menu_wires_reference_files_and_reading_lists() {
-        let model = ibis_engine::home::model(ibis_core::contract::home::HomeReadRequest {
+    fn export_menu_preserves_the_engine_order_and_save_details() {
+        let mut exports = ibis_engine::home::model(ibis_core::contract::home::HomeReadRequest {
             language: ibis_engine::catalogue::language(),
-        });
+        })
+        .exports;
+        exports.reverse();
         let menu = gio::Menu::new();
         let mut bound = Vec::new();
-        Home::append_exports(&menu, &model.words, "document", |name, _| bound.push(format!("home.{name}")));
-        let actions = |menu: &gio::MenuModel| {
-            (0..menu.n_items())
-                .filter_map(|i| menu.item_attribute_value(i, "action", None)?.get::<String>())
-                .collect::<Vec<_>>()
-        };
-        let files = actions(menu.upcast_ref());
-        assert_eq!(files.len(), 5);
-        let reading = menu.item_link(menu.n_items() - 1, "submenu").unwrap();
-        let lists = actions(&reading);
-        assert_eq!(lists.len(), 3);
-        assert_eq!(bound, [files, lists].concat());
-        assert_eq!(bound.iter().collect::<HashSet<_>>().len(), 8);
+        Home::append_exports(&menu, &exports, "document", |name, export| {
+            bound.push((format!("home.{name}"), serde_json::to_value(export).unwrap()));
+        });
+        assert_eq!(bound.len(), exports.len());
+        assert_eq!(menu.n_items() as usize, bound.len());
+        for (i, (action, export)) in bound.iter().enumerate() {
+            let attribute = |name| {
+                menu.item_attribute_value(i as i32, name, None)
+                    .unwrap()
+                    .get::<String>()
+                    .unwrap()
+            };
+            assert_eq!(attribute("action"), *action);
+            assert_eq!(attribute("label"), exports[i].label);
+            assert_eq!(*export, serde_json::to_value(&exports[i]).unwrap());
+        }
+        assert_eq!(
+            bound.iter().map(|(action, _)| action).collect::<HashSet<_>>().len(),
+            bound.len()
+        );
     }
 }

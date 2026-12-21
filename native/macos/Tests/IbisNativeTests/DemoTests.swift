@@ -73,7 +73,7 @@ final class DemoTests: XCTestCase {
             XCTAssertTrue(report.findings.contains { $0.text.contains("demo-missing-") })
             session.document.selected = .share
             let packed = try await session.runScene(share)
-            guard case let .report(pack) = packed.result else { return XCTFail(packed.status) }
+            guard case let .pack(pack) = packed.result else { return XCTFail(packed.status) }
             XCTAssertTrue(pack.files.contains("Reading list.md"))
             XCTAssertTrue(pack.files.contains("References.bib"))
             session.reset()

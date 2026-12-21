@@ -111,7 +111,9 @@ private struct HomeRoot: View {
     /// The style menu, Refresh, Share and Copy Bibliography, with the open
     /// document's own actions beside them.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store) }
+        if !store.shownItems.isEmpty {
+            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).disabled(store.busy) }
+        }
         // The style stands in its own glass; the actions on the shown list share one.
         ToolbarSpacer(.fixed, placement: .primaryAction)
         if let words = store.model?.words {
@@ -125,18 +127,22 @@ private struct HomeRoot: View {
                         .help(words.refresh)
                         .disabled(store.busy)
                 }
-                Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
+                Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
                     .help(words.share)
-                    .disabled(store.section == .library)
+                    .disabled(store.busy)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)
                 if store.section == .thisDocument, let document = store.document {
                     Menu {
-                        HomeExportOptions(words: words, export: store.exportDocument)
-                        if document.finishExtension != nil {
-                            Divider()
-                            Button(words.finishDocument) { store.finishDocument(style: store.style?.id) }
+                        if let tools = store.reports[.thisDocument]?.tools, !tools.exports.isEmpty {
+                            Menu(words.exportReferences) {
+                                Text(tools.summary)
+                                HomeExportOptions(choices: tools.exports, export: store.exportDocument)
+                            }
+                            if let finish = tools.finish {
+                                Button(words.finishDocument) { store.finishDocument(finish) }
+                            }
                         }
                         let actions = document.actions.filter { $0 != document.checkAction }
                         if !actions.isEmpty {

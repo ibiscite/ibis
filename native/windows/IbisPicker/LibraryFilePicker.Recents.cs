@@ -18,19 +18,22 @@ internal static partial class LibraryFilePicker
         string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR")) &&
         Environment.GetEnvironmentVariable("IBIS_TEST_PROFILE") is null or "0";
 
+    private static bool Persistent(string path) =>
+        Path.IsPathFullyQualified(path) && !path.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+
     internal static void RememberDocument(string path)
     {
         sessionDocuments = sessionDocuments.Prepend(path).Distinct(StringComparer.OrdinalIgnoreCase).Take(RecentLimit).ToArray();
-        if (UseShellHistory)
+        if (UseShellHistory && Persistent(path))
             SHAddToRecentDocs(3 /* SHARD_PATHW */, path);
     }
 
     internal static Task<RecentDocument[]> RecentDocumentsAsync(string[] extensions)
     {
         var session = sessionDocuments;
-        return Task.Run(() => session.Concat(UseShellHistory ? ShellDocuments() : [])
+        return Task.Run(() => session.Concat(UseShellHistory ? ShellDocuments().Where(Persistent) : [])
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(path => extensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase))
+            .Where(path => File.Exists(path) && extensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase))
             .Take(RecentLimit)
             .Select(path => new RecentDocument(path)).ToArray());
     }

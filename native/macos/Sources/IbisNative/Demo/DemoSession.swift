@@ -252,7 +252,8 @@ final class DemoSession: ObservableObject {
         let revision = sceneRevision
         let path = folder.appendingPathComponent(name).path
         let work: HomeWork = tab.id == .check ? .checkDocumentLocal(path: path) :
-            .share(destination: nil, folder: nil, numbered: nil, pdfs: false, referenceFiles: true, source: .document(path: path), style: nil)
+            .share(options: HomePackOptions(folder: false, numbered: false, pdfs: false, referenceFiles: true, style: nil),
+                   source: .document(path: path))
         let job = try await runHome(work)
         if revision == sceneRevision { sceneResults[tab.id] = job }
         return job

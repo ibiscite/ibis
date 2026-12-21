@@ -1229,7 +1229,12 @@
             "addition-changed",
             "zotero-add-authorization",
             "pdf-indexing",
-            "import-format"
+            "import-format",
+            "store-locked",
+            "store-unavailable",
+            "store-denied",
+            "store-ambiguous",
+            "store-failed"
           ]
         },
         {
@@ -1516,11 +1521,6 @@
           "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
           "type": "string",
           "const": "zotero-web-key-refused"
-        },
-        {
-          "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
-          "type": "string",
-          "const": "zotero-web-key-store"
         },
         {
           "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",

@@ -179,12 +179,8 @@ public sealed partial class PickerWindow
 
     private void StartSettingsWatch()
     {
-        Clipboard.ContentChanged += ClipboardChanged;
         _ = FollowSettings();
     }
-
-    private void ClipboardChanged(object? sender, object args) =>
-        dispatcher.TryEnqueue(() => IbisWindow.ReleaseCopiedPack());
 
     private void UpdateLibraryWatch()
     {
@@ -300,8 +296,6 @@ public sealed partial class PickerWindow
     private void CloseSetupWindows()
     {
         UpdateLibraryWatch();
-        Clipboard.ContentChanged -= ClipboardChanged;
-        IbisWindow.ReleaseCopiedPack(exiting: true);
         welcomeWindow?.Close();
         settingsWindow?.Close();
         ibisWindow?.Close();

@@ -25,13 +25,19 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
-            (Share, "home-share"),
         ]
         .map(|(section, id)| HomeSectionRow {
             section,
             title: words.get(id),
         })
         .into(),
+        pack_defaults: HomePackOptions::default(),
+        exports: document::exports(words, None),
+        styles: settings::native::settings_catalogue(
+            ibis_core::contract::settings::SettingsCatalogueRequest::Formats { query: None },
+        )
+        .map(|catalogue| catalogue.options)
+        .unwrap_or_default(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
         cloud_folders: cloud::folders(),
         words: HomeWords {
@@ -39,26 +45,25 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             drop_document: words.get("home-drop-document"),
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
-            export_bibtex: words.get("home-export-bibtex"),
-            export_ris: words.get("home-export-ris"),
-            export_csl_json: words.get("home-export-csl-json"),
-            export_csv: words.get("home-export-csv"),
-            export_cff: words.get("home-export-cff"),
             reading_list: words.get("app-share-page-title"),
-            export_html: words.get("home-export-html"),
-            export_markdown: words.get("home-export-markdown"),
             export_text: words.get("home-export-text"),
             export_rich_text: words.get("home-export-rich-text"),
             save_bibliography: words.get("home-save-bibliography"),
             citation_style: words.get("home-citation-style"),
             default_style: words.get("settings-format-default"),
             search_styles: words.get("palette-search-formats"),
+            review_pack: words.get("home-review-pack"),
+            change_selection: words.get("home-change-selection"),
+            continue_without_files: words.get("home-continue-without-files"),
+            open_with: words.get("home-open-with"),
+            pack_numbered: words.get("home-pack-numbered"),
             pack_format: words.get("home-pack-format"),
             pack_folder: words.get("home-pack-folder"),
             share_pack: words.get("home-share-pack"),
+            open_upload: words.get("home-upload-open"),
+            upload_unknown: words.get("home-upload-unknown"),
             open_document: words.get("home-open-document"),
             reveal_file: words.get("home-reveal-file"),
-            copy_file: words.get("home-copy-file"),
             file_copied: words.get("home-file-copied"),
             copy_pack: words.get("home-copy-pack"),
             share_link: words.get("home-share-link"),
@@ -67,7 +72,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             include_reference_files: words.get("home-include-reference-files"),
             copy_hint_text: words.get("home-copy-hint-text"),
             copy_hint_files: words.get("home-copy-hint-files"),
-            pack_references: words.get("home-pack-references"),
+            edit_pack: words.get("home-edit-pack"),
             pack_zip: words.get("home-pack-zip"),
             recopy: words.get("home-recopy"),
             open_reference: words.get("home-open-reference"),
@@ -91,7 +96,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             history_all: words.get("home-history-all"),
             history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
-            finished_suffix: words.get("home-finished-suffix"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
             library: words.get("picker-library-region"),
@@ -164,11 +168,13 @@ struct State {
 struct DocumentActions {
     revision: u64,
     targets: Vec<HomeTarget>,
+    saves: Option<(String, bool)>,
     original: Option<Fingerprint>,
     engine: Engine,
 }
 
 struct Job {
+    upload: Option<crate::service::UploadPlan>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -179,6 +185,7 @@ struct Job {
 impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool) -> Self {
         Self {
+            upload: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -238,7 +245,7 @@ impl Progress {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
-                _ if !state.cancellable => state.status = job.words.get("home-cancelled"),
+                _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
                     if actions.is_some() {
                         *document = actions;
@@ -300,6 +307,11 @@ impl Session {
                 .flat_map(|doc| &doc.targets)
         };
         match work {
+            HomeWork::ExportDocument { path, .. } | HomeWork::FinishDocument { path, .. } => document
+                .and_then(|doc| doc.saves.as_ref())
+                .is_some_and(|(checked, finish)| {
+                    checked == path && (*finish || matches!(work, HomeWork::ExportDocument { .. }))
+                }),
             HomeWork::RenameKey {
                 revision,
                 path,
@@ -353,7 +365,21 @@ impl Session {
         let words = Words(request.language);
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
-        let job = Job::new(id, words, changes, replaceable);
+        let mut job = Job::new(id, words, changes, replaceable);
+        // Consume the previous review under the session lock. A replay,
+        // reconnect or superseding job has no authority to send the pack.
+        let upload = if matches!(request.work, Upload { .. }) {
+            let current = Arc::make_mut(&mut job.state);
+            current.cancellable = false;
+            current.status = words.get("home-uploading");
+            state
+                .last
+                .as_mut()
+                .filter(|prior| matches!(prior.state.result, Some(HomeResult::Pack { .. })))
+                .and_then(|prior| prior.upload.take())
+        } else {
+            None
+        };
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
@@ -381,6 +407,9 @@ impl Session {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
+                    }
+                    if let Upload { confirmation } = &request.work {
+                        return work.upload(upload, confirmation).map(|result| (result, None));
                     }
                     work.run(request, original.as_ref()).map(|result| {
                         let actions = match &result {
@@ -470,6 +499,11 @@ impl Work {
         DocumentActions {
             revision: self.revision,
             targets,
+            saves: report
+                .tools
+                .as_ref()
+                .filter(|tools| !tools.exports.is_empty())
+                .map(|tools| (tools.path.clone(), tools.finish.is_some())),
             engine: self.engine,
             original,
         }
@@ -536,7 +570,8 @@ impl Work {
                 path,
                 format,
                 destination,
-            } => self.export_document(path, format, destination, saved),
+                style,
+            } => self.export_document(path, format, destination, style, saved),
             FinishDocument {
                 path,
                 destination,
@@ -550,49 +585,10 @@ impl Work {
                 items,
                 format,
                 destination,
-            } => self.export_references(items, format, destination, saved),
-            Share {
-                source,
-                pdfs,
-                reference_files,
-                destination,
                 style,
-                folder,
-                numbered,
-            } => self.share(
-                source,
-                references::ShareChoice {
-                    pdfs,
-                    reference_files,
-                    destination,
-                    style,
-                    folder,
-                    numbered,
-                },
-                saved,
-            ),
-            Upload {
-                source,
-                pdfs,
-                reference_files,
-                style,
-                numbered,
-                title,
-                to,
-            } => self.upload(
-                source,
-                references::ShareChoice {
-                    pdfs,
-                    reference_files,
-                    destination: None,
-                    style,
-                    folder: true,
-                    numbered,
-                },
-                title,
-                to,
-                saved,
-            ),
+            } => self.export_references(items, format, destination, style, saved),
+            Share { source, options } => self.share(source, options, saved),
+            Upload { .. } => Err(self.words.get("home-upload-changed")),
             ArchiveLink { url, .. } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {

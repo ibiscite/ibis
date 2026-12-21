@@ -45,9 +45,23 @@ impl CitableFields {
         Self::with_path_filter(fields, |_| false)
     }
 
+    /// Project multiline bibliographic text for quoted CSV cells.
+    pub fn for_csv(fields: Map<String, Value>) -> Self {
+        Self::with_projection(fields, true, |_| false)
+    }
+
     /// A reference stored in a file that can travel to another installation.
     pub fn for_shared_file(fields: Map<String, Value>) -> Self {
-        Self::with_path_filter(fields, |word| {
+        Self::shared_file(fields, false)
+    }
+
+    /// Project multiline bibliographic text for a share pack's CSV.
+    pub fn for_shared_csv(fields: Map<String, Value>) -> Self {
+        Self::shared_file(fields, true)
+    }
+
+    fn shared_file(fields: Map<String, Value>, preserve_line_breaks: bool) -> Self {
+        Self::with_projection(fields, preserve_line_breaks, |word| {
             word.strip_prefix('~')
                 .and_then(|rest| rest.split_once('/'))
                 .is_some_and(|(user, tail)| {
@@ -61,8 +75,17 @@ impl CitableFields {
     }
 
     /// Apply an output's extra path check to decoded metadata as it is projected.
-    pub fn with_path_filter(mut fields: Map<String, Value>, is_private_path: fn(&str) -> bool) -> Self {
-        let project = |value: &mut Value, keep_markup| project_scalar(value, keep_markup, is_private_path);
+    pub fn with_path_filter(fields: Map<String, Value>, is_private_path: fn(&str) -> bool) -> Self {
+        Self::with_projection(fields, false, is_private_path)
+    }
+
+    fn with_projection(
+        mut fields: Map<String, Value>,
+        preserve_line_breaks: bool,
+        is_private_path: fn(&str) -> bool,
+    ) -> Self {
+        let project =
+            |value: &mut Value, keep_markup| project_scalar(value, keep_markup, preserve_line_breaks, is_private_path);
         // A record's own id never leaves: an export's id is its key.
         fields.remove("id");
         fields.remove("annote");
@@ -204,10 +227,15 @@ const RICH_TEXT: [&str; 6] = [
     "volume-title-short",
 ];
 
-fn project_scalar(value: &mut Value, keep_markup: bool, is_private_path: fn(&str) -> bool) -> Option<Vec<TextPart>> {
+fn project_scalar(
+    value: &mut Value,
+    keep_markup: bool,
+    preserve_line_breaks: bool,
+    is_private_path: fn(&str) -> bool,
+) -> Option<Vec<TextPart>> {
     match value {
         Value::String(source) => {
-            let projected = Projection::new(source);
+            let projected = Projection::new(source, preserve_line_breaks);
             if points_to_device_with(&projected.plain, is_private_path)
                 || points_to_device_with(&projected.attributes, is_private_path)
             {
@@ -274,7 +302,7 @@ pub(crate) fn date_for_display(date: &Value) -> Map<String, Value> {
     normalize_date(
         &mut parts,
         |value| valid_date_parts(value).is_some(),
-        |value| project_scalar(value, false, |_| false).is_some(),
+        |value| project_scalar(value, false, false, |_| false).is_some(),
     );
     parts
 }
@@ -341,7 +369,7 @@ fn integer_date_part(part: &mut Value) -> Option<i64> {
         return Some(number);
     }
     // Only a whole number survives, so an output's extra path check has nothing to add.
-    project_scalar(part, false, |_| false)?;
+    project_scalar(part, false, false, |_| false)?;
     let number = part.as_str()?.trim().parse().ok()?;
     *part = json!(number);
     Some(number)

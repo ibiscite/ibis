@@ -850,8 +850,10 @@ pub enum SettingsChangeRequest {
         library: String,
         include: bool,
     },
-    /// Remove the zotero.org key from this computer's password store.
-    ForgetZoteroWebKey {},
+    /// Delete only this account from the native store.
+    ForgetAccount {
+        purpose: SettingsEntryPurpose,
+    },
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
@@ -986,6 +988,9 @@ pub enum SettingsEntryPurpose {
     /// A zotero.org API key: checked with zotero.org, then kept in this
     /// computer's password store, never in the settings file.
     ZoteroWebKey,
+    ZenodoToken,
+    ZenodoSandboxToken,
+    GistToken,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

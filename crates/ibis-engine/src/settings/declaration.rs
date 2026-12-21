@@ -1804,9 +1804,8 @@ fn online_services_row() -> Row {
             target: Detail::OnlineServices {},
         },
         binding: Binding::Control,
-        enabled_when: Some(Condition::On {
-            key: Preference::OnlineActions,
-        }),
+        // The detail also manages local keys. Only its network switches depend on consent.
+        enabled_when: None,
         capability: Capability::Always,
 
         settings_key: None,

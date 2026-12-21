@@ -56,7 +56,7 @@ string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "targe
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
-foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA" })
+foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
     Environment.SetEnvironmentVariable(variable, home.FullName);
 try
 {
@@ -146,6 +146,27 @@ try
     if (!events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Word callbacks ran out of order.");
 
+    var model = await engine.ReadHomeAsync(token);
+    string manuscript = Path.Combine(home.FullName, "draft.md");
+    File.WriteAllText(manuscript, "[@lantern]");
+    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+        throw new Exception($"Missing staged pack: {reviewPack.Status}");
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
+        || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
+        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument }, { Target: HomeTargetReveal }])
+        throw new Exception("Missing document controls.");
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+        is not HomeResultOpen { Uri: "https://example.net/invented" })
+        throw new Exception("Wrong document reference.");
+    var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
+    string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+        is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
+        throw new Exception("Missing reading list.");
+
     // Pass the engine's nested fix straight back through the generated Bib request.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");
@@ -164,20 +185,35 @@ try
         || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
         || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
+    engine.Dispose();
+    if (File.ReadAllBytes(pack.Path).Length == 0)
+        throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
 {
-    home.Delete(recursive: true);
+    // PickerEngine.Dispose requests process termination. Windows can still hold
+    // the test profile's files until the private engine has actually exited.
+    for (int attempt = 0; ; attempt++)
+    {
+        try { home.Delete(recursive: true); break; }
+        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+    }
 }
 
 static async Task CheckReaderShare()
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
     foreach (string choice in new[] { "copy", "save", "cancel", "retry" })
     {
         var events = new List<string>();
         int launches = 0;
+        uint sequence = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
         await ReaderShare.Review(failed =>
         {
+            if (failed && OperatingSystem.IsWindows() && sequence != GetClipboardSequenceNumber())
+                throw new Exception("A failed Share changed the clipboard before the fallback choice.");
             events.Add(failed ? choice : "share");
             return Task.FromResult(!failed || choice == "retry");
         }, () =>
