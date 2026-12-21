@@ -2631,6 +2631,11 @@ fn shell_replies_are_captured_for_the_shells() {
             .any(|a| a["target"]["command"] == "tidy-file")
     );
     window.extend(overview);
+    window.extend(shell_turn(
+        engine,
+        "home/library",
+        json!({"language":"en-US","revision":0,"values":[],"selected":[]}),
+    ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
     let session = reply(&subscription)["result"]["session"].clone();
@@ -3432,14 +3437,14 @@ fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
     // Cancel a live long read, not just an idle connection.
     let wait = |after: Value| {
         json!({"channel":2,"frame":{
-            "jsonrpc":"2.0","id":3,"method":"picker/editor-wait","params":{"after":after}
+            "jsonrpc":"2.0","id":3,"method":"settings/watch","params":{"after":after}
         }})
     };
     write_frame(&mut app.input, &wait(json!(0))).unwrap();
-    let editor = read(&mut app);
-    assert_eq!(editor["channel"], 2, "{editor}");
-    let generation = editor["frame"]["result"]["generation"].clone();
-    assert!(generation.is_number(), "{editor}");
+    let settings = read(&mut app);
+    assert_eq!(settings["channel"], 2, "{settings}");
+    let generation = settings["frame"]["result"]["generation"].clone();
+    assert!(generation.is_number(), "{settings}");
     write_frame(&mut app.input, &wait(generation)).unwrap();
     write_frame(&mut app.input, &json!({"channel":2})).unwrap();
     assert_eq!(read(&mut app), json!({"channel":2}));
