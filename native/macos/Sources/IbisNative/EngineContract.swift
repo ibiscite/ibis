@@ -1940,9 +1940,34 @@ struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let checked: String
     let kind: String
     let name: String
+    let page: HomeLibraryPage?
     let path: String?
     let problem: String?
     let references: String?
+}
+
+struct HomeLibraryPage: Codable, Hashable, Sendable {
+    let actions: [HomeAction]
+    let matches: String
+    let next: UInt64?
+    let peek: String?
+    let previous: UInt64?
+    let query: HomeLibraryQuery
+    let rows: [HomeLibraryRow]
+    let years: [String]
+}
+
+struct HomeLibraryQuery: Codable, Hashable, Sendable {
+    let offset: UInt64
+    let selected: ItemRef?
+    let text: String
+    let year: String?
+}
+
+struct HomeLibraryRow: Codable, Hashable, Sendable {
+    let byline: String
+    let item: ItemRef
+    let title: String
 }
 
 struct HomeModel: Codable, Hashable, Sendable {
@@ -1960,10 +1985,12 @@ struct HomeModel: Codable, Hashable, Sendable {
 }
 
 struct HomeOverviewRequest: Codable, Hashable, Sendable {
+    let browse: HomeLibraryQuery?
     let language: Language
     let libraryFile: String?
 
     enum CodingKeys: String, CodingKey {
+        case browse = "browse"
         case language = "language"
         case libraryFile = "library_file"
     }
@@ -2116,6 +2143,7 @@ enum HomeResult: Codable, Hashable, Sendable {
 }
 
 enum HomeSection: String, Codable, Hashable, Sendable {
+    case library = "library"
     case thisDocument = "this-document"
     case cited = "cited"
     case addedByAi = "added-by-ai"
@@ -2140,6 +2168,8 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
 }
 
 enum HomeTarget: Codable, Hashable, Sendable {
+    case copyCitation(item: ItemRef)
+    case openReference(item: ItemRef)
     case checkDocument(path: String)
     case openDocument(path: String)
     case reveal(path: String)
@@ -2154,6 +2184,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case command = "command"
+        case item = "item"
         case path = "path"
         case url = "url"
         case entries = "entries"
@@ -2168,6 +2199,8 @@ enum HomeTarget: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .command) {
+        case "copy-citation": self = .copyCitation(item: try container.decode(ItemRef.self, forKey: .item))
+        case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
@@ -2186,6 +2219,12 @@ enum HomeTarget: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .copyCitation(item):
+            try container.encode("copy-citation", forKey: .command)
+            try container.encode(item, forKey: .item)
+        case let .openReference(item):
+            try container.encode("open-reference", forKey: .command)
+            try container.encode(item, forKey: .item)
         case let .checkDocument(path):
             try container.encode("check-document", forKey: .command)
             try container.encode(path, forKey: .path)
@@ -2270,6 +2309,7 @@ enum HomeUploadService: Codable, Hashable, Sendable {
 
 struct HomeWords: Codable, Hashable, Sendable {
     let addReference: String
+    let allReferences: String
     let applied: String
     let bibliography: String
     let cancel: String
@@ -2312,6 +2352,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let library: String
     let listCopied: String
     let needsAttention: String
+    let next: String
     let noCitations: String
     let openDocument: String
     let openReference: String
@@ -2320,6 +2361,8 @@ struct HomeWords: Codable, Hashable, Sendable {
     let packReferences: String
     let packZip: String
     let pasteToAdd: String
+    let peek: String
+    let previous: String
     let readingList: String
     let recopy: String
     let referenceInput: String
@@ -2329,6 +2372,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let reviewChanges: String
     let saveBibliography: String
     let savePack: String
+    let searchReferences: String
     let searchStyles: String
     let share: String
     let shareLink: String
@@ -2337,9 +2381,11 @@ struct HomeWords: Codable, Hashable, Sendable {
     let showDiff: String
     let startReferences: String
     let undo: String
+    let year: String
 
     enum CodingKeys: String, CodingKey {
         case addReference = "add_reference"
+        case allReferences = "all_references"
         case applied = "applied"
         case bibliography = "bibliography"
         case cancel = "cancel"
@@ -2382,6 +2428,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case library = "library"
         case listCopied = "list_copied"
         case needsAttention = "needs_attention"
+        case next = "next"
         case noCitations = "no_citations"
         case openDocument = "open_document"
         case openReference = "open_reference"
@@ -2390,6 +2437,8 @@ struct HomeWords: Codable, Hashable, Sendable {
         case packReferences = "pack_references"
         case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
+        case peek = "peek"
+        case previous = "previous"
         case readingList = "reading_list"
         case recopy = "recopy"
         case referenceInput = "reference_input"
@@ -2399,6 +2448,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case reviewChanges = "review_changes"
         case saveBibliography = "save_bibliography"
         case savePack = "save_pack"
+        case searchReferences = "search_references"
         case searchStyles = "search_styles"
         case share = "share"
         case shareLink = "share_link"
@@ -2407,6 +2457,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case showDiff = "show_diff"
         case startReferences = "start_references"
         case undo = "undo"
+        case year = "year"
     }
 }
 

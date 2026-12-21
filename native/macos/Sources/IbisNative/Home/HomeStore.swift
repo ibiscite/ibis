@@ -9,9 +9,9 @@ final class HomeStore: ObservableObject {
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
     var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
     @Published private(set) var model: HomeModel?
-    @Published private(set) var section: HomeSection = .thisDocument
+    @Published private(set) var section: HomeSection = .library
     @Published private(set) var document: HomeDocument?
-    /// The Library page's account of the library, shown while no document is open.
+    /// Kept when a document or Cited is selected.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
     @Published private(set) var groups: [HomeCitedGroup] = []
@@ -172,7 +172,7 @@ final class HomeStore: ObservableObject {
             var seen = Set<ItemRef>()
             return (reports[.thisDocument]?.citations ?? []).flatMap(\.items).filter { seen.insert($0).inserted }
         case .cited: return citedReferences.map(\.item)
-        case .addedByAi, .share: return []
+        case .library, .addedByAi, .share: return []
         }
     }
 
@@ -248,6 +248,7 @@ final class HomeStore: ObservableObject {
 
     func select(index: Int) -> Bool {
         guard let sections = model?.sections, sections.indices.contains(index) else { return false }
+        if sections[index].section == .thisDocument && document == nil { chooseDocument(); return true }
         select(sections[index].section)
         return true
     }
@@ -271,6 +272,7 @@ final class HomeStore: ObservableObject {
     }
 
     func close() {
+        overviewTask?.cancel()
         task?.cancel()
         Task { [engine] in await engine.closeHome() }
     }
@@ -280,8 +282,8 @@ final class HomeStore: ObservableObject {
         case .cited:
             readOverview()
             run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .thisDocument: readOverview()
-        case .addedByAi, .share: break
+        case .library: readOverview()
+        case .thisDocument, .addedByAi, .share: break
         }
     }
 
@@ -405,15 +407,26 @@ final class HomeStore: ObservableObject {
     // MARK: Review Changes
 
     /// Reads the Library page beside any job, so it never holds up what the person does next.
-    private func readOverview() {
+    func readOverview(_ browse: HomeLibraryQuery? = nil) {
         guard model != nil else { return }
         overviewTask?.cancel()
+        if overview == nil { messages[.library] = nil }
         let source = libraryFile
+        let query = browse ?? overview?.page?.query
         overviewTask = Task { [weak self, engine] in
-            guard let overview = try? await engine.homeOverview(PickerWords.language, libraryFile: source),
-                  !Task.isCancelled else { return }
-            guard self?.libraryFile == source else { return }
-            self?.overview = overview
+            do {
+                let result = try await engine.homeOverview(PickerWords.language, libraryFile: source, browse: query)
+                guard !Task.isCancelled, let self, libraryFile == source else { return }
+                if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
+                    reports[.library] = nil
+                }
+                overview = result
+            } catch {
+                guard !Task.isCancelled, let self, libraryFile == source else { return }
+                overview = nil
+                reports[.library] = nil
+                messages[.library] = problem(error)
+            }
         }
     }
 
@@ -472,6 +485,10 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
+        case let .copyCitation(item):
+            copy([item], app: nil)
+        case let .openReference(item):
+            openReference(item)
         case .checkLibrary:
             run(.checkLibrary)
         case let .tidyFile(path):
@@ -524,6 +541,7 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: recheck), in: .thisDocument)
         } else {
             end(section: destination)
+            if section == .library { readOverview() }
         }
     }
 
@@ -862,6 +880,7 @@ final class HomeStore: ObservableObject {
             messages[destination] = message
         }
         if case .checkLibrary = work, case let .report(report) = result {
+            readOverview()
             end(section: destination, reviewing: report)
             return
         }
@@ -870,8 +889,7 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
-        } else if document == nil || section == .cited {
-            // A check, a tidy or a new library changes what the Library page says.
+        } else if overview == nil || section == .cited {
             readOverview()
         }
     }

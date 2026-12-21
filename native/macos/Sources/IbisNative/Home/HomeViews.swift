@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Ibis window's sidebar: documents opened here and recently, then the
-/// library's lists.
+/// Library destinations, then open and recent documents.
 struct HomeSidebar: View {
     @ObservedObject var store: HomeStore
     @ObservedObject var additions: AiAdditionsObserver
@@ -32,6 +31,15 @@ struct HomeSidebar: View {
         List(selection: selection) {
             if let words = store.model?.words {
                 Section {
+                    ForEach(store.model?.sections.filter { $0.section == .library || $0.section == .cited || $0.section == .addedByAi } ?? [],
+                            id: \.section) { item in
+                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
+                            anchor: item.section.rawValue)
+                            .badge(item.section == .addedByAi ? additions.count : 0)
+                            .tag(Item.section(item.section))
+                    }
+                }
+                Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
                         row(url.lastPathComponent, symbol: "doc.text", selected: store.section == .thisDocument
                             && store.document?.path == url.path, anchor: HomeSection.thisDocument.rawValue)
@@ -45,17 +53,6 @@ struct HomeSidebar: View {
                     .selectionDisabled()
                 } header: {
                     sidebarHeader(words.documents)
-                }
-                Section {
-                    ForEach(store.model?.sections.filter { $0.section == .cited || $0.section == .addedByAi } ?? [],
-                            id: \.section) { item in
-                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
-                            anchor: item.section.rawValue)
-                            .badge(item.section == .addedByAi ? additions.count : 0)
-                            .tag(Item.section(item.section))
-                    }
-                } header: {
-                    sidebarHeader(words.library)
                 }
             }
         }
@@ -83,6 +80,7 @@ struct HomeSidebar: View {
 
     private func icon(_ section: HomeSection) -> String {
         switch section {
+        case .library: "books.vertical"
         case .thisDocument: "doc.text"
         case .cited: "clock"
         case .addedByAi: "sparkles"
@@ -110,9 +108,8 @@ struct HomeContent: View {
         Group {
             if let model = store.model {
                 switch store.section {
-                case .thisDocument, .share:
-                    if store.document != nil { HomeDocumentView(store: store, words: model.words) }
-                    else { HomeLibraryView(store: store, words: model.words) }
+                case .library: HomeLibraryView(store: store, words: model.words)
+                case .thisDocument, .share: HomeDocumentView(store: store, words: model.words)
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
                 }
@@ -149,8 +146,7 @@ struct HomeContent: View {
     }
 }
 
-/// The page the window starts on with no document: the library and what can
-/// be done to it, then the documents opened before, as Pages and Xcode start.
+/// The Library stays reachable alongside the open document.
 private struct HomeLibraryView: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
@@ -187,7 +183,11 @@ private struct HomeLibraryView: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
-            if let findings = store.reports[.thisDocument]?.findings, !findings.isEmpty {
+            if let page = store.overview?.page {
+                LibraryBrowser(store: store, words: words, page: page)
+                    .disabled(store.busy)
+            }
+            if let findings = store.reports[.library]?.findings, !findings.isEmpty {
                 Section(words.needsAttention) {
                     ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
                         HomeFindingRow(store: store, index: index, finding: finding, words: words)
@@ -212,7 +212,63 @@ private struct HomeLibraryView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { if store.overview == nil { store.refresh() } }
+    }
+}
+
+private struct LibraryBrowser: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    let page: HomeLibraryPage
+    @State private var search = ""
+
+    private func browse(_ offset: UInt64, _ item: ItemRef? = nil) {
+        store.readOverview(HomeLibraryQuery(offset: offset, selected: item, text: page.query.text, year: page.query.year))
+    }
+
+    var body: some View {
+        Section {
+            TextField(words.searchReferences, text: $search)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: page.query.text, initial: true) { _, text in search = text }
+                .onSubmit {
+                    store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: page.query.year))
+                }
+            Picker(words.year, selection: Binding(get: { page.query.year }, set: { year in
+                store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: year))
+            })) {
+                Text(words.allReferences).tag(String?.none)
+                ForEach(page.years, id: \.self) { year in Text(year).tag(Optional(year)) }
+            }
+            HStack {
+                Text(page.matches)
+                Spacer()
+                Button(words.previous) { if let offset = page.previous { browse(offset) } }
+                    .disabled(page.previous == nil)
+                Button(words.next) { if let offset = page.next { browse(offset) } }
+                    .disabled(page.next == nil)
+            }
+            ForEach(page.rows, id: \.item) { row in
+                let selected = page.query.selected == row.item
+                Button { browse(page.query.offset, row.item) } label: {
+                    VStack(alignment: .leading) {
+                        Text(row.title)
+                        if !row.byline.isEmpty { Text(row.byline).foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(words.peek)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if selected, let peek = page.peek {
+                    VStack(alignment: .leading) {
+                        Text(words.peek).font(.headline)
+                        Text(peek).textSelection(.enabled)
+                        HStack { HomeActionList(store: store, actions: page.actions) }
+                    }
+                }
+            }
+        }
     }
 }
 
