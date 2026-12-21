@@ -198,6 +198,12 @@ static async Task CheckReaderShare()
 
 static void CheckTaggedReplies()
 {
+    const string sync = """
+        {"epoch":1,"session":"desktop","sequence":9,"revision":9,"event":{"needed":true,"kind":"sync-attention"}}
+        """;
+    if (JsonSerializer.Deserialize(sync, EngineReader.For<Change>())?.Event is not EventSyncAttention { Needed: true })
+        throw new Exception("Missing sync review signal.");
+
     // Exercise the generated reader directly, including an array of findings with its own tag.
     static string Report(string outcome, string fix) => $$$"""
         {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{

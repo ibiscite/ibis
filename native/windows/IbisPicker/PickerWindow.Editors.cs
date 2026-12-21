@@ -4,6 +4,7 @@ public sealed partial class PickerWindow
 {
     private string? editorRequest;
     private bool editorDelivering;
+    private bool syncPending;
 
     private async Task ObserveDesktop()
     {
@@ -22,6 +23,21 @@ public sealed partial class PickerWindow
                     {
                         tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
                         await RefreshTrayAsync(client, tray);
+                    }
+                    if (change is EventSyncAttention sync)
+                    {
+                        bool unattended = !AppWindow.IsVisible && settingsWindow is null && welcomeWindow is null &&
+                            ibisWindow is null && pickerPreview is null;
+                        if (Microsoft.UI.Xaml.Application.Current is App app)
+                        {
+                            if (sync.Needed && !syncPending && unattended)
+                                app.Notify(sync: true);
+                            else if (!sync.Needed && syncPending)
+                                await app.ClearSyncAlert();
+                        }
+                        syncPending = sync.Needed;
+                        ibisWindow?.SetSyncPending(syncPending);
+                        settingsWindow?.RefreshSync();
                     }
                     if (change is EventUpdate update)
                     {

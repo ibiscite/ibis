@@ -19,6 +19,12 @@ public sealed partial class SettingsWindow
     private readonly Stack<SettingsDetailTarget> detailPath = new();
     private SettingsPageId activePage;
 
+    internal void RefreshSync()
+    {
+        if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
+            DisplayDetail();
+    }
+
     private void ShowDetail(SettingsDetailTarget target)
     {
         DismissSearch();
@@ -250,6 +256,7 @@ public sealed partial class SettingsWindow
                     if (press.Main)
                         button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
                     AutomationProperties.SetName(button, $"{press.Label} · {row.Label}");
+                    AutomationProperties.SetHelpText(button, string.Join("\n", subtitle.OfType<string>()));
                     button.Click += async (_, _) => await perform(press.Action);
                     controls.Children.Add(button);
                     break;
