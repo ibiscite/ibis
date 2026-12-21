@@ -38,7 +38,7 @@ public sealed partial class PreviewWindow
         private const int SpoolUserAbort = -3;
         private const int PrintableWidth = 8, PrintableHeight = 10;
         private const int PrinterDpiX = 88, PrinterDpiY = 90;
-        private const int RasterDpi = 300, MaximumRasterSide = 4096;
+        private const int RasterDpi = 240, MaximumRasterSide = 3072;
         private const uint SourceCopy = 0x00CC0020;
 
         private PrintDialog dialog;
