@@ -673,6 +673,8 @@ enum PickerWord {
     case settingsLibraryReload
     case settingsLibraryReloadLine
     case settingsLibrarySource
+    case settingsLibrarySync
+    case settingsLibrarySyncLine
     case settingsLibreoffice
     case settingsLibreofficeHelp
     case settingsLibreofficeLine
@@ -798,6 +800,7 @@ enum PickerWord {
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
+    case settingsSourceStatus
     case settingsStartup
     case settingsStartupWords
     case settingsSurprisesWords
@@ -1633,7 +1636,7 @@ enum PickerWords {
             .settingsAppFormatsLine: "أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}، محفوظ لهذا التطبيق أو الموقع.",
             .settingsAppearanceWords: "الوضع الداكن الفاتح السمة النظام dark light theme system",
-            .settingsBackup: "النسخ الاحتياطي والمزامنة",
+            .settingsBackup: "نسخ الإعدادات الاحتياطية",
             .settingsBackupFolder: "مجلد النسخ الاحتياطي",
             .settingsBackupFolderLine: "يحفظ نسخة من إعداداتك في مجلد تختاره، مثل مجلد في iCloud Drive أو Dropbox أو OneDrive. تعرضها عليك حواسيبك الأخرى ولا يتغيّر شيء قبل موافقتك.",
             .settingsBackupFolderShort: "احفظ إعداداتك في مجلد متزامن يمكن لحواسيبك الأخرى استخدامه.",
@@ -1727,6 +1730,8 @@ enum PickerWords {
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
             .settingsLibrarySource: "المصدر",
+            .settingsLibrarySync: "مزامنة المكتبة",
+            .settingsLibrarySyncLine: "تحقق من مجلد خاص وراجع ما يمكن للأجهزة الأخرى قراءته.",
             .settingsLibreoffice: "LibreOffice",
             .settingsLibreofficeHelp: "يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. تُحفظ الاستشهادات بطريقة Zotero.",
             .settingsLibreofficeLine: "استشهادات قابلة للتحديث في Writer عبر المنتقي وقائمة Ibis.",
@@ -1852,6 +1857,7 @@ enum PickerWords {
             .settingsShortcutLine: "يفتح Ibis من أي تطبيق.",
             .settingsShortcutWords: "لوحة المفاتيح اختصار ربط المفاتيح keyboard hotkey keybinding",
             .settingsShortcuts: "الاختصارات",
+            .settingsSourceStatus: "حالة المصدر الذي يبحث فيه Ibis.",
             .settingsStartup: "بدء التشغيل",
             .settingsStartupWords: "بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login",
             .settingsSurprisesWords: "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
@@ -2619,7 +2625,7 @@ enum PickerWords {
             .settingsAppFormatsLine: "Manage formats you remembered for individual apps and sites.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}, remembered for this app or site.",
             .settingsAppearanceWords: "dark mode light theme system",
-            .settingsBackup: "Backup and sync",
+            .settingsBackup: "Settings backups",
             .settingsBackupFolder: "Backup folder",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
@@ -2713,6 +2719,8 @@ enum PickerWords {
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
             .settingsLibrarySource: "Source",
+            .settingsLibrarySync: "Library sync",
+            .settingsLibrarySyncLine: "Check a private folder and review what other devices could read.",
             .settingsLibreoffice: "LibreOffice",
             .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
@@ -2838,6 +2846,7 @@ enum PickerWords {
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
+            .settingsSourceStatus: "Status of the source Ibis searches.",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
@@ -3605,7 +3614,7 @@ enum PickerWords {
             .settingsAppFormatsLine: "Gestiona los formatos que has guardado para cada app o sitio web.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}, guardado para esta app o sitio web.",
             .settingsAppearanceWords: "aspecto tema sistema claro oscuro modo",
-            .settingsBackup: "Copia de seguridad y sincronización",
+            .settingsBackup: "Copias de seguridad de ajustes",
             .settingsBackupFolder: "Carpeta de copias de seguridad",
             .settingsBackupFolderLine: "Guarda una copia de tus ajustes en la carpeta que elijas, por ejemplo en iCloud Drive, Dropbox o OneDrive. Los otros equipos te ofrecerán usarla. Nada cambia hasta que lo confirmes.",
             .settingsBackupFolderShort: "Guarda los ajustes en una carpeta sincronizada que puedan usar tus otros equipos.",
@@ -3699,6 +3708,8 @@ enum PickerWords {
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
             .settingsLibrarySource: "Fuente",
+            .settingsLibrarySync: "Sincronización de biblioteca",
+            .settingsLibrarySyncLine: "Comprueba una carpeta privada y revisa qué podrían leer otros dispositivos.",
             .settingsLibreoffice: "LibreOffice",
             .settingsLibreofficeHelp: "«Añadir a LibreOffice» abre la extensión de Ibis en LibreOffice, que pide confirmación antes de instalarla. Reinicia LibreOffice. En Writer, el selector inserta citas actualizables y el menú de Ibis permite añadir una bibliografía y actualizar todas las citas. Se guardan igual que en Zotero.",
             .settingsLibreofficeLine: "Citas actualizables en Writer desde el selector y el menú de Ibis.",
@@ -3824,6 +3835,7 @@ enum PickerWords {
             .settingsShortcutLine: "Abre Ibis desde cualquier app.",
             .settingsShortcutWords: "atajo teclado teclas combinación",
             .settingsShortcuts: "Atajos",
+            .settingsSourceStatus: "Estado de la fuente en la que busca Ibis.",
             .settingsStartup: "Inicio",
             .settingsStartupWords: "inicio iniciar reiniciar iniciar sesión",
             .settingsSurprisesWords: "sorpresa hito divertido",
@@ -4591,7 +4603,7 @@ enum PickerWords {
             .settingsAppFormatsLine: "アプリやサイトごとに記憶した形式を管理します。",
             .settingsAppRememberedFormat: "{IBIS_VALUE} · このアプリまたはサイト用に記憶済み",
             .settingsAppearanceWords: "ダークモード ライト テーマ システム",
-            .settingsBackup: "バックアップと同期",
+            .settingsBackup: "設定のバックアップ",
             .settingsBackupFolder: "バックアップフォルダ",
             .settingsBackupFolderLine: "選んだフォルダ（iCloud Drive、Dropbox、OneDriveなど）に設定のコピーを保存します。ほかのコンピュータで適用するかどうかを選べます。承認するまで変更はありません。",
             .settingsBackupFolderShort: "ほかのコンピュータでも使える同期フォルダに設定を保存します。",
@@ -4685,6 +4697,8 @@ enum PickerWords {
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
             .settingsLibrarySource: "ソース",
+            .settingsLibrarySync: "ライブラリの同期",
+            .settingsLibrarySyncLine: "非公開フォルダと他のデバイスから読める内容を確認します。",
             .settingsLibreoffice: "LibreOffice",
             .settingsLibreofficeHelp: "「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。保存形式はZoteroと同じです。",
             .settingsLibreofficeLine: "ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。",
@@ -4810,6 +4824,7 @@ enum PickerWords {
             .settingsShortcutLine: "どのアプリからでも、このショートカットでIbisを開けます。",
             .settingsShortcutWords: "キーボード ホットキー キー割り当て",
             .settingsShortcuts: "ショートカット",
+            .settingsSourceStatus: "Ibis が検索するソースの状態です。",
             .settingsStartup: "スタートアップ",
             .settingsStartupWords: "起動 開く 再起動 ログイン",
             .settingsSurprisesWords: "サプライズ イースターエッグ 楽しみ",
@@ -5577,7 +5592,7 @@ enum PickerWords {
             .settingsAppFormatsLine: "管理你为各个应用和网站记住的格式。",
             .settingsAppRememberedFormat: "{IBIS_VALUE}，已为此应用或网站记住。",
             .settingsAppearanceWords: "深色模式 浅色 主题 系统 dark mode light theme system",
-            .settingsBackup: "备份与同步",
+            .settingsBackup: "设置备份",
             .settingsBackupFolder: "备份文件夹",
             .settingsBackupFolderLine: "将设置副本保存在你选择的文件夹中，例如 iCloud 云盘、Dropbox 或 OneDrive 中的文件夹。其他电脑会提示你使用此副本。确认前不会更改任何设置。",
             .settingsBackupFolderShort: "将设置保存在其他电脑也能使用的同步文件夹中。",
@@ -5671,6 +5686,8 @@ enum PickerWords {
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
             .settingsLibrarySource: "来源",
+            .settingsLibrarySync: "文献库同步",
+            .settingsLibrarySyncLine: "检查私人文件夹并查看其他设备可以读取哪些内容。",
             .settingsLibreoffice: "LibreOffice",
             .settingsLibreofficeHelp: "“添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。引用的存储方式与 Zotero 相同。",
             .settingsLibreofficeLine: "通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。",
@@ -5796,6 +5813,7 @@ enum PickerWords {
             .settingsShortcutLine: "从任意应用打开 Ibis。",
             .settingsShortcutWords: "键盘 热键 按键绑定 keyboard hotkey keybinding",
             .settingsShortcuts: "快捷键",
+            .settingsSourceStatus: "Ibis 搜索的数据源状态。",
             .settingsStartup: "启动",
             .settingsStartupWords: "启动 开机 重新启动 登录 startup launch restart login",
             .settingsSurprisesWords: "惊喜 彩蛋 趣味 delight easter egg fun",

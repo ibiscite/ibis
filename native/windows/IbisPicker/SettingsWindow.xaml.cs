@@ -21,7 +21,6 @@ public sealed partial class SettingsWindow : Window
     private readonly Func<string, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
     private readonly Action<SettingsResult> confirmSaved;
-    private readonly Action<PickerFix> repairLibrary;
     private readonly Dictionary<SettingsPageId, string> titles = [];
     private static SettingsPageId? lastPage;
     private NavigationViewItem? displayedPageItem;
@@ -41,13 +40,6 @@ public sealed partial class SettingsWindow : Window
         this.copyDiagnostics = copyDiagnostics;
         this.confirmSaved = confirmSaved;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
-        repairLibrary = fix =>
-        {
-            if (fix == PickerFix.ReloadLibrary)
-                reloadLibrary();
-            else
-                chooseFile(this, Rows, fix == PickerFix.LocateLibrary ? Rows.LibraryPath : null);
-        };
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);

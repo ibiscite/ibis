@@ -59,6 +59,7 @@ pub enum SettingsRowId {
     AboutDiagnostics,
     ReloadLibrary,
     LibraryDetails,
+    LibrarySync,
     /// zotero.org libraries, read without the Zotero app.
     ZoteroWeb,
     ImportPreflight,
@@ -893,6 +894,10 @@ pub enum SettingsChangeRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
+    /// A folder chosen for inspection only. No durable grant or pairing.
+    LibrarySync {
+        folder: Option<String>,
+    },
     Library {},
     ZoteroProfile {},
     ZoteroGroups {},
@@ -1025,10 +1030,6 @@ pub enum SettingsDetailAction {
     OpenLink {
         url: String,
     },
-    Library {
-        fix: super::picker::PickerFix,
-        file: Option<String>,
-    },
     PickFile {
         purpose: SettingsFilePurpose,
     },
@@ -1111,6 +1112,7 @@ pub struct UpdatesResult {
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsFilePurpose {
+    SyncFolder,
     ImportSettings,
     ExportSettings,
     ImportStyle,

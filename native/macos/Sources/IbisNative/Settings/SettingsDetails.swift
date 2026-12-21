@@ -29,7 +29,6 @@ struct SettingsDisclosure<Label: View>: View {
 struct SettingsDetailContents: View {
     let target: SettingsDetailTarget
     @ObservedObject var model: SettingsModel
-    let fixLibrary: (PickerFix) -> Void
     let copyDiagnostics: () -> Void
     var title: ((String) -> Void)?
     @State private var detail: SettingsDetailResult?
@@ -227,7 +226,6 @@ struct SettingsDetailContents: View {
             else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case let .openLink(url):
             if let url = URL(string: url) { NSWorkspace.shared.open(url) }
-        case let .library(_, fix): fixLibrary(fix)
         case let .pickFile(purpose): model.pickFile(purpose)
         case let .installUserPath(directory): model.apply(.installCli(directory: directory))
         }

@@ -241,7 +241,6 @@ impl Settings {
             navigation: navigation.downgrade(),
             pages: pages.downgrade(),
             declaration: declaration.clone(),
-            select: select.clone(),
             settings_act: settings_act.clone(),
         };
         let mut targets = Vec::new();
@@ -1219,8 +1218,8 @@ impl LibraryRow {
         self.found.set_visible(shown);
     }
 
-        self.row.set_subtitle(&word("library-checking"));
     fn loading(&self) {
+        self.row.set_subtitle(&word("library-checking"));
         self.problem.set_visible(false);
     }
 

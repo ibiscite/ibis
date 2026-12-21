@@ -1,7 +1,6 @@
 //! A projection of live Settings into the same small set of controls for every shell.
 
 use super::native::{format_options, key_format, settings_catalogue, settings_catalogue_with};
-use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
     SettingsDetailTarget as Target, *,
@@ -183,6 +182,7 @@ pub(crate) fn read(
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
         Target::BackupFolder {} => backup_folder(&saved),
+        Target::LibrarySync { folder } => crate::sync::health::review(folder, &saved.file.path),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -432,39 +432,13 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
     let Some(source) = saved.libraries.first() else {
         return Page::new(
             "settings-library-details",
-            vec![library_button(
-                "choose",
-                "picker-choose-library-menu",
-                PickerFix::ChooseLibrary,
+            vec![Row::new(
+                "source",
+                crate::catalogue::say(None, "library-none-chosen", &[]),
             )],
         );
     };
-    let mut status = Row::new("source", &source.name).value(&source.status);
-    if let Some(fix) = &source.fix
-        && fix.id != PickerFix::ReloadLibrary
-    {
-        status.controls.push(Control::Button {
-            label: fix.label.clone(),
-            action: Effect::Library {
-                fix: fix.id,
-                file: source.file.clone(),
-            },
-            main: true,
-        });
-    }
-    // Reload and Replace act on this library, so they sit on its row rather
-    // than on rows that only repeat their own button words.
-    for (label, fix) in [
-        ("picker-reload-library", PickerFix::ReloadLibrary),
-        ("picker-native-settings-replace-library", PickerFix::ChooseLibrary),
-    ] {
-        status.controls.push(Control::Button {
-            label: crate::catalogue::say(None, label, &[]),
-            action: Effect::Library { fix, file: None },
-            main: false,
-        });
-    }
-    let mut rows = vec![status];
+    let mut rows = vec![Row::new("source", &source.name).value(&source.status)];
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
         if kept(better_bibtex, Path::new(file)) {
@@ -762,10 +736,6 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let mut page = Page::new("settings-zotero-web", rows);
     page.groups.extend(groups);
     page
-}
-
-fn library_button(id: &str, label: &str, fix: PickerFix) -> Row {
-    Row::new(id, crate::catalogue::say(None, label, &[])).button(label, Effect::Library { fix, file: None })
 }
 
 fn choices(
@@ -1520,7 +1490,7 @@ fn licence(id: Option<String>) -> Result<Page, EngineError> {
 }
 
 impl Page {
-    fn new(title: &str, rows: Vec<Row>) -> Self {
+    pub(crate) fn new(title: &str, rows: Vec<Row>) -> Self {
         Self {
             title: crate::catalogue::say(None, title, &[]),
             search_prompt: None,
@@ -1536,7 +1506,7 @@ impl Page {
 }
 
 impl Row {
-    fn new(id: &str, label: impl Into<String>) -> Self {
+    pub(crate) fn new(id: &str, label: impl Into<String>) -> Self {
         Self {
             id: id.to_owned(),
             label: label.into(),
@@ -1548,12 +1518,12 @@ impl Row {
         }
     }
 
-    fn help(mut self, help: impl Into<String>) -> Self {
+    pub(crate) fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
         self
     }
 
-    fn value(mut self, value: impl Into<String>) -> Self {
+    pub(crate) fn value(mut self, value: impl Into<String>) -> Self {
         self.value = Some(value.into());
         self
     }
@@ -1590,7 +1560,7 @@ impl Row {
         self
     }
 
-    fn button(mut self, label: &str, action: Effect) -> Self {
+    pub(crate) fn button(mut self, label: &str, action: Effect) -> Self {
         self.controls.push(Control::Button {
             label: crate::catalogue::say(None, label, &[]),
             action,
@@ -1600,7 +1570,7 @@ impl Row {
     }
 
     /// The page's one main action, shown in the accent colour.
-    fn main_button(mut self, label: &str, action: Effect) -> Self {
+    pub(crate) fn main_button(mut self, label: &str, action: Effect) -> Self {
         self.controls.push(Control::Button {
             label: crate::catalogue::say(None, label, &[]),
             action,
@@ -1644,9 +1614,38 @@ fn navigate(target: Target) -> Effect {
 }
 
 #[cfg(test)]
-mod better_bibtex_tests {
+mod tests {
     use super::{BetterBibtex, auto_export, kept};
     use ibis_core::contract::settings::{SettingsDetailAction as Effect, SettingsDetailControl as Control};
+
+    #[test]
+    fn library_details_never_change_the_startup_path() {
+        use crate::settings::{Owner, native::read_settings};
+        use ibis_core::contract::{picker::PickerFix, settings::*};
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let mut saved = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        for missing in [false, true] {
+            if missing {
+                saved.libraries.push(SettingsLibrary {
+                    name: "Atlas".into(),
+                    file: Some(dir.path().join("Atlas.bib").display().to_string()),
+                    missing,
+                    status: "Missing".into(),
+                    fix: Some(SettingsFix {
+                        id: PickerFix::LocateLibrary,
+                        label: "Locate".into(),
+                    }),
+                });
+            }
+            let page = super::library(&saved, &BetterBibtex::default());
+            let status = &page.groups[0].rows[0];
+            assert!(status.controls.is_empty());
+            if missing {
+                assert_eq!(status.value.as_deref(), Some("Missing"));
+            }
+        }
+    }
 
     fn link(row: &super::Row) -> Option<&str> {
         row.controls.iter().find_map(|control| match control {

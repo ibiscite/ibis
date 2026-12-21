@@ -596,7 +596,7 @@ private struct WelcomeView: View {
         Section {
             ForEach(bundle.rows, id: \.id) { row in
                 SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                libraries: libraries, fixLibrary: { _ in }, focus: $focusedRow)
+                                libraries: libraries, reloadLibrary: {}, focus: $focusedRow)
             }
         }
         Section {
