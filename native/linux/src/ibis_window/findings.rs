@@ -66,7 +66,7 @@ impl Home {
         model: &HomeModel,
         actions: &gio::SimpleActionGroup,
         report: &HomeReport,
-        finished_copy: bool,
+        output: bool,
     ) {
         let words = &model.words;
         self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -75,7 +75,7 @@ impl Home {
         message.set_hexpand(true);
         line.append(&message);
         if let Some(path) = report.saved.clone() {
-            if finished_copy {
+            if output {
                 let open = button(&words.open_document, false);
                 open.set_valign(gtk::Align::Center);
                 let path = path.clone();
@@ -117,7 +117,7 @@ impl Home {
         }
         if !report.findings.is_empty() {
             let group = adw::PreferencesGroup::new();
-            if report.tools.is_some() || finished_copy {
+            if report.tools.is_some() || output {
                 group.set_title(&words.needs_attention);
             }
             for (index, finding) in report.findings.iter().enumerate() {
@@ -137,7 +137,7 @@ impl Home {
                     detail.push_str(&format!("\u{2212} {before}\n+ {after}"));
                 }
                 row.set_subtitle(&glib::markup_escape_text(&detail));
-                if !finished_copy && let Some(review) = self.inline_review(model, Some(index)) {
+                if !output && let Some(review) = self.inline_review(model, Some(index)) {
                     group.add(&row);
                     review.set_margin_top(design::GAP_RELATED);
                     review.set_margin_bottom(design::GAP_RELATED);

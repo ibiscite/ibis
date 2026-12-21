@@ -55,11 +55,6 @@ struct Bibliography {
     rtf: Option<String>,
 }
 
-struct OutputReport {
-    report: HomeReport,
-    finished_copy: bool,
-}
-
 enum Undo {
     Manuscript {
         path: String,
@@ -124,7 +119,7 @@ struct Home {
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
-    output_reports: RefCell<[Option<OutputReport>; 4]>,
+    output_reports: RefCell<[Option<HomeReport>; 4]>,
     recent_documents: RefCell<Vec<String>>,
     /// The Library page's account of the library, shown while no document is open.
     overview: RefCell<Option<HomeLibraryOverview>>,
@@ -993,20 +988,13 @@ impl Home {
         let mut bibliography_items = Vec::new();
         match result {
             HomeResult::Document { document } => self.set_document(document),
-            HomeResult::Report { mut report }
+            HomeResult::Report { report }
                 if matches!(
                     work,
                     HomeWork::ExportDocument { .. } | HomeWork::ExportReferences { .. } | HomeWork::FinishDocument { .. }
                 ) =>
             {
-                let finished_copy = matches!(work, HomeWork::FinishDocument { .. });
-                if !finished_copy {
-                    report.findings.clear();
-                }
-                self.output_reports.borrow_mut()[slot(destination)] = Some(OutputReport {
-                    report,
-                    finished_copy,
-                });
+                self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }
             HomeResult::Report { report } => {
                 if let Some(append) = report.project_append.as_deref() {
@@ -1369,7 +1357,7 @@ impl Home {
         let actions = gio::SimpleActionGroup::new();
         self.page.insert_action_group("home", Some(&actions));
         if let Some(output) = &self.output_reports.borrow()[slot(section)] {
-            self.report(model, &actions, &output.report, output.finished_copy);
+            self.report(model, &actions, output, true);
         }
         match section {
             HomeSection::ThisDocument => self.document_section(model, &actions),
