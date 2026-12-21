@@ -8,7 +8,7 @@ the way the [Windows design guide](design/windows-and-linux.md) describes.
 
 1. [AGENTS.md](../AGENTS.md) and [GUIDE.md](../GUIDE.md): rules, branches, tests, release.
 2. [native/windows/README.md](../native/windows/README.md): what the Windows picker does today, how to build and run it.
-3. Native parity ledger: every outcome with its Mac file and the Windows state.
+3. [fixtures/parity-gaps.txt](../fixtures/parity-gaps.txt): what each system still lacks.
 4. [Design](design.md) and the [Windows and Linux design guide](design/windows-and-linux.md); [layout](design/layout.md) holds the shared numbers.
 5. (one warm engine, thin shells), 0066 (system parts) and 0076 (lanes).
 
@@ -62,7 +62,7 @@ yourself and paste its output in the PR.
 
 ## What is left
 
-The native parity ledger tracks individual Windows outcomes.
+`fixtures/parity-gaps.txt` lists what Windows still lacks; it may only shrink.
 The remaining work includes these areas:
 
 1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
@@ -79,11 +79,6 @@ The remaining work includes these areas:
    matching the Mac.
 7. **Accessibility and input.** Narrator, high contrast, text size and Japanese IME.
 
-The ledger predates some Mac surfaces: the Ibis window jobs, Word pane
-preferences, the Obsidian pane, citation verification and Spotlight. Add a row
-to `docs/parity-native.json` when you start one, and run
-`node scripts/gen.mjs --docs`.
-
 An earlier unpushed Windows branch, `local/win-r2b` at `0116a914`, is kept as
 a git bundle by the maintainer. Compare it with `main` before reusing any of
 it; expect a conflict in `SettingsWindow.xaml.cs`.
@@ -94,7 +89,7 @@ it; expect a conflict in `SettingsWindow.xaml.cs`.
   auto-merge once **Checks** passes.
 - Each Windows PR shows the affected screens on Mac and Windows side by side,
   in light and dark, and names the root cause of any fix.
-- Update the ledger when an outcome changes.
+- Delete a line from `fixtures/parity-gaps.txt` when you close that gap.
 - Use invented data and a test profile (`IBIS_CONFIG_DIR`). Never touch a real
   Zotero library, and never change another app's settings.
 - No Windows Nightly until Windows matches the Mac feature for feature and

@@ -50,9 +50,6 @@ windows = { version = "0.62.2", default-features = false, features = ["std", "Da
 [dev-dependencies]
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
-insta = "1.49.0"
-# Builds invented closed Zotero databases for the setup matrix.
-rusqlite = { version = "0.43.0", default-features = false }
 # Holds Zotero's port closed in the matrices, so no real Zotero can answer.
 socket2 = "0.6.5"
 tempfile = "3.27.0"
