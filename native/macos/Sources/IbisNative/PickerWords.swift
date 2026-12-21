@@ -325,7 +325,6 @@ enum PickerWord {
     case citationsEditorCopied
     case citationsEditorCopy
     case citationsEditorDescription
-    case citationsEditorLine
     case citationsEditorWords
     case demoAiAnswer
     case demoAiAsk
@@ -483,10 +482,8 @@ enum PickerWord {
     case lookTextSizeLine
     case lookTextSmaller
     case onboardingBack
+    case onboardingCardClose
     case onboardingNext
-    case onboardingPartPractice
-    case onboardingPartSetUp
-    case onboardingPartYours
     case onboardingProgress
     case onboardingTitle
     case onboardingTryShortcut
@@ -547,24 +544,12 @@ enum PickerWord {
     case pickerSortByRelevance
     case pickerSortByYear
     case pickerUndo
-    case pickerUseZotero
     case pickerWhyFormat
     case pickerWordBibliography
     case pickerWordDone
     case pickerWordNotDone
     case pickerWordRefresh
     case pickerWordRestyle
-    case recommendedExtras
-    case recommendedLine
-    case recommendedTitle
-    case recommendedWhyLearn
-    case recommendedWhyLogin
-    case recommendedWhyOnline
-    case recommendedWhyPreview
-    case recommendedWhyRecent
-    case recommendedWhyRemember
-    case recommendedWhyRows
-    case recommendedWhyServices
     case settingsAboutAppName
     case settingsAboutCreator
     case settingsAboutLicence
@@ -603,6 +588,7 @@ enum PickerWord {
     case settingsCitingFormats
     case settingsClearHistory
     case settingsClearHistoryLine
+    case settingsClearQuery
     case settingsClearSearchHistory
     case settingsClearSearchHistoryLine
     case settingsCommandsInSearch
@@ -685,6 +671,7 @@ enum PickerWord {
     case settingsLicenceNoText
     case settingsLicencesEmpty
     case settingsLicencesSearch
+    case settingsMatching
     case settingsMonochromeMenuBar
     case settingsMonochromeMenuBarLine
     case settingsMonochromeMenuBarWords
@@ -806,6 +793,7 @@ enum PickerWord {
     case settingsStartup
     case settingsStartupWords
     case settingsSurprisesWords
+    case settingsSync
     case settingsTextSizeWords
     case settingsTipsWords
     case settingsToolInstalled
@@ -838,44 +826,16 @@ enum PickerWord {
     case settingsUseFound
     case settingsViewLicence
     case settingsViewLicences
-    case settingsWelcomeChange
-    case settingsWelcomeCreate
-    case settingsWelcomeCreateLine
+    case settingsWelcomeConnect
     case settingsWelcomeDone
-    case settingsWelcomeFactAnywhere
-    case settingsWelcomeFactAnywhereLine
-    case settingsWelcomeFactLibrary
-    case settingsWelcomeFactLibraryLine
-    case settingsWelcomeFactLocal
-    case settingsWelcomeFactLocalLine
     case settingsWelcomeFile
-    case settingsWelcomeFileLine
-    case settingsWelcomeFilename
     case settingsWelcomeFinish
-    case settingsWelcomeGetStarted
-    case settingsWelcomeHelloFound
     case settingsWelcomeHomeMac
-    case settingsWelcomeIntroNote
-    case settingsWelcomeLibraryFooter
+    case settingsWelcomeLibraryButton
     case settingsWelcomeLibraryLine
-    case settingsWelcomeMovesLine
-    case settingsWelcomeMovesTitle
     case settingsWelcomePasteSentence
-    case settingsWelcomePracticePrompt
-    case settingsWelcomeReadyHelp
-    case settingsWelcomeReadyLine
-    case settingsWelcomeReadyTitle
-    case settingsWelcomeRecommended
-    case settingsWelcomeSampleLine
-    case settingsWelcomeSettingsLine
-    case settingsWelcomeSettingsTitle
     case settingsWelcomeSetup
-    case settingsWelcomeShortcutCardDone
-    case settingsWelcomeShortcutChange
     case settingsWelcomeSkipPractice
-    case settingsWelcomeStart
-    case settingsWelcomeTipAgain
-    case settingsWelcomeTipAgainLine
     case settingsWelcomeTipCommands
     case settingsWelcomeTipCommandsLine
     case settingsWelcomeTipFormat
@@ -885,12 +845,9 @@ enum PickerWord {
     case settingsWelcomeTipSeveral
     case settingsWelcomeTipSeveralLine
     case settingsWelcomeTryAgain
+    case settingsWelcomeTryCitation
     case settingsWelcomeTryLine
     case settingsWelcomeTryOpen
-    case settingsWelcomeTryStepButton
-    case settingsWelcomeTryStepOpen
-    case settingsWelcomeTryStepReturn
-    case settingsWelcomeTryStepType
     case settingsWelcomeTryTitle
     case settingsWelcomeWritingAnywhere
     case settingsWelcomeWritingAnywhereLine
@@ -902,8 +859,6 @@ enum PickerWord {
     case settingsWelcomeWritingTitle
     case settingsWelcomeWritingWord
     case settingsWelcomeWritingWordLine
-    case settingsWelcomeZoteroFound
-    case settingsWelcomeZoteroOpening
     case settingsWord
     case settingsWordFields
     case settingsWordFieldsLine
@@ -913,7 +868,6 @@ enum PickerWord {
     case settingsWordNeeded
     case settingsWordRemove
     case settingsWordSetUp
-    case settingsWordTitle
     case settingsWordWords
     case settingsZoteroProfile
     case settingsZoteroProfileDefault
@@ -921,12 +875,11 @@ enum PickerWord {
     case settingsZoteroWeb
     case settingsZoteroWebRowLine
     case settingsZoteroWebSetUp
-    case settingsZoteroWebWelcome
-    case settingsZoteroWebWelcomeLine
     case setupOpenWithoutShortcut
     case setupSampleTitle
     case setupSamples
     case shortcutsActionTextSize
+    case shortcutsConfigure
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
@@ -1384,7 +1337,6 @@ enum PickerWords {
             .citationsEditorCopied: "نُسخ",
             .citationsEditorCopy: "انسخ العنوان",
             .citationsEditorDescription: "يتيح لمحرر على هذا الحاسوب فتح المنتقي واستلام الاستشهاد الذي تختاره، عبر خاصية Cite as You Write في Better BibTeX. لا تستطيع صفحات الويب استخدامه، ولا يغادر شيء هذا الحاسوب.",
-            .citationsEditorLine: "يتيح لمحرر مُعدّ فتح Ibis واستلام الاستشهاد الذي تختاره.",
             .citationsEditorWords: "محرر منفذ عنوان cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .demoAiAnswer: "ظهر Transformer في «Attention Is All You Need» (Vaswani et al., 2017). الاستشهاد من مكتبتك لذا يطابق سجلاتك.",
             .demoAiAsk: "ما البحث الذي قدّم Transformer؟ استشهد به بنمط APA لملاحظاتي.",
@@ -1542,10 +1494,8 @@ enum PickerWords {
             .lookTextSizeLine: "حجم الكلمات في المنتقي وفي الإعدادات.",
             .lookTextSmaller: "أصغر",
             .onboardingBack: "رجوع",
+            .onboardingCardClose: "أغلق",
             .onboardingNext: "متابعة",
-            .onboardingPartPractice: "التدريب",
-            .onboardingPartSetUp: "الإعداد",
-            .onboardingPartYours: "التخصيص",
             .onboardingProgress: "الخطوة {IBIS_VALUE} من {IBIS_COUNT}",
             .onboardingTitle: "مرحبًا بك في Ibis",
             .onboardingTryShortcut: "اضغط {IBIS_VALUE} في أي تطبيق.",
@@ -1606,24 +1556,12 @@ enum PickerWords {
             .pickerSortByRelevance: "رتّب حسب الصلة",
             .pickerSortByYear: "رتّب حسب السنة",
             .pickerUndo: "تراجع",
-            .pickerUseZotero: "استخدم Zotero",
             .pickerWhyFormat: "لماذا هذا التنسيق؟",
             .pickerWordBibliography: "أدرج قائمة المراجع",
             .pickerWordDone: "اكتمل في Word.",
             .pickerWordNotDone: "لم ينفّذ Word العملية.",
             .pickerWordRefresh: "حدّث الاستشهادات",
             .pickerWordRestyle: "غيّر نمط المستند",
-            .recommendedExtras: "لا يحتاج إليها معظم المستخدمين",
-            .recommendedLine: "تناسب معظم المستخدمين. غيّر ما تشاء الآن أو لاحقًا في الإعدادات.",
-            .recommendedTitle: "الإعدادات الموصى بها",
-            .recommendedWhyLearn: "يتعلّم من عمليات البحث لترتيب النتائج. لا يُرسل أي شيء.",
-            .recommendedWhyLogin: "يعمل اختصارك فور تسجيل الدخول.",
-            .recommendedWhyOnline: "يبحث فقط عن المعرّف أو العنوان الذي تضيفه ويتحقق من سحب العمل عند إضافة DOI جديد.",
-            .recommendedWhyPreview: "منتقٍ أعرض يعرض كل مرجع بجوار القائمة.",
-            .recommendedWhyRecent: "يعرض ما تستشهد به كثيرًا أولًا. تُحفظ البيانات على هذا الحاسوب.",
-            .recommendedWhyRemember: "يفتح بآخر بحث أجريته بدلًا من مربع فارغ.",
-            .recommendedWhyRows: "يعرض تفاصيل أكثر لكل نتيجة فتزدحم الصفوف.",
-            .recommendedWhyServices: "تحتاج Unpaywall إلى بريدك الإلكتروني، ويتصل فحص الروابط بكل موقع مرتبط، وتنشر Wayback الرابط.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
@@ -1662,6 +1600,7 @@ enum PickerWords {
             .settingsCitingFormats: "التنسيقات",
             .settingsClearHistory: "امسح سجل الاستشهادات",
             .settingsClearHistoryLine: "أزل المراجع الأخيرة التي حفظها Ibis.",
+            .settingsClearQuery: "Clear Search",
             .settingsClearSearchHistory: "امسح سجل البحث",
             .settingsClearSearchHistoryLine: "أزل ما تعلّمه Ibis من استشهاداتك.",
             .settingsCommandsInSearch: "افتح الأوامر بـ >",
@@ -1744,6 +1683,7 @@ enum PickerWords {
             .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
             .settingsLicencesEmpty: "لا تراخيص مطابقة.",
             .settingsLicencesSearch: "ابحث في التراخيص",
+            .settingsMatching: "Settings matching ‘{IBIS_VALUE}’",
             .settingsMonochromeMenuBar: "أيقونة أحادية اللون في شريط القوائم",
             .settingsMonochromeMenuBarLine: "يعرض أيقونة Ibis بلون واحد، مثل أيقونات النظام.",
             .settingsMonochromeMenuBarWords: "شريط القوائم أيقونة لون أحادي أسود أبيض menu bar tray icon monochrome",
@@ -1865,6 +1805,7 @@ enum PickerWords {
             .settingsStartup: "بدء التشغيل",
             .settingsStartupWords: "بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login",
             .settingsSurprisesWords: "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
+            .settingsSync: "Sync",
             .settingsTextSizeWords: "حجم النص الخط أكبر أصغر تكبير text size font zoom",
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
             .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
@@ -1897,44 +1838,16 @@ enum PickerWords {
             .settingsUseFound: "استخدم",
             .settingsViewLicence: "اعرض الترخيص",
             .settingsViewLicences: "اعرض تراخيص المصادر المفتوحة",
-            .settingsWelcomeChange: "غيّر…",
-            .settingsWelcomeCreate: "ابدأ من جديد…",
-            .settingsWelcomeCreateLine: "أنشئ ملفًا جديدًا فارغًا وأضف الأوراق بالـ DOI أو العنوان",
+            .settingsWelcomeConnect: "Connect Source…",
             .settingsWelcomeDone: "تم",
-            .settingsWelcomeFactAnywhere: "اختصار واحد لأي تطبيق",
-            .settingsWelcomeFactAnywhereLine: "Word أو LaTeX أو Markdown أو متصفح أو أي حقل نصي.",
-            .settingsWelcomeFactLibrary: "مكتبتك كما هي",
-            .settingsWelcomeFactLibraryLine: "يستشهد Ibis من Zotero أو ملف \u{200e}.bib لديك ولا ينقلهما أو يستبدلهما أبدًا.",
-            .settingsWelcomeFactLocal: "تبقى البيانات على حاسوبك",
-            .settingsWelcomeFactLocalLine: "لا تغادر مكتبتك حاسوبك أبدًا. يقتصر البحث عبر الإنترنت على إرسال ما تبحث عنه.",
             .settingsWelcomeFile: "افتح ملف مكتبة…",
-            .settingsWelcomeFileLine: "ملف \u{200e}.bib أو RIS أو EndNote من مدير المراجع لديك",
-            .settingsWelcomeFilename: "references.bib",
             .settingsWelcomeFinish: "ابدأ الاستشهاد",
-            .settingsWelcomeGetStarted: "ابدأ",
-            .settingsWelcomeHelloFound: "عثر Ibis على مكتبة Zotero الخاصة بك.",
             .settingsWelcomeHomeMac: "يبقى Ibis في شريط القائمة. اضغط اختصارك في أي تطبيق أو انقر على الطائر.",
-            .settingsWelcomeIntroNote: "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
-            .settingsWelcomeLibraryFooter: "يمكنك تغيير هذا لاحقًا في الإعدادات.",
+            .settingsWelcomeLibraryButton: "Go to Library",
             .settingsWelcomeLibraryLine: "اختر مكان مراجعك.",
-            .settingsWelcomeMovesLine: "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
-            .settingsWelcomeMovesTitle: "بعض الخطوات الإضافية",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
-            .settingsWelcomePracticePrompt: "ابحث عن «shannon»",
-            .settingsWelcomeReadyHelp: "يمكنك فتح شاشة الترحيب مجددًا من «مساعدة».",
-            .settingsWelcomeReadyLine: "يكفي أن تتذكّر ثلاثة مفاتيح.",
-            .settingsWelcomeReadyTitle: "أنت جاهز",
-            .settingsWelcomeRecommended: "موصى به",
-            .settingsWelcomeSampleLine: "استكشف Ibis بأوراق شهيرة من شانون إلى داروين",
-            .settingsWelcomeSettingsLine: "مفتاح واحد يضبط ما يناسب معظم المستخدمين، ولكل إعداد شرح لفائدته. تجد الباقي في الإعدادات.",
-            .settingsWelcomeSettingsTitle: "إعداداتك",
             .settingsWelcomeSetup: "اختر مكتبتك",
-            .settingsWelcomeShortcutCardDone: "عُرضت بطاقة الاختصار",
-            .settingsWelcomeShortcutChange: "غيّره هنا الآن، أو في الإعدادات في أي وقت.",
             .settingsWelcomeSkipPractice: "تخطَّ التدريب",
-            .settingsWelcomeStart: "اختصارك",
-            .settingsWelcomeTipAgain: "استشهد مجددًا",
-            .settingsWelcomeTipAgainLine: "استعد آخر استشهاد لتعديله.",
             .settingsWelcomeTipCommands: "الأوامر",
             .settingsWelcomeTipCommandsLine: "ابحث بالاسم عن أي وظيفة أخرى في Ibis.",
             .settingsWelcomeTipFormat: "غيّر التنسيق",
@@ -1944,12 +1857,9 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "استشهد بعدة مراجع",
             .settingsWelcomeTipSeveralLine: "اكتب ثم اضغط Tab لإضافة البحث المظلّل. تابع الكتابة للبحث عن التالي.",
             .settingsWelcomeTryAgain: "حاول مجددًا",
+            .settingsWelcomeTryCitation: "Try a Citation",
             .settingsWelcomeTryLine: "تستخدم التجربة أبحاثًا نموذجية، فلا يتغيّر شيء من بياناتك.",
             .settingsWelcomeTryOpen: "جرّب",
-            .settingsWelcomeTryStepButton: "انقر على «جرّب»",
-            .settingsWelcomeTryStepOpen: "اضغط {IBIS_VALUE}",
-            .settingsWelcomeTryStepReturn: "اضغط Return للاستشهاد",
-            .settingsWelcomeTryStepType: "اكتب «shannon»",
             .settingsWelcomeTryTitle: "جرّب استشهادك الأول",
             .settingsWelcomeWritingAnywhere: "في أي مكان آخر",
             .settingsWelcomeWritingAnywhereLine: "يتكيّف Ibis مع كل تطبيق",
@@ -1961,8 +1871,6 @@ enum PickerWords {
             .settingsWelcomeWritingTitle: "أين تكتب؟",
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "مع وظيفة Ibis الإضافية",
-            .settingsWelcomeZoteroFound: "موجود على هذا الـ Mac",
-            .settingsWelcomeZoteroOpening: "جارٍ فتح مكتبة Zotero…",
             .settingsWord: "لوحة Ibis في Word",
             .settingsWordFields: "استشهادات قابلة للتعديل في Word",
             .settingsWordFieldsLine: "يُدرج Enter استشهادات تتحدّث، كما في Zotero؛ وعند إيقافه يلصق نصًا عاديًا.",
@@ -1972,7 +1880,6 @@ enum PickerWords {
             .settingsWordNeeded: "غير مُعدّة",
             .settingsWordRemove: "أزل",
             .settingsWordSetUp: "أعِدّ Word…",
-            .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx",
             .settingsZoteroProfile: "ملف Zotero الشخصي",
             .settingsZoteroProfileDefault: "اسأل عند الحاجة",
@@ -1980,12 +1887,11 @@ enum PickerWords {
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebRowLine: "استخدم مكتبتك على zotero.org دون تطبيق Zotero.",
             .settingsZoteroWebSetUp: "إعداد…",
-            .settingsZoteroWebWelcome: "استخدم zotero.org…",
-            .settingsZoteroWebWelcomeLine: "مكتبة Zotero الخاصة بك عبر الإنترنت دون تطبيق Zotero",
             .setupOpenWithoutShortcut: "افتح Ibis من شريط القوائم أو علبة النظام.",
             .setupSampleTitle: "مراجع نموذجية",
             .setupSamples: "جرّب مراجع نموذجية",
             .shortcutsActionTextSize: "كبّر النص أو صغّره",
+            .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
@@ -2375,7 +2281,6 @@ enum PickerWords {
             .citationsEditorCopied: "Copied",
             .citationsEditorCopy: "Copy Address",
             .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
-            .citationsEditorLine: "Lets a configured editor open Ibis and receive the citation you choose.",
             .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .demoAiAnswer: "The Transformer comes from “Attention Is All You Need” (Vaswani et al., 2017). The citation comes from your library, so it matches your records.",
             .demoAiAsk: "Which paper introduced the Transformer? Cite it in APA for my notes.",
@@ -2533,10 +2438,8 @@ enum PickerWords {
             .lookTextSizeLine: "The size of words in the picker and in Settings.",
             .lookTextSmaller: "Smaller",
             .onboardingBack: "Back",
+            .onboardingCardClose: "Close",
             .onboardingNext: "Continue",
-            .onboardingPartPractice: "Practice",
-            .onboardingPartSetUp: "Set up",
-            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
@@ -2597,24 +2500,12 @@ enum PickerWords {
             .pickerSortByRelevance: "Sort by Relevance",
             .pickerSortByYear: "Sort by Year",
             .pickerUndo: "Undo",
-            .pickerUseZotero: "Use Zotero",
             .pickerWhyFormat: "Why This Format?",
             .pickerWordBibliography: "Insert Bibliography",
             .pickerWordDone: "Done in Word.",
             .pickerWordNotDone: "Word didn’t do it.",
             .pickerWordRefresh: "Update Citations",
             .pickerWordRestyle: "Restyle Document",
-            .recommendedExtras: "Not needed for most people",
-            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
-            .recommendedTitle: "Recommended settings",
-            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
-            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
-            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
-            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
-            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
-            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
-            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
-            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis licence",
@@ -2653,6 +2544,7 @@ enum PickerWords {
             .settingsCitingFormats: "Formats",
             .settingsClearHistory: "Clear citation history",
             .settingsClearHistoryLine: "Remove the recent references Ibis has saved.",
+            .settingsClearQuery: "Clear Search",
             .settingsClearSearchHistory: "Clear search history",
             .settingsClearSearchHistoryLine: "Remove what Ibis has learned from your citations.",
             .settingsCommandsInSearch: "Open commands with >",
@@ -2735,6 +2627,7 @@ enum PickerWords {
             .settingsLicenceNoText: "No licence text was supplied with this package.",
             .settingsLicencesEmpty: "No matching licences.",
             .settingsLicencesSearch: "Search Licences",
+            .settingsMatching: "Settings matching ‘{IBIS_VALUE}’",
             .settingsMonochromeMenuBar: "Monochrome menu bar icon",
             .settingsMonochromeMenuBarLine: "Shows the Ibis icon in one colour, like the system’s own icons.",
             .settingsMonochromeMenuBarWords: "menu bar tray icon colour color monochrome black white template",
@@ -2856,6 +2749,7 @@ enum PickerWords {
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
+            .settingsSync: "Sync",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsTipsWords: "did you know hint help learn",
             .settingsToolInstalled: "Command-line tool installed.",
@@ -2888,44 +2782,16 @@ enum PickerWords {
             .settingsUseFound: "Use",
             .settingsViewLicence: "View Licence",
             .settingsViewLicences: "View Open Source Licences",
-            .settingsWelcomeChange: "Change…",
-            .settingsWelcomeCreate: "Start Fresh…",
-            .settingsWelcomeCreateLine: "Make a new, empty file and add papers by DOI or title",
+            .settingsWelcomeConnect: "Connect Source…",
             .settingsWelcomeDone: "Done",
-            .settingsWelcomeFactAnywhere: "One key, any app",
-            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
-            .settingsWelcomeFactLibrary: "Your library, as it is",
-            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
-            .settingsWelcomeFactLocal: "Stays on your computer",
-            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "Open a Library File…",
-            .settingsWelcomeFileLine: "A .bib, RIS or EndNote file from your reference manager",
-            .settingsWelcomeFilename: "references.bib",
             .settingsWelcomeFinish: "Start Citing",
-            .settingsWelcomeGetStarted: "Get Started",
-            .settingsWelcomeHelloFound: "Ibis found your Zotero library.",
             .settingsWelcomeHomeMac: "Ibis waits in the menu bar. Press your shortcut in any app, or click the bird.",
-            .settingsWelcomeIntroNote: "Ibis isn’t a reference manager. It cites from the one you already use.",
-            .settingsWelcomeLibraryFooter: "You can change this later in Settings.",
-            .settingsWelcomeLibraryLine: "Pick where your references live.",
-            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
-            .settingsWelcomeMovesTitle: "A few more moves",
-            .settingsWelcomePasteSentence: "as information theory showed",
-            .settingsWelcomePracticePrompt: "Search for “shannon”",
-            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
-            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
-            .settingsWelcomeReadyTitle: "You’re ready",
-            .settingsWelcomeRecommended: "Recommended",
-            .settingsWelcomeSampleLine: "Explore Ibis with famous papers from Shannon to Darwin",
-            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
-            .settingsWelcomeSettingsTitle: "Your settings",
-            .settingsWelcomeSetup: "Choose your library",
-            .settingsWelcomeShortcutCardDone: "Shortcut card shown",
-            .settingsWelcomeShortcutChange: "Change it here now, or in Settings at any time.",
+            .settingsWelcomeLibraryButton: "Go to Library",
+            .settingsWelcomeLibraryLine: "Start in My Library, open a file or try the sample references. You can reopen this guide from Help.",
+            .settingsWelcomePasteSentence: "The study changed how we measure information",
+            .settingsWelcomeSetup: "Your library is ready on this computer",
             .settingsWelcomeSkipPractice: "Skip Practice",
-            .settingsWelcomeStart: "Your shortcut",
-            .settingsWelcomeTipAgain: "Cite again",
-            .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
             .settingsWelcomeTipFormat: "Change the format",
@@ -2935,25 +2801,20 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryOpen: "Try It",
-            .settingsWelcomeTryStepButton: "Click Try It",
-            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
-            .settingsWelcomeTryStepReturn: "Press Return to cite",
-            .settingsWelcomeTryStepType: "Type “shannon”",
+            .settingsWelcomeTryCitation: "Try a Citation",
+            .settingsWelcomeTryLine: "Search for “Shannon”. Use Tab to add another paper, then press Enter to cite here. Practice leaves your clipboard and documents untouched.",
+            .settingsWelcomeTryOpen: "Paste Here to Try",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "Anywhere else",
             .settingsWelcomeWritingAnywhereLine: "Ibis matches each app",
             .settingsWelcomeWritingFooter: "Everything else stays one switch away in Settings, so nothing is locked in.",
             .settingsWelcomeWritingGoogleDocs: "Google Docs",
             .settingsWelcomeWritingLatex: "LaTeX",
-            .settingsWelcomeWritingLine: "Choose all that apply. The first sets your default.",
+            .settingsWelcomeWritingLine: "Choose any that apply. The first key format you choose becomes your default.",
             .settingsWelcomeWritingMarkdown: "Markdown or Pandoc",
             .settingsWelcomeWritingTitle: "Where do you write?",
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "With the Ibis add-in",
-            .settingsWelcomeZoteroFound: "Found on this Mac",
-            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Ibis pane in Word",
             .settingsWordFields: "Editable citations in Word",
             .settingsWordFieldsLine: "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
@@ -2963,7 +2824,6 @@ enum PickerWords {
             .settingsWordNeeded: "Not set up",
             .settingsWordRemove: "Remove",
             .settingsWordSetUp: "Set Up Word…",
-            .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
             .settingsZoteroProfile: "Zotero profile",
             .settingsZoteroProfileDefault: "Ask when needed",
@@ -2971,12 +2831,11 @@ enum PickerWords {
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebRowLine: "Use your library on zotero.org, without the Zotero app.",
             .settingsZoteroWebSetUp: "Set Up…",
-            .settingsZoteroWebWelcome: "Use zotero.org…",
-            .settingsZoteroWebWelcomeLine: "Your Zotero library online, without the Zotero app",
             .setupOpenWithoutShortcut: "Open Ibis from the menu bar or tray.",
             .setupSampleTitle: "Sample references",
             .setupSamples: "Try Sample References",
             .shortcutsActionTextSize: "Make text larger or smaller",
+            .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
@@ -3366,7 +3225,6 @@ enum PickerWords {
             .citationsEditorCopied: "Copiado",
             .citationsEditorCopy: "Copiar dirección",
             .citationsEditorDescription: "Permite que un editor de este equipo abra el selector y reciba la cita que elijas mediante Cite as You Write de Better BibTeX. Las páginas web no tienen acceso y todo se queda en este equipo.",
-            .citationsEditorLine: "Permite que un editor configurado abra Ibis y reciba la cita que elijas.",
             .citationsEditorWords: "CAYW Cite as You Write citar mientras escribes VS Code VSCode Better BibTeX URL editor puerto conexión Zotero",
             .demoAiAnswer: "El Transformer se presentó en «Attention Is All You Need» (Vaswani et al., 2017). La cita procede de tu biblioteca y coincide con tus registros.",
             .demoAiAsk: "¿Qué artículo presentó el Transformer? Cítalo en APA para mis notas.",
@@ -3524,10 +3382,8 @@ enum PickerWords {
             .lookTextSizeLine: "El tamaño del texto en el selector y en Ajustes.",
             .lookTextSmaller: "Más pequeño",
             .onboardingBack: "Atrás",
+            .onboardingCardClose: "Cerrar",
             .onboardingNext: "Continuar",
-            .onboardingPartPractice: "Práctica",
-            .onboardingPartSetUp: "Configuración",
-            .onboardingPartYours: "Personalización",
             .onboardingProgress: "Paso {IBIS_VALUE} de {IBIS_COUNT}",
             .onboardingTitle: "Te damos la bienvenida a Ibis",
             .onboardingTryShortcut: "Pulsa {IBIS_VALUE} en cualquier app.",
@@ -3588,24 +3444,12 @@ enum PickerWords {
             .pickerSortByRelevance: "Ordenar por relevancia",
             .pickerSortByYear: "Ordenar por año",
             .pickerUndo: "Deshacer",
-            .pickerUseZotero: "Usar Zotero",
             .pickerWhyFormat: "¿Por qué este formato?",
             .pickerWordBibliography: "Insertar bibliografía",
             .pickerWordDone: "Listo en Word.",
             .pickerWordNotDone: "Word no realizó la acción.",
             .pickerWordRefresh: "Actualizar citas",
             .pickerWordRestyle: "Cambiar el estilo del documento",
-            .recommendedExtras: "La mayoría no los necesita",
-            .recommendedLine: "Se adaptan a la mayoría de las personas. Cámbialos ahora o más tarde en Ajustes.",
-            .recommendedTitle: "Ajustes recomendados",
-            .recommendedWhyLearn: "Aprende de tus búsquedas para ordenar los resultados. No se envía nada.",
-            .recommendedWhyLogin: "El atajo funciona en cuanto inicias sesión.",
-            .recommendedWhyOnline: "Solo consulta el identificador o título que añadas y comprueba si el trabajo del nuevo DOI se ha retractado.",
-            .recommendedWhyPreview: "Un selector más ancho que muestra cada referencia junto a la lista.",
-            .recommendedWhyRecent: "Muestra primero lo que citas a menudo. Los datos se guardan en este equipo.",
-            .recommendedWhyRemember: "Se abre con tu última búsqueda en lugar de un campo vacío.",
-            .recommendedWhyRows: "Muestra más detalles en cada resultado y recarga las filas.",
-            .recommendedWhyServices: "Unpaywall necesita tu correo, la comprobación de enlaces contacta con cada sitio y Wayback publica el enlace.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
@@ -3644,6 +3488,7 @@ enum PickerWords {
             .settingsCitingFormats: "Formatos",
             .settingsClearHistory: "Borrar historial de citas",
             .settingsClearHistoryLine: "Elimina las referencias recientes que Ibis ha guardado.",
+            .settingsClearQuery: "Clear Search",
             .settingsClearSearchHistory: "Borrar historial de búsqueda",
             .settingsClearSearchHistoryLine: "Elimina lo que Ibis ha aprendido de tus citas.",
             .settingsCommandsInSearch: "Abrir comandos con >",
@@ -3726,6 +3571,7 @@ enum PickerWords {
             .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
             .settingsLicencesEmpty: "No hay licencias coincidentes.",
             .settingsLicencesSearch: "Buscar licencias",
+            .settingsMatching: "Settings matching ‘{IBIS_VALUE}’",
             .settingsMonochromeMenuBar: "Icono monocromo en la barra de menús",
             .settingsMonochromeMenuBarLine: "Muestra el icono de Ibis en un color, como los iconos del propio sistema.",
             .settingsMonochromeMenuBarWords: "barra de menús bandeja icono color monocromo negro blanco plantilla",
@@ -3847,6 +3693,7 @@ enum PickerWords {
             .settingsStartup: "Inicio",
             .settingsStartupWords: "inicio iniciar reiniciar iniciar sesión",
             .settingsSurprisesWords: "sorpresa hito divertido",
+            .settingsSync: "Sync",
             .settingsTextSizeWords: "tamaño texto letra fuente ampliar reducir zoom",
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
             .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
@@ -3879,44 +3726,16 @@ enum PickerWords {
             .settingsUseFound: "Usar",
             .settingsViewLicence: "Ver licencia",
             .settingsViewLicences: "Ver licencias de código abierto",
-            .settingsWelcomeChange: "Cambiar…",
-            .settingsWelcomeCreate: "Crear una biblioteca…",
-            .settingsWelcomeCreateLine: "Crea un archivo vacío y añade artículos por DOI o título",
+            .settingsWelcomeConnect: "Connect Source…",
             .settingsWelcomeDone: "Listo",
-            .settingsWelcomeFactAnywhere: "Un atajo para cualquier aplicación",
-            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, un navegador o cualquier campo de texto.",
-            .settingsWelcomeFactLibrary: "Tu biblioteca tal como está",
-            .settingsWelcomeFactLibraryLine: "Ibis cita desde Zotero o un archivo .bib que ya tienes. Nunca los mueve ni los reemplaza.",
-            .settingsWelcomeFactLocal: "Todo queda en tu equipo",
-            .settingsWelcomeFactLocalLine: "Tu biblioteca nunca sale del equipo. Las consultas en línea solo envían lo que buscas.",
             .settingsWelcomeFile: "Abrir un archivo de biblioteca…",
-            .settingsWelcomeFileLine: "Un archivo .bib, RIS o EndNote de tu gestor de referencias",
-            .settingsWelcomeFilename: "references.bib",
             .settingsWelcomeFinish: "Empezar a citar",
-            .settingsWelcomeGetStarted: "Empezar",
-            .settingsWelcomeHelloFound: "Ibis encontró tu biblioteca de Zotero.",
             .settingsWelcomeHomeMac: "Ibis está en la barra de menús. Pulsa el atajo en cualquier aplicación o haz clic en el pájaro.",
-            .settingsWelcomeIntroNote: "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
-            .settingsWelcomeLibraryFooter: "Puedes cambiar tu elección más tarde en Ajustes.",
+            .settingsWelcomeLibraryButton: "Go to Library",
             .settingsWelcomeLibraryLine: "Elige dónde guardas tus referencias.",
-            .settingsWelcomeMovesLine: "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
-            .settingsWelcomeMovesTitle: "Algunos trucos más",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
-            .settingsWelcomePracticePrompt: "Buscar “shannon”",
-            .settingsWelcomeReadyHelp: "Puedes volver a ver la bienvenida desde Ayuda.",
-            .settingsWelcomeReadyLine: "Solo tienes que recordar tres teclas.",
-            .settingsWelcomeReadyTitle: "Todo listo",
-            .settingsWelcomeRecommended: "Recomendado",
-            .settingsWelcomeSampleLine: "Explora Ibis con publicaciones conocidas, desde Shannon hasta Darwin",
-            .settingsWelcomeSettingsLine: "Un interruptor activa los ajustes más usados y cada uno explica para qué sirve. El resto está en Ajustes.",
-            .settingsWelcomeSettingsTitle: "Tus ajustes",
             .settingsWelcomeSetup: "Elige tu biblioteca",
-            .settingsWelcomeShortcutCardDone: "Tarjeta de atajo mostrada",
-            .settingsWelcomeShortcutChange: "Cámbialo aquí ahora o en Ajustes en cualquier momento.",
             .settingsWelcomeSkipPractice: "Omitir práctica",
-            .settingsWelcomeStart: "Tu atajo",
-            .settingsWelcomeTipAgain: "Volver a citar",
-            .settingsWelcomeTipAgainLine: "Recupera tu última cita para modificarla.",
             .settingsWelcomeTipCommands: "Comandos",
             .settingsWelcomeTipCommandsLine: "Busca por nombre cualquier otra función de Ibis.",
             .settingsWelcomeTipFormat: "Cambiar el formato",
@@ -3926,12 +3745,9 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Citar varias referencias",
             .settingsWelcomeTipSeveralLine: "Escribe y pulsa Tab para añadir el artículo resaltado. Sigue escribiendo para buscar el siguiente.",
             .settingsWelcomeTryAgain: "Volver a intentar",
+            .settingsWelcomeTryCitation: "Try a Citation",
             .settingsWelcomeTryLine: "Se usan artículos de ejemplo, así que tus datos no cambian.",
             .settingsWelcomeTryOpen: "Probar",
-            .settingsWelcomeTryStepButton: "Haz clic en Probar",
-            .settingsWelcomeTryStepOpen: "Pulsa {IBIS_VALUE}",
-            .settingsWelcomeTryStepReturn: "Pulsa Retorno para citar",
-            .settingsWelcomeTryStepType: "Escribe «shannon»",
             .settingsWelcomeTryTitle: "Prueba tu primera cita",
             .settingsWelcomeWritingAnywhere: "En cualquier otro sitio",
             .settingsWelcomeWritingAnywhereLine: "Ibis adapta el formato a cada app",
@@ -3943,8 +3759,6 @@ enum PickerWords {
             .settingsWelcomeWritingTitle: "¿Dónde escribes?",
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Con el complemento de Ibis",
-            .settingsWelcomeZoteroFound: "Encontrado en este Mac",
-            .settingsWelcomeZoteroOpening: "Abriendo tu biblioteca de Zotero…",
             .settingsWord: "Panel de Ibis en Word",
             .settingsWordFields: "Citas editables en Word",
             .settingsWordFieldsLine: "Pulsa Retorno para insertar citas que puedes actualizar, igual que en Zotero. Si desactivas esta opción, se pegan como texto sin formato.",
@@ -3954,7 +3768,6 @@ enum PickerWords {
             .settingsWordNeeded: "Sin configurar",
             .settingsWordRemove: "Quitar",
             .settingsWordSetUp: "Configurar Word…",
-            .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "Word Microsoft Office complemento panel campos bibliografía Zotero DOCX",
             .settingsZoteroProfile: "Perfil de Zotero",
             .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
@@ -3962,12 +3775,11 @@ enum PickerWords {
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebRowLine: "Usa tu biblioteca de zotero.org sin la aplicación Zotero.",
             .settingsZoteroWebSetUp: "Configurar…",
-            .settingsZoteroWebWelcome: "Usar zotero.org…",
-            .settingsZoteroWebWelcomeLine: "Tu biblioteca de Zotero en línea, sin la aplicación Zotero",
             .setupOpenWithoutShortcut: "Abre Ibis desde la barra de menús o la bandeja del sistema.",
             .setupSampleTitle: "Referencias de muestra",
             .setupSamples: "Probar con referencias de muestra",
             .shortcutsActionTextSize: "Agrandar o reducir el texto",
+            .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
@@ -4357,7 +4169,6 @@ enum PickerWords {
             .citationsEditorCopied: "コピー済み",
             .citationsEditorCopy: "アドレスをコピー",
             .citationsEditorDescription: "Better BibTeXの「Cite as You Write」を通じて、このコンピュータのエディタからピッカーを開き、選択した引用を受け取れます。ウェブページからは利用できず、データがこのコンピュータの外に送信されることもありません。",
-            .citationsEditorLine: "設定済みのエディタからIbisを開き、選択した引用を受け取れるようにします。",
             .citationsEditorWords: "CAYW Cite as You Write VS Code VSCode Better BibTeX Zotero エンドポイント ポート URL エディタ",
             .demoAiAnswer: "Transformerは「Attention Is All You Need」(Vaswani et al., 2017) で発表されました。引用はライブラリに基づくため、登録内容と一致します。",
             .demoAiAsk: "Transformerを発表した論文はどれですか？ノート用にAPA形式で引用してください。",
@@ -4515,10 +4326,8 @@ enum PickerWords {
             .lookTextSizeLine: "ピッカーと「設定」の文字サイズです。",
             .lookTextSmaller: "小さく",
             .onboardingBack: "戻る",
+            .onboardingCardClose: "閉じる",
             .onboardingNext: "続ける",
-            .onboardingPartPractice: "練習",
-            .onboardingPartSetUp: "設定",
-            .onboardingPartYours: "カスタマイズ",
             .onboardingProgress: "ステップ {IBIS_VALUE}／{IBIS_COUNT}",
             .onboardingTitle: "Ibisへようこそ",
             .onboardingTryShortcut: "任意のアプリで {IBIS_VALUE} を押してください。",
@@ -4579,24 +4388,12 @@ enum PickerWords {
             .pickerSortByRelevance: "関連度順に並べ替え",
             .pickerSortByYear: "年順に並べ替え",
             .pickerUndo: "取り消す",
-            .pickerUseZotero: "Zoteroを使用",
             .pickerWhyFormat: "この形式が選ばれた理由",
             .pickerWordBibliography: "文献リストを挿入",
             .pickerWordDone: "Wordで完了しました。",
             .pickerWordNotDone: "Wordで実行できませんでした。",
             .pickerWordRefresh: "引用を更新",
             .pickerWordRestyle: "書類の引用スタイルを変更",
-            .recommendedExtras: "通常は不要な設定",
-            .recommendedLine: "多くの方に適した設定です。今すぐ、または後で「設定」から変更できます。",
-            .recommendedTitle: "おすすめの設定",
-            .recommendedWhyLearn: "検索履歴をもとに結果を並べ替えます。データは送信されません。",
-            .recommendedWhyLogin: "ログイン後すぐにショートカットを使えます。",
-            .recommendedWhyOnline: "追加した識別子またはタイトルだけを検索し、新しいDOIの文献が撤回されていないか確認します。",
-            .recommendedWhyPreview: "ピッカーを広げてリストの横に各参考文献を表示します。",
-            .recommendedWhyRecent: "よく引用する文献を先に表示します。データはこのコンピュータに保存されます。",
-            .recommendedWhyRemember: "開くと前回の検索内容が表示されます。",
-            .recommendedWhyRows: "各結果の詳細が増え、行が混み合います。",
-            .recommendedWhyServices: "Unpaywallにはメールアドレスが必要です。リンクの確認では各サイトに接続し、Waybackはリンクを公開します。",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
@@ -4635,6 +4432,7 @@ enum PickerWords {
             .settingsCitingFormats: "形式",
             .settingsClearHistory: "引用履歴を消去",
             .settingsClearHistoryLine: "Ibisが記録した最近の引用履歴を消去します。",
+            .settingsClearQuery: "Clear Search",
             .settingsClearSearchHistory: "検索履歴を消去",
             .settingsClearSearchHistoryLine: "検索結果の並べ替えに使う、引用履歴から学習した内容を消去します。",
             .settingsCommandsInSearch: ">でコマンドを開く",
@@ -4717,6 +4515,7 @@ enum PickerWords {
             .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
             .settingsLicencesEmpty: "一致するライセンスはありません。",
             .settingsLicencesSearch: "ライセンスを検索",
+            .settingsMatching: "Settings matching ‘{IBIS_VALUE}’",
             .settingsMonochromeMenuBar: "モノクロのメニューバーアイコン",
             .settingsMonochromeMenuBarLine: "Ibisのアイコンを、システムのアイコンと同じ色で表示します。",
             .settingsMonochromeMenuBarWords: "メニューバー トレイ アイコン 色 モノクロ 白黒 テンプレート",
@@ -4838,6 +4637,7 @@ enum PickerWords {
             .settingsStartup: "スタートアップ",
             .settingsStartupWords: "起動 開く 再起動 ログイン",
             .settingsSurprisesWords: "サプライズ イースターエッグ 楽しみ",
+            .settingsSync: "Sync",
             .settingsTextSizeWords: "文字 サイズ フォント 拡大 縮小 ズーム",
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
             .settingsToolInstalled: "コマンドラインツールをインストールしました。",
@@ -4870,44 +4670,16 @@ enum PickerWords {
             .settingsUseFound: "使用",
             .settingsViewLicence: "ライセンスを表示",
             .settingsViewLicences: "オープンソースライセンスを表示",
-            .settingsWelcomeChange: "変更…",
-            .settingsWelcomeCreate: "新規作成…",
-            .settingsWelcomeCreateLine: "空のファイルを作成し、DOIやタイトルから論文を追加",
+            .settingsWelcomeConnect: "Connect Source…",
             .settingsWelcomeDone: "完了",
-            .settingsWelcomeFactAnywhere: "どのアプリでも同じキー",
-            .settingsWelcomeFactAnywhereLine: "Word、LaTeX、Markdown、ブラウザなど、どのテキスト欄でも使えます。",
-            .settingsWelcomeFactLibrary: "ライブラリはそのまま",
-            .settingsWelcomeFactLibraryLine: "Zoteroや手持ちの.bibファイルから引用します。Ibisが移動したり置き換えたりすることはありません。",
-            .settingsWelcomeFactLocal: "コンピュータ内に保存",
-            .settingsWelcomeFactLocalLine: "ライブラリは外部に送信されません。オンライン検索では検索内容だけを送信します。",
             .settingsWelcomeFile: "ライブラリファイルを開く…",
-            .settingsWelcomeFileLine: "文献管理ツールの .bib、RIS、EndNoteファイル",
-            .settingsWelcomeFilename: "references.bib",
             .settingsWelcomeFinish: "引用を始める",
-            .settingsWelcomeGetStarted: "はじめる",
-            .settingsWelcomeHelloFound: "Zoteroライブラリが見つかりました。",
             .settingsWelcomeHomeMac: "Ibisはメニューバーで待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。",
-            .settingsWelcomeIntroNote: "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
-            .settingsWelcomeLibraryFooter: "あとから「設定」で変更できます。",
+            .settingsWelcomeLibraryButton: "Go to Library",
             .settingsWelcomeLibraryLine: "参考文献の保存場所を選んでください。",
-            .settingsWelcomeMovesLine: "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
-            .settingsWelcomeMovesTitle: "さらに便利な操作",
             .settingsWelcomePasteSentence: "情報理論が示したように",
-            .settingsWelcomePracticePrompt: "「shannon」を検索",
-            .settingsWelcomeReadyHelp: "「ヘルプ」からいつでも「ようこそ」を開けます。",
-            .settingsWelcomeReadyLine: "覚えるキーは3つだけです。",
-            .settingsWelcomeReadyTitle: "準備完了",
-            .settingsWelcomeRecommended: "推奨",
-            .settingsWelcomeSampleLine: "Shannonから Darwinまで、著名な論文を使ってIbisを試す",
-            .settingsWelcomeSettingsLine: "スイッチ1つで一般的な設定を適用でき、各項目に利点が表示されます。その他の項目は「設定」にあります。",
-            .settingsWelcomeSettingsTitle: "自分の設定",
             .settingsWelcomeSetup: "ライブラリを選択",
-            .settingsWelcomeShortcutCardDone: "ショートカットカードが表示されています",
-            .settingsWelcomeShortcutChange: "ここで変更するか、あとで「設定」から変更できます。",
             .settingsWelcomeSkipPractice: "練習をスキップ",
-            .settingsWelcomeStart: "起動用のショートカット",
-            .settingsWelcomeTipAgain: "もう一度引用",
-            .settingsWelcomeTipAgainLine: "直前の引用を呼び出して変更できます。",
             .settingsWelcomeTipCommands: "コマンド",
             .settingsWelcomeTipCommandsLine: "Ibisのほかの機能を名前で検索できます。",
             .settingsWelcomeTipFormat: "形式を変更",
@@ -4917,12 +4689,9 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "複数の文献を引用",
             .settingsWelcomeTipSeveralLine: "入力してTabを押すと、選択中の論文が追加されます。続けて次の論文を検索できます。",
             .settingsWelcomeTryAgain: "再試行",
+            .settingsWelcomeTryCitation: "Try a Citation",
             .settingsWelcomeTryLine: "サンプル論文を使うので、自分のデータは変わりません。",
             .settingsWelcomeTryOpen: "試す",
-            .settingsWelcomeTryStepButton: "「試す」をクリック",
-            .settingsWelcomeTryStepOpen: "{IBIS_VALUE} を押す",
-            .settingsWelcomeTryStepReturn: "Returnで引用",
-            .settingsWelcomeTryStepType: "「shannon」と入力",
             .settingsWelcomeTryTitle: "初めての引用を試す",
             .settingsWelcomeWritingAnywhere: "その他のアプリ",
             .settingsWelcomeWritingAnywhereLine: "アプリに合わせてIbisが形式を選びます",
@@ -4934,8 +4703,6 @@ enum PickerWords {
             .settingsWelcomeWritingTitle: "どのアプリで書きますか？",
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Ibisアドインを使用",
-            .settingsWelcomeZoteroFound: "このMacで検出",
-            .settingsWelcomeZoteroOpening: "Zoteroライブラリを開いています…",
             .settingsWord: "WordのIbis作業ウインドウ",
             .settingsWordFields: "Wordで編集できる引用",
             .settingsWordFieldsLine: "Enterキーで、Zoteroと同じように更新できる引用を挿入します。オフの場合はプレーンテキストをペーストします。",
@@ -4945,7 +4712,6 @@ enum PickerWords {
             .settingsWordNeeded: "未設定",
             .settingsWordRemove: "削除",
             .settingsWordSetUp: "Wordアドインを設定…",
-            .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "Word Microsoft Office アドイン 作業ウインドウ プラグイン 文献リスト フィールド Zotero docx",
             .settingsZoteroProfile: "Zoteroプロファイル",
             .settingsZoteroProfileDefault: "必要なときに確認",
@@ -4953,12 +4719,11 @@ enum PickerWords {
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebRowLine: "Zoteroアプリを使わずにzotero.orgのライブラリを利用できます。",
             .settingsZoteroWebSetUp: "設定…",
-            .settingsZoteroWebWelcome: "zotero.orgを使用…",
-            .settingsZoteroWebWelcomeLine: "Zoteroアプリを使わずにオンラインのZoteroライブラリを利用できます",
             .setupOpenWithoutShortcut: "メニューバーまたはシステムトレイからIbisを開いてください。",
             .setupSampleTitle: "サンプル参考文献",
             .setupSamples: "サンプル参考文献を試す",
             .shortcutsActionTextSize: "テキストを大きくまたは小さくする",
+            .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
@@ -5348,7 +5113,6 @@ enum PickerWords {
             .citationsEditorCopied: "已拷贝",
             .citationsEditorCopy: "拷贝地址",
             .citationsEditorDescription: "允许这台电脑上的编辑器通过 Better BibTeX 的“Cite as You Write”打开选取器，并接收你选择的引用。网页无法使用它，也不会有任何内容离开这台电脑。",
-            .citationsEditorLine: "允许已配置的编辑器打开 Ibis，并接收你选择的引用。",
             .citationsEditorWords: "边写边引 编辑器 端点 端口 网址 cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .demoAiAnswer: "Transformer 出自“Attention Is All You Need”(Vaswani et al., 2017)。引用来自你的文献库，与你的记录一致。",
             .demoAiAsk: "哪篇论文提出了 Transformer？请用 APA 格式引用到我的笔记中。",
@@ -5506,10 +5270,8 @@ enum PickerWords {
             .lookTextSizeLine: "选取器和“设置”中文字的大小。",
             .lookTextSmaller: "较小",
             .onboardingBack: "返回",
+            .onboardingCardClose: "关闭",
             .onboardingNext: "继续",
-            .onboardingPartPractice: "练习",
-            .onboardingPartSetUp: "设置",
-            .onboardingPartYours: "个性化",
             .onboardingProgress: "第 {IBIS_VALUE} 步，共 {IBIS_COUNT} 步",
             .onboardingTitle: "欢迎使用 Ibis",
             .onboardingTryShortcut: "在任意应用中按 {IBIS_VALUE}。",
@@ -5570,24 +5332,12 @@ enum PickerWords {
             .pickerSortByRelevance: "按相关性排序",
             .pickerSortByYear: "按年份排序",
             .pickerUndo: "撤销",
-            .pickerUseZotero: "使用 Zotero",
             .pickerWhyFormat: "为什么是这种格式？",
             .pickerWordBibliography: "插入参考文献表",
             .pickerWordDone: "已在 Word 中完成。",
             .pickerWordNotDone: "Word 未能完成操作。",
             .pickerWordRefresh: "更新引用",
             .pickerWordRestyle: "更改文稿样式",
-            .recommendedExtras: "大多数用户无需启用",
-            .recommendedLine: "适合大多数用户。现在或以后都可以在“设置”中更改。",
-            .recommendedTitle: "推荐设置",
-            .recommendedWhyLearn: "根据搜索记录优化结果排序。不会发送任何数据。",
-            .recommendedWhyLogin: "登录后即可使用快捷键。",
-            .recommendedWhyOnline: "仅查询你添加的标识符或标题，并检查新 DOI 对应的作品是否已撤稿。",
-            .recommendedWhyPreview: "加宽选取器，在列表旁显示每条文献的详情。",
-            .recommendedWhyRecent: "优先显示常引用的文献。数据保存在本机。",
-            .recommendedWhyRemember: "打开时显示上次搜索的内容。",
-            .recommendedWhyRows: "每条结果显示更多信息，行内内容更密集。",
-            .recommendedWhyServices: "Unpaywall 需要你的电子邮件地址，检查链接会访问每个链接指向的网站，Wayback 会公开链接。",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",
@@ -5626,6 +5376,7 @@ enum PickerWords {
             .settingsCitingFormats: "格式",
             .settingsClearHistory: "清除引用历史",
             .settingsClearHistoryLine: "移除 Ibis 保存的最近参考文献。",
+            .settingsClearQuery: "Clear Search",
             .settingsClearSearchHistory: "清除搜索历史",
             .settingsClearSearchHistoryLine: "移除 Ibis 从你的引用中学到的内容。",
             .settingsCommandsInSearch: "用 > 打开命令",
@@ -5708,6 +5459,7 @@ enum PickerWords {
             .settingsLicenceNoText: "此软件包未附带许可证文本。",
             .settingsLicencesEmpty: "没有匹配的许可证。",
             .settingsLicencesSearch: "搜索许可证",
+            .settingsMatching: "Settings matching ‘{IBIS_VALUE}’",
             .settingsMonochromeMenuBar: "单色菜单栏图标",
             .settingsMonochromeMenuBarLine: "以单色显示 Ibis 图标，与系统自带图标一致。",
             .settingsMonochromeMenuBarWords: "菜单栏 托盘 图标 颜色 单色 黑白 模板 menu bar tray icon colour color monochrome black white template",
@@ -5829,6 +5581,7 @@ enum PickerWords {
             .settingsStartup: "启动",
             .settingsStartupWords: "启动 开机 重新启动 登录 startup launch restart login",
             .settingsSurprisesWords: "惊喜 彩蛋 趣味 delight easter egg fun",
+            .settingsSync: "Sync",
             .settingsTextSizeWords: "文字 大小 字体 放大 缩小 缩放 text size font bigger smaller larger zoom",
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
             .settingsToolInstalled: "命令行工具已安装。",
@@ -5861,44 +5614,16 @@ enum PickerWords {
             .settingsUseFound: "使用",
             .settingsViewLicence: "查看许可证",
             .settingsViewLicences: "查看开源许可证",
-            .settingsWelcomeChange: "更改…",
-            .settingsWelcomeCreate: "从头开始…",
-            .settingsWelcomeCreateLine: "新建一个空文件，并按 DOI 或标题添加论文",
+            .settingsWelcomeConnect: "Connect Source…",
             .settingsWelcomeDone: "完成",
-            .settingsWelcomeFactAnywhere: "一个快捷键，适用于所有应用",
-            .settingsWelcomeFactAnywhereLine: "Word、LaTeX、Markdown、浏览器或任意文本框。",
-            .settingsWelcomeFactLibrary: "直接使用现有文献库",
-            .settingsWelcomeFactLibraryLine: "Ibis 从 Zotero 或你已有的 .bib 文件中引用，不会移动或替换它们。",
-            .settingsWelcomeFactLocal: "数据留在本机",
-            .settingsWelcomeFactLocalLine: "文献库始终保留在本机。在线查询只发送你要查询的内容。",
             .settingsWelcomeFile: "打开文献库文件…",
-            .settingsWelcomeFileLine: "来自文献管理器的 .bib、RIS 或 EndNote 文件",
-            .settingsWelcomeFilename: "references.bib",
             .settingsWelcomeFinish: "开始引用",
-            .settingsWelcomeGetStarted: "开始使用",
-            .settingsWelcomeHelloFound: "Ibis 找到了你的 Zotero 文献库。",
             .settingsWelcomeHomeMac: "Ibis 在菜单栏中等候。在任意应用中按快捷键，或点按小鸟图标。",
-            .settingsWelcomeIntroNote: "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
-            .settingsWelcomeLibraryFooter: "你之后可以在“设置”中更改。",
+            .settingsWelcomeLibraryButton: "Go to Library",
             .settingsWelcomeLibraryLine: "选择你的参考文献存放的位置。",
-            .settingsWelcomeMovesLine: "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",
-            .settingsWelcomeMovesTitle: "再学几招",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
-            .settingsWelcomePracticePrompt: "搜索“shannon”",
-            .settingsWelcomeReadyHelp: "你随时可以从“帮助”重新打开“欢迎使用”。",
-            .settingsWelcomeReadyLine: "只需记住三个键。",
-            .settingsWelcomeReadyTitle: "一切就绪",
-            .settingsWelcomeRecommended: "推荐",
-            .settingsWelcomeSampleLine: "用香农、达尔文等人的著名论文试用 Ibis",
-            .settingsWelcomeSettingsLine: "一个开关即可启用适合大多数用户的设置，每项都有用途说明。其他选项可在“设置”中调整。",
-            .settingsWelcomeSettingsTitle: "你的设置",
             .settingsWelcomeSetup: "选择你的文献库",
-            .settingsWelcomeShortcutCardDone: "已显示快捷键卡片",
-            .settingsWelcomeShortcutChange: "现在就在这里更改，或随时在“设置”中更改。",
             .settingsWelcomeSkipPractice: "跳过练习",
-            .settingsWelcomeStart: "你的快捷键",
-            .settingsWelcomeTipAgain: "再次引用",
-            .settingsWelcomeTipAgainLine: "调出上次的引用进行修改。",
             .settingsWelcomeTipCommands: "命令",
             .settingsWelcomeTipCommandsLine: "按名称查找 Ibis 的其他功能。",
             .settingsWelcomeTipFormat: "更改格式",
@@ -5908,12 +5633,9 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "同时引用多篇文献",
             .settingsWelcomeTipSeveralLine: "输入搜索词，按 Tab 添加高亮显示的论文。继续输入即可查找下一篇。",
             .settingsWelcomeTryAgain: "重试",
+            .settingsWelcomeTryCitation: "Try a Citation",
             .settingsWelcomeTryLine: "此练习使用示例论文，不会更改你的数据。",
             .settingsWelcomeTryOpen: "试一试",
-            .settingsWelcomeTryStepButton: "点按“试一试”",
-            .settingsWelcomeTryStepOpen: "按 {IBIS_VALUE}",
-            .settingsWelcomeTryStepReturn: "按回车键引用",
-            .settingsWelcomeTryStepType: "输入“shannon”",
             .settingsWelcomeTryTitle: "试试首次引用",
             .settingsWelcomeWritingAnywhere: "其他任何地方",
             .settingsWelcomeWritingAnywhereLine: "Ibis 会适配每个应用",
@@ -5925,8 +5647,6 @@ enum PickerWords {
             .settingsWelcomeWritingTitle: "你在哪里写作？",
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "通过 Ibis 加载项",
-            .settingsWelcomeZoteroFound: "在这台 Mac 上找到",
-            .settingsWelcomeZoteroOpening: "正在打开你的 Zotero 文献库…",
             .settingsWord: "Word 中的 Ibis 窗格",
             .settingsWordFields: "Word 中的可编辑引用",
             .settingsWordFieldsLine: "按 Enter 会插入可更新的引用（与 Zotero 相同）；关闭后则粘贴纯文本。",
@@ -5936,7 +5656,6 @@ enum PickerWords {
             .settingsWordNeeded: "未设置",
             .settingsWordRemove: "移除",
             .settingsWordSetUp: "设置 Word…",
-            .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "加载项 窗格 插件 参考文献 域 word microsoft office add-in addin pane plugin bibliography fields zotero docx",
             .settingsZoteroProfile: "Zotero 配置文件",
             .settingsZoteroProfileDefault: "需要时询问",
@@ -5944,12 +5663,11 @@ enum PickerWords {
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebRowLine: "无需 Zotero 应用即可使用你在 zotero.org 上的文献库。",
             .settingsZoteroWebSetUp: "设置…",
-            .settingsZoteroWebWelcome: "使用 zotero.org…",
-            .settingsZoteroWebWelcomeLine: "无需 Zotero 应用即可使用你的在线 Zotero 文献库",
             .setupOpenWithoutShortcut: "请从菜单栏或托盘打开 Ibis。",
             .setupSampleTitle: "示例参考文献",
             .setupSamples: "试用示例参考文献",
             .shortcutsActionTextSize: "放大或缩小文字",
+            .shortcutsConfigure: "Configure Shortcut…",
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",

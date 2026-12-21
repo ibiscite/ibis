@@ -1386,6 +1386,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
     let countsForLogin: Bool
     let effect: DeliveryEffect
     let fix: PickerFix?
+    let needsAttention: Bool
     let show: Bool
     let text: String
 
@@ -1394,6 +1395,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
         case countsForLogin = "counts_for_login"
         case effect = "effect"
         case fix = "fix"
+        case needsAttention = "needs_attention"
         case show = "show"
         case text = "text"
     }
@@ -5189,12 +5191,6 @@ struct RecentCopy: Codable, Hashable, Sendable {
     let label: String
 }
 
-enum RecommendedState: String, Codable, Hashable, Sendable {
-    case on = "on"
-    case customised = "customised"
-    case off = "off"
-}
-
 typealias RecordId = String
 
 struct RenamedFile: Codable, Hashable, Sendable {
@@ -5426,7 +5422,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case chooseFile(file: String)
     case chooseZotero
     case keepBib(file: String?)
-    case createFile(file: String)
     case restoreNightly
     case resetAll
     case resetPage(page: SettingsPageId)
@@ -5450,7 +5445,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case chooseWritingPlaces(places: [WritingPlace])
-    case useRecommended(on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -5519,7 +5513,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
         case "keep-bib": self = .keepBib(file: try container.decodeIfPresent(String.self, forKey: .file))
-        case "create-file": self = .createFile(file: try container.decode(String.self, forKey: .file))
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
         case "reset-page": self = .resetPage(page: try container.decode(SettingsPageId.self, forKey: .page))
@@ -5543,7 +5536,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
-        case "use-recommended": self = .useRecommended(on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -5603,9 +5595,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .keepBib(file):
             try container.encode("keep-bib", forKey: .operation)
             try container.encodeIfPresent(file, forKey: .file)
-        case let .createFile(file):
-            try container.encode("create-file", forKey: .operation)
-            try container.encode(file, forKey: .file)
         case .restoreNightly:
             try container.encode("restore-nightly", forKey: .operation)
         case .resetAll:
@@ -5678,9 +5667,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .chooseWritingPlaces(places):
             try container.encode("choose-writing-places", forKey: .operation)
             try container.encode(places, forKey: .places)
-        case let .useRecommended(on):
-            try container.encode("use-recommended", forKey: .operation)
-            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -6238,21 +6224,16 @@ struct SettingsLicencesResult: Codable, Hashable, Sendable {
 
 enum SettingsPageId: String, Codable, Hashable, Sendable {
     case general = "general"
-    case picker = "picker"
-    case citing = "citing"
     case libraries = "libraries"
-    case connections = "connections"
+    case citing = "citing"
+    case editors = "editors"
+    case sync = "sync"
     case shortcuts = "shortcuts"
+    case ai = "ai"
+    case about = "about"
+    case picker = "picker"
     case permissions = "permissions"
     case advanced = "advanced"
-    case about = "about"
-    case word = "word"
-    case editors = "editors"
-    case ai = "ai"
-    case online = "online"
-    case doi = "doi"
-    case retractions = "retractions"
-    case links = "links"
 }
 
 enum SettingsPreference: String, Codable, Hashable, Sendable {
@@ -6395,24 +6376,11 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
     }
 }
 
-struct SettingsRecommendedState: Codable, Hashable, Sendable {
-    let customisedText: String
-    let loginOff: RecommendedState
-    let loginOn: RecommendedState
-    let loginUnconfirmed: RecommendedState
-
-    enum CodingKeys: String, CodingKey {
-        case customisedText = "customised_text"
-        case loginOff = "login_off"
-        case loginOn = "login_on"
-        case loginUnconfirmed = "login_unconfirmed"
-    }
-}
-
 struct SettingsResult: Codable, Hashable, Sendable {
     let aboutLinks: [AboutLink]
     let appDeliveries: [AppDelivery]
     let appFormats: [SettingsAppFormat]
+    let appearanceSample: PickerRow
     let backupFolder: SettingsBackupFolder?
     let buildChannel: String
     let buildCommit: String?
@@ -6440,10 +6408,8 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentCopies: [RecentCopy]?
-    let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
-    let sampleSelected: Bool
     let shortcut: String?
     let trayLibrary: TrayLibrary
     let trayPaste: TrayPaste
@@ -6460,6 +6426,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case aboutLinks = "about_links"
         case appDeliveries = "app_deliveries"
         case appFormats = "app_formats"
+        case appearanceSample = "appearance_sample"
         case backupFolder = "backup_folder"
         case buildChannel = "build_channel"
         case buildCommit = "build_commit"
@@ -6487,10 +6454,8 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentCopies = "recent_copies"
-        case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
-        case sampleSelected = "sample_selected"
         case shortcut = "shortcut"
         case trayLibrary = "tray_library"
         case trayPaste = "tray_paste"
@@ -6574,15 +6539,8 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case screenAccess = "screen-access"
     case pauseAi = "pause-ai"
     case installCli = "install-cli"
-    case connectionWord = "connection-word"
     case connectionLibreOffice = "connection-libre-office"
     case connectionGoogleDocs = "connection-google-docs"
-    case connectionEditors = "connection-editors"
-    case connectionAi = "connection-ai"
-    case connectionOnline = "connection-online"
-    case connectionDoi = "connection-doi"
-    case connectionRetractions = "connection-retractions"
-    case connectionLinks = "connection-links"
     case onlineServices = "online-services"
     case unpaywallEmail = "unpaywall-email"
     case previewPanel = "preview-panel"
