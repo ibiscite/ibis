@@ -15603,6 +15603,72 @@
               "BIB_FILE"
             ]
           },
+          "collection": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [
+              "bibliography"
+            ],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Preview a collection named after the manuscript in the library from ibis libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "collection",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--collection LIBRARY_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "LIBRARY_ID"
+            ]
+          },
+          "confirm": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Create the collection using the token from the preview",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "confirm",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--confirm TOKEN",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "TOKEN"
+            ]
+          },
           "file": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -15778,7 +15844,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The project's CSL-JSON reference set",
+            "help": "The project’s CSL-JSON set, or a manuscript with --collection",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -15790,11 +15856,11 @@
             "required": true,
             "short": null,
             "shortAliases": [],
-            "spelling": "SET_FILE",
+            "spelling": "FILE",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": [
-              "SET_FILE"
+              "FILE"
             ]
           },
           "source": {
@@ -15895,13 +15961,14 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key",
+        "description": "Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript",
         "groups": {
           "edit": {
             "arguments": [
               "mint",
               "id",
-              "forget"
+              "forget",
+              "collection"
             ],
             "multiple": false,
             "required": true

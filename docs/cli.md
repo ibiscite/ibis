@@ -544,11 +544,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--style STYLE` | The CSL style to apply |
 | `--locale LOCALE` | Override the style's output locale |
 
-**`ibis reference-set`**: Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key
+**`ibis reference-set`**: Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript
 
 | Option | Does |
 | --- | --- |
-| `SET_FILE` | The project's CSL-JSON reference set |
+| `FILE` | The project’s CSL-JSON set, or a manuscript with --collection |
+| `--collection LIBRARY_ID` | Preview a collection named after the manuscript in the library from ibis libraries |
+| `--confirm TOKEN` | Create the collection using the token from the preview |
 | `--mint KEY` | Save a reference by its current library key |
 | `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
 | `--forget KEY` | Remove an old key from the set |

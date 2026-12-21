@@ -833,8 +833,12 @@ pub fn command() -> Command {
                 .arg(Arg::new("style").long("style").value_name("STYLE").default_value("apa").help("The CSL style to apply"))
                 .arg(Arg::new("locale").long("locale").value_name("LOCALE").help("Override the style's output locale")),
             Method::ReferenceSet => subcommand
-                .arg(Arg::new("set").value_name("SET_FILE").required(true)
-                    .value_parser(clap::value_parser!(PathBuf)).help("The project's CSL-JSON reference set"))
+                .arg(Arg::new("set").value_name("FILE").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help(cli("cli-set-path", &[])))
+                .arg(Arg::new("collection").long("collection").value_name("LIBRARY_ID").conflicts_with("bibliography")
+                    .help(cli("cli-set-collection", &[])))
+                .arg(Arg::new("confirm").long("confirm").value_name("TOKEN").requires("collection")
+                    .help(cli("cli-set-confirm", &[])))
                 .arg(Arg::new("mint").long("mint").value_name("KEY").action(ArgAction::Append)
                     .help("Save a reference by its current library key"))
                 .arg(Arg::new("id").long("id").value_name("ID_JSON").action(ArgAction::Append).conflicts_with("mint")
@@ -843,7 +847,7 @@ pub fn command() -> Command {
                     .help("Remove an old key from the set"))
                 .arg(Arg::new("bibliography").long("bibliography").value_name("BIB_FILE")
                     .value_parser(clap::value_parser!(PathBuf)).help("Use this project's bibliography to avoid keys in use"))
-                .group(clap::ArgGroup::new("edit").args(["mint", "id", "forget"]).required(true)),
+                .group(clap::ArgGroup::new("edit").args(["mint", "id", "forget", "collection"]).required(true)),
             Method::Entry => subcommand
                 .about("Print a reference's original BibTeX entry, with what it needs to stand alone")
                 .after_help(
@@ -2264,6 +2268,9 @@ fn open_libraries_using(
         .copied();
     let transient = called == Some(Method::Libraries);
     let reads_app = name == "word"
+        || matches
+            .subcommand_matches("reference-set")
+            .is_some_and(|args| args.contains_id("collection"))
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
     // Checking references online needs no library, so with none chosen only
@@ -2977,7 +2984,13 @@ fn run_method<R: BufRead>(
                     .transpose()
                     .map_err(|_| EngineError::new(ErrorCode::BadInput))
             };
-            let edit = if let Some(key) = args.get_one::<String>("forget") {
+            let edit = if let Some(library) = args.get_one::<String>("collection") {
+                ibis_engine::ReferenceSetEdit::ZoteroCollection {
+                    library: LibraryId::new(library).map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+                    confirm: serde_json::from_value(json!(args.get_one::<String>("confirm")))
+                        .map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+                }
+            } else if let Some(key) = args.get_one::<String>("forget") {
                 ibis_engine::ReferenceSetEdit::Forget { key: key.clone() }
             } else {
                 let items = if let Some(ids) = args.get_many::<String>("id") {
