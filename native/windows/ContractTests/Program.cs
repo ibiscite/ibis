@@ -103,8 +103,12 @@ try
     await CheckEarlyPreviewChange(engine, token);
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
-    if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
+    var overview = await engine.ReadHomeOverviewAsync(token);
+    if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
         throw new Exception("Home did not return the selected library.");
+    var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
+    if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
+        throw new Exception("Library lost the selected item in the action round trip.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));

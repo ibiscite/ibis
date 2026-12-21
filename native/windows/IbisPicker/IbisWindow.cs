@@ -65,7 +65,16 @@ public sealed partial class IbisWindow : Window
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
         DropHint.Text = words.DropDocument;
         CancelButton.Content = words.Cancel;
-        LibraryItem.Content = LibraryTitle.Text = words.Library;
+        LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
+        LibrarySearch.PlaceholderText = words.SearchReferences;
+        AutomationProperties.SetName(LibrarySearch, words.SearchReferences);
+        AutomationProperties.SetName(LibraryRows, words.AllReferences);
+        AutomationProperties.SetHelpText(LibraryRows, words.Peek);
+        AutomationProperties.SetName(LibraryYear, words.Year);
+        ToolTipService.SetToolTip(LibraryYear, words.Year);
+        LibraryPrevious.Content = words.Previous;
+        LibraryNext.Content = words.Next;
+        PeekHeading.Text = words.Peek;
         LibraryRefresh.Content = words.Refresh;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
         CitedHistory.Header = words.History;
@@ -363,28 +372,30 @@ public sealed partial class IbisWindow : Window
         if (sender is not Button { DataContext: CitedReference reference })
             return;
 
-        await RunAsync(async client =>
-        {
-            if (await JobAsync(client, new HomeWorkCopyCitation([reference.Item], reference.App)) is not HomeResultCopied copied)
-                return;
+        await RunAsync(client => CopyCitationAsync(client, reference.Item, reference.App, CitedStatus));
+    }
 
-            try
-            {
-                var data = new DataPackage();
-                data.SetText(copied.Text);
-                if (copied.Html is { } html)
-                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                if (copied.Rtf is { } rtf)
-                    data.SetRtf(rtf);
-                Clipboard.SetContent(data);
-                Clipboard.Flush();
-                CitedStatus.Text = copied.Message;
-            }
-            catch (COMException)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-            }
-        });
+    private async Task CopyCitationAsync(PickerEngine client, ItemRef item, string? app, TextBlock status)
+    {
+        if (await JobAsync(client, new HomeWorkCopyCitation([item], app)) is not HomeResultCopied copied)
+            return;
+
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(copied.Text);
+            if (copied.Html is { } html)
+                data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+            if (copied.Rtf is { } rtf)
+                data.SetRtf(rtf);
+            Clipboard.SetContent(data);
+            Clipboard.Flush();
+            status.Text = copied.Message;
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
     }
 
     private void CitedExportBibtexClicked(object sender, RoutedEventArgs args) =>
@@ -526,7 +537,7 @@ public sealed partial class IbisWindow : Window
             return;
         busy = true;
         JobStatus.Text = "";
-        CitedStatus.Text = "";
+        LibraryStatus.Text = CitedStatus.Text = "";
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -663,8 +674,11 @@ public sealed partial class IbisWindow : Window
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         DocumentActions.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        LibraryRefresh.IsEnabled = !busy;
-        foreach (var control in LibraryActions.Children.OfType<Button>())
+        LibraryBrowser.Visibility = library && overview?.Page is not null ? Visibility.Visible : Visibility.Collapsed;
+        LibraryRefresh.IsEnabled = LibrarySearch.IsEnabled = LibraryYear.IsEnabled = LibraryRows.IsEnabled = !busy;
+        LibraryPrevious.IsEnabled = !busy && overview?.Page?.Previous is not null;
+        LibraryNext.IsEnabled = !busy && overview?.Page?.Next is not null;
+        foreach (var control in LibraryActions.Children.Concat(ReferenceActions.Children).OfType<Button>())
             control.IsEnabled = !busy;
         UndoChange.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

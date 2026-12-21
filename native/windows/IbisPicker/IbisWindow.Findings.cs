@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Windows.System;
 
 namespace IbisPicker;
 
@@ -39,6 +38,13 @@ public sealed partial class IbisWindow
     {
         switch (action.Target)
         {
+            case HomeTargetCopyCitation copy:
+                await CopyCitationAsync(client, copy.Item, null, LibraryStatus);
+                break;
+            case HomeTargetOpenReference reference:
+                if (await JobAsync(client, new HomeWorkOpenReference(reference.Item)) is HomeResultOpen opened)
+                    await OpenLinkAsync(opened.Uri);
+                break;
             case HomeTargetCheckDocument check:
                 DrawReport(await JobAsync(client, new HomeWorkCheckDocument(check.Path)));
                 break;
@@ -81,7 +87,7 @@ public sealed partial class IbisWindow
 
     private async Task OpenLinkAsync(string url)
     {
-        if (!await Launcher.LaunchUriAsync(new Uri(url)))
+        if (!await PickerWindow.LaunchAsync(url))
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
     }
 }
