@@ -418,7 +418,7 @@ impl Selector {
         self.use_once.set_sensitive(false);
         self.no_matches.set_visible(false);
         self.reset_preview();
-        if self.showing_menu() && self.options.borrow().iter().any(|(option, _)| option.has_focus()) {
+        if self.showing_menu() && self.choices.focus_child().is_some() {
             self.find.grab_focus_without_selecting();
         }
         self.options.borrow_mut().clear();
@@ -1031,8 +1031,16 @@ mod tests {
         selector.show_preview(generation, &older, sample("old citation"));
         assert_eq!(selector.preview.text(), "[@invented]");
 
+        // A keyboard user can be on the pin when its reply rebuilds this group.
+        let pin = selector.choices.last_child().unwrap().last_child().unwrap();
+        assert!(pin.grab_focus());
         selector.find.set_text("zzqxv");
         selector.search_changed();
+        assert!(
+            gtk::prelude::GtkWindowExt::focus(&window)
+                .is_some_and(|focus| focus == search || focus.is_ancestor(&search)),
+            "rebuilding a focused format row lost Search"
+        );
         assert!(
             selector.options.borrow().is_empty(),
             "choices remained active while searching"
