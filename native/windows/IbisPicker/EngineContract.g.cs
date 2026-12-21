@@ -596,9 +596,8 @@ internal sealed class AccentConverter : JsonConverter<Accent>
 }
 
 public sealed partial record AiAddition(
-    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("detail"), JsonRequired] string Detail,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record AiAdditionConfirmation(
@@ -620,7 +619,8 @@ public sealed partial record AiAdditionDecisionDontAdd(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionKeep(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
-public sealed partial record AiAdditionDecisionKeepAll : AiAdditionDecision;
+public sealed partial record AiAdditionDecisionKeepAll(
+    [property: JsonPropertyName("ids"), JsonRequired] string[] Ids) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionRemove(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionAcknowledge(
@@ -636,6 +636,7 @@ public sealed partial record AiAdditionState(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("unreviewed"), JsonRequired] AiAddition[] Unreviewed,
     [property: JsonPropertyName("confirmation")] AiAdditionConfirmation? Confirmation = null,
+    [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
     [property: JsonPropertyName("next")] ulong? Next = null,
     [property: JsonPropertyName("previous")] ulong? Previous = null,
     [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null);
@@ -5257,6 +5258,7 @@ public sealed partial record SettingsAiAction(
     [property: JsonPropertyName("request"), JsonRequired] SettingsAiChangeRequest Request);
 
 public sealed partial record SettingsAiActivity(
+    [property: JsonPropertyName("succeeded"), JsonRequired] bool Succeeded,
     [property: JsonPropertyName("time"), JsonRequired] ulong Time,
     [property: JsonPropertyName("tool"), JsonRequired] string Tool,
     [property: JsonPropertyName("library")] string? Library = null,

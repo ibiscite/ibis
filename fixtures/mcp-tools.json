@@ -4146,6 +4146,12 @@
                 "null"
               ]
             },
+            "citekey": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "library_notes": {
               "items": {
                 "type": "string"
@@ -4176,6 +4182,7 @@
             }
           },
           "required": [
+            "citekey",
             "quote",
             "pdf_page",
             "cite_page",

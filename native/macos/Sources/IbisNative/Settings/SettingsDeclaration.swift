@@ -2276,7 +2276,7 @@ enum SettingsDeclaration {
                             help: "settings-pause-ai-line",
                             helpLine: "settings-permission-ai-line",
                             id: .pauseAi,
-                            label: "settings-pause-ai",
+                            label: "settings-ai-access",
                             searchWords: [],
                             settingsKey: "pause_ai",
                             target: nil
@@ -3597,6 +3597,7 @@ enum SettingsDeclaration {
         "settings-accent": .settingsAccent,
         "settings-accent-ibis": .settingsAccentIbis,
         "settings-accent-line": .settingsAccentLine,
+        "settings-ai-access": .settingsAiAccess,
         "settings-ai-apps": .settingsAiApps,
         "settings-app-delivery-line": .settingsAppDeliveryLine,
         "settings-app-formats-empty": .settingsAppFormatsEmpty,

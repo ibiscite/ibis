@@ -25796,6 +25796,13 @@
               "null"
             ]
           },
+          "citekey": {
+            "description": "The same work as Find, even when the printed page is unknown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "notice": {
             "description": "Where the quotation was found and whether the printed page needs checking.",
             "type": "string"
@@ -33133,6 +33140,13 @@
             "properties": {
               "cite_page": {
                 "description": "The PDF's verified printed label, if available.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "citekey": {
+                "description": "The same work as Find, even when the printed page is unknown.",
                 "type": [
                   "string",
                   "null"

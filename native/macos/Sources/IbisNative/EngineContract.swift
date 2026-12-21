@@ -732,9 +732,8 @@ enum Accent: String, Codable, Hashable, Sendable {
 }
 
 struct AiAddition: Codable, Hashable, Sendable {
-    let app: String
+    let detail: String
     let id: String
-    let library: String
     let title: String
 }
 
@@ -748,13 +747,14 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
     case add(id: String)
     case dontAdd(id: String)
     case keep(id: String)
-    case keepAll
+    case keepAll(ids: [String])
     case remove(id: String)
     case acknowledge(id: String)
 
     private enum CodingKeys: String, CodingKey {
         case choice = "choice"
         case id = "id"
+        case ids = "ids"
     }
 
     init(from decoder: Decoder) throws {
@@ -763,7 +763,7 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
         case "add": self = .add(id: try container.decode(String.self, forKey: .id))
         case "dont-add": self = .dontAdd(id: try container.decode(String.self, forKey: .id))
         case "keep": self = .keep(id: try container.decode(String.self, forKey: .id))
-        case "keep-all": self = .keepAll
+        case "keep-all": self = .keepAll(ids: try container.decode([String].self, forKey: .ids))
         case "remove": self = .remove(id: try container.decode(String.self, forKey: .id))
         case "acknowledge": self = .acknowledge(id: try container.decode(String.self, forKey: .id))
         default: throw DecodingError.dataCorruptedError(forKey: .choice, in: container, debugDescription: "Unknown AiAdditionDecision")
@@ -782,8 +782,9 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
         case let .keep(id):
             try container.encode("keep", forKey: .choice)
             try container.encode(id, forKey: .id)
-        case .keepAll:
+        case let .keepAll(ids):
             try container.encode("keep-all", forKey: .choice)
+            try container.encode(ids, forKey: .ids)
         case let .remove(id):
             try container.encode("remove", forKey: .choice)
             try container.encode(id, forKey: .id)
@@ -803,6 +804,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
     let authorizeZotero: Bool
     let confirmation: AiAdditionConfirmation?
     let count: UInt64
+    let keepAll: AiAdditionDecision?
     let label: String
     let next: UInt64?
     let previous: UInt64?
@@ -813,6 +815,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case authorizeZotero = "authorize_zotero"
         case confirmation = "confirmation"
         case count = "count"
+        case keepAll = "keep_all"
         case label = "label"
         case next = "next"
         case previous = "previous"
@@ -5173,6 +5176,7 @@ struct SettingsAiAction: Codable, Hashable, Sendable {
 struct SettingsAiActivity: Codable, Hashable, Sendable {
     let library: LibraryId?
     let query: String?
+    let succeeded: Bool
     let time: UInt64
     let tool: String
 }
