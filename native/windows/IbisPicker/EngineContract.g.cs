@@ -6606,6 +6606,8 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(SystemActionMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionMcpSetup), "mcp-setup")]
+[JsonDerivedType(typeof(SystemActionDesktopSearch), "desktop-search")]
+[JsonDerivedType(typeof(SystemActionDesktopReferences), "desktop-references")]
 [JsonDerivedType(typeof(SystemActionSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionSpotlightPage), "spotlight-page")]
 [JsonDerivedType(typeof(SystemActionSpotlightOpen), "spotlight-open")]
@@ -6639,6 +6641,10 @@ public sealed partial record SystemActionAiAdditions(
 public sealed partial record SystemActionMcpClients : SystemAction;
 public sealed partial record SystemActionMcpSetup(
     [property: JsonPropertyName("client"), JsonRequired] string Client) : SystemAction;
+public sealed partial record SystemActionDesktopSearch(
+    [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
+public sealed partial record SystemActionDesktopReferences(
+    [property: JsonPropertyName("ids"), JsonRequired] string[] Ids) : SystemAction;
 public sealed partial record SystemActionSpotlightLibraries : SystemAction;
 public sealed partial record SystemActionSpotlightPage(
     [property: JsonPropertyName("offset"), JsonRequired] ulong Offset,
@@ -6652,6 +6658,7 @@ public sealed partial record SystemActionRequest(
     [property: JsonPropertyName("file")] string? File = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(SystemActionResultDesktopResults), "desktop-results")]
 [JsonDerivedType(typeof(SystemActionResultReferences), "references")]
 [JsonDerivedType(typeof(SystemActionResultCitation), "citation")]
 [JsonDerivedType(typeof(SystemActionResultText), "text")]
@@ -6662,6 +6669,8 @@ public sealed partial record SystemActionRequest(
 [JsonDerivedType(typeof(SystemActionResultSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightPage), "spotlight-page")]
 public abstract partial record SystemActionResult;
+public sealed partial record SystemActionResultDesktopResults(
+    [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows) : SystemActionResult;
 public sealed partial record SystemActionResultReferences(
     [property: JsonPropertyName("references"), JsonRequired] SystemReference[] References) : SystemActionResult;
 public sealed partial record SystemActionResultCitation(

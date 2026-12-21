@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 const SEARCH_LIMIT: usize = 40;
 const SELECTION_LIMIT: usize = 1000;
+const DESKTOP_LIMIT: usize = 5;
 const SPOTLIGHT_PAGE: usize = 250;
 const SPOTLIGHT_GRANTS: usize = 64;
 
@@ -95,17 +96,27 @@ pub(crate) fn perform(
         SystemAction::SpotlightPage { offset, revision } => {
             return spotlight.page(saved, engine, offset, revision, &cancel);
         }
+        SystemAction::DesktopSearch { .. } | SystemAction::DesktopReferences { .. }
+            if saved.device.spotlight_libraries.is_empty()
+                || !saved.portable.search_library()
+                || saved.portable.library.is_none() =>
+        {
+            return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
+        }
         SystemAction::SpotlightOpen { .. } if saved.device.spotlight_libraries.is_empty() => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
-    let indexing = matches!(
+    let desktop = matches!(
         action,
-        SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
+        SystemAction::SpotlightLibraries {}
+            | SystemAction::SpotlightOpen { .. }
+            | SystemAction::DesktopSearch { .. }
+            | SystemAction::DesktopReferences { .. }
     );
     let engine = engine()?;
-    open(&engine, saved, if indexing { None } else { request.file }, &cancel)?;
+    open(&engine, saved, if desktop { None } else { request.file }, &cancel)?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
@@ -134,6 +145,32 @@ pub(crate) fn perform(
                     .value
                     .picker_review(request.language, engine.default_add_library(), input.text),
             });
+        }
+        SystemAction::DesktopSearch { query } => {
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let mut rows = Vec::new();
+            if !libraries.is_empty() {
+                let mut search = search_request(query, DESKTOP_LIMIT);
+                search.libraries = Some(libraries.into_iter().collect());
+                rows = engine
+                    .search(&search, &cancel)?
+                    .hits
+                    .iter()
+                    .filter_map(|hit| crate::picker::row(&hit.item, request.language, Default::default()))
+                    .collect();
+            }
+            return Ok(SystemActionResult::DesktopResults { rows });
+        }
+        SystemAction::DesktopReferences { ids } => {
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let rows = ids
+                .iter()
+                .take(DESKTOP_LIMIT)
+                .filter_map(|id| snapshot.resolve_opaque(id))
+                .filter(|item| libraries.contains(&item.library))
+                .filter_map(|item| crate::picker::row(snapshot.get(item)?, request.language, Default::default()))
+                .collect();
+            return Ok(SystemActionResult::DesktopResults { rows });
         }
         SystemAction::Search { query } => {
             let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
@@ -233,13 +270,7 @@ pub(crate) fn perform(
         }
         SystemAction::SpotlightOpen { id } => {
             let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
-            let authorized = saved.device.spotlight_libraries.contains(&record.id.library)
-                && engine
-                    .libraries()?
-                    .libraries
-                    .iter()
-                    .any(|library| library.id == record.id.library && library.refresh_error.is_none());
-            if !authorized {
+            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
                 return Err(ErrorCode::NotFound.into());
             }
             return Ok(SystemActionResult::Text { text: id });
@@ -550,6 +581,16 @@ fn empty_page() -> SystemActionResult {
     }
 }
 
+fn granted_libraries(engine: &Engine, grants: &BTreeSet<LibraryId>) -> Result<BTreeSet<LibraryId>, EngineError> {
+    Ok(engine
+        .libraries()?
+        .libraries
+        .into_iter()
+        .filter(|library| grants.contains(&library.id) && library.refresh_error.is_none())
+        .map(|library| library.id)
+        .collect())
+}
+
 impl Spotlight {
     fn page(
         &mut self,
@@ -577,13 +618,7 @@ impl Spotlight {
             let engine = engine()?;
             open(&engine, saved, None, cancel)?;
             let snapshot = engine.snapshot()?;
-            let libraries: BTreeSet<_> = engine
-                .libraries()?
-                .libraries
-                .into_iter()
-                .filter(|library| scope.grants.contains(&library.id) && library.refresh_error.is_none())
-                .map(|library| library.id)
-                .collect();
+            let libraries = granted_libraries(&engine, &scope.grants)?;
             if libraries.is_empty() {
                 return Ok(empty_page());
             }

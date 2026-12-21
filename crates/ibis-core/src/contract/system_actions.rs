@@ -59,6 +59,13 @@ pub enum SystemAction {
     McpSetup {
         client: String,
     },
+    /// Live OS search. Only granted libraries on this device are eligible.
+    DesktopSearch {
+        query: String,
+    },
+    DesktopReferences {
+        ids: Vec<String>,
+    },
     SpotlightLibraries {},
     SpotlightPage {
         offset: usize,
@@ -102,6 +109,9 @@ pub struct SystemReferenceChanged {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum SystemActionResult {
+    DesktopResults {
+        rows: Vec<super::picker::PickerRow>,
+    },
     References {
         references: Vec<SystemReference>,
     },

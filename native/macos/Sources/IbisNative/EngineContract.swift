@@ -6738,6 +6738,8 @@ enum SystemAction: Codable, Hashable, Sendable {
     case aiAdditions(offset: UInt64?)
     case mcpClients
     case mcpSetup(client: String)
+    case desktopSearch(query: String)
+    case desktopReferences(ids: [String])
     case spotlightLibraries
     case spotlightPage(offset: UInt64, revision: Fingerprint?)
     case spotlightOpen(id: String)
@@ -6778,6 +6780,8 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "ai-additions": self = .aiAdditions(offset: try container.decodeIfPresent(UInt64.self, forKey: .offset))
         case "mcp-clients": self = .mcpClients
         case "mcp-setup": self = .mcpSetup(client: try container.decode(String.self, forKey: .client))
+        case "desktop-search": self = .desktopSearch(query: try container.decode(String.self, forKey: .query))
+        case "desktop-references": self = .desktopReferences(ids: try container.decode([String].self, forKey: .ids))
         case "spotlight-libraries": self = .spotlightLibraries
         case "spotlight-page": self = .spotlightPage(offset: try container.decode(UInt64.self, forKey: .offset), revision: try container.decodeIfPresent(Fingerprint.self, forKey: .revision))
         case "spotlight-open": self = .spotlightOpen(id: try container.decode(String.self, forKey: .id))
@@ -6830,6 +6834,12 @@ enum SystemAction: Codable, Hashable, Sendable {
         case let .mcpSetup(client):
             try container.encode("mcp-setup", forKey: .action)
             try container.encode(client, forKey: .client)
+        case let .desktopSearch(query):
+            try container.encode("desktop-search", forKey: .action)
+            try container.encode(query, forKey: .query)
+        case let .desktopReferences(ids):
+            try container.encode("desktop-references", forKey: .action)
+            try container.encode(ids, forKey: .ids)
         case .spotlightLibraries:
             try container.encode("spotlight-libraries", forKey: .action)
         case let .spotlightPage(offset, revision):
@@ -6850,6 +6860,7 @@ struct SystemActionRequest: Codable, Hashable, Sendable {
 }
 
 enum SystemActionResult: Codable, Hashable, Sendable {
+    case desktopResults(rows: [PickerRow])
     case references(references: [SystemReference])
     case citation(citation: SystemCitation)
     case text(text: String)
@@ -6862,6 +6873,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
+        case rows = "rows"
         case references = "references"
         case citation = "citation"
         case text = "text"
@@ -6879,6 +6891,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
+        case "desktop-results": self = .desktopResults(rows: try container.decode([PickerRow].self, forKey: .rows))
         case "references": self = .references(references: try container.decode([SystemReference].self, forKey: .references))
         case "citation": self = .citation(citation: try container.decode(SystemCitation.self, forKey: .citation))
         case "text": self = .text(text: try container.decode(String.self, forKey: .text))
@@ -6895,6 +6908,9 @@ enum SystemActionResult: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .desktopResults(rows):
+            try container.encode("desktop-results", forKey: .outcome)
+            try container.encode(rows, forKey: .rows)
         case let .references(references):
             try container.encode("references", forKey: .outcome)
             try container.encode(references, forKey: .references)

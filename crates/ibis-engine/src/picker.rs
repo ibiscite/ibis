@@ -673,7 +673,7 @@ fn journal_details(csl: &Csl, journal: Option<&str>) -> Option<String> {
     }
 }
 
-fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
+pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
     let LibraryObject::Record(record) = &item.object else {
         return None;
     };
