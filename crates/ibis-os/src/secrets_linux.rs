@@ -3,14 +3,14 @@
 use super::{Account, SecretError};
 use futures_lite::{StreamExt, future};
 use std::{collections::HashMap, time::Duration};
-use zbus::zvariant::{OwnedObjectPath as Path, OwnedValue, Value};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Proxy};
 
 const BUS: &str = "org.freedesktop.secrets";
 const ROOT: &str = "/org/freedesktop/secrets";
 const DEFAULT: &str = "/org/freedesktop/secrets/aliases/default";
 const ITEM: &str = "org.freedesktop.Secret.Item";
-type Secret = (Path, Vec<u8>, Vec<u8>, String);
+type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
 
 impl From<zbus::Error> for SecretError {
     fn from(error: zbus::Error) -> Self {
@@ -48,7 +48,7 @@ fn run(account: Account, action: Action<'_>) -> Result<Option<String>, SecretErr
     ))
 }
 
-async fn prompt(bus: &Connection, path: &Path) -> Result<(), SecretError> {
+async fn prompt(bus: &Connection, path: &OwnedObjectPath) -> Result<(), SecretError> {
     if path.as_str() == "/" {
         return Ok(());
     }
@@ -63,7 +63,7 @@ async fn prompt(bus: &Connection, path: &Path) -> Result<(), SecretError> {
 async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
     let service = Proxy::new(bus, BUS, ROOT, "org.freedesktop.Secret.Service").await?;
     let attrs = HashMap::from([("service", account.service), ("account", account.name)]);
-    let (open, locked): (Vec<Path>, Vec<Path>) = service.call("SearchItems", &(&attrs,)).await?;
+    let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = service.call("SearchItems", &(&attrs,)).await?;
     let mut items = open;
     let mut unlock = locked.clone();
     items.extend(locked);
@@ -76,10 +76,10 @@ async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Resu
         _ => {}
     }
     if items.is_empty() {
-        unlock.push(Path::try_from(DEFAULT).map_err(|_| SecretError::Failed)?);
+        unlock.push(OwnedObjectPath::try_from(DEFAULT).map_err(|_| SecretError::Failed)?);
     }
     if !unlock.is_empty() {
-        let (_, path): (Vec<Path>, Path) = service.call("Unlock", &(unlock,)).await?;
+        let (_, path): (Vec<OwnedObjectPath>, OwnedObjectPath) = service.call("Unlock", &(unlock,)).await?;
         prompt(bus, &path).await?;
     }
     if matches!(action, Action::Delete) {
@@ -89,7 +89,7 @@ async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Resu
         }
         return Ok(None);
     }
-    let (_, session): (OwnedValue, Path) = service.call("OpenSession", &("plain", Value::from(""))).await?;
+    let (_, session): (OwnedValue, OwnedObjectPath) = service.call("OpenSession", &("plain", Value::from(""))).await?;
     if let Some(item) = items.first() {
         let proxy = Proxy::new(bus, BUS, item.as_ref(), ITEM).await?;
         if let Action::Save(value) = action {
@@ -109,7 +109,8 @@ async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Resu
             ("org.freedesktop.Secret.Item.Attributes", Value::from(attrs)),
         ]);
         let secret = (session, Vec::<u8>::new(), value.as_bytes(), "text/plain");
-        let (_, path): (Path, Path) = collection.call("CreateItem", &(props, secret, true)).await?;
+        let (_, path): (OwnedObjectPath, OwnedObjectPath) =
+            collection.call("CreateItem", &(props, secret, true)).await?;
         prompt(bus, &path).await?;
     }
     Ok(None)
@@ -137,9 +138,12 @@ mod tests {
     struct Store;
     #[zbus::interface(name = "org.freedesktop.Secret.Service")]
     impl Store {
-        fn search_items(&self, attrs: HashMap<String, String>) -> zbus::fdo::Result<(Vec<Path>, Vec<Path>)> {
+        fn search_items(
+            &self,
+            attrs: HashMap<String, String>,
+        ) -> zbus::fdo::Result<(Vec<OwnedObjectPath>, Vec<OwnedObjectPath>)> {
             assert_eq!(attrs["service"], "invented.service");
-            let path = Path::try_from("/item").unwrap();
+            let path = OwnedObjectPath::try_from("/item").unwrap();
             Ok(match attrs["account"].as_str() {
                 "locked" => (vec![], vec![path]),
                 "absent" => (vec![], vec![]),
@@ -149,24 +153,24 @@ mod tests {
             })
         }
 
-        fn open_session(&self, algorithm: &str, _input: Value<'_>) -> (Value<'static>, Path) {
+        fn open_session(&self, algorithm: &str, _input: Value<'_>) -> (Value<'static>, OwnedObjectPath) {
             assert_eq!(algorithm, "plain");
-            (Value::from(""), Path::try_from("/session").unwrap())
+            (Value::from(""), OwnedObjectPath::try_from("/session").unwrap())
         }
     }
 
     struct Item(Option<Vec<u8>>);
     #[zbus::interface(name = "org.freedesktop.Secret.Item")]
     impl Item {
-        fn get_secret(&self, session: Path) -> Secret {
+        fn get_secret(&self, session: OwnedObjectPath) -> Secret {
             (session, vec![], self.0.clone().unwrap(), "text/plain".into())
         }
         fn set_secret(&mut self, secret: Secret) {
             self.0 = Some(secret.2);
         }
-        fn delete(&mut self) -> Path {
+        fn delete(&mut self) -> OwnedObjectPath {
             self.0 = None;
-            Path::try_from("/").unwrap()
+            OwnedObjectPath::try_from("/").unwrap()
         }
     }
 
