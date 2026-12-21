@@ -303,7 +303,7 @@ pub(super) fn menu(
             .as_deref()
             .filter(|_| can_remember_for_app)
             .map(|id| match super::actions::owner_name(None, None, id) {
-                Some(name) => crate::catalogue::say(language, "picker-remember-for", &[("name", &name)]),
+                Some(name) => crate::catalogue::say(language, "picker-native-remember-format", &[("app", &name)]),
                 None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
             }),
     }

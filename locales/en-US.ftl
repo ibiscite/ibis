@@ -3666,7 +3666,6 @@ picker-row-menu = Reference Actions
 picker-row-files = Files
 picker-peek-named = Peek at { $name }
 picker-format-current = Current format
-picker-remember-for = Remember for { $name }
 picker-row-copy-doi = Copy DOI
 picker-row-drag-file = Drag File
 picker-row-copy-bibtex = Copy BibTeX
