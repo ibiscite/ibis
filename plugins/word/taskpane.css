@@ -293,10 +293,10 @@ kbd {
 .editor-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .document-shelf { display: grid; gap: 8px; }
 #bibliography { inline-size: 100%; }
-#preferences-toggle { justify-self: start; }
+.document-shelf summary { cursor: pointer; padding-block: var(--spacingVerticalS); }
 .preferences [data-word="languagePreview"]:empty { display: none; }
 .preferences { display: grid; gap: 12px; padding-block-end: 4px; }
-.preferences[hidden], .unlink-area[hidden] { display: none; }
+.unlink-area[hidden] { display: none; }
 /* Unlink sits apart, below a divider: it cannot be undone from the pane. */
 .unlink-area { display: grid; justify-items: start; padding-block-start: 8px; border-block-start: 1px solid var(--colorNeutralStroke2); }
 .view-header h2 .count { font-weight: var(--fontWeightRegular); margin-inline-start: 4px; }

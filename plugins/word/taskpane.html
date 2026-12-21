@@ -163,47 +163,46 @@
           <div class="shelf document-shelf">
             <!-- Insert Bibliography until the document has one; then it goes there. -->
             <fluent-button id="bibliography" appearance="primary" data-word="bibliography"></fluent-button>
-            <fluent-button id="preferences-toggle" appearance="subtle" size="small" aria-expanded="false" aria-controls="preferences">
-              <span data-word="documentPreferences"></span>
-              <svg slot="end" class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
-            </fluent-button>
-            <div id="preferences" class="preferences" hidden>
-              <span class="status-note" data-word="languagePreview"></span>
-              <div class="setting">
-                <label id="style-label" for="style">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-text-font"/></svg>
-                  <span data-word="styleForNew"></span>
-                </label>
-                <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small" value="APA">
-                  <fluent-listbox id="style-options">
-                    <fluent-option value="apa" selected>APA</fluent-option>
-                    <fluent-option freeform hidden></fluent-option>
-                  </fluent-listbox>
-                </fluent-dropdown>
-              </div>
-              <div class="setting">
-                <label id="language-label" for="language">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-language"/></svg>
-                  <span data-word="language"></span>
-                </label>
-                <fluent-dropdown id="language" aria-labelledby="language-label" size="small">
-                  <fluent-listbox id="language-options">
-                    <fluent-option value="" selected data-word="styleLanguage"></fluent-option>
-                  </fluent-listbox>
-                </fluent-dropdown>
-              </div>
-              <div class="setting">
-                <!-- A Fluent checkbox does not show its own text, so each has a label beside it. -->
-                <div class="checkbox-row">
-                  <fluent-checkbox data-document-option="includeUrl" id="include-url"></fluent-checkbox>
-                  <label for="include-url" data-word="includePaginatedUrls"></label>
+            <details>
+              <summary data-word="documentPreferences"></summary>
+              <div class="preferences">
+                <span class="status-note" data-word="languagePreview"></span>
+                <div class="setting">
+                  <label id="style-label" for="style">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-text-font"/></svg>
+                    <span data-word="styleForNew"></span>
+                  </label>
+                  <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small" value="APA">
+                    <fluent-listbox id="style-options">
+                      <fluent-option value="apa" selected>APA</fluent-option>
+                      <fluent-option freeform hidden></fluent-option>
+                    </fluent-listbox>
+                  </fluent-dropdown>
                 </div>
-                <div class="checkbox-row">
-                  <fluent-checkbox data-document-option="journalAbbreviations" id="journal-abbreviations"></fluent-checkbox>
-                  <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
+                <div class="setting">
+                  <label id="language-label" for="language">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-language"/></svg>
+                    <span data-word="language"></span>
+                  </label>
+                  <fluent-dropdown id="language" aria-labelledby="language-label" size="small">
+                    <fluent-listbox id="language-options">
+                      <fluent-option value="" selected data-word="styleLanguage"></fluent-option>
+                    </fluent-listbox>
+                  </fluent-dropdown>
+                </div>
+                <div class="setting">
+                  <!-- A Fluent checkbox does not show its own text, so each has a label beside it. -->
+                  <div class="checkbox-row">
+                    <fluent-checkbox data-document-option="includeUrl" id="include-url"></fluent-checkbox>
+                    <label for="include-url" data-word="includePaginatedUrls"></label>
+                  </div>
+                  <div class="checkbox-row">
+                    <fluent-checkbox data-document-option="journalAbbreviations" id="journal-abbreviations"></fluent-checkbox>
+                    <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
             <div id="unlink-area" class="unlink-area" hidden>
               <fluent-button id="unlink" appearance="subtle" data-word="unlink"></fluent-button>
             </div>

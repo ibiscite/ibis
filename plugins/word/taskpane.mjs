@@ -506,7 +506,8 @@ export function mountPane(page, office, word, host, platform) {
     let state = null;
     let shownRows = [];
     const actions = element("div", "row-actions");
-    actions.setAttribute("role", "group");
+    actions.setAttribute("role", "toolbar");
+    actions.setAttribute("focusgroup", "toolbar");
     actions.hidden = true;
     list.before(actions);
     actions.addEventListener("keydown", event => {
@@ -1471,15 +1472,6 @@ export function mountPane(page, office, word, host, platform) {
       }) : (checkbox.checked = saved));
     });
   }
-
-  // Document Preferences: style, language and reference options, out of the way until wanted.
-  const preferencesToggle = get("preferences-toggle");
-  preferencesToggle.addEventListener("click", () => {
-    const open = get("preferences").hidden;
-    get("preferences").hidden = !open;
-    preferencesToggle.setAttribute("aria-expanded", String(open));
-    preferencesToggle.querySelector("use").setAttribute("href", `#icon-chevron-${open ? "up" : "down"}`);
-  });
 
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
