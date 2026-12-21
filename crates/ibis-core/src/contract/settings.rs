@@ -329,7 +329,7 @@ macro_rules! declared_choice {
 pub enum OnlineService {
     /// doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.
     Crossref,
-    /// NCBI PubMed: PMID lookups.
+    /// NCBI PubMed and PubMed Central: PMID and PMCID lookups.
     Pubmed,
     /// arXiv: arXiv ID lookups.
     Arxiv,
@@ -339,6 +339,9 @@ pub enum OnlineService {
     Openalex,
     /// Wikidata: item lookups by QID.
     Wikidata,
+    ClinicalTrials,
+    FederalRegister,
+    CourtListener,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -350,13 +353,16 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 13] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
         Self::Wikidata,
+        Self::ClinicalTrials,
+        Self::FederalRegister,
+        Self::CourtListener,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -365,13 +371,15 @@ impl OnlineService {
 
     /// The services that look up a reference to add: what the picker's
     /// "Turn on Online actions to add references?" turns on.
-    pub const LOOKUP: [Self; 6] = [
+    pub const LOOKUP: [Self; 8] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
         Self::Wikidata,
+        Self::ClinicalTrials,
+        Self::FederalRegister,
     ];
 
     /// The id the settings file and the command line use.
@@ -383,6 +391,9 @@ impl OnlineService {
             Self::OpenLibrary => "open-library",
             Self::Openalex => "openalex",
             Self::Wikidata => "wikidata",
+            Self::ClinicalTrials => "clinical-trials",
+            Self::FederalRegister => "federal-register",
+            Self::CourtListener => "court-listener",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",

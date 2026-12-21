@@ -400,6 +400,9 @@ fn host_service(host: Option<&str>) -> Option<OnlineService> {
     Some(match host? {
         "doi.org" | "api.crossref.org" | "data.crosscite.org" | "api.datacite.org" => OnlineService::Crossref,
         "api.ncbi.nlm.nih.gov" | "eutils.ncbi.nlm.nih.gov" => OnlineService::Pubmed,
+        "clinicaltrials.gov" => OnlineService::ClinicalTrials,
+        "www.federalregister.gov" => OnlineService::FederalRegister,
+        "www.courtlistener.com" => OnlineService::CourtListener,
         "export.arxiv.org" => OnlineService::Arxiv,
         "openlibrary.org" => OnlineService::OpenLibrary,
         "api.openalex.org" => OnlineService::Openalex,
