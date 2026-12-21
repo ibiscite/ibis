@@ -30562,7 +30562,12 @@
                 "type": "object"
               },
               {
-                "const": "fix",
+                "const": "keep",
+                "description": "Lock the existing result without rewriting its runs.",
+                "type": "string"
+              },
+              {
+                "const": "restore",
                 "description": "Restore the formatted text using the references carried by the citation.",
                 "type": "string"
               }
