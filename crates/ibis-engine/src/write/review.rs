@@ -37,8 +37,14 @@ impl Proposals {
                             .entry(key)
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
                     }),
-                (Destination::Zotero { server, zotero, .. }, Some(Receipt::Zotero { key, .. })) => {
-                    zotero::existing(zotero_root, server, *zotero, key).map(|version| version.is_some())
+                (Destination::Zotero { server, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
+                    // Absence cannot disprove a delayed commit. A later edit
+                    // must never become our version for Undo.
+                    if !matches!(zotero::existing(zotero_root, server, *zotero, key), Ok(Some(seen)) if seen == *version)
+                    {
+                        continue;
+                    }
+                    Ok(true)
                 }
                 _ => continue,
             };
@@ -260,13 +266,14 @@ impl Engine {
                     key,
                     version,
                     attachment,
+                    attachment_version,
                 }),
             ) => {
                 zotero::authorized(settings, &self.zotero_root(), server)?.remove(
                     *zotero,
                     key,
                     *version,
-                    attachment.as_deref(),
+                    attachment.as_deref().zip(*attachment_version),
                 )?;
             }
             _ => return Err(WriteProblem::Invalid.into()),

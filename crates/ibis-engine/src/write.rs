@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const MARKER: &str = "Added by AI";
 
 /// A connection's configured app ID determines authority. A manual client's
@@ -152,6 +152,7 @@ pub enum Receipt {
         version: u64,
         /// The key of the PDF attachment added with it.
         attachment: Option<String>,
+        attachment_version: Option<u64>,
     },
 }
 
@@ -682,10 +683,17 @@ impl Engine {
         let mut attachment_saved = None;
         match published {
             Ok(Some(made)) => {
-                if let Some(Receipt::Zotero { version, .. }) = &mut proposal.receipt {
+                if let Some(Receipt::Zotero {
+                    version,
+                    attachment,
+                    attachment_version,
+                    ..
+                }) = &mut proposal.receipt
+                {
                     *version = made.version;
+                    *attachment_version = made.attachment_version;
+                    attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
                 }
-                attachment_saved = made.attachment_saved;
             }
             Ok(None) => {}
             Err(error) => {
