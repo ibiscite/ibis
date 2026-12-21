@@ -39,10 +39,19 @@ const RIS_OMISSION: &str = "Not included in RIS.";
 /// The folder the attached files go in.
 pub const PDF_FOLDER: &str = "Attachments";
 
-/// Counts from the plan, after deduplication and attachment checks.
-pub(crate) struct PackCounts {
-    pub references: usize,
+/// Details for the desktop review, drawn from the very same picks and
+/// formatted list as the files. Omission indices refer to the original input,
+/// not to the deduplicated or style-sorted list.
+#[derive(Default)]
+pub(crate) struct PackReview {
+    pub titles: Vec<String>,
+    pub omitted: Vec<(&'static str, String)>,
+    pub unresolved: Vec<String>,
+    pub missing: Vec<String>,
+    pub partial: Vec<String>,
     pub attachments: usize,
+    pub text: Option<String>,
+    pub html: Option<String>,
 }
 
 /// The most bytes one pack holds, well within what any zip reader opens
@@ -265,21 +274,22 @@ impl Engine {
         request: &ShareRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ShareResult>, EngineError> {
-        self.share_with_counts(request, cancel).map(|(pack, _)| pack)
+        self.share_with_review(request, cancel, None)
     }
 
-    pub(crate) fn share_with_counts(
+    pub(crate) fn share_with_review(
         &self,
         request: &ShareRequest,
         cancel: &Cancellation,
-    ) -> Result<(health::Checked<ShareResult>, PackCounts), EngineError> {
+        mut review: Option<&mut PackReview>,
+    ) -> Result<health::Checked<ShareResult>, EngineError> {
         cancel.check()?;
         if request.document.is_some() != request.items.is_empty() {
             return Err(error(ErrorCode::BadInput));
         }
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
         let (state, selectors, document_keys) = if let Some(document) = &request.document {
-            let scanned = self.share_manuscript(document, cancel)?;
+            let scanned = self.pack_manuscript(document, cancel, review.as_mut().map(|r| &mut r.unresolved))?;
             let (keys, selectors): (_, Vec<_>) = scanned
                 .found()
                 .into_iter()
@@ -488,10 +498,7 @@ impl Engine {
         if kept.is_some() {
             files.push((SOURCES_FILE.to_owned(), Content::Bytes(sources.into_bytes())));
         }
-        let counts = PackCounts {
-            references: picks.len(),
-            attachments: pdf_files.len(),
-        };
+        let attachments = pdf_files.len();
         files.extend(pdf_files);
         let place = |rendered: &[usize]| -> Vec<usize> {
             picks
@@ -538,13 +545,56 @@ impl Engine {
             }
             result.written = true;
         }
-        Ok((
-            health::Checked {
-                source_health,
-                value: result,
-            },
-            counts,
-        ))
+        if let Some(review) = review {
+            let titles: BTreeMap<_, _> = picks
+                .iter()
+                .zip(&fields)
+                .map(|((index, pick), fields)| {
+                    let title = fields
+                        .plain()
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(ibis_core::model::strip_markup)
+                        .filter(|text| !text.is_empty())
+                        .unwrap_or_else(|| pick.object.id().key.clone());
+                    (*index, title)
+                })
+                .collect();
+            review.titles = list
+                .items
+                .iter()
+                .map(|&at| picks[at].0)
+                .chain(result.not_in_list.iter().copied())
+                .map(|index| titles[&index].clone())
+                .collect();
+            for (name, indices) in [
+                (READING_LIST, &result.not_in_list),
+                (BIBTEX_FILE, &result.not_in_bibtex),
+                (RIS_FILE, &result.not_in_ris),
+                (SET_FILE, &result.not_in_set),
+                (CSV_FILE, &result.not_in_csv),
+            ] {
+                review.omitted.extend(indices.iter().map(|i| (name, titles[i].clone())));
+            }
+            review.missing = result.without_pdf.iter().map(|i| titles[i].clone()).collect();
+            review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
+            review.attachments = attachments;
+            if !request.pdfs && !request.reference_files {
+                for (name, content) in files {
+                    if let Content::Bytes(bytes) = content {
+                        match name.as_str() {
+                            TEXT_LIST => review.text = String::from_utf8(bytes).ok(),
+                            READING_LIST => review.html = String::from_utf8(bytes).ok(),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        Ok(health::Checked {
+            source_health,
+            value: result,
+        })
     }
 
     /// For each pick, where its PDFs are and their sizes: only files its

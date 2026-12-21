@@ -246,66 +246,91 @@ impl Work {
     pub(super) fn share(
         &self,
         source: HomePackSource,
-        choice: ShareChoice,
+        choice: HomePackOptions,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
-        let ShareChoice {
-            pdfs,
-            reference_files,
-            destination,
-            style: selected_style,
-            folder,
-            numbered,
-        } = choice;
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
-        let (pack, counts) = self
+        let mut filename = document
+            .as_deref()
+            .and_then(std::path::Path::file_stem)
+            .and_then(|name| name.to_str())
+            .filter(|name| !matches!(*name, "." | ".."))
+            .map_or_else(|| self.words.get("home-references-filename"), str::to_owned);
+        if !choice.folder {
+            filename.push_str(".zip");
+        }
+        let mut stage = tempfile::Builder::new();
+        stage.prefix("ibis-pack-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            stage.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let stage = stage
+            .tempdir()
+            .map_err(|_| self.words.get("picker-native-request-failed"))?;
+        let path = stage.path().join(&filename);
+        let mut review = crate::service::PackReview::default();
+        let pack = self
             .engine
-            .share_with_counts(
+            .share_with_review(
                 &ShareRequest {
                     items,
                     document,
-                    pdfs,
-                    reference_files,
-                    style: Some(selected_style.unwrap_or_else(|| style(saved))),
+                    pdfs: choice.pdfs,
+                    reference_files: choice.reference_files,
+                    style: Some(choice.style.unwrap_or_else(|| style(saved))),
                     output_locale: saved.portable.citation_locale.clone(),
-                    folder,
-                    numbered,
-                    destination: destination.as_ref().map(PathBuf::from),
+                    folder: choice.folder,
+                    numbered: choice.numbered,
+                    destination: Some(path.clone()),
                     dialect: None,
                     sources: false,
                 },
                 &self.cancel,
+                Some(&mut review),
             )
-            .map_err(|error| self.words.error(error))?;
-        let pack = pack.value;
-        let mut message = self.words.with(
-            if pack.written {
-                "home-pack-saved"
-            } else {
-                "home-pack-preview"
-            },
-            &[("files", &pack.files.len().to_string())],
-        );
-        if !pack.complete() {
-            message.push(' ');
-            message.push_str(&self.words.get("home-pack-omissions"));
+            .map_err(|error| self.words.error(error))?
+            .value;
+        let mut exclusions = Vec::new();
+        for key in review.unresolved {
+            exclusions.push(self.words.with("home-pack-unresolved", &[("key", &key)]));
         }
-        Ok(HomeResult::Report {
-            report: HomeReport {
-                tools: None,
-                message,
-                findings: Vec::new(),
+        for (file, title) in review.omitted {
+            exclusions.push(
+                self.words
+                    .with("home-pack-excluded", &[("file", file), ("title", &title)]),
+            );
+        }
+        for (id, titles) in [
+            ("home-pack-no-files", review.missing),
+            ("home-pack-some-files", review.partial),
+        ] {
+            exclusions.extend(titles.iter().map(|title| self.words.with(id, &[("title", title)])));
+        }
+        let summary = self.words.with(
+            "home-pack-total",
+            &[
+                ("summary", &self.pack_summary(review.titles.len(), review.attachments)),
+                ("files", &pack.files.len().to_string()),
+                ("bytes", &pack.total_bytes.to_string()),
+            ],
+        );
+        self.cancel.check().map_err(|error| self.words.error(error))?;
+        // Native sheets, drags and clipboard recipients can read after this
+        // window or process exits. Leave published copies to OS temp cleanup.
+        let _ = stage.keep();
+        Ok(HomeResult::Pack {
+            pack: HomePack {
+                path: path.to_string_lossy().into_owned(),
+                filename,
+                summary,
+                titles: review.titles,
                 files: pack.files.into_iter().map(|file| file.path).collect(),
-                saved: destination.filter(|_| pack.written),
-                project_append: None,
-                citations: Vec::new(),
-                note: Some(self.pack_summary(counts.references, counts.attachments)),
-                fixes: Vec::new(),
-                fixes_file: None,
-                batch: None,
-                link: None,
-                undo: None,
+                exclusions,
+                text: review.text,
+                html: review.html,
             },
         })
     }
@@ -349,7 +374,7 @@ impl Work {
     pub(super) fn upload(
         &self,
         source: HomePackSource,
-        choice: ShareChoice,
+        choice: HomePackOptions,
         title: Option<String>,
         to: HomeUploadService,
         saved: &settings::Settings,
@@ -437,14 +462,4 @@ fn is_bibtex(path: &str) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
-}
-
-/// What a Share pack holds and where it goes, as the request asked.
-pub(super) struct ShareChoice {
-    pub pdfs: bool,
-    pub reference_files: bool,
-    pub destination: Option<String>,
-    pub style: Option<String>,
-    pub folder: bool,
-    pub numbered: bool,
 }

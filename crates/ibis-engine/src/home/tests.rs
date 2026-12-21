@@ -240,15 +240,123 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
 }
 
 #[test]
+fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() {
+    let model = model(HomeReadRequest {
+        language: Language::default(),
+    });
+    assert!(model.sections.iter().map(|row| row.section).eq([
+        HomeSection::ThisDocument,
+        HomeSection::Cited,
+        HomeSection::AddedByAi,
+    ]));
+    let defaults = model.pack_defaults;
+    assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
+    let mut fixture = Fixture::new();
+    let path = fixture.path("Field notes.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    fs::write(
+        &fixture.library,
+        LIBRARY.replace("doi={not-a-doi}", "file={:local.pdf:PDF;:offline.pdf:PDF}"),
+    )
+    .unwrap();
+    fs::write(fixture.path("local.pdf"), b"%PDF-1.7\ninvented").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let item = report.citations[0].items[0].clone();
+    crate::picker::Drafts::beside(&fixture.settings)
+        .save(&crate::picker::PickerDraft {
+            items: vec![(item.clone(), Default::default())],
+            ..Default::default()
+        })
+        .unwrap();
+    let selection = HomePackSource::Selection {
+        items: vec![item.clone(), item],
+    };
+    let prepare = |fixture: &mut Fixture, source, options| {
+        let job = fixture.run(HomeWork::Share { source, options });
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        assert_eq!(pack.titles, ["An Invented Lantern"]);
+        assert_eq!(
+            Path::new(&pack.path).file_name().unwrap().to_str().unwrap(),
+            pack.filename
+        );
+        pack
+    };
+    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
+    assert_eq!(
+        light.files,
+        ["Reading list.html", "Reading list.md", "Reading list.txt"]
+    );
+    assert!(light.exclusions.is_empty());
+    assert!(light.text.as_ref().unwrap().contains("Lantern"));
+    let options = HomePackOptions {
+        pdfs: true,
+        reference_files: true,
+        numbered: true,
+        style: Some("apa".into()),
+        folder: false,
+    };
+    let first = prepare(&mut fixture, HomePackSource::Draft {}, options.clone());
+    assert_eq!(first.filename, "References.zip");
+    assert!(first.text.is_none() && first.html.is_none());
+    assert_eq!(first.exclusions.len(), 1);
+    assert!(first.exclusions[0].contains("An Invented Lantern"));
+    assert!(
+        first
+            .files
+            .iter()
+            .any(|name| name.starts_with("Attachments/01 ") && name.ends_with(".pdf"))
+    );
+    for ext in ["bib", "ris", "csv", "json"] {
+        assert!(first.files.contains(&format!("References.{ext}")));
+    }
+    let failed = fixture.run(HomeWork::Share {
+        source: HomePackSource::Selection { items: vec![] },
+        options: defaults,
+    });
+    assert!(failed.result.is_none());
+    let newer = prepare(&mut fixture, selection, options.clone());
+    assert_ne!(first.path, newer.path);
+    fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
+    let folder = prepare(
+        &mut fixture,
+        HomePackSource::Document { path },
+        HomePackOptions {
+            folder: true,
+            ..options
+        },
+    );
+    assert_eq!(folder.filename, "Field notes");
+    assert_eq!(first.files, folder.files);
+    assert!(folder.exclusions[0].contains("unresolved"));
+    assert_eq!(newer.exclusions, folder.exclusions[1..]);
+    drop(fixture);
+    // The recipient opens the original ZIP only after the source and job session are gone.
+    let mut zip = zip::ZipArchive::new(fs::File::open(&first.path).unwrap()).unwrap();
+    assert_eq!(zip.len(), first.files.len());
+    for name in &first.files {
+        let content = fs::read(Path::new(&folder.path).join(name)).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
+        assert_eq!(bytes, content, "{name}");
+        if name == "Reading list.txt" {
+            assert!(bytes.starts_with(b"01 "));
+        }
+    }
+    drop(zip);
+    for pack in [first, newer, folder, light] {
+        let root = Path::new(&pack.path).parent().unwrap();
+        assert!(root.file_name().unwrap().to_string_lossy().starts_with("ibis-pack-"));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
 fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
     let job = Fixture::new().run(HomeWork::Share {
         source: HomePackSource::Draft {},
-        pdfs: true,
-        reference_files: false,
-        destination: None,
-        style: None,
-        folder: false,
-        numbered: false,
+        options: HomePackOptions::default(),
     });
     assert!(job.result.is_none());
     assert!(job.status.contains("0 references · 0 attachments"), "{}", job.status);
@@ -280,7 +388,7 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
 }
 
 #[test]
-fn check_exports_and_packs_the_references_a_document_cites() {
+fn check_and_export_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");
     fs::write(
@@ -341,45 +449,6 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(bibtex.contains("@book{lantern2026"));
     assert!(!bibtex.contains("missingWork"));
     assert_eq!(report.findings.len(), 1);
-
-    fs::write(&path, "Read [@lantern2026].\n").unwrap();
-    let destination = fixture.path("handout.zip");
-    let pack = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path: path.clone() },
-        pdfs: true,
-        reference_files: true,
-        destination: Some(destination.clone()),
-        style: None,
-        folder: false,
-        numbered: false,
-    });
-    assert_eq!(pack.saved.as_deref(), Some(destination.as_str()));
-    assert!(
-        pack.note
-            .as_deref()
-            .is_some_and(|note| note.contains("1 reference · 0 attachments"))
-    );
-    assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
-    assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
-
-    // Without reference files the pack is the reading list alone, and its note names no file it lacks.
-    let folder = fixture.path("light");
-    let light = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path },
-        pdfs: false,
-        reference_files: false,
-        destination: Some(folder.clone()),
-        style: None,
-        folder: true,
-        numbered: false,
-    });
-    assert!(light.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(!light.files.iter().any(|name| name.starts_with("References.")));
-    for list in [crate::READING_LIST, "Reading list.md", "Reading list.txt"] {
-        let text = fs::read_to_string(PathBuf::from(&folder).join(list)).unwrap();
-        assert!(!text.contains("References."), "{list} names a file the pack lacks");
-    }
 }
 
 #[cfg(unix)]

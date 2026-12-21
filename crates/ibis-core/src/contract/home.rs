@@ -12,7 +12,6 @@ pub enum HomeSection {
     ThisDocument,
     Cited,
     AddedByAi,
-    Share,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -24,6 +23,7 @@ pub struct HomeReadRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
+    pub pack_defaults: HomePackOptions,
     /// The Cited menu. A manuscript supplies its own filenames after checking.
     pub exports: Vec<HomeExport>,
     pub styles: Vec<super::settings::SettingsCatalogueOption>,
@@ -74,12 +74,16 @@ pub struct HomeWords {
     pub citation_style: String,
     pub default_style: String,
     pub search_styles: String,
+    pub review_pack: String,
+    pub change_selection: String,
+    pub continue_without_files: String,
+    pub open_with: String,
+    pub pack_numbered: String,
     pub pack_format: String,
     pub pack_folder: String,
     pub share_pack: String,
     pub open_document: String,
     pub reveal_file: String,
-    pub copy_file: String,
     pub file_copied: String,
     pub copy_pack: String,
     /// The menu title for saving the pack in a cloud folder to share a link.
@@ -90,7 +94,7 @@ pub struct HomeWords {
     pub include_reference_files: String,
     pub copy_hint_text: String,
     pub copy_hint_files: String,
-    pub pack_references: String,
+    pub edit_pack: String,
     pub pack_zip: String,
     pub recopy: String,
     pub open_reference: String,
@@ -193,19 +197,10 @@ pub enum HomeWork {
         destination: String,
         style: Option<String>,
     },
+    /// Prepare a new, self-contained copy for review and native handoff.
     Share {
         source: HomePackSource,
-        pdfs: bool,
-        /// The `.bib`, RIS, CSL-JSON and CSV beside the reading list.
-        #[serde(default)]
-        reference_files: bool,
-        destination: Option<String>,
-        style: Option<String>,
-        #[serde(default)]
-        folder: bool,
-        /// Number the reading list and the attached files in its order.
-        #[serde(default)]
-        numbered: bool,
+        options: HomePackOptions,
     },
     /// Upload the pack to a service the person signed in to, as a draft
     /// only they see until they publish it there. Needs Online actions on.
@@ -286,6 +281,32 @@ pub enum HomePackSource {
     Selection { items: Vec<ItemRef> },
 }
 
+/// Every new invocation starts with a ZIP containing only the reading list.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomePackOptions {
+    pub pdfs: bool,
+    pub reference_files: bool,
+    pub style: Option<String>,
+    pub folder: bool,
+    pub numbered: bool,
+}
+
+/// The artifact in temporary storage is also the one handed to the OS.
+/// A later job must never replace it while a recipient can still read it.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomePack {
+    pub path: String,
+    pub filename: String,
+    pub summary: String,
+    pub titles: Vec<String>,
+    pub files: Vec<String>,
+    pub exclusions: Vec<String>,
+    /// Copy as a formatted list only when no extra files were requested.
+    pub text: Option<String>,
+    pub html: Option<String>,
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeJobState {
     pub id: u64,
@@ -303,6 +324,9 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
+    Pack {
+        pack: HomePack,
+    },
     Document {
         document: HomeDocument,
     },

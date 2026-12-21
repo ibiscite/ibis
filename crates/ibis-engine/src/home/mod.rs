@@ -24,13 +24,13 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
-            (Share, "home-share"),
         ]
         .map(|(section, id)| HomeSectionRow {
             section,
             title: words.get(id),
         })
         .into(),
+        pack_defaults: HomePackOptions::default(),
         exports: document::exports(words, None),
         styles: settings::native::settings_catalogue(
             ibis_core::contract::settings::SettingsCatalogueRequest::Formats { query: None },
@@ -51,12 +51,16 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             citation_style: words.get("home-citation-style"),
             default_style: words.get("settings-format-default"),
             search_styles: words.get("palette-search-formats"),
+            review_pack: words.get("home-review-pack"),
+            change_selection: words.get("home-change-selection"),
+            continue_without_files: words.get("home-continue-without-files"),
+            open_with: words.get("home-open-with"),
+            pack_numbered: words.get("home-pack-numbered"),
             pack_format: words.get("home-pack-format"),
             pack_folder: words.get("home-pack-folder"),
             share_pack: words.get("home-share-pack"),
             open_document: words.get("home-open-document"),
             reveal_file: words.get("home-reveal-file"),
-            copy_file: words.get("home-copy-file"),
             file_copied: words.get("home-file-copied"),
             copy_pack: words.get("home-copy-pack"),
             share_link: words.get("home-share-link"),
@@ -65,7 +69,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             include_reference_files: words.get("home-include-reference-files"),
             copy_hint_text: words.get("home-copy-hint-text"),
             copy_hint_files: words.get("home-copy-hint-files"),
-            pack_references: words.get("home-pack-references"),
+            edit_pack: words.get("home-edit-pack"),
             pack_zip: words.get("home-pack-zip"),
             recopy: words.get("home-recopy"),
             open_reference: words.get("home-open-reference"),
@@ -555,26 +559,7 @@ impl Work {
                 destination,
                 style,
             } => self.export_references(items, format, destination, style, saved),
-            Share {
-                source,
-                pdfs,
-                reference_files,
-                destination,
-                style,
-                folder,
-                numbered,
-            } => self.share(
-                source,
-                references::ShareChoice {
-                    pdfs,
-                    reference_files,
-                    destination,
-                    style,
-                    folder,
-                    numbered,
-                },
-                saved,
-            ),
+            Share { source, options } => self.share(source, options, saved),
             Upload {
                 source,
                 pdfs,
@@ -585,10 +570,9 @@ impl Work {
                 to,
             } => self.upload(
                 source,
-                references::ShareChoice {
+                HomePackOptions {
                     pdfs,
                     reference_files,
-                    destination: None,
                     style,
                     folder: true,
                     numbered,
