@@ -1,5 +1,6 @@
 //! Library opening errors and bounded workers for the picker.
 mod error;
+pub(crate) mod identity;
 #[cfg(test)]
 mod tests;
 
