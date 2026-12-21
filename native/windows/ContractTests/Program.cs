@@ -142,7 +142,13 @@ try
 }
 finally
 {
-    home.Delete(recursive: true);
+    // PickerEngine.Dispose requests process termination. Windows can still hold
+    // the test profile's files until the private engine has actually exited.
+    for (int attempt = 0; ; attempt++)
+    {
+        try { home.Delete(recursive: true); break; }
+        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+    }
 }
 
 static async Task CheckReaderShare()
