@@ -26,7 +26,9 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # Keys the person gives Ibis, kept by the Secret Service (GNOME Keyring, KWallet).
-zbus = { version = "5.19.0", default-features = false, features = ["blocking-api", "async-io"] }
+async-io = "2.6"
+futures-lite = "2.6"
+zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

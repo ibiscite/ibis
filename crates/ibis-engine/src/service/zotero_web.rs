@@ -24,7 +24,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The password-store account that holds the key.
-pub const ACCOUNT: &str = "zotero.org";
+pub const ACCOUNT: ibis_os::secrets::Account = ibis_os::secrets::Account {
+    service: "com.ibiscite.ibis",
+    name: "zotero.org",
+};
 /// An automatic sync waits this long after the last one.
 const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 /// One sync stops after this long, inside the app's two-minute bound for a
