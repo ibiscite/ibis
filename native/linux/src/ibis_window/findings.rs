@@ -48,13 +48,7 @@ impl Home {
                 });
             }
             HomeTarget::Archive { url } => self.run(HomeWork::ArchiveLink { url, revision }),
-            HomeTarget::OpenDocument { path } => {
-                gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
-                    Some(&self.window),
-                    gio::Cancellable::NONE,
-                    self.launch_result(),
-                );
-            }
+            HomeTarget::OpenDocument { path } => self.launch_file(&path),
             HomeTarget::Reveal { path } => self.reveal(&path),
             HomeTarget::OpenLink { url } => {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
@@ -67,7 +61,13 @@ impl Home {
         }
     }
 
-    pub(super) fn report(self: &Rc<Self>, model: &HomeModel, report: &HomeReport) {
+    pub(super) fn report(
+        self: &Rc<Self>,
+        model: &HomeModel,
+        actions: &gio::SimpleActionGroup,
+        report: &HomeReport,
+        finished_copy: bool,
+    ) {
         let words = &model.words;
         self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let line = buttons();
@@ -75,6 +75,13 @@ impl Home {
         message.set_hexpand(true);
         line.append(&message);
         if let Some(path) = report.saved.clone() {
+            if finished_copy {
+                let open = button(&words.open_document, false);
+                open.set_valign(gtk::Align::Center);
+                let path = path.clone();
+                self.on_click(&open, move |home| home.launch_file(&path));
+                line.append(&open);
+            }
             let reveal = button(&words.reveal_file, false);
             reveal.set_valign(gtk::Align::Center);
             self.on_click(&reveal, move |home| home.reveal(&path));
@@ -110,6 +117,9 @@ impl Home {
         }
         if !report.findings.is_empty() {
             let group = adw::PreferencesGroup::new();
+            if report.tools.is_some() || finished_copy {
+                group.set_title(&words.needs_attention);
+            }
             for (index, finding) in report.findings.iter().enumerate() {
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&finding.text).as_str())
@@ -127,7 +137,7 @@ impl Home {
                     detail.push_str(&format!("\u{2212} {before}\n+ {after}"));
                 }
                 row.set_subtitle(&glib::markup_escape_text(&detail));
-                if let Some(review) = self.inline_review(model, Some(index)) {
+                if !finished_copy && let Some(review) = self.inline_review(model, Some(index)) {
                     group.add(&row);
                     review.set_margin_top(design::GAP_RELATED);
                     review.set_margin_bottom(design::GAP_RELATED);
@@ -145,23 +155,48 @@ impl Home {
         }
         if !report.citations.is_empty() {
             let group = adw::PreferencesGroup::builder().title(&words.citations).build();
-            for citation in &report.citations {
+            for (group_index, citation) in report.citations.iter().enumerate() {
                 let detail = std::iter::once(citation.place.as_str())
                     .chain(citation.works.iter().map(String::as_str))
                     .collect::<Vec<_>>()
                     .join("\n");
-                group.add(
-                    &adw::ActionRow::builder()
-                        .title(glib::markup_escape_text(&citation.text).as_str())
-                        .subtitle(glib::markup_escape_text(&detail).as_str())
-                        .title_selectable(true)
-                        .build(),
-                );
+                let row = adw::ActionRow::builder()
+                    .title(&citation.text)
+                    .subtitle(&detail)
+                    .title_selectable(true)
+                    .use_markup(false)
+                    .build();
+                if !citation.items.is_empty() {
+                    let menu = gio::Menu::new();
+                    for (index, item) in citation.items.iter().enumerate() {
+                        let action = format!("citation{group_index}-open{index}");
+                        let title = citation
+                            .works
+                            .get(index)
+                            .map(String::as_str)
+                            .unwrap_or(&words.open_reference);
+                        menu.append(Some(title), Some(&format!("home.{action}")));
+                        let item = item.clone();
+                        self.action(actions, &action, move |home| {
+                            home.run(HomeWork::OpenReference { item: item.clone() })
+                        });
+                    }
+                    let open = gtk::MenuButton::builder()
+                        .label(&words.open_reference)
+                        .menu_model(&menu)
+                        .valign(gtk::Align::Center)
+                        .build();
+                    row.add_suffix(&open);
+                }
+                group.add(&row);
             }
             self.page.append(&group);
         }
         for file in &report.files {
             self.page.append(&label(file));
+        }
+        if report.tools.is_some() {
+            self.show_bibliography(words, HomeSection::ThisDocument);
         }
     }
 }
