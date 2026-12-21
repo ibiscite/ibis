@@ -17,6 +17,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
+    @Published private(set) var savedFiles: [HomeSection: HomeReport] = [:]
     @Published private(set) var messages: [HomeSection: String] = [:]
     @Published private(set) var job: HomeJobState?
     @Published private(set) var busy = false
@@ -24,8 +25,14 @@ final class HomeStore: ObservableObject {
     @Published var referenceInput = ""
     @Published private(set) var referenceTarget: String?
     @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
-    @Published var style: SettingsCatalogueOption? {
-        didSet { if style?.id != oldValue?.id { renderShownBibliography() } }
+    @Published private var styles: [HomeSection: SettingsCatalogueOption] = [:]
+    var style: SettingsCatalogueOption? {
+        get { styles[section] }
+        set {
+            guard style?.id != newValue?.id else { return }
+            styles[section] = newValue
+            renderShownBibliography()
+        }
     }
     @Published var sharing = false {
         didSet {
@@ -169,8 +176,7 @@ final class HomeStore: ObservableObject {
     private func items(in section: HomeSection) -> [ItemRef] {
         switch section {
         case .thisDocument:
-            var seen = Set<ItemRef>()
-            return (reports[.thisDocument]?.citations ?? []).flatMap(\.items).filter { seen.insert($0).inserted }
+            return reports[.thisDocument]?.tools?.items ?? []
         case .cited: return citedReferences.map(\.item)
         case .addedByAi, .share: return []
         }
@@ -182,6 +188,7 @@ final class HomeStore: ObservableObject {
         let readable = Set(model?.documentExtensions ?? [])
         let recent = recentDocuments.filter {
             readable.contains($0.pathExtension.lowercased()) && $0.standardizedFileURL != open?.standardizedFileURL
+                && FileManager.default.isReadableFile(atPath: $0.path)
         }
         return (open.map { [$0] } ?? []) + recent
     }
@@ -199,7 +206,11 @@ final class HomeStore: ObservableObject {
         includeAttachments = defaults.object(forKey: Self.pdfsKey) as? Bool ?? true
         includeReferenceFiles = defaults.object(forKey: Self.referenceFilesKey) as? Bool ?? false
         self.startHome = startHome ?? engine.startHome
-        self.noteRecentDocument = noteRecentDocument ?? { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+        self.noteRecentDocument = noteRecentDocument ?? { url in
+            if Self.useSystemHistory && Self.persistentFile(url) {
+                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            }
+        }
         self.zenodoTokens = zenodoTokens
         self.libraryFile = libraryFile
         self.openPicker = openPicker
@@ -343,26 +354,24 @@ final class HomeStore: ObservableObject {
         open(file, checkOnline: true)
     }
 
-    func finishDocument(style: String?) {
-        guard let document, let ext = document.finishExtension, let words = model?.words else { return }
-        save(name: stem(document.name) + "-" + words.finishedSuffix, ext: ext) {
-            .finishDocument(destination: $0, path: document.path, style: style)
-        }
-    }
-
-    func exportDocument(_ format: HomeExportFormat) {
+    func finishDocument(_ file: HomeSave) {
         guard let document else { return }
-        let name = stem(document.name)
-        let filename = format == .readingListMarkdown && document.name.lowercased().hasSuffix(".md")
-            ? name + "-" + (model?.words.referencesFilename ?? "references") : name
-        save(name: format == .citationCff ? "CITATION" : filename, ext: ext(format)) {
-            .exportDocument(destination: $0, format: format, path: document.path)
+        save(name: file.basename, ext: file.extension) { [style] in
+            .finishDocument(destination: $0, path: document.path, style: style?.id)
         }
     }
 
-    func exportReferences(_ items: [ItemRef], format: HomeExportFormat) {
-        guard let filename = model?.words.referencesFilename else { return }
-        save(name: format == .citationCff ? "CITATION" : filename, ext: ext(format)) { .exportReferences(destination: $0, format: format, items: items) }
+    func exportDocument(_ choice: HomeExport) {
+        guard let document else { return }
+        save(name: choice.file.basename, ext: choice.file.extension) { [style] in
+            .exportDocument(destination: $0, format: choice.format, path: document.path, style: style?.id)
+        }
+    }
+
+    func exportReferences(_ items: [ItemRef], choice: HomeExport) {
+        save(name: choice.file.basename, ext: choice.file.extension) { [style] in
+            .exportReferences(destination: $0, format: choice.format, items: items, style: style?.id)
+        }
     }
 
     func startReferences() {
@@ -742,10 +751,11 @@ final class HomeStore: ObservableObject {
     }
 
     func citationStyles(matching query: String) async throws -> [SettingsCatalogueOption] {
-        try await engine.citationFormats(matching: query)
+        if query.isEmpty, let model { return model.styles }
+        return try await engine.citationFormats(matching: query)
     }
 
-    private func openDocument(_ path: String) {
+    func openDocument(_ path: String) {
         guard !path.isEmpty else { return }
         if !NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
             messages[section] = PickerWords.text(.requestFailed)
@@ -772,6 +782,17 @@ final class HomeStore: ObservableObject {
         busy = true
         job = nil
         messages[destination] = nil
+        switch work {
+        case .checkDocument, .checkDocumentLocal, .renameKey, .undoRename:
+            reports[.thisDocument] = nil
+            bibliographies[.thisDocument] = nil
+            savedFiles[.thisDocument] = nil
+        case .cited, .citedSinceOpening:
+            bibliographies[.cited] = nil
+            savedFiles[.cited] = nil
+        case .finishDocument, .exportDocument, .exportReferences: savedFiles[destination] = nil
+        default: break
+        }
         let source = libraryFile
         task = Task { [weak self, startHome] in
             do {
@@ -809,6 +830,13 @@ final class HomeStore: ObservableObject {
         case let .document(next):
             setDocument(next)
         case let .report(report):
+            switch work {
+            case .finishDocument, .exportDocument, .exportReferences:
+                savedFiles[destination] = report
+                end(section: destination)
+                return
+            default: break
+            }
             if let append = report.projectAppend { didAppendProject?(append) }
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, undo: .manuscript(undo))
@@ -825,12 +853,9 @@ final class HomeStore: ObservableObject {
             } else {
                 reports[destination] = report
                 onReport?(report)
-                if destination == .thisDocument {
-                    switch work {
-                    case .openDocument, .checkDocument:
-                        pendingBibliography = (destination, items(in: destination))
-                    default: break
-                    }
+                if let tools = report.tools {
+                    if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
+                    pendingBibliography = (destination, tools.items)
                 }
             }
         case let .cited(groups, message):
@@ -869,7 +894,8 @@ final class HomeStore: ObservableObject {
         if checkOnlineAfterChoosing, case let .document(next) = result {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
-            run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
+            copyBibliographyOnReply = false
+            run(.reviewBibliography(items: pending.items, style: styles[pending.section]?.id), in: pending.section)
         } else if document == nil || section == .cited {
             // A check, a tidy or a new library changes what the Library page says.
             readOverview()
@@ -921,41 +947,35 @@ final class HomeStore: ObservableObject {
         messages[.share] = nil
     }
 
-    private func stem(_ name: String) -> String { (name as NSString).deletingPathExtension }
-
     // MARK: Recent documents
 
     private func setDocument(_ document: HomeDocument) {
         if let path = receipt?.document, path != document.path { receipt = nil }
+        if self.document?.path != document.path { styles[.thisDocument] = nil }
         self.document = document
         reports[.thisDocument] = nil
         bibliographies[.thisDocument] = nil
-        remember(URL(fileURLWithPath: document.path))
+        savedFiles[.thisDocument] = nil
         clearShareReport()
     }
 
     /// The system's recent documents that the window can open.
+    private static var useSystemHistory: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return ReviewState.requested == nil && env["IBIS_CONFIG_DIR"] == nil && (env["IBIS_TEST_PROFILE"] ?? "0") == "0"
+    }
+
+    private static func persistentFile(_ url: URL) -> Bool {
+        url.isFileURL && !url.standardizedFileURL.path.hasPrefix(FileManager.default.temporaryDirectory.standardizedFileURL.path + "/")
+    }
+
     private static func recents() -> [URL] {
-        NSDocumentController.shared.recentDocumentURLs.filter(\.isFileURL)
+        useSystemHistory ? NSDocumentController.shared.recentDocumentURLs.filter { persistentFile($0) } : []
     }
 
     private func remember(_ url: URL) {
-        // Review captures open invented documents; keep them out of the person's recents.
-        if ReviewState.requested == nil { noteRecentDocument(url) }
-        recentDocuments = [url] + Self.recents().filter { $0.standardizedFileURL != url.standardizedFileURL }
-    }
-
-    private func ext(_ format: HomeExportFormat) -> String {
-        switch format {
-        case .bibtex: "bib"
-        case .ris: "ris"
-        case .cslJson: "json"
-        case .csv: "csv"
-        case .citationCff: "cff"
-        case .readingListHtml: "html"
-        case .readingListMarkdown: "md"
-        case .readingListText: "txt"
-        }
+        noteRecentDocument(url)
+        recentDocuments = [url] + recentDocuments.filter { $0.standardizedFileURL != url.standardizedFileURL }
     }
 
     private func problem(_ error: Error) -> String {

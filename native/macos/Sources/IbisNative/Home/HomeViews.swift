@@ -227,7 +227,21 @@ private struct HomeStatusRows: View {
     private var message: String? { showsMessage ? store.messages[store.section] : nil }
 
     var body: some View {
-        if store.busy || message != nil || store.receipt != nil {
+        if store.busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
+            if let result = store.savedFiles[store.section] {
+                Section {
+                    Text(result.message)
+                    ForEach(result.findings.indices, id: \.self) { index in
+                        Text(result.findings[index].text)
+                    }
+                    if let path = result.saved {
+                        LabeledContent(URL(fileURLWithPath: path).lastPathComponent) {
+                            Button(words.openDocument) { store.openDocument(path) }
+                            Button(words.revealFile) { store.reveal(path) }
+                        }
+                    }
+                }
+            }
             Section {
                 if store.busy {
                     LabeledContent {
@@ -273,15 +287,11 @@ private struct HomeDocumentView: View {
     private var report: HomeReport? { store.reports[.thisDocument] }
 
     var body: some View {
-        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, report.tools != nil, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
                 if let note = report.note { Text(note) }
-            } actions: {
-                if let action = store.document?.checkAction {
-                    HomeActionButton(store: store, action: action)
-                }
             }
         } else {
             Form {
@@ -307,7 +317,7 @@ private struct HomeDocumentView: View {
                     }
                     if let citations = report.citations, !citations.isEmpty {
                         Section {
-                            ForEach(citations.indices, id: \.self) { HomeCitationRow(citation: citations[$0]) }
+                            ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, words: words, citation: citations[$0]) }
                         } header: {
                             Text(words.citations)
                         } footer: {
@@ -327,10 +337,26 @@ private struct HomeDocumentView: View {
 
 /// A citation as the document writes it, the work it names, and where it is.
 private struct HomeCitationRow: View {
+    let store: HomeStore
+    let words: HomeWords
     let citation: HomeCitation
 
     var body: some View {
         LabeledContent {
+            if let item = citation.items.first {
+                if citation.items.count == 1 {
+                    Button(words.openReference) { store.openReference(item) }.disabled(store.busy)
+                } else {
+                    Menu(words.openReference) {
+                        ForEach(citation.items.indices, id: \.self) { index in
+                            let item = citation.items[index]
+                            let titles = citation.works ?? []
+                            Button(titles.indices.contains(index) ? titles[index] : item.key) { store.openReference(item) }
+                        }
+                    }
+                    .disabled(store.busy)
+                }
+            }
             Text(citation.place).foregroundStyle(supportingInk).monospacedDigit()
         } label: {
             Text(citation.text).lineLimit(1).truncationMode(.tail)
@@ -622,7 +648,7 @@ private struct HomeCitedView: View {
     }
 
     @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
-        HomeExportOptions(words: words) { store.exportReferences(items, format: $0) }
+        HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
     }
 }
 
@@ -765,19 +791,12 @@ private struct HomeShareView: View {
 }
 
 struct HomeExportOptions: View {
-    let words: HomeWords
-    let export: (HomeExportFormat) -> Void
+    let choices: [HomeExport]
+    let export: (HomeExport) -> Void
 
     var body: some View {
-        Button(words.exportBibtex) { export(.bibtex) }
-        Button(words.exportRis) { export(.ris) }
-        Button(words.exportCslJson) { export(.cslJson) }
-        Button(words.exportCsv) { export(.csv) }
-        Button(words.exportCff) { export(.citationCff) }
-        Menu(words.readingList) {
-            Button(words.exportHtml) { export(.readingListHtml) }
-            Button(words.exportMarkdown) { export(.readingListMarkdown) }
-            Button(words.exportText) { export(.readingListText) }
+        ForEach(choices, id: \.format) { choice in
+            Button(choice.label) { export(choice) }
         }
     }
 }

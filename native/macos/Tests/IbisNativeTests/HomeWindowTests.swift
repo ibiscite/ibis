@@ -128,7 +128,7 @@ final class HomeWindowTests: XCTestCase {
     func testCancellingANormalOpenKeepsTheDocumentAlreadyShown() async throws {
         let fixture = try Fixture()
         let manuscript = fixture.root.appendingPathComponent("Cancelled.md")
-        let document = HomeDocument(actions: [], finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
+        let document = HomeDocument(actions: [], name: manuscript.lastPathComponent, path: manuscript.path)
         let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
                                     running: true, status: "Checking citations…")
         let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
@@ -151,7 +151,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy }
         XCTAssertEqual(store.document, document)
         XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
-        XCTAssertEqual(remembered, [manuscript])
+        XCTAssertTrue(remembered.isEmpty)
     }
 
     func testHomeJobsThroughTheDaemon() async throws {
@@ -167,6 +167,10 @@ final class HomeWindowTests: XCTestCase {
         guard case let .report(report)? = job.result else {
             return XCTFail(job.status)
         }
+        let tools = try XCTUnwrap(report.tools)
+        XCTAssertEqual(tools.exports.map(\.format), model.exports.map(\.format))
+        XCTAssertEqual(tools.exports.first { $0.format == .readingListMarkdown }?.file.basename, "Invented-References")
+        XCTAssertNil(tools.finish)
         let finding = try XCTUnwrap(report.findings.first)
         XCTAssertEqual(finding.document, manuscript.path)
         XCTAssertEqual(finding.place?.line, 1)
