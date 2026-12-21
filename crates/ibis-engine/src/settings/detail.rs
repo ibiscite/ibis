@@ -1039,20 +1039,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 );
             }
         } else {
-            let mut app_row = Row::new(&app.id, &app.name)
-                .help(&app.status)
-                .button("settings-connection-open", open());
+            let button = if app.preview.is_some() {
+                "ai-apps-connect"
+            } else {
+                "settings-connection-open"
+            };
+            let mut app_row = Row::new(&app.id, &app.name).help(&app.status).button(button, open());
             app_row.timestamp = app.activity.first().map(|request| request.time);
-            if let Some(action) = &app.action
-                && action.request.operation == SettingsAiOperation::Connect
-            {
-                // Review the proposed entry before granting access.
-                app_row.controls = vec![Control::Button {
-                    label: action.label.clone(),
-                    action: open(),
-                    main: false,
-                }];
-            }
             rows.push(app_row);
         }
     }

@@ -1052,7 +1052,7 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
         ),
         NotConnected => (
             crate::catalogue::say(None, "ai-apps-not-connected", &[]),
-            Some((Connect, "ai-apps-connect")),
+            Some((Connect, "picker-apply")),
         ),
         Stale => (
             crate::catalogue::say(None, "ai-apps-stale", &[]),

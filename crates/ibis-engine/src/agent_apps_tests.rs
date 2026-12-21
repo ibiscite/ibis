@@ -280,7 +280,12 @@ fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     );
     assert!(apps[0].found);
     assert!(apps[1..].iter().all(|app| !app.found));
-    assert!(settings_app(&home, &apps[0]).preview.is_some());
+    let review = settings_app(&home, &apps[0]);
+    assert!(review.preview.is_some());
+    assert_eq!(
+        review.action.unwrap().label,
+        crate::catalogue::say(None, "picker-apply", &[])
+    );
     let path = home.root.join(".cursor/mcp.json");
     fs::write(
         path,
