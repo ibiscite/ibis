@@ -605,6 +605,8 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
     }
 
+    private PreviewWireSelectionPage[] savedMarks = [];
+
     private void DrawMarks()
     {
         foreach (var (number, view) in visiblePages)
@@ -626,6 +628,9 @@ public sealed partial class PreviewWindow
             foreach (var rect in hit.Rects)
                 Draw(rect, index == matchIndex ? 0.48 : 0.22);
         }
+        foreach (var mark in savedMarks.Where(mark => mark.Page == number))
+            foreach (var rect in mark.Rects)
+                Draw(PreviewEngine.Rect(rect), 0.24);
         if (document?.Anchor.Hit is { } anchor && anchor.Place.Page == number)
             foreach (var rect in PreviewEngine.Hit(anchor).Rects)
                 Draw(rect, 0.48);
@@ -682,6 +687,7 @@ public sealed partial class PreviewWindow
             Add("preview-copy-with-citation", "copy-with-citation");
             Add("preview-cite-selection", "cite-selection");
         }
+        Add("preview-highlight", "highlight");
         Add("preview-share", "share");
         if (args.TryGetPosition(Strip, out var point))
             menu.ShowAt(Strip, point);
@@ -699,12 +705,17 @@ public sealed partial class PreviewWindow
 
     private Task Share() => RunAction("share");
 
-    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null)
+    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null, bool quiet = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
         try
         {
+            if (action == "highlight" && selection is { } selected)
+            {
+                await ReviewPassage(opened, selected.Id, null);
+                return;
+            }
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
             var answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
@@ -758,6 +769,35 @@ public sealed partial class PreviewWindow
                     if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))
                         ShowProblem(Word("requestFailed"));
                     break;
+                case PreviewWireEffectPrint print:
+                    try { await PrintAsync(print.Path); }
+                    catch (OperationCanceledException) { }
+                    catch (Exception error) when (error is Win32Exception or COMException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        SetNotice(Word("preview-error-print"));
+                    }
+                    finally { await engine.Release(opened.Doc, print.Lease); }
+                    break;
+                case PreviewWireEffectReview review:
+                    await ReviewPassage(opened, review.Id, review);
+                    break;
+                case PreviewWireEffectPassages passages:
+                    savedMarks = passages.Pages;
+                    DrawMarks();
+                    if (!quiet)
+                    {
+                        var dialog = new ContentDialog
+                        {
+                            Title = Word("preview-passages"), CloseButtonText = Word("cancel"),
+                            Content = new ScrollViewer { MaxHeight = 360, Content = new TextBlock {
+                                Text = passages.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } },
+                        };
+                        if (passages.Pages.Length > 0)
+                            dialog.PrimaryButtonText = Word("preview-export-passages");
+                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && ReferenceEquals(document, opened))
+                            await RunAction("export-passages");
+                    }
+                    break;
                 case PreviewWireEffectFile file:
                     await ShareFile(file.Path, file.Name);
                     break;
@@ -780,6 +820,37 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {
             ShowProblem(Word("requestFailed"));
+        }
+    }
+
+    private async Task ReviewPassage(WinPreviewDoc opened, ulong id, PreviewWireEffectReview? review)
+    {
+        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, MaxHeight = 100,
+            TextWrapping = TextWrapping.Wrap };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated };
+        var dialog = new ContentDialog { Title = Word("preview-highlight"), Content = body,
+            PrimaryButtonText = Word("preview-highlight"), CloseButtonText = Word("cancel") };
+        TextBox? field = null;
+        if (review is not null)
+        {
+            dialog.Title = Word(review.Scanned ? "preview-review-scan" : "preview-page-text");
+            field = new TextBox { Text = review.Text, IsReadOnly = !review.Scanned, AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
+            AutomationProperties.SetName(field, (string)dialog.Title);
+            dialog.IsPrimaryButtonEnabled = false;
+            field.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = field.SelectionLength > 0;
+            body.Children.Add(field);
+        }
+        body.Children.Add(note);
+        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !ReferenceEquals(document, opened))
+            return;
+        PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
+            End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
+        if (await engine.Act(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
+            is PreviewWireEffectPassages result && ReferenceEquals(document, opened))
+        {
+            savedMarks = result.Pages;
+            DrawMarks();
         }
     }
 

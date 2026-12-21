@@ -19,8 +19,11 @@ internal sealed record WinPreviewClip(uint X, uint Y, uint Width, uint Height);
 internal sealed record WinPreviewPoint(uint Page, int X, int Y);
 internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
 internal sealed record WinPreviewDoc(ulong Doc, string Identity, string Title, string? Authors, string? Year,
-    uint Pages, WinPreviewPage? First, WinPreviewPlace OpenAt,
-    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, bool Zotero);
+    uint Pages, WinPreviewPage? First,
+    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, bool Zotero)
+{
+    internal WinPreviewPlace OpenAt => PreviewEngine.Place(Anchor.Place);
+}
 internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChord Key, string Label);
 internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts);
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
@@ -82,10 +85,10 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
 
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
 
-    private static WinPreviewPlace Place(PdfRenderPreviewPlace place) => new(checked((uint)place.Page), checked((int)place.Y));
+    internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => new(checked((uint)place.Page), checked((int)place.Y));
     private static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
         checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
-    private static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
+    internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
         checked((int)rect.Top), checked((int)rect.Right), checked((int)rect.Bottom));
     internal static WinPreviewHit Hit(PreviewWireHit hit) => new(Place(hit.Place), hit.Rects.Select(Rect).ToArray(), hit.Snippet);
 
@@ -121,7 +124,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
                 doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
             return new(doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
-                doc.First is { } first ? Page(first) : null, Place(doc.Anchor.Place), doc.RequestedMissing,
+                doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
                 doc.Reference, doc.Anchor, doc.Zotero);
         }
         catch
@@ -159,9 +162,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
                 result.Value.From, result.Value.To, checked((uint?)result.Value.UnknownPage)) : throw InvalidReply();
 
     internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
-        CancellationToken token) =>
+        CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
         await Call(EngineMethods.PreviewAct, new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, fromPage, page, selection), token) is PreviewWireReplyEffect { Value: not null } result ? result.Value : throw InvalidReply();
+            doc, FromPage: fromPage, Page: page, Selection: selection, Note: note, Review: review), token) is PreviewWireReplyEffect { Value: not null } result ? result.Value : throw InvalidReply();
 
     private async Task Empty<T>(EngineMethod<T, PreviewWireReply> method, T parameters, CancellationToken token)
     {
@@ -171,6 +174,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
 
     internal Task Place(ulong doc, WinPreviewPlace place, string? printed, CancellationToken token) =>
         Empty(EngineMethods.PreviewPlace, new(doc, place.Page, printed, place.Y), token);
+
+    internal Task Release(ulong doc, ulong lease) =>
+        Empty(EngineMethods.PreviewRelease, new(doc, lease), CancellationToken.None);
 
     internal Task Close(ulong doc, CancellationToken token) =>
         Empty(EngineMethods.PreviewClose, new(doc), token);
@@ -201,7 +207,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
         }
         finally
         {
-            await Empty(EngineMethods.PreviewRelease, new(doc, tile.Lease), CancellationToken.None);
+            await Release(doc, tile.Lease);
         }
     }
 }
