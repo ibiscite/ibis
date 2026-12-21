@@ -212,7 +212,8 @@ impl Record {
                 .is_some_and(|(left, right)| left == right)
     }
 
-    pub(crate) fn lookup_keys(&self) -> impl Iterator<Item = &str> {
+    /// All current claims and retained aliases reserve a name when saving.
+    pub fn lookup_keys(&self) -> impl Iterator<Item = &str> {
         self.citation_keys
             .iter()
             .map(|candidate| candidate.value.as_str())

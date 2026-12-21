@@ -1,0 +1,274 @@
+//! The SQLite commit is the local save. N1 is a transient view of it. Each
+//! owner publishes in order to its own engine and reloads on open or refresh.
+//! No writer uses a previously published snapshot as the basis for a write.
+use super::identity::{random_id, saved_record};
+use crate::{Engine, error};
+use ibis_core::contract::{
+    Attachment, Availability, Csl, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryKind, LibraryObject,
+    Snapshot,
+};
+use ibis_os::{
+    atomic_file::{AtomicFile, create_private},
+    paths,
+};
+use ibis_sources::{LoadedLibrary, SourceCapability, pdf};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+
+type Result<T> = std::result::Result<T, EngineError>;
+
+pub struct LocalLibrary {
+    db: Connection,
+    id: LibraryId,
+    root: PathBuf,
+    engine: Engine,
+}
+
+/// Even if publication fails the item is durable. Refresh the view, never
+/// replay the addition in response to a missed notification.
+#[must_use]
+pub struct Saved {
+    pub item: ItemRef,
+    pub published: Result<()>,
+}
+
+fn unavailable(_: impl std::fmt::Debug) -> EngineError {
+    error(ErrorCode::SourceUnavailable)
+}
+
+impl LocalLibrary {
+    /// Device-local app data, independent of cache, sync and source choices.
+    pub fn open() -> Result<Self> {
+        let base = match std::env::var_os("IBIS_CONFIG_DIR") {
+            Some(path) => PathBuf::from(path),
+            None => directories::BaseDirs::new()
+                .ok_or(ErrorCode::SourceUnavailable)?
+                .data_local_dir()
+                .to_owned(),
+        };
+        Self::open_in(&base)
+    }
+
+    fn open_in(base: &Path) -> Result<Self> {
+        if !base.is_absolute() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let root = base.join(paths::PROFILE);
+        paths::private_folder(&root).map_err(unavailable)?;
+        let root = root.canonicalize().map_err(unavailable)?;
+        let path = root.join("library.sqlite");
+        // SQLite inherits the database's mode for its journal. Don't open
+        // and close an existing database outside SQLite: that would release
+        // another connection's POSIX locks in this process.
+        if let Err(e) = create_private(&path)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(unavailable(e));
+        }
+        private_database(&path, &root).map_err(unavailable)?;
+        let mut db = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(unavailable)?;
+        db.execute_batch("PRAGMA synchronous=EXTRA; PRAGMA trusted_schema=OFF;")
+            .map_err(unavailable)?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);",
+        )
+        .map_err(unavailable)?;
+        let id = match tx
+            .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
+            .optional()
+            .map_err(unavailable)?
+        {
+            Some(id) => id,
+            None => {
+                let id = random_id()?;
+                tx.execute("INSERT INTO library VALUES (1, ?)", [&id])
+                    .map_err(unavailable)?;
+                id
+            }
+        };
+        let id = LibraryId::new(&id).map_err(unavailable)?;
+        tx.commit().map_err(unavailable)?;
+        let mut library = Self {
+            db,
+            id,
+            root,
+            engine: Engine::new()?,
+        };
+        library.refresh()?;
+        Ok(library)
+    }
+
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    pub fn refresh(&mut self) -> Result<()> {
+        let objects = read_objects(&self.db, &self.id)?;
+        self.publish(Snapshot::new(objects).map_err(unavailable)?)
+    }
+
+    fn publish(&self, snapshot: Snapshot) -> Result<()> {
+        self.engine.publish_library(&LoadedLibrary::new(
+            self.id.clone(),
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            snapshot,
+        ))
+    }
+
+    /// Manual entry or a reviewed copy. A provider's identity is never an
+    /// input. A key is a suggestion only when the caller explicitly supplies it.
+    pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
+        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
+        self.save(None, fields, key, hash)
+    }
+
+    /// The full fingerprint protects against stale edits by a second writer.
+    /// Omitting the key retains the previously assigned one.
+    pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
+        self.save(Some((item, expected)), fields, key, None)
+    }
+
+    fn save(
+        &mut self,
+        edit: Option<(&ItemRef, &Fingerprint)>,
+        fields: Csl,
+        key: Option<&str>,
+        pdf: Option<Fingerprint>,
+    ) -> Result<Saved> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let mut objects = read_objects(&tx, &self.id)?;
+        let record = saved_record(&self.id, &mut objects, edit, fields, key)?;
+        let item = record.id.clone();
+        let start = objects.len();
+        objects.push(LibraryObject::Record(record));
+        if let Some(hash) = pdf {
+            objects.push(LibraryObject::Attachment(Attachment {
+                id: ItemRef {
+                    library: self.id.clone(),
+                    key: random_id()?,
+                },
+                parent: Some(item.clone()),
+                title: String::new(),
+                media_type: "application/pdf".into(),
+                availability: Availability::OnDisk,
+                content_hash: Some(hash),
+            }));
+        }
+        for object in &objects[start..] {
+            let sql = if edit.is_some() && object.id() == &item {
+                "UPDATE objects SET data=?2 WHERE id=?1"
+            } else {
+                "INSERT INTO objects(id,data) VALUES (?1,?2)"
+            };
+            tx.execute(
+                sql,
+                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
+            )
+            .map_err(unavailable)?;
+        }
+        let snapshot = Snapshot::new(objects).map_err(unavailable)?;
+        tx.commit().map_err(unavailable)?;
+        Ok(Saved {
+            item,
+            published: self.publish(snapshot),
+        })
+    }
+
+    /// Resolve only a committed attachment in this library. A hash alone
+    /// does not grant access to bytes.
+    pub fn pdf(&self, attachment: &ItemRef) -> Result<Vec<u8>> {
+        let snapshot = self.engine.snapshot()?;
+        let Some(LibraryObject::Attachment(file)) = snapshot.get(attachment).map(|o| &o.object) else {
+            return Err(ErrorCode::NotFound.into());
+        };
+        if attachment.library != self.id {
+            return Err(ErrorCode::NotFound.into());
+        }
+        read_pdf(&self.root, file.content_hash.as_ref().ok_or(ErrorCode::NotFound)?)
+    }
+}
+
+fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {
+    let mut stmt = db.prepare("SELECT id, data FROM objects").map_err(unavailable)?;
+    let mut rows = stmt.query([]).map_err(unavailable)?;
+    let mut objects = Vec::new();
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        let object: LibraryObject =
+            serde_json::from_str(row.get_ref(1).map_err(unavailable)?.as_str().map_err(unavailable)?)
+                .map_err(unavailable)?;
+        if &object.id().library != library || object.id().key != row.get::<_, String>(0).map_err(unavailable)? {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        objects.push(object);
+    }
+    Ok(objects)
+}
+
+fn private_database(path: &Path, _root: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 || meta.nlink() != 1 || meta.uid() != fs::metadata(_root)?.uid() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(())
+}
+
+fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
+    let dir = root.join("pdf");
+    paths::private_folder(&dir).map_err(unavailable)?;
+    Ok(dir.join(format!("{}.pdf", hash.as_str())))
+}
+
+fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
+    if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let hash = Fingerprint::of_bytes(bytes);
+    let path = pdf_path(root, &hash)?;
+    match AtomicFile::new(&path, bytes).and_then(AtomicFile::create) {
+        Ok(()) => (),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            read_pdf(root, &hash)?;
+        }
+        Err(e) => return Err(unavailable(e)),
+    }
+    Ok(hash)
+}
+
+fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
+    let file = paths::open_private_file(&pdf_path(root, hash)?).map_err(unavailable)?;
+    let mut bytes = Vec::new();
+    file.take(pdf::MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(unavailable)?;
+    if bytes.len() as u64 > pdf::MAX_FILE_BYTES || &Fingerprint::of_bytes(&bytes) != hash {
+        return Err(ErrorCode::SourceUnavailable.into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

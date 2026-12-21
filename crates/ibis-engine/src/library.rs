@@ -1,6 +1,7 @@
-//! Library opening errors and bounded workers for the picker.
+//! Local saved records, library opening errors and bounded picker reads.
 mod error;
 pub(crate) mod identity;
+pub mod store;
 #[cfg(test)]
 mod tests;
 
