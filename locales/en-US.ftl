@@ -1488,6 +1488,7 @@ key-source-zotero = Zotero citation key field
 key-source-zotero-extra = Zotero Extra field
 key-source-better-bibtex = Better BibTeX
 picker-key-origin = { $key } · { $sources }
+picker-checked-documents = Cited in checked documents
 locator-act = Act
 locator-appendix = Appendix
 locator-article-locator = Article

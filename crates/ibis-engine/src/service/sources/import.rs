@@ -359,6 +359,18 @@ impl State {
 }
 
 impl Engine {
+    // A document check sees provider IDs. Match only the active binding,
+    // without reading the file or guessing from a citation key.
+    pub(crate) fn checked_source(&self, item: &ItemRef) -> Option<ItemRef> {
+        self.shared
+            .sources
+            .recover_lock()
+            .binding
+            .as_ref()
+            .and_then(|binding| binding.refs.get(item).cloned())
+            .or_else(|| self.state().ok()?.manager.get(item).cloned())
+    }
+
     pub(crate) fn manager_counterpart(&self, id: &ItemRef) -> ItemRef {
         self.state()
             .ok()

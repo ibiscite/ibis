@@ -1,10 +1,13 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod checked_documents;
 mod cloud;
 mod document;
 mod library;
 mod references;
+
+pub(crate) use checked_documents::CheckedDocuments;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
@@ -130,6 +133,7 @@ pub fn overview(
     let source = library_source(request.library_file, saved)?;
     let work = Work {
         revision: 0,
+        checked_path: Default::default(),
         manuscript: Default::default(),
         engine: engine.with_online_settings(settings.clone()),
         settings,
@@ -143,6 +147,7 @@ pub fn overview(
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) checked_documents: CheckedDocuments,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -226,13 +231,18 @@ impl Progress {
         });
     }
 
-    fn finish(&self, result: Result<(HomeResult, Option<DocumentActions>), String>) {
+    fn finish(
+        &self,
+        result: Result<(HomeResult, Option<DocumentActions>), String>,
+        before_publish: impl FnOnce(&HomeResult),
+    ) {
         self.update(|job, document| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
                 _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
+                    before_publish(&result);
                     if actions.is_some() {
                         *document = actions;
                     }
@@ -367,6 +377,7 @@ impl Session {
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
+            checked_path: Default::default(),
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
@@ -385,14 +396,23 @@ impl Session {
         };
         let clears_document = offered && (checks_document || replaceable);
         let progress = work.progress.clone();
+        let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
+                let mut checked_path = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
                     work.run(request, original.as_ref()).map(|result| {
+                        if let Some(path) = work.checked_path.take()
+                            && settings::load(&work.settings)
+                                .cites()
+                                .is_ok_and(|saved| saved.portable.recent_citations())
+                        {
+                            checked_path = Some(path);
+                        }
                         let actions = match &result {
                             HomeResult::Report { report } if checks_document => Some(work.bind(report)),
                             _ => None,
@@ -401,7 +421,13 @@ impl Session {
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
-                progress.finish(result);
+                progress.finish(result, |result| {
+                    if let HomeResult::Report { report } = result
+                        && let Some(path) = checked_path
+                    {
+                        checked_documents.observe(path, &report.citations);
+                    }
+                });
             })
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
@@ -440,6 +466,7 @@ impl Session {
 }
 
 struct Work {
+    checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<String>>,
     revision: u64,

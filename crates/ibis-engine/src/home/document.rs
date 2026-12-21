@@ -181,12 +181,13 @@ impl Work {
             report.batch = Some(Box::new(self.words.action(
                 self.revision,
                 HomeTarget::Add {
-                    path: document.path,
+                    path: document.path.clone(),
                     file: file.display().to_string(),
                     entries,
                 },
             )));
         }
+        self.checked_path.set(Some(document.path));
         Ok(HomeResult::Report { report })
     }
 

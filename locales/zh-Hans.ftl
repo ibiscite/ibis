@@ -273,6 +273,7 @@ picker-native-copy-diagnostics = 拷贝诊断信息
 picker-native-diagnostics-copied = 已拷贝诊断信息。其中不含标题、键或文件路径。
 picker-native-settings-give-back-line = 粘贴一秒后恢复你之前拷贝的内容。
 picker-key-origin = { $key } · { $sources }
+picker-checked-documents = 引用此条目的已检查文档
 picker-order-kept = 保持你的顺序
 picker-your-order = 你的顺序
 picker-choose-project = 对照 .bib 文件核对…

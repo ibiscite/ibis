@@ -108,12 +108,15 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let late = |worker: &Progress| {
         worker.phase(|job| job.opened_document = Some(document("stale.md")));
         assert!(changes.drain().is_empty(), "an invalidated worker published progress");
-        worker.finish(Ok((
-            HomeResult::Document {
-                document: document("stale.md"),
-            },
-            None,
-        )));
+        worker.finish(
+            Ok((
+                HomeResult::Document {
+                    document: document("stale.md"),
+                },
+                None,
+            )),
+            |_| {},
+        );
     };
     session.next = 1;
     session.state.recover_lock().last = Some(pending(1));
@@ -259,6 +262,52 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
         Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
     );
     assert!(!std::path::Path::new(&destination).exists());
+}
+
+#[test]
+fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations() {
+    use ibis_core::contract::picker::PickerPeek;
+
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.qmd");
+    let check = HomeWork::CheckDocumentLocal { path: path.clone() };
+    fs::write(&path, "Read [@lantern2026] twice [@lantern2026].\n").unwrap();
+    let report = fixture.report(check.clone());
+    let engine = Fixture::engine().unwrap();
+    settings::Owner::open(fixture.settings.clone())
+        .change(|saved| {
+            saved.portable.library = Some(settings::LibrarySetting::Bibtex(fixture.library.clone()));
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
+    engine.accept_import(&fixture.settings).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.unique_key_owner("lantern2026").unwrap();
+    assert_ne!(item, &report.citations[0].items[0]);
+    let checked = fixture.jobs.checked_documents.clone();
+    let note = |documents: &CheckedDocuments| {
+        let mut peek = PickerPeek {
+            pending: false,
+            heading: String::new(),
+            citation: None,
+            entry: None,
+            note: Some("Existing detail".into()),
+            file_uri: None,
+            history: None,
+        };
+        documents.show(&engine, Language::default(), item, &mut peek);
+        peek.note.unwrap()
+    };
+    assert_eq!(
+        note(&checked),
+        "Existing detail\nCited in checked documents\ninvented.qmd"
+    );
+    assert_eq!(note(&CheckedDocuments::default()), "Existing detail");
+
+    fs::write(&path, "The invented archive has no citations.\n").unwrap();
+    fixture.report(check);
+    assert_eq!(note(&checked), "Existing detail");
 }
 
 #[test]

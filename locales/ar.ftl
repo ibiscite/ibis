@@ -302,6 +302,7 @@ picker-native-copy-diagnostics = انسخ التشخيصات
 picker-native-diagnostics-copied = نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.
 picker-native-settings-give-back-line = يعيد ما كنت قد نسخته، بعد ثانية من اللصق.
 picker-key-origin = { $key } · { $sources }
+picker-checked-documents = الاستشهادات بهذا المرجع في المستندات المفحوصة
 picker-order-kept = يُحافَظ على ترتيبك
 picker-your-order = ترتيبك
 picker-choose-project = تحقّق مقابل ملف ‎.bib…

@@ -1228,6 +1228,7 @@ key-source-zotero = Zoteroの引用キーフィールド
 key-source-zotero-extra = Zoteroの「その他」フィールド
 key-source-better-bibtex = Better BibTeX
 picker-key-origin = { $key } · { $sources }
+picker-checked-documents = 確認した文書での引用
 locator-act = 幕
 locator-appendix = 付録
 locator-article-locator = 条
