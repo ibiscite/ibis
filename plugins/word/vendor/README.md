@@ -13,9 +13,9 @@
   objects serialized from the tarball's CommonJS entry point.
   See [LICENSE-fluent-tokens.txt](LICENSE-fluent-tokens.txt).
 - [@fluentui/svg-icons 1.1.347](https://registry.npmjs.org/@fluentui/svg-icons/-/svg-icons-1.1.347.tgz), MIT.
-  [taskpane.html](../taskpane.html) inlines the regular 16 px paths for
-  search, dismiss, arrow clockwise, chevron down/up/right, warning, error
-  circle, info, checkmark circle, text font, document, link and add.
+  Run `python3 plugins/word/vendor/icons.py /path/to/fluentui-svg-icons-1.1.347.tgz`
+  to verify the package digest and regenerate the regular 16 px symbols in
+  [taskpane.html](../taskpane.html).
   The package omits its licence file. [LICENSE-fluent-system-icons.txt](LICENSE-fluent-system-icons.txt)
   is from the [source revision](https://github.com/microsoft/fluentui-system-icons/blob/4e8620a7c6ba5fba3f3f3f6908dd06b3a9332be6/LICENSE).
 

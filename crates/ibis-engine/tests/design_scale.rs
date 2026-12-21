@@ -414,7 +414,7 @@ fn native_or_standard_first() {
             let icons: String = glyphs.find_iter(&source).map(|m| format!("{}\n", m.as_str())).collect();
             assert_eq!(
                 digest(icons.as_bytes()),
-                "515d601a11b6fe56b134af7a56ed43d3a2e02736f28a4b501b05b27dc1331eb5"
+                "ecf7ed67696cb5440e8bb8c6b21e7e60bb81f8ecbd7516a4b8df58a2e6ffada5"
             );
             assert!(read("plugins/word/vendor/README.md").contains("@fluentui/svg-icons 1.1.347"));
             assert!(read("plugins/word/vendor/LICENSE-fluent-system-icons.txt").contains("Microsoft Corporation"));
