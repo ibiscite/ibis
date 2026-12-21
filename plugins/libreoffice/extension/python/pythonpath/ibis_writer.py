@@ -9,8 +9,10 @@ from functools import cmp_to_key
 import secrets
 
 import uno
+import unohelper
 from com.sun.star.beans import PropertyValue
 from com.sun.star.beans.PropertyAttribute import REMOVABLE
+from com.sun.star.document import XUndoAction
 from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
 
 
@@ -33,6 +35,36 @@ def property_value(name, value):
 
 def entries(container):
     return (container.getByIndex(index) for index in range(container.getCount()))
+
+
+def read_prefs(properties):
+    return [[prop.Name, properties.getPropertyValue(prop.Name)]
+            for prop in properties.getPropertySetInfo().getProperties()
+            if prop.Name.startswith(PREF) and prop.Name[len(PREF):].isdecimal()]
+
+
+def set_prefs(properties, prefs):
+    for name, _ in read_prefs(properties):
+        properties.removeProperty(name)
+    for name, value in prefs:
+        properties.addProperty(name, REMOVABLE, value)
+
+
+class UndoPreferences(unohelper.Base, XUndoAction):
+    """Writer does not record user-defined properties in its text undo."""
+
+    Title = ""  # The enclosing undo context supplies the localized title.
+
+    def __init__(self, properties, before, after):
+        self.properties = properties
+        self.before = before
+        self.after = after
+
+    def undo(self):
+        set_prefs(self.properties, self.before)
+
+    def redo(self):
+        set_prefs(self.properties, self.after)
 
 
 class Writer:
@@ -84,12 +116,8 @@ class Writer:
             prefix = f"{story}{note}." if note else story
             yield {"id": f"{prefix}{counts[key]}", "code": obj.Name, "text": anchor.String, "note": note}, obj
 
-    def pref_names(self):
-        return [prop.Name for prop in self.properties.getPropertySetInfo().getProperties()
-                if prop.Name.startswith(PREF) and prop.Name[len(PREF):].isdecimal()]
-
     def read(self):
-        return {"properties": [[name, self.properties.getPropertyValue(name)] for name in self.pref_names()],
+        return {"properties": read_prefs(self.properties),
                 "fields": [field for field, _ in self.fields()]}
 
     def cursor(self):
@@ -103,7 +131,6 @@ class Writer:
         return text.createTextCursorByRange(view.getEnd())
 
     def placeholder(self, name, bibliography, footnote, heading=None):
-        self.document.RecordChanges = False
         if self.live:
             return self.place(self.cursor(), name, bibliography, footnote, heading)
         paragraphs = []
@@ -125,6 +152,11 @@ class Writer:
         return self.place(cursor, name, bibliography, footnote)
 
     def place(self, cursor, name, bibliography, footnote, heading=None):
+        section = cursor.TextSection
+        if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
+            # Rebuilding the bibliography would also erase the new citation.
+            raise WriterError("selection")
+        self.document.RecordChanges = False
         text = cursor.getText()
         name += " RND" + secrets.token_hex(5)
         if bibliography:
@@ -225,7 +257,9 @@ class Writer:
                     continue
                 self.write(obj, edit)
             if prefs is not None:
-                self.set_prefs(prefs)
+                before = read_prefs(self.properties)
+                set_prefs(self.properties, prefs)
+                self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
             return changed
         finally:
             self.document.RecordChanges = self.record_changes
@@ -299,12 +333,6 @@ class Writer:
                 raise WriterError("field-changed")
             self.write(obj, edit)
         if prefs is not None:
-            self.set_prefs(prefs)
+            set_prefs(self.properties, prefs)
         self.document.RecordChanges = self.record_changes
         self.document.store()
-
-    def set_prefs(self, prefs):
-        for name in self.pref_names():
-            self.properties.removeProperty(name)
-        for name, value in prefs:
-            self.properties.addProperty(name, REMOVABLE, value)
