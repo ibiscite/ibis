@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+Name=@NAME@
+Icon=@ID@
+X-KDE-PluginInfo-Name=@ID@
+X-KDE-PluginInfo-EnabledByDefault=@ENABLED@
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=@ID@
+X-Plasma-DBusRunner-Path=@PATH@
+X-Plasma-Runner-Min-Letter-Count=2
+X-Plasma-Request-Actions-Once=true

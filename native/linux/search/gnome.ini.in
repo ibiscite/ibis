@@ -1,0 +1,6 @@
+[Shell Search Provider]
+DesktopId=@ID@.desktop
+BusName=@ID@
+ObjectPath=@PATH@
+Version=2
+DefaultDisabled=@DISABLED@

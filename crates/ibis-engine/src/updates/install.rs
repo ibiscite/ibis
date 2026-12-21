@@ -240,6 +240,8 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
         if path.contains(['\n', '\r', '"', '\x60', '$', '\\', '%']) {
             return Err(io::Error::other("unsupported desktop entry path"));
         }
+        #[cfg(target_os = "linux")]
+        register_search(&data, app, true)?;
         fs::write(
             desktop,
             format!(
@@ -254,7 +256,53 @@ fn register(app: &Path, install: bool, _quit: bool) -> io::Result<()> {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .unwrap_or_else(|| home.join(".config"));
+        #[cfg(target_os = "linux")]
+        register_search(&data, app, false)?;
         remove_launchers(&desktop, &config, app)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
+    const ID: &str = "org.ibiscite.Ibis";
+    let render = |template: &str| {
+        template
+            .replace("@ID@", ID)
+            .replace("@PATH@", "/org/ibiscite/Ibis/search")
+            .replace("@NAME@", &crate::catalogue::say(None, "picker-native-app", &[]))
+            .replace("@DISABLED@", "false")
+            .replace("@ENABLED@", "true")
+    };
+    let entries = [
+        (
+            format!("gnome-shell/search-providers/{ID}-search-provider.ini"),
+            render(include_str!("../../../../native/linux/search/gnome.ini.in")),
+        ),
+        (
+            format!("krunner/dbusplugins/{ID}.desktop"),
+            render(include_str!("../../../../native/linux/search/krunner.desktop.in")),
+        ),
+        (
+            format!("dbus-1/services/{ID}.service"),
+            format!(
+                "[D-BUS Service]\nName={ID}\nExec=\"{}/ibis-gtk\" --gapplication-service\n",
+                app.display()
+            ),
+        ),
+    ];
+    for (relative, contents) in entries {
+        let path = data.join(relative);
+        if install {
+            fs::create_dir_all(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
+            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => io::Write::write_all(&mut file, contents.as_bytes())?,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(error),
+            }
+        } else if fs::read_to_string(&path).is_ok_and(|text| text == contents) {
+            fs::remove_file(path)?;
+        }
     }
     Ok(())
 }
@@ -377,6 +425,28 @@ mod tests {
         assert!(!install.app.exists());
         assert_eq!(fs::read(sibling).unwrap(), b"fixture");
         assert!(install.remove_with(|_| Ok(())).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn search_registration_preserves_another_service_on_repair_and_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let app = data.join("My Apps");
+        let service = data.join("dbus-1/services/org.ibiscite.Ibis.service");
+        let runner = data.join("krunner/dbusplugins/org.ibiscite.Ibis.desktop");
+        register_search(data, &app, true).unwrap();
+        assert!(
+            fs::read_to_string(&service)
+                .unwrap()
+                .contains("My Apps/ibis-gtk\" --gapplication-service")
+        );
+        fs::write(&service, "other").unwrap();
+        register_search(data, &app, true).unwrap();
+        assert!(runner.exists());
+        register_search(data, &app, false).unwrap();
+        assert!(!runner.exists());
+        assert_eq!(fs::read_to_string(service).unwrap(), "other");
     }
 
     #[test]

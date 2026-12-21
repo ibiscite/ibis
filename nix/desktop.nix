@@ -69,20 +69,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 native/linux/ibis-mark-symbolic.svg \
       $out/share/icons/hicolor/scalable/status/${id}-symbolic.svg
 
-    # GNOME Shell's overview searches the chosen libraries, and D-Bus starts
-    # Ibis for a search when it is not running (system_search.rs).
-    install -Dm644 /dev/stdin $out/share/gnome-shell/search-providers/${id}.search-provider.ini <<EOF
-    [Shell Search Provider]
-    DesktopId=${id}.desktop
-    BusName=${id}
-    ObjectPath=/${lib.replaceStrings [ "." ] [ "/" ] id}/search
-    Version=2
-    EOF
-    install -Dm644 /dev/stdin $out/share/dbus-1/services/${id}.service <<EOF
-    [D-BUS Service]
-    Name=${id}
-    Exec=$out/bin/ibis-gtk --gapplication-service
-    EOF
+    bash native/linux/search/install.sh "$out/share" "${id}" "$out/bin/ibis-gtk"
   '';
 
   postFixup = ''

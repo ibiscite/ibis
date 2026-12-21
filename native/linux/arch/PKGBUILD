@@ -60,18 +60,7 @@ package() {
   sed -i 's/^Comment=.*/Comment=Find and cite references from anywhere/' "$pkgdir/usr/share/applications/$_id.desktop"
   install -Dm644 brand/exports/png/ibis-app-icon-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$_id.png"
   install -Dm644 native/linux/ibis-mark-symbolic.svg "$pkgdir/usr/share/icons/hicolor/scalable/status/$_id-symbolic.svg"
-  install -Dm644 /dev/stdin "$pkgdir/usr/share/gnome-shell/search-providers/$_id.search-provider.ini" <<PROVIDER
-[Shell Search Provider]
-DesktopId=$_id.desktop
-BusName=$_id
-ObjectPath=/${_id//.//}/search
-Version=2
-PROVIDER
-  install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/$_id.service" <<SERVICE
-[D-BUS Service]
-Name=$_id
-Exec=/usr/bin/ibis-gtk --gapplication-service
-SERVICE
+  bash native/linux/search/install.sh "$pkgdir/usr/share" "$_id" /usr/bin/ibis-gtk
 
   local completions="$pkgdir/usr/share"
   install -d "$completions/bash-completion/completions" "$completions/zsh/site-functions" "$completions/fish/vendor_completions.d"
