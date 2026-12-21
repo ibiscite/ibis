@@ -699,7 +699,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             // and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
                 if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   store.screen?.typedAdd != nil || (store.libraryReady && !store.practicing &&
+                   store.screen?.typedAdd != nil || (store.libraryReady &&
                        !store.inPalette && store.state?.query != store.query) {
                     if !event.isARepeat { store.add() }
                     return true

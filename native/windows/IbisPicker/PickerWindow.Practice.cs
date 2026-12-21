@@ -44,11 +44,12 @@ public sealed partial class PickerWindow
         Enqueue(_ => RunPractice(practice, null, source, input));
     }
 
-    /// <summary>Typing, moves and highlights go to the practice; other intents have no place in it.</summary>
+    /// <summary>Only actions supported by the isolated practice session go to its engine.</summary>
     private Task ActInPractice(PickerIntent intent, long source, long input)
     {
         PickerPracticeRequest? request = intent switch
         {
+            PickerIntentAdd => new PickerPracticeRequestAdd(),
             PickerIntentType type => new PickerPracticeRequestType(type.Query),
             PickerIntentMove move => new PickerPracticeRequestMove(move.Step),
             PickerIntentHighlight highlight => new PickerPracticeRequestHighlight(highlight.Item),

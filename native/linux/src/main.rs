@@ -2682,7 +2682,6 @@ impl Picker {
                 if !picker.search.text().trim().is_empty()
                     && (keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                         || (!picker.accept_row_input.get()
-                            && !picker.practice.get()
                             && picker.palette.borrow().is_none()
                             && keys::binding(key, modifiers) == ibis_engine::keys::TYPED_ADD))
                 {
@@ -3659,6 +3658,7 @@ impl Picker {
                     }
                     continue;
                 }
+                Input::Edit(PickerIntent::Add) if self.practice.get() => Turn::Practice(PickerPracticeRequest::Add),
                 Input::Edit(PickerIntent::Type { query }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Type { query })
                 }
@@ -3975,6 +3975,7 @@ impl Picker {
             Turn::ChooseWritingPlaces(places) => Some(places.clone()),
             _ => None,
         };
+        let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
             Turn::SetPreference(..)
@@ -4294,16 +4295,8 @@ impl Picker {
                     } else if !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
                         state.effect = None;
                     }
-                    if sets_query
-                        && current
-                        && !picker.composing.get()
-                        && !picker.search_queued()
-                        && picker.format.reference_query() != state.query
-                    {
-                        picker.format.dismiss();
-                        picker.applying_query.set(true);
-                        picker.search.set_text(&state.query);
-                        picker.applying_query.set(false);
+                    if sets_query && current {
+                        picker.apply_reply_query(&state.query);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
                 }
@@ -4312,6 +4305,9 @@ impl Picker {
                         picker.stream.set(Some(stream));
                         picker.next();
                         return;
+                    }
+                    if adding_practice && picker.search_revision.get() == submitted_revision {
+                        picker.apply_reply_query(&result.state.query);
                     }
                     if picker.search.text() == result.state.query {
                         let show = result
@@ -4534,6 +4530,15 @@ impl Picker {
                 Err(_) => picker.connection_lost(summoning),
             }
         });
+    }
+
+    fn apply_reply_query(&self, query: &str) {
+        if !self.composing.get() && !self.search_queued() && self.format.reference_query() != query {
+            self.format.dismiss();
+            self.applying_query.set(true);
+            self.search.set_text(query);
+            self.applying_query.set(false);
+        }
     }
 
     fn present_reply(self: &Rc<Self>, mut state: PickerState, stream: Stream, rows_started: Option<Instant>) {

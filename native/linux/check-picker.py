@@ -868,9 +868,16 @@ def first_run(binary):
                      and search.getState().contains(pyatspi.STATE_FOCUSED), "practice Search did not take focus")
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
+                key("Tab")
+                wait(lambda: not named(frame, say("picker-search-label")).queryText().getText(0, -1),
+                     "Tab did not stage the first practice reference")
+                type_text("darwin")
+                def grouped(root):
+                    return any("Darwin" in plain(node.name) and "Shannon" in plain(node.name)
+                               and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(root))
+                wait(lambda: grouped(frame), "the practice preview did not include both references")
                 key("Return")
-                wait(lambda: any("Shannon" in plain(node.name) and node.getState().contains(pyatspi.STATE_SHOWING)
-                                 for node in walk(welcome)), "Welcome did not show the practice citation")
+                wait(lambda: grouped(welcome), "Welcome did not show the practice citation")
                 wait(lambda: not picker_frame(), "the completed practice picker stayed open")
                 assert clipboard() == before, "practice changed the clipboard"
 

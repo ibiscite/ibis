@@ -1472,7 +1472,7 @@ final class PickerStore: ObservableObject {
     }
 
     func add() {
-        guard !isSearchingScreen, !practicing, editing == nil, !inPalette else { return }
+        guard !isSearchingScreen, editing == nil, !inPalette else { return }
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         // Until the engine clears the field, typing starts the next search.
