@@ -14,8 +14,9 @@ mod saved;
 mod store;
 #[cfg(test)]
 mod tests;
-mod zotero;
+pub(crate) mod zotero;
 pub(crate) use zotero::Pdf;
+pub use zotero::Route;
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
@@ -67,7 +68,7 @@ pub enum Destination {
     Zotero {
         library: LibraryId,
         zotero: ZoteroLibrary,
-        server: String,
+        route: Route,
         name: String,
     },
 }
@@ -96,15 +97,15 @@ impl Destination {
             (
                 Self::Zotero {
                     zotero: a,
-                    server: a_server,
+                    route: a_route,
                     ..
                 },
                 Self::Zotero {
                     zotero: b,
-                    server: b_server,
+                    route: b_route,
                     ..
                 },
-            ) => a == b && a_server == b_server,
+            ) => a == b && a_route == b_route,
             _ => false,
         }
     }
@@ -223,6 +224,7 @@ pub enum AddReference {
 pub struct WriteError {
     kind: WriteProblem,
     problem: Box<Problem>,
+    pub credential: Option<ibis_os::secrets::SecretError>,
 }
 
 impl WriteError {
@@ -232,11 +234,21 @@ impl WriteError {
     }
 }
 
+impl From<ibis_os::secrets::SecretError> for WriteError {
+    fn from(reason: ibis_os::secrets::SecretError) -> Self {
+        Self {
+            credential: Some(reason),
+            ..WriteProblem::ZoteroAuthorization.into()
+        }
+    }
+}
+
 impl From<WriteProblem> for WriteError {
     fn from(problem: WriteProblem) -> Self {
         Self {
             kind: problem,
             problem: Box::new(problem.problem()),
+            credential: None,
         }
     }
 }
@@ -246,6 +258,7 @@ impl WriteError {
         Self {
             kind: WriteProblem::Invalid,
             problem: Box::new(WriteProblem::Invalid.about(Some(field))),
+            credential: None,
         }
     }
 
@@ -425,12 +438,9 @@ impl Engine {
     }
 
     pub(crate) fn default_add_library(&self) -> Option<LibraryId> {
-        let mut targets = self
-            .libraries()
-            .ok()?
-            .libraries
-            .into_iter()
-            .filter(|info| info.zotero.is_some() || self.proposal_path(&info.id).is_some());
+        let mut targets = self.libraries().ok()?.libraries.into_iter().filter(|info| {
+            info.zotero.is_some() || info.zotero_web.is_some() || self.proposal_path(&info.id).is_some()
+        });
         let first = targets.next()?;
         targets.next().is_none().then_some(first.id)
     }
@@ -452,7 +462,7 @@ impl Engine {
         let store = Proposals::beside(settings_path);
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
-        let working = store.recover(store.list()?, &self.zotero_root())?;
+        let working = store.recover(store.list()?, settings_path, &self.zotero_root())?;
         let identity = Identity::new(&proposal.fields);
         if let Some(same) = working.iter().find(|other| {
             matches!(other.status, Status::Pending | Status::Writing)
@@ -520,15 +530,13 @@ impl Engine {
             .into_iter()
             .find(|info| info.id == id)
             .ok_or(WriteProblem::UnknownLibrary)?;
-        if let Some(zotero) = info.zotero {
-            let root = self.zotero_root();
-            let server = zotero::server_id(&root)?;
-            zotero::authorized(settings, &root, &server)?;
+        if info.zotero.is_some() || info.zotero_web.is_some() {
+            let (zotero, route) = crate::integrations::ZOTERO.destination(self, settings, &info)?;
             let name = self.picker_library_name(&info.id).unwrap_or_else(|| "Zotero".into());
             return Ok(Destination::Zotero {
                 library: info.id,
                 zotero,
-                server,
+                route,
                 name,
             });
         }
@@ -597,50 +605,22 @@ impl Engine {
                 Ok(Planned::New(Box::new(Plan::Bibtex { before, after, receipt })))
             }
             Destination::Zotero {
-                library,
-                zotero,
-                server,
-                ..
+                library, zotero, route, ..
             } => {
-                let client = zotero::authorized(settings_path, &self.zotero_root(), server)?;
+                let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
-                let reader = if self
-                    .libraries()
-                    .is_ok_and(|listed| listed.libraries.iter().any(|info| &info.id == library))
-                {
-                    self.clone()
-                } else {
-                    let reader = Engine::with_zotero_port(self.zotero_port()).map_err(|_| WriteProblem::NotOpen)?;
-                    reader
-                        .dispatch(
-                            crate::Method::Libraries,
-                            &serde_json::json!({"action":"open-zotero", "libraries":[zotero]}),
-                            cancel,
-                        )
-                        .map_err(|_| WriteProblem::NotOpen)?;
-                    reader
-                };
-                reader
-                    .reload_files(Some(library), cancel)
-                    .map_err(|_| WriteProblem::NotOpen)?;
-                let (snapshot, libraries) = reader.health().map_err(|_| WriteProblem::NotOpen)?;
-                if !libraries.iter().any(|info| {
-                    &info.id == library
-                        && !info.cut_short
-                        && info.refresh_error.is_none()
-                        && info.zotero_read == Some(ibis_core::contract::diagnostics::ZoteroRead::Live)
-                }) {
-                    return Err(WriteProblem::NotOpen.into());
-                }
-                if let Some(record) = existing(
-                    snapshot
-                        .objects()
-                        .iter()
-                        .filter(|object| &object.object.id().library == library),
-                    identity,
-                    cancel,
-                )? {
-                    return Ok(Planned::Existing(record));
+                cancelled(cancel)?;
+                if let Some((key, _)) = client.lookup(*zotero, None, &proposal.fields)? {
+                    let item = ItemRef {
+                        library: library.clone(),
+                        key,
+                    };
+                    let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
+                    let record = snapshot
+                        .get(&item)
+                        .and_then(|row| row.object.as_record())
+                        .ok_or(WriteProblem::AlreadyInLibrary)?;
+                    return Ok(Planned::Existing(Box::new(record.clone())));
                 }
                 let plan = client.prepare(*zotero, version, &proposal.fields, proposal.source.is_some(), pdf)?;
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
@@ -664,7 +644,7 @@ impl Engine {
         };
         let receipt = match &plan {
             Plan::Bibtex { receipt, .. } => receipt.clone(),
-            Plan::Zotero { plan, .. } => plan.receipt()?,
+            Plan::Zotero { client, plan } => plan.receipt(client)?,
         };
         proposal.status = Status::Writing;
         proposal.receipt = Some(receipt);
@@ -676,7 +656,13 @@ impl Engine {
                     bib::replace(store, file, &before, &after, cancel)?;
                     Ok(None)
                 }
-                (Destination::Zotero { .. }, Plan::Zotero { client, plan }) => client.add(plan).map(Some),
+                (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
+                    let Some(Receipt::Zotero { key, attachment, .. }) = &proposal.receipt else {
+                        return Err(WriteProblem::Invalid.into());
+                    };
+                    let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
+                    client.add(plan, key, attachment.as_deref()).map(Some)
+                }
                 _ => Err(WriteProblem::Invalid.into()),
             }
         });
@@ -729,8 +715,17 @@ impl Engine {
             Some(id) => id.clone(),
             None => {
                 let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
-                let mut zotero: Vec<_> = libraries.into_iter().filter(|info| info.zotero.is_some()).collect();
-                zotero.sort_by_key(|info| info.zotero != Some(ZoteroLibrary::User));
+                let mut zotero: Vec<_> = libraries
+                    .into_iter()
+                    .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
+                    .collect();
+                zotero.sort_by_key(|info| {
+                    (
+                        info.zotero.is_none(),
+                        info.zotero != Some(ZoteroLibrary::User)
+                            && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
+                    )
+                });
                 zotero.first().ok_or(WriteProblem::NoTarget)?.id.clone()
             }
         };

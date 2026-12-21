@@ -19,7 +19,12 @@ impl Proposals {
 
     /// A process may stop between publishing to the library and settling the
     /// journal. Resolve only entries in that interval, under the write lock.
-    pub(super) fn recover(&self, mut entries: Vec<Proposal>, zotero_root: &str) -> Result<Vec<Proposal>, WriteError> {
+    pub(super) fn recover(
+        &self,
+        mut entries: Vec<Proposal>,
+        settings: &Path,
+        zotero_root: &str,
+    ) -> Result<Vec<Proposal>, WriteError> {
         for proposal in &mut entries {
             if proposal.status == Status::Pending && proposal.unverified.is_none() {
                 proposal.status = Status::Rejected;
@@ -37,10 +42,10 @@ impl Proposals {
                             .entry(key)
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
                     }),
-                (Destination::Zotero { server, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
+                (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
                     // Absence cannot disprove a delayed commit. A later edit
                     // must never become our version for Undo.
-                    if !matches!(zotero::existing(zotero_root, server, *zotero, key), Ok(Some(seen)) if seen == *version)
+                    if !matches!(zotero::existing(settings,zotero_root, route, *zotero, key), Ok(Some(seen)) if seen == *version)
                     {
                         continue;
                     }
@@ -72,7 +77,11 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
         proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.unverified.is_none()
     }) {
         let _lock = store.lock()?;
-        store.recover(store.list()?, &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT))?
+        store.recover(
+            store.list()?,
+            settings_path,
+            &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT),
+        )?
     } else {
         entries
     };
@@ -156,8 +165,8 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     })
 }
 
-pub(crate) fn authorize_zotero(settings: &Path) -> Result<(), WriteError> {
-    zotero::authorize(settings)
+pub(crate) fn authorize_zotero(_settings: &Path) -> Result<(), WriteError> {
+    zotero::authorize()
 }
 
 impl Engine {
@@ -261,7 +270,7 @@ impl Engine {
                 bib::remove_appended(store, file, receipt, cancel)?;
             }
             (
-                Destination::Zotero { zotero, server, .. },
+                Destination::Zotero { zotero, route, .. },
                 Some(Receipt::Zotero {
                     key,
                     version,
@@ -269,7 +278,7 @@ impl Engine {
                     attachment_version,
                 }),
             ) => {
-                zotero::authorized(settings, &self.zotero_root(), server)?.remove(
+                zotero::connect(settings, &self.zotero_root(), route, *zotero)?.remove(
                     *zotero,
                     key,
                     *version,

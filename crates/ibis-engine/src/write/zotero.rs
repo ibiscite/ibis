@@ -1,18 +1,15 @@
-//! Zotero 10's desktop write API, the one way Ibis writes to Zotero. The
-//! server ID pins a destination to the authorized database. Creation is
-//! fenced by a library version and removal by the version of the particular
-//! item we added. A PDF goes with it as a stored attachment, uploaded to the
-//! same local server and never anywhere else.
+//! The desktop and web APIs share the same checks and write protocol.
+//! Keep grants, upload destinations and version spaces strictly separate.
 
 use super::{MARKER, Receipt, WriteError, WriteProblem};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
+use ibis_core::contract::LibraryId;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
-use ibis_core::zotero::Library;
+use ibis_core::zotero::{Library, WebLibrary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::hash::{BuildHasher, RandomState};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::http::Response;
@@ -31,16 +28,25 @@ const SERVER: &str = "Zotero-Server-ID";
 const VERSION: &str = "If-Unmodified-Since-Version";
 const LAST_VERSION: &str = "Last-Modified-Version";
 
-#[derive(Deserialize, Serialize)]
-struct Grant {
-    server: String,
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub enum Route {
+    Local { server: String, profile: LibraryId },
+    Web { account: u64 },
+}
+
+#[derive(Clone)]
+pub(crate) struct Client {
+    root: String,
+    pub(super) route: Route,
     key: String,
 }
 
-pub(super) struct Client {
-    root: String,
-    server: String,
-    key: Option<String>,
+pub(crate) fn library(target: WebLibrary) -> Library {
+    match target {
+        WebLibrary::Group(id) => Library::Group(id),
+        WebLibrary::User(_) => Library::User,
+    }
 }
 
 /// A PDF to store with a new item.
@@ -52,12 +58,11 @@ pub(crate) struct Pdf {
 pub(super) struct Plan {
     library: Library,
     version: u64,
-    key: String,
+    route: Route,
     item: Value,
     collection: Option<String>,
     marked: bool,
-    /// The PDF and the key drawn for its attachment.
-    pdf: Option<(Pdf, String)>,
+    pdf: Option<Pdf>,
 }
 
 /// What a write made.
@@ -69,49 +74,37 @@ pub(super) struct Made {
 }
 
 impl Plan {
-    /// The item this plan adds, as one added entry. Its key is drawn anew
-    /// for each plan, so `confirm` names everything else.
     pub(super) fn preview(&self, name: &str) -> ChangeSet {
-        let item = self.unkeyed();
         let pdf = self
             .pdf
             .as_ref()
-            .map(|(pdf, _)| (&pdf.title, Fingerprint::of_bytes(&pdf.bytes)));
+            .map(|pdf| (&pdf.title, Fingerprint::of_bytes(&pdf.bytes)));
         let confirm = Fingerprint::of_bytes(
             &serde_json::to_vec(&(
-                prefix(self.library),
+                &self.route,
+                self.library,
                 self.version,
-                &item,
+                &self.item,
                 &self.collection,
                 self.marked,
                 pdf,
             ))
             .unwrap_or_default(),
         );
-        item_change_set(name, &item, confirm)
+        item_change_set(name, &self.item, confirm)
     }
 
-    fn unkeyed(&self) -> Value {
-        let mut item = self.item.clone();
-        if let Some(item) = item.as_object_mut() {
-            item.remove("key");
-            item.remove("version");
-        }
-        item
-    }
-
-    /// The item as Zotero receives it, without the key drawn for it.
     pub(super) fn contents(&self) -> String {
-        serde_json::to_string_pretty(&self.unkeyed()).unwrap_or_default()
+        serde_json::to_string_pretty(&self.item).unwrap_or_default()
     }
 
-    pub(super) fn receipt(&self) -> Result<Receipt, WriteError> {
+    pub(super) fn receipt(&self, client: &Client) -> Result<Receipt, WriteError> {
         let steps = if self.marked && self.collection.is_none() { 2 } else { 1 };
         let version = self.version.checked_add(steps).ok_or(WriteProblem::ZoteroWrite)?;
         Ok(Receipt::Zotero {
-            key: self.key.clone(),
+            key: client.free_key(self.library)?,
             version,
-            attachment: self.pdf.as_ref().map(|(_, key)| key.clone()),
+            attachment: self.pdf.as_ref().map(|_| client.free_key(self.library)).transpose()?,
             attachment_version: None,
         })
     }
@@ -151,10 +144,6 @@ fn item_change_set(name: &str, item: &Value, confirm: Fingerprint) -> ChangeSet 
     }
 }
 
-fn grant_path(settings: &Path) -> PathBuf {
-    settings.with_file_name("zotero-write-authorization.json")
-}
-
 fn agent() -> &'static Agent {
     static CLIENT: OnceLock<Agent> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -173,7 +162,7 @@ fn agent() -> &'static Agent {
     })
 }
 
-pub(super) fn server_id(root: &str) -> Result<String, WriteError> {
+pub(crate) fn server_id(root: &str) -> Result<String, WriteError> {
     let response = agent()
         .get(root)
         .call()
@@ -188,7 +177,10 @@ pub(super) fn server_id(root: &str) -> Result<String, WriteError> {
 }
 
 /// Only the person's Settings action can ask Zotero to show its authorization dialog.
-pub(super) fn authorize(settings: &Path) -> Result<(), WriteError> {
+pub(super) fn authorize() -> Result<(), WriteError> {
+    if cfg!(test) || crate::settings::test_profile() {
+        return Err(WriteProblem::ZoteroAuthorization.into());
+    }
     let root = default_root();
     let server = server_id(&root)?;
     let response = agent()
@@ -209,36 +201,58 @@ pub(super) fn authorize(settings: &Path) -> Result<(), WriteError> {
         .filter(|key| key.len() == 32 && safe_token(key))
         .filter(|_| body["remember"] == true)
         .ok_or(WriteProblem::ZoteroAuthorization)?;
-    let grant = Grant {
-        server,
-        key: key.to_owned(),
-    };
-    let text = serde_json::to_string(&grant).map_err(|_| WriteProblem::NotSaved)?;
-    crate::settings::backup::save(&grant_path(settings), &text, true).map_err(|_| WriteProblem::NotSaved)?;
-    Ok(())
+    ibis_os::secrets::write(&format!("zotero-local-{server}"), key).map_err(WriteError::from)
 }
 
-pub(super) fn authorized(settings: &Path, root: &str, server: &str) -> Result<Client, WriteError> {
-    let bytes =
-        crate::settings::read_regular_bytes(&grant_path(settings)).map_err(|_| WriteProblem::ZoteroAuthorization)?;
-    let grant: Grant = serde_json::from_slice(&bytes).map_err(|_| WriteProblem::ZoteroAuthorization)?;
-    if grant.server != server || grant.key.len() != 32 || !safe_token(&grant.key) {
+pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Library) -> Result<Client, WriteError> {
+    if crate::settings::test_profile() || cfg!(test) {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
+    let (root, key) = match route {
+        Route::Local { server, .. } => {
+            if server_id(root)? != *server {
+                return Err(WriteProblem::Changed.into());
+            }
+            let key = ibis_os::secrets::read(&format!("zotero-local-{server}"))?
+                .filter(|key| key.len() == 32 && safe_token(key))
+                .ok_or(WriteProblem::ZoteroAuthorization)?;
+            (root.to_owned(), key)
+        }
+        Route::Web { account } => {
+            let target = match library {
+                Library::User => WebLibrary::User(*account),
+                Library::Group(id) => WebLibrary::Group(id),
+            };
+            let (verified, key) = crate::service::zotero_web::write_key(settings, target)?;
+            if verified != *account {
+                return Err(WriteProblem::ZoteroAuthorization.into());
+            }
+            ("https://api.zotero.org/".into(), key)
+        }
+    };
     Ok(Client {
-        root: root.into(),
-        server: server.into(),
-        key: Some(grant.key),
+        root,
+        route: route.clone(),
+        key,
     })
 }
 
-pub(super) fn existing(root: &str, server: &str, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
-    Client {
-        root: root.into(),
-        server: server.into(),
-        key: None,
-    }
-    .item_version(library, key)
+pub(super) fn existing(
+    settings: &Path,
+    root: &str,
+    route: &Route,
+    library: Library,
+    key: &str,
+) -> Result<Option<u64>, WriteError> {
+    let client = match route {
+        Route::Local { .. } => Client {
+            root: root.into(),
+            route: route.clone(),
+            key: String::new(),
+        },
+        Route::Web { .. } => connect(settings, root, route, library)?,
+    };
+    client.item_version(library, key)
 }
 
 fn checked_child<'a>(
@@ -256,7 +270,7 @@ fn checked_child<'a>(
 
 impl Client {
     pub(super) fn library_version(&self, library: Library) -> Result<u64, WriteError> {
-        let response = self.get(&format!("{}/items?format=versions&limit=1", prefix(library)))?;
+        let response = self.get(&format!("{}/items?format=versions&limit=1", self.prefix(library)))?;
         if response.status().as_u16() != 200 {
             return Err(WriteProblem::NotOpen.into());
         }
@@ -310,16 +324,10 @@ impl Client {
             item_fields.insert("extra".into(), json!(extra.join("\n")));
         }
         let collection = if marked { self.collection(library)? } else { None };
-        let key = self.free_key(library)?;
-        let pdf = pdf
-            .map(|pdf| self.free_key(library).map(|key| (pdf, key)))
-            .transpose()?;
-        item["key"] = json!(key);
-        item["version"] = json!(0);
         Ok(Plan {
             library,
             version,
-            key,
+            route: self.route.clone(),
             item,
             collection,
             marked,
@@ -328,15 +336,20 @@ impl Client {
     }
 
     fn free_key(&self, library: Library) -> Result<String, WriteError> {
-        let key = key();
+        let key = key()?;
         if self.item_version(library, &key)?.is_some() {
             return Err(WriteProblem::KeyTaken.into());
         }
         Ok(key)
     }
 
-    pub(super) fn add(&self, mut plan: Plan) -> Result<Made, WriteError> {
-        let library = prefix(plan.library);
+    pub(super) fn add(&self, mut plan: Plan, expected: &str, attachment: Option<&str>) -> Result<Made, WriteError> {
+        if self.route != plan.route || !valid_key(expected) {
+            return Err(WriteProblem::Changed.into());
+        }
+        plan.item["key"] = json!(expected);
+        plan.item["version"] = json!(0);
+        let library = self.prefix(plan.library);
         if plan.marked {
             let collection = match plan.collection {
                 Some(key) => key,
@@ -354,7 +367,7 @@ impl Client {
             plan.item["collections"] = json!([collection]);
         }
         let (key, version) = self.create(&format!("{library}/items"), plan.version, plan.item)?;
-        if key != plan.key {
+        if key != expected {
             return Err(WriteProblem::ZoteroWrite.into());
         }
         // The item exists from here on: a PDF that does not follow is
@@ -363,7 +376,8 @@ impl Client {
         // already include another editor's changes.
         let attachment_version = plan
             .pdf
-            .and_then(|(pdf, attachment)| self.attach(&library, &key, &attachment, version, &pdf).ok());
+            .zip(attachment)
+            .and_then(|(pdf, attachment)| self.attach(&library, &key, attachment, version, &pdf).ok());
         Ok(Made {
             version,
             attachment_version,
@@ -373,8 +387,14 @@ impl Client {
     /// Store `pdf` as the item `parent`'s attachment `key`: create the
     /// attachment, then upload its bytes to this same server and register
     /// them, as Zotero's file upload asks.
-    fn attach(&self, library: &str, parent: &str, key: &str, version: u64, pdf: &Pdf) -> Result<u64, WriteError> {
-        use md5::{Digest, Md5};
+    pub(super) fn attach(
+        &self,
+        library: &str,
+        parent: &str,
+        key: &str,
+        version: u64,
+        pdf: &Pdf,
+    ) -> Result<u64, WriteError> {
         let item = json!({
             "key": key, "version": 0, "itemType": "attachment", "parentItem": parent,
             "linkMode": "imported_file", "title": pdf.title, "filename": pdf.title,
@@ -384,11 +404,39 @@ impl Client {
         if created != key {
             return Err(WriteProblem::ZoteroWrite.into());
         }
+        self.upload(library, key, created_version, pdf)
+    }
+
+    pub(super) fn resume(
+        &self,
+        library: &str,
+        parent: &str,
+        key: &str,
+        child: &Value,
+        pdf: &Pdf,
+    ) -> Result<u64, WriteError> {
+        let data = &child["data"];
+        if data["parentItem"] != parent
+            || data["itemType"] != "attachment"
+            || data["linkMode"] != "imported_file"
+            || data["filename"] != pdf.title
+            || data["contentType"] != "application/pdf"
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        let version = child["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+        if data["md5"] == checksum(pdf) {
+            return Ok(version);
+        }
+        if !data["md5"].is_null() {
+            return Err(WriteProblem::Changed.into());
+        }
+        self.upload(library, key, version, pdf)
+    }
+
+    fn upload(&self, library: &str, key: &str, created_version: u64, pdf: &Pdf) -> Result<u64, WriteError> {
         let file = format!("{library}/items/{key}/file");
-        let md5: String = Md5::digest(&pdf.bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let md5 = checksum(pdf);
         let modified = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |time| time.as_millis());
@@ -399,7 +447,7 @@ impl Client {
             .append_pair("mtime", &modified.to_string())
             .finish();
         let response = self.post_form(&file, &form)?;
-        if response.status().as_u16() != 200 {
+        if response.status().as_u16() != 200 || !self.pinned(&response) {
             return Err(self.status(&response).into());
         }
         let upload: Value = read_json(response)?;
@@ -408,23 +456,26 @@ impl Client {
         }
         let text = |name: &str| upload[name].as_str().ok_or(WriteProblem::ZoteroWrite);
         let (url, upload_key) = (text("url")?, text("uploadKey")?);
-        // The bytes go to this Zotero and nowhere else.
-        if !url.starts_with(&format!("{}local/uploads/", self.root)) {
-            return Err(WriteProblem::ZoteroWrite.into());
-        }
+        let send = self.agent().post(url);
+        let send = match &self.route {
+            Route::Local { .. }
+                if url
+                    .strip_prefix(&format!("{}local/uploads/", self.root))
+                    .is_some_and(safe_token) =>
+            {
+                self.headers(send, true)
+            }
+            // The signed storage request must never carry the API key.
+            Route::Web { .. } if storage_url(url) => send,
+            _ => return Err(WriteProblem::ZoteroWrite.into()),
+        };
         let body = [
             upload["prefix"].as_str().unwrap_or_default().as_bytes(),
             &pdf.bytes,
             upload["suffix"].as_str().unwrap_or_default().as_bytes(),
         ]
         .concat();
-        let sent = agent()
-            .post(url)
-            .header(SERVER, &self.server)
-            .header(
-                "Zotero-API-Key",
-                self.key.as_deref().ok_or(WriteProblem::ZoteroAuthorization)?,
-            )
+        let sent = send
             .header("Content-Type", text("contentType").unwrap_or("application/pdf"))
             .send(body.as_slice())
             .map_err(|_| WriteProblem::ZoteroWrite)?;
@@ -435,7 +486,7 @@ impl Client {
             .append_pair("upload", upload_key)
             .finish();
         let registered = self.post_form(&file, &form)?;
-        if registered.status().as_u16() != 204 || header(&registered, SERVER) != Some(self.server.as_str()) {
+        if registered.status().as_u16() != 204 || !self.pinned(&registered) {
             return Err(self.status(&registered).into());
         }
         header(&registered, LAST_VERSION)
@@ -444,13 +495,7 @@ impl Client {
     }
 
     fn post_form(&self, path: &str, form: &str) -> Result<Response<Body>, WriteError> {
-        agent()
-            .post(format!("{}{path}", self.root))
-            .header(SERVER, &self.server)
-            .header(
-                "Zotero-API-Key",
-                self.key.as_deref().ok_or(WriteProblem::ZoteroAuthorization)?,
-            )
+        self.headers(self.agent().post(format!("{}{path}", self.root)), true)
             .header("If-None-Match", "*")
             .header("Content-Type", "application/x-www-form-urlencoded")
             .send(form.as_bytes())
@@ -469,7 +514,7 @@ impl Client {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
         }
-        let path = format!("{}/items/{key}", prefix(library));
+        let path = format!("{}/items/{key}", self.prefix(library));
         let current = self.get(&path)?;
         if current.status().as_u16() == 404 {
             return Ok(());
@@ -483,43 +528,36 @@ impl Client {
             return Err(WriteProblem::Changed.into());
         }
         if let Some((child_key, child_version)) = checked_child(&children, attachment)? {
-            self.trash(&format!("{}/items/{child_key}", prefix(library)), child_version)?;
+            self.trash(&format!("{}/items/{child_key}", self.prefix(library)), child_version)?;
         }
         self.trash(&path, version)
     }
 
     fn trash(&self, path: &str, version: u64) -> Result<(), WriteError> {
-        let response = agent()
-            .patch(format!("{}{path}", self.root))
-            .header(SERVER, &self.server)
-            .header(
-                "Zotero-API-Key",
-                self.key.as_deref().ok_or(WriteProblem::ZoteroAuthorization)?,
-            )
+        let response = self
+            .headers(self.agent().patch(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
             .send(br#"{"deleted":1}"#.as_slice())
             .map_err(|_| WriteProblem::ZoteroWrite)?;
         match response.status().as_u16() {
-            404 | 204 if header(&response, SERVER) == Some(self.server.as_str()) => Ok(()),
+            404 | 204 if self.pinned(&response) => Ok(()),
             status => Err(refused(status, path).unwrap_or_else(|| self.status(&response)).into()),
         }
     }
 
     fn create(&self, path: &str, version: u64, object: Value) -> Result<(String, u64), WriteError> {
         let bytes = serde_json::to_vec(&[object]).map_err(|_| WriteProblem::Invalid)?;
-        let response = agent()
-            .post(format!("{}{path}", self.root))
-            .header(SERVER, &self.server)
-            .header(
-                "Zotero-API-Key",
-                self.key.as_deref().ok_or(WriteProblem::ZoteroAuthorization)?,
-            )
+        let response = self
+            .headers(self.agent().post(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
             .send(bytes.as_slice())
             .map_err(|_| WriteProblem::ZoteroWrite)?;
-        if response.status().as_u16() != 200 || header(&response, SERVER) != Some(self.server.as_str()) {
+        if !self.pinned(&response) {
+            return Err(WriteProblem::ZoteroWrite.into());
+        }
+        if response.status().as_u16() != 200 {
             let refusal = refused(response.status().as_u16(), path);
             return Err(refusal.unwrap_or_else(|| self.status(&response)).into());
         }
@@ -528,6 +566,11 @@ impl Client {
             .ok_or(WriteProblem::ZoteroWrite)?;
         let body: Value = read_json(response)?;
         if body.pointer("/failed/0").is_some() || body.pointer("/unchanged/0").is_some() {
+            return Err(WriteProblem::ZoteroWrite.into());
+        }
+        if let (Some(created), Some(success)) = (body.pointer("/successful/0/key"), body.pointer("/success/0"))
+            && created != success
+        {
             return Err(WriteProblem::ZoteroWrite.into());
         }
         let key = body
@@ -541,7 +584,7 @@ impl Client {
 
     fn collection(&self, library: Library) -> Result<Option<String>, WriteError> {
         for start in (0..10_000).step_by(100) {
-            let path = format!("{}/collections/top?limit=100&start={start}", prefix(library));
+            let path = format!("{}/collections/top?limit=100&start={start}", self.prefix(library));
             let page: Vec<Value> = read_json(self.get(&path)?)?;
             if let Some(found) = page.iter().find(|entry| entry["data"]["name"] == MARKER) {
                 return found["key"]
@@ -557,32 +600,157 @@ impl Client {
         Err(WriteProblem::ZoteroWrite.into())
     }
 
-    fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
-        if !valid_key(key) {
-            return Err(WriteProblem::Invalid.into());
+    fn agent(&self) -> &'static Agent {
+        #[cfg(test)]
+        if self.root.starts_with("http://127.0.0.1:") {
+            return agent();
         }
-        let response = self.get(&format!("{}/items/{key}", prefix(library)))?;
-        match response.status().as_u16() {
-            404 => Ok(None),
-            200 => {
-                let body: Value = read_json(response)?;
-                body["version"]
-                    .as_u64()
-                    .map(Some)
-                    .ok_or_else(|| WriteProblem::ZoteroWrite.into())
-            }
-            _ => Err(self.status(&response).into()),
+        static WEB: OnceLock<Agent> = OnceLock::new();
+        match self.route {
+            Route::Local { .. } => agent(),
+            Route::Web { .. } => WEB.get_or_init(crate::online::http::updates_agent),
         }
     }
 
+    fn pinned(&self, response: &Response<Body>) -> bool {
+        match &self.route {
+            Route::Local { server, .. } => header(response, SERVER) == Some(server),
+            Route::Web { .. } => true,
+        }
+    }
+
+    fn headers<B>(&self, request: ureq::RequestBuilder<B>, write: bool) -> ureq::RequestBuilder<B> {
+        let request = request.header("Zotero-API-Version", "3");
+        match &self.route {
+            Route::Local { server, .. } if !write => request.header(SERVER, server),
+            Route::Local { server, .. } => request.header(SERVER, server).header("Zotero-API-Key", &self.key),
+            Route::Web { .. } => request.header("Zotero-API-Key", &self.key),
+        }
+    }
+
+    pub(super) fn prefix(&self, library: Library) -> String {
+        match (library, &self.route) {
+            (Library::User, Route::Web { account }) => format!("users/{account}"),
+            (Library::User, _) => "users/0".into(),
+            (Library::Group(id), _) => format!("groups/{id}"),
+        }
+    }
+
+    pub(super) fn item(&self, library: Library, key: &str) -> Result<Option<Value>, WriteError> {
+        if !valid_key(key) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let response = self.get(&format!("{}/items/{key}", self.prefix(library)))?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        let item: Value = read_json(response)?;
+        if item["key"] != key
+            || !item["version"].is_u64()
+            || item["data"]["deleted"] == true
+            || item["data"]["deleted"] == 1
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(Some(item))
+    }
+
+    fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
+        Ok(self.item(library, key)?.and_then(|item| item["version"].as_u64()))
+    }
+
+    /// Key first. Search results are candidates only. Reject ambiguous,
+    /// conflicting or truncated answers instead of guessing from a title.
+    pub(super) fn lookup(
+        &self,
+        library: Library,
+        key: Option<&str>,
+        fields: &Map<String, Value>,
+    ) -> Result<Option<(String, u64)>, WriteError> {
+        let scoped = key.map(|key| self.item(library, key)).transpose()?.flatten();
+        let doi = |s: &str| ibis_core::identifier::public_doi(s).map(|id| id.to_ascii_lowercase());
+        let wanted = fields
+            .get("DOI")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| doi(s).ok_or(WriteProblem::Invalid))
+            .transpose()?;
+        let mut found: Option<(String, u64)> = None;
+        let mut consider = |item: &Value, direct: bool| -> Result<(), WriteError> {
+            let data = &item["data"];
+            let remote = data["DOI"]
+                .as_str()
+                .and_then(doi)
+                .or_else(|| data["extra"].as_str()?.lines().find_map(&doi));
+            if direct && (wanted != remote || wanted.is_none() && fields.get("title") != data.get("title")) {
+                return Err(WriteProblem::KeyTaken.into());
+            }
+            if direct || wanted.is_some() && wanted == remote {
+                let key = item["key"]
+                    .as_str()
+                    .filter(|key| valid_key(key))
+                    .ok_or(WriteProblem::ZoteroWrite)?;
+                let version = item["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+                if data["deleted"] == true
+                    || data["deleted"] == 1
+                    || found
+                        .replace((key.to_owned(), version))
+                        .is_some_and(|old| old.0 != key || old.1 != version)
+                {
+                    return Err(WriteProblem::Repeated.into());
+                }
+            }
+            Ok(())
+        };
+        if let Some(item) = scoped {
+            consider(&item, true)?;
+        }
+        if let Some(id) = &wanted {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("q", id)
+                .finish();
+            for offset in (0..10000).step_by(100) {
+                let response = self.get(&format!(
+                    "{}/items/top?{query}&qmode=everything&limit=100&start={offset}",
+                    self.prefix(library)
+                ))?;
+                let total = header(&response, "Total-Results").and_then(|s| s.parse::<usize>().ok());
+                let items: Vec<Value> = read_json(response)?;
+                for item in &items {
+                    consider(item, false)?;
+                }
+                if items.len() < 100 {
+                    if total.is_some_and(|n| n > offset + items.len()) {
+                        return Err(WriteProblem::ZoteroWrite.into());
+                    }
+                    return Ok(found);
+                }
+            }
+            return Err(WriteProblem::TooLarge.into());
+        }
+        Ok(found)
+    }
+
+    /// The local API rejects numeric personal scopes other than its
+    /// signed-in user. Never infer an account from users/0 or a title.
+    pub(crate) fn verify_scope(&self, target: WebLibrary) -> Result<(), WriteError> {
+        let path = match target {
+            WebLibrary::User(id) => format!("users/{id}"),
+            WebLibrary::Group(id) => format!("groups/{id}"),
+        };
+        let response = self.get(&format!("{path}/items?format=versions&limit=1"))?;
+        if response.status().as_u16() != 200 {
+            return Err(WriteProblem::ZoteroAuthorization.into());
+        }
+        Ok(())
+    }
     fn get(&self, path: &str) -> Result<Response<Body>, WriteError> {
-        let response = agent()
-            .get(format!("{}{path}", self.root))
-            .header(SERVER, &self.server)
+        let response = self
+            .headers(self.agent().get(format!("{}{path}", self.root)), false)
             .header("Accept", "application/json")
             .call()
             .map_err(|_| WriteProblem::ZoteroWrite)?;
-        if header(&response, SERVER) != Some(self.server.as_str()) || !matches!(response.status().as_u16(), 200 | 404) {
+        if !self.pinned(&response) || !matches!(response.status().as_u16(), 200 | 404) {
             return Err(self.status(&response).into());
         }
         Ok(response)
@@ -620,11 +788,21 @@ fn read_json<T: serde::de::DeserializeOwned>(mut response: Response<Body>) -> Re
     serde_json::from_slice(&bytes).map_err(|_| WriteProblem::ZoteroWrite.into())
 }
 
-fn prefix(library: Library) -> String {
-    match library {
-        Library::User => "users/0".into(),
-        Library::Group(id) => format!("groups/{id}"),
-    }
+fn checksum(pdf: &Pdf) -> String {
+    use md5::{Digest, Md5};
+    ibis_core::contract::hex(&Md5::digest(&pdf.bytes))
+}
+
+fn storage_url(input: &str) -> bool {
+    url::Url::parse(input).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+            && u.host_str().is_some_and(|host| {
+                host.ends_with(".amazonaws.com") && host.split('.').any(|part| part == "s3" || part.starts_with("s3-"))
+            })
+    })
 }
 
 fn safe_token(token: &str) -> bool {
@@ -637,30 +815,32 @@ fn safe_token(token: &str) -> bool {
 
 const ALPHABET: &[u8] = b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 
-fn valid_key(key: &str) -> bool {
+pub(super) fn valid_key(key: &str) -> bool {
     key.len() == 8 && key.bytes().all(|byte| ALPHABET.contains(&byte))
 }
 
-fn key() -> String {
-    let bits = RandomState::new().hash_one(0);
-    (0..8)
-        .map(|n| char::from(ALPHABET[((bits >> (n * 5)) & 31) as usize]))
-        .collect()
+pub(super) fn key() -> Result<String, WriteError> {
+    let mut bytes = [0; 8];
+    getrandom::fill(&mut bytes).map_err(|_| WriteProblem::NotSaved)?;
+    Ok(bytes
+        .into_iter()
+        .map(|byte| char::from(ALPHABET[usize::from(byte & 31)]))
+        .collect())
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::{cell::RefCell, io::Read};
 
-    struct Request {
+    pub(in crate::write) struct Request {
         line: String,
-        headers: std::collections::BTreeMap<String, String>,
+        pub(in crate::write) headers: std::collections::BTreeMap<String, String>,
         body: Vec<u8>,
     }
 
     impl Request {
-        fn json(&self) -> Value {
+        pub(in crate::write) fn json(&self) -> Value {
             serde_json::from_slice(&self.body).unwrap_or(Value::Null)
         }
     }
@@ -669,13 +849,28 @@ mod tests {
     /// after `check` has looked at it.
     fn zotero(
         steps: usize,
+        check: impl FnMut(usize, &Request, &str) -> (String, &'static str, u64, Value) + Send + 'static,
+    ) -> (Client, impl FnOnce()) {
+        script(
+            Route::Local {
+                server: "InventedServer".into(),
+                profile: LibraryId::new("invented").unwrap(),
+            },
+            steps,
+            check,
+        )
+    }
+
+    pub(in crate::write) fn script(
+        route: Route,
+        steps: usize,
         mut check: impl FnMut(usize, &Request, &str) -> (String, &'static str, u64, Value) + Send + 'static,
     ) -> (Client, impl FnOnce()) {
-        let web = false;
+        let web = matches!(route, Route::Web { .. });
         let client = Client {
             root: ROOT.into(),
-            server: "InventedServer".into(),
-            key: Some("a".repeat(32)),
+            route,
+            key: "a".repeat(32),
         };
         let mut step = 0;
         SCRIPT.set(Some(Box::new(move |request| {
@@ -734,7 +929,7 @@ mod tests {
         SCRIPT.with_borrow_mut(|script| script.as_mut().expect("unscripted Zotero request")(&request))
     }
 
-    fn drawn_key(request: &Request) -> String {
+    pub(in crate::write) fn drawn_key(request: &Request) -> String {
         let path = request.line.split_whitespace().nth(1).unwrap();
         let key = path.rsplit('/').next().unwrap().to_owned();
         assert!(valid_key(&key));
@@ -839,11 +1034,11 @@ mod tests {
             version,
             attachment: None,
             attachment_version: None,
-        } = plan.receipt().unwrap()
+        } = plan.receipt(&client).unwrap()
         else {
             panic!("Zotero receipt")
         };
-        let made = client.add(plan).unwrap();
+        let made = client.add(plan, &key, None).unwrap();
         assert_eq!((made.version, made.attachment_version), (version, None));
         client.remove(library, &key, version, None).unwrap();
         worker();
@@ -1009,11 +1204,11 @@ mod tests {
             key,
             attachment: Some(attachment),
             ..
-        } = plan.receipt().unwrap()
+        } = plan.receipt(&client).unwrap()
         else {
             panic!("the receipt names the attachment")
         };
-        let made = client.add(plan).unwrap();
+        let made = client.add(plan, &key, Some(&attachment)).unwrap();
         assert_eq!((made.version, made.attachment_version), (4, Some(6)));
         client
             .remove(
@@ -1046,7 +1241,7 @@ mod tests {
         let target = Destination::Zotero {
             library: ibis_core::contract::LibraryId::new("invented").unwrap(),
             zotero: Library::User,
-            server: client.server.clone(),
+            route: client.route.clone(),
             name: "Invented".into(),
         };
         let mut proposal = Proposal::by_person(
@@ -1062,10 +1257,23 @@ mod tests {
         });
         store.create(proposal, vec![]).unwrap();
         for _ in 0..2 {
-            let recovered = store.recover(store.list().unwrap(), &client.root).unwrap();
+            let recovered = store.recover(store.list().unwrap(), temp.path(), &client.root).unwrap();
             assert_eq!(recovered[0].status, Status::Writing);
         }
         worker();
+    }
+
+    #[test]
+    fn signed_pdf_uploads_reject_redirect_hosts_and_plaintext() {
+        assert!(storage_url("https://s3.amazonaws.com/zotero/fiction"));
+        for url in [
+            "https://s3.amazonaws.com.invalid/test",
+            "http://s3.amazonaws.com/file",
+            "https://s3.amazonaws.com@elsewhere.invalid/path",
+            "https://api.zotero.org/file",
+        ] {
+            assert!(!storage_url(url));
+        }
     }
 
     #[test]
