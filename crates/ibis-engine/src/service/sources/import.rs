@@ -4,6 +4,7 @@
 use super::*;
 use crate::library::{
     identity::random_id,
+    merge::Base,
     store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::identifier::record_doi;
@@ -12,33 +13,6 @@ use std::collections::HashMap;
 
 fn review(reason: ErrorReason) -> EngineError {
     EngineError::because(ErrorCode::BadInput, reason)
-}
-
-fn fields(record: &Record) -> Csl {
-    let mut fields = record.csl.clone();
-    for field in ["id", "citation-key", "file"] {
-        fields.remove(field);
-    }
-    fields
-}
-
-/// Apply only fields that changed upstream since this link's last import.
-fn refresh(local: &mut Csl, base: &Csl, incoming: &Csl) -> Result<(), EngineError> {
-    for key in base.keys().chain(incoming.keys()) {
-        let (before, after) = (base.get(key), incoming.get(key));
-        if before == after || local.get(key) == after {
-            continue;
-        }
-        if local.get(key) != before {
-            return Err(review(ErrorReason::AdditionChanged));
-        }
-        if let Some(value) = after {
-            local.insert(key.clone(), value.clone());
-        } else {
-            local.remove(key);
-        }
-    }
-    Ok(())
 }
 
 fn doi(record: &Record) -> Option<String> {
@@ -107,7 +81,7 @@ impl LocalLibrary {
                 let base: String = row.get(3).map_err(unavailable)?;
                 let projection: bool = row.get(4).map_err(unavailable)?;
                 if private && projection || file.is_some_and(|scope| scope.as_str() == bound) {
-                    bases.insert(index, serde_json::from_str::<Csl>(&base).map_err(unavailable)?);
+                    bases.insert(index, serde_json::from_str::<Base>(&base).map_err(unavailable)?);
                     links.insert(
                         ItemRef {
                             library: LibraryId::new(&bound).map_err(unavailable)?,
@@ -156,7 +130,7 @@ impl LocalLibrary {
             }
             let scope = observed.id.library.as_str();
             let external = &observed.id.key;
-            let incoming = fields(observed);
+            let incoming = Base::of(observed);
             let encoded = serde_json::to_string(&incoming).map_err(unavailable)?;
             let direct = links.get(&observed.id);
             let identifier = (!private).then(|| doi(observed)).flatten();
@@ -199,10 +173,7 @@ impl LocalLibrary {
                     base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
                 }
                 if let Some(base) = base {
-                    refresh(&mut record.csl, &base, &incoming)?;
-                    record.warnings.clone_from(&observed.warnings);
-                    record.identifiers.clone_from(&observed.identifiers);
-                    record.added_at.clone_from(&observed.added_at);
+                    incoming.apply(&mut record, Some(&base))?;
                 }
                 record
             } else {
@@ -211,7 +182,7 @@ impl LocalLibrary {
                     library: self.id.clone(),
                     key: random_id()?,
                 };
-                record.csl = incoming;
+                incoming.apply(&mut record, None)?;
                 record.citation_keys.clear();
                 record.aliases.clear();
                 record
