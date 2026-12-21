@@ -38,7 +38,7 @@ def entries(container):
 
 
 class PreferenceChange(unohelper.Base, XUndoAction):
-    """Custom document properties are outside Writer's text Undo history."""
+    # Custom document properties are outside Writer's text Undo history.
 
     def __init__(self, properties, before, after, title):
         self.properties = properties
@@ -240,7 +240,7 @@ class Writer:
         return cursor
 
     def convert(self, notes):
-        """Move marks in reading order. Keep other text in a shared note."""
+        # Move marks in reading order. Keep other text in a shared note.
         self.check()
         for field, obj in list(self.fields()):
             if not field["code"].startswith(CITATION) or bool(field["note"]) == notes:
