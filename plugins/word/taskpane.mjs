@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { citationValues, paneRequest, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -80,12 +80,7 @@ async function rpc(method, params, budget) {
   let failure = words.unavailable;
   let kind;
   try {
-    const { response, answer } = await engineCall(method, params, (signal) => fetch("/rpc", {
-      signal,
-      method: "POST",
-      headers: { "content-type": "application/json", "x-ibis-server": server },
-      body: JSON.stringify({ method, params }),
-    }), failure, budget);
+    const { response, answer } = await engineCall(method, params, (signal) => paneRequest(server, method, params, signal), failure, budget);
     if (response.ok && answer.ok) return answer.data;
     kind = answer.error;
     if (kind === "timed-out") throw new TimedOut(failure);
@@ -112,11 +107,7 @@ const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) ==
 
 /** One picker session over the pane server's /rpc. */
 const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable, {
-  follow: (session, signal) => fetch("/rpc", {
-    signal, method: "POST", mode: "same-origin", redirect: "error",
-    headers: { "content-type": "application/json", "x-ibis-server": server },
-    body: JSON.stringify({ method: "changes", params: { session } }),
-  }),
+  follow: (session, signal) => paneRequest(server, "changes", { session }, signal),
 });
 
 /** The app the pane cites in, as the desktop pickers name it, for its format and history. */

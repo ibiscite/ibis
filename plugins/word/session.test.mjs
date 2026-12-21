@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
-import { pickerEdit, pickerSession } from "./session.mjs";
+import { paneRequest, pickerEdit, pickerSession } from "./session.mjs";
 
 test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
   const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
@@ -183,4 +183,19 @@ test("the grant and held write each spend one deadline, including their final fr
   }), { code: "timed-out" });
   assert.equal(writes, 1);
   assert.equal(budgets["picker/delivery-receipt"], undefined);
+});
+
+test("RPC and the change stream cannot follow redirects or leave the pane origin", (t) => {
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", (url, options) => ({ url, options }));
+  for (const method of ["picker", "changes"]) {
+    const params = { session: "invented-pane" };
+    const { url, options } = paneRequest("invented-server", method, params, controller.signal);
+    assert.equal(url, "/rpc");
+    assert.equal(options.mode, "same-origin");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.signal, controller.signal);
+    assert.equal(options.headers["x-ibis-server"], "invented-server");
+    assert.deepEqual(JSON.parse(options.body), { method, params });
+  }
 });

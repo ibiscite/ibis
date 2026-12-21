@@ -4,6 +4,14 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+export function paneRequest(server, method, params, signal) {
+  return fetch("/rpc", {
+    signal, method: "POST", mode: "same-origin", redirect: "error",
+    headers: { "content-type": "application/json", "x-ibis-server": server },
+    body: JSON.stringify({ method, params }),
+  });
+}
+
 /** Map browser keys to the edits offered by the picker. */
 export function pickerEdit(event, screen, text) {
   const key = event.key === "Enter" ? "Return" : event.key;
