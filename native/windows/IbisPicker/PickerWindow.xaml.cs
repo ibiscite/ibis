@@ -80,7 +80,7 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        accessibility.HighContrastChanged += ContrastChanged;
+        appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -98,7 +98,7 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
-            accessibility.HighContrastChanged -= ContrastChanged;
+            appearance.ColorValuesChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();
@@ -120,7 +120,7 @@ public sealed partial class PickerWindow : Window
 
     private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
 
-    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+    private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
             if (!closing.IsCancellationRequested)
