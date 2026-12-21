@@ -3408,14 +3408,14 @@ fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
     // Cancel a live long read, not just an idle connection.
     let wait = |after: Value| {
         json!({"channel":2,"frame":{
-            "jsonrpc":"2.0","id":3,"method":"picker/editor-wait","params":{"after":after}
+            "jsonrpc":"2.0","id":3,"method":"library/watch","params":{"after":after}
         }})
     };
     write_frame(&mut app.input, &wait(json!(0))).unwrap();
-    let editor = read(&mut app);
-    assert_eq!(editor["channel"], 2, "{editor}");
-    let generation = editor["frame"]["result"]["generation"].clone();
-    assert!(generation.is_number(), "{editor}");
+    let library = read(&mut app);
+    assert_eq!(library["channel"], 2, "{library}");
+    let generation = library["frame"]["result"]["generation"].clone();
+    assert!(generation.is_number(), "{library}");
     write_frame(&mut app.input, &wait(generation)).unwrap();
     write_frame(&mut app.input, &json!({"channel":2})).unwrap();
     assert_eq!(read(&mut app), json!({"channel":2}));
