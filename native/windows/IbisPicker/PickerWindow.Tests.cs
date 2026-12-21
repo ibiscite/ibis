@@ -20,7 +20,8 @@ public sealed partial class PickerWindow
             picker.SetSearchText("vale", restoreQuery: true);
             if (picker.Search.SelectionLength != 0 || picker.Search.SelectionStart != 4)
                 throw new InvalidOperationException("Opening selected text typed into the picker.");
-            picker.Run(PickerActionId.ClearSearch);
+            // No engine screen in this check. Exercise the search field's Escape handler.
+            picker.ClearSearch();
             if (picker.Search.Text.Length != 0 || picker.inputQuery.Length != 0)
                 throw new InvalidOperationException("Clear Search did not clear the picker query.");
 

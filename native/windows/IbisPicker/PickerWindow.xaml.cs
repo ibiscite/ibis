@@ -20,7 +20,7 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
-    private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
+    private readonly Windows.UI.ViewManagement.AccessibilitySettings? accessibility = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
     private (double Display, double Text, double Preference) limitsScale;
@@ -80,7 +80,12 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        accessibility.HighContrastChanged += ContrastChanged;
+        try { accessibility.HighContrastChanged += ContrastChanged; }
+        catch (COMException error) when (error.HResult == unchecked((int)0x80070490))
+        {
+            // Without the contrast change service, leave accent colors to Windows.
+            accessibility = null;
+        }
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -98,7 +103,8 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
-            accessibility.HighContrastChanged -= ContrastChanged;
+            if (accessibility is not null)
+                accessibility.HighContrastChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();

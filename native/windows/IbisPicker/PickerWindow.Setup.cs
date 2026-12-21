@@ -406,7 +406,7 @@ public sealed partial class PickerWindow
     /// <summary>Settings > Accent, for the picker and its windows.</summary>
     private void SetAccent(Accent choice)
     {
-        if (Application.Current is not App app || !app.UseAccent(accessibility.HighContrast ? Accent.System : choice))
+        if (Application.Current is not App app || !app.UseAccent(accessibility?.HighContrast == false ? choice : Accent.System))
             return;
         // Theme brushes read the accent again only when the theme changes, so each window flips and back.
         foreach (var window in new Window?[] { this, settingsWindow, welcomeWindow })
