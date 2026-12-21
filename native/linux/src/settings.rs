@@ -237,6 +237,7 @@ impl Settings {
         let pages = adw::ViewStack::new();
         let navigation = adw::NavigationView::new();
         let detail = detail::Host {
+            sync: Default::default(),
             window: window.downgrade(),
             navigation: navigation.downgrade(),
             pages: pages.downgrade(),
@@ -560,6 +561,12 @@ impl Settings {
             states,
             portal,
             detail,
+        }
+    }
+
+    pub fn refresh_sync(&self) {
+        if let Some(content) = self.detail.sync.borrow().upgrade() {
+            content.read(None);
         }
     }
 

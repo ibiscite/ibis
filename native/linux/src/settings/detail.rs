@@ -20,6 +20,7 @@ pub(super) struct Host {
     pub navigation: glib::WeakRef<adw::NavigationView>,
     pub pages: glib::WeakRef<adw::ViewStack>,
     pub declaration: Rc<Declaration>,
+    pub sync: Rc<RefCell<std::rc::Weak<Content>>>,
     pub settings_act: Rc<dyn Fn(SettingsAct)>,
 }
 
@@ -45,7 +46,7 @@ impl Host {
     }
 }
 
-struct Content {
+pub(super) struct Content {
     host: Host,
     target: RefCell<Target>,
     page: Option<glib::WeakRef<adw::NavigationPage>>,
@@ -84,13 +85,16 @@ impl Content {
             revision: Cell::new(0),
             busy: Cell::new(false),
         });
+        if matches!(*content.target.borrow(), Target::LibrarySync { .. }) {
+            content.host.sync.replace(Rc::downgrade(&content));
+        }
         let changed = content.clone();
         search.connect_search_changed(move |_| changed.read(None));
         container.connect_map(move |_| content.read(None));
         container
     }
 
-    fn read(self: &Rc<Self>, notice: Option<String>) {
+    pub(super) fn read(self: &Rc<Self>, notice: Option<String>) {
         let Some(search) = self.search.upgrade() else { return };
         let query = search.text();
         let request = SettingsDetailRequest {
@@ -163,7 +167,7 @@ impl Content {
             .join("\n");
         let card = adw::ActionRow::builder()
             .title(&row.label)
-            .subtitle(description)
+            .subtitle(&description)
             .use_markup(false)
             .build();
         if let Some(key) = row.settings_key {
@@ -184,6 +188,10 @@ impl Content {
             match control {
                 Control::Button { label, action, main } => {
                     let button = gtk::Button::with_label(&label);
+                    button.update_property(&[
+                        gtk::accessible::Property::Label(&format!("{label} · {}", row.label)),
+                        gtk::accessible::Property::Description(&description),
+                    ]);
                     button.set_valign(gtk::Align::Center);
                     // Only the page's main action takes the accent, as GNOME Settings marks it.
                     if main {
