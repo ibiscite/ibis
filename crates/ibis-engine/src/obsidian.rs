@@ -145,11 +145,12 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
     if setup {
         change_plugin(&folder, true)?;
         let mut chosen = chosen();
-        chosen.retain(|path| path != &folder);
-        chosen.push(folder.clone());
-        if let Err(error) = save_chosen(&chosen) {
-            let _ = change_plugin(&folder, false);
-            return Err(error);
+        if !chosen.contains(&folder) {
+            chosen.push(folder.clone());
+            if let Err(error) = save_chosen(&chosen) {
+                let _ = change_plugin(&folder, false);
+                return Err(error);
+            }
         }
     } else {
         take_out(&folder)?;
