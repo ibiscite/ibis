@@ -350,19 +350,21 @@ fn a_copied_citation_gets_its_own_id_and_a_restyle_rewrites_every_citation() {
     assert_eq!(answer.edits[0].text, "(Quill 2019)");
 }
 
-#[test]
-fn libreoffice_marks_keep_their_ending() {
-    let (engine, _folder) = open(None);
-    let mut request = word_fixture("apa");
-    request.app = FieldsApp::Libreoffice;
-    for field in &mut request.fields {
-        field.code = format!("{} RNDinvented1", field.code.trim().trim_start_matches("ADDIN "));
+proptest::proptest! {
+    #[test]
+    fn field_codecs_preserve_nested_markup_and_locator_order(text in ".{0,120}", page in 1..9999u16) {
+        let value = json!({"citationItems":[{"locator":page,"itemData":{"title":text}},
+            {"locator":"七","label":"chapter","itemData":{"title":"<i>عربي & 港"}}]});
+        let json = value.as_object().unwrap();
+        for app in [FieldsApp::Word, FieldsApp::Libreoffice, FieldsApp::GoogleDocs] {
+            let code=citation_code(app,json,"RNDinvented1").unwrap();
+            proptest::prop_assert!(Read::parse(&code).unwrap().same(json));
+            proptest::prop_assert_eq!(code.ends_with(" RNDinvented1"),app==FieldsApp::Libreoffice);
+            let locators=Field::citation_locators(&code).unwrap();
+            proptest::prop_assert_eq!(&locators[0].1.as_ref().unwrap().value,&page.to_string());
+            proptest::prop_assert_eq!(locators[1].1.as_ref().unwrap().term, LocatorTerm::Chapter);
+        }
     }
-    request.style = Some("chicago-author-date".into());
-    let answer = answer(&engine, &request);
-    let edit = answer.edits.iter().find(|edit| edit.id == "c1").unwrap();
-    assert!(edit.code.starts_with("ZOTERO_ITEM CSL_CITATION {"));
-    assert!(edit.code.ends_with("} RNDinvented1"));
 }
 
 #[test]
@@ -915,4 +917,63 @@ fn bibliography_overrides_follow_the_work_through_reordering_and_restore() {
     let restored = edit(&mut request, BTreeMap::from([(fen, None), (vale, None)]));
     assert!(bibliography(&restored).contains("Clouds"));
     assert!(bibliography(&restored).contains("Tides"));
+}
+
+#[test]
+fn word_writer_round_trip_changes_envelopes_even_for_kept_fields() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.fields[1].text = "確認 <i>عربي & 7".into();
+    request.fields[1].code = request.fields[1].code.replace("Paper harbours", "港 <i>عربي & 🐦");
+    let citations: Vec<_> = request.fields[..2].iter().map(|f| code_json(&f.code)).collect();
+    for (app, kind) in [(FieldsApp::Libreoffice, "ReferenceMark"), (FieldsApp::Word, "Field")] {
+        request.app = app;
+        let result = answer(&engine, &request);
+        assert_eq!(result.edits.len(), 3);
+        assert!(result.edits[1].code_only);
+        assert!(result.prefs.contains(&format!(r#"name="fieldType" value="{kind}""#)));
+        apply(&mut request, &result);
+        for field in &request.fields {
+            assert_eq!(field.code.starts_with(" ADDIN "), app == FieldsApp::Word);
+            assert_eq!(field.code.contains(" RND"), app == FieldsApp::Libreoffice);
+        }
+        assert_eq!(
+            request.fields[..2]
+                .iter()
+                .map(|f| code_json(&f.code))
+                .collect::<Vec<_>>(),
+            citations
+        );
+        assert_eq!(request.fields[1].text, "確認 <i>عربي & 7");
+        assert!(request.fields[2].text.contains("Ostrander"));
+        assert!(answer(&engine, &request).edits.is_empty());
+    }
+}
+
+#[test]
+fn malformed_codes_and_ambiguous_preferences_are_refused_before_conversion() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.app = FieldsApp::Libreoffice;
+    let original = request.fields[1].code.clone();
+    for broken in [
+        format!("{original} {{}}"),
+        original.replace(r#""locator":"7""#, r#""locator":["7"]"#),
+    ] {
+        request.fields[1].code = broken;
+        assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
+    }
+    request.fields[1].code = original;
+    let prefs = request.prefs.take().unwrap();
+    request.prefs = Some(prefs.replace("<style ", "<style id='bogus'/><style "));
+    assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadablePrefs);
+    request.prefs = Some(
+        prefs
+            .replace("<style ", "<!-- <style id='bogus'/> --><style\n")
+            .replace('"', "'"),
+    );
+    request.style = Some("chicago-notes-bibliography".into());
+    let result = answer(&engine, &request);
+    assert!(result.prefs.contains("/chicago-notes-bibliography"));
+    assert!(result.prefs.contains("ReferenceMark"));
 }

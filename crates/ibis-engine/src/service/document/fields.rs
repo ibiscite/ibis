@@ -15,18 +15,20 @@
 //! that changed meanwhile. Every write replaces a whole field, so running the
 //! same request again after a partial write finishes it.
 
+mod codec;
+
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
 use super::format::office_request;
 use super::{Problem as KeyProblem, key_problem};
 pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
+use codec::*;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
     LocatorTerm, Script, TextRun,
 };
-use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -35,11 +37,6 @@ use std::hash::{BuildHasher, Hasher};
 
 /// The most fields one request may hold.
 pub const MAX_FIELDS: usize = 10_000;
-const STYLE_PREFIX: &str = "http://www.zotero.org/styles/";
-const SCHEMA: &str = "https://github.com/citation-style-language/schema/raw/master/csl-citation.json";
-const CITATION: &str = "ZOTERO_ITEM CSL_CITATION ";
-const BIBLIOGRAPHY: &str = "ZOTERO_BIBL ";
-const BIBLIOGRAPHY_END: &str = " CSL_BIBLIOGRAPHY";
 
 /// Which program holds the document: it decides how codes are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -244,21 +241,6 @@ pub enum FieldsRefusal {
     StyleCannotWrite,
 }
 
-/// A field as read: a citation's JSON, or the bibliography's.
-enum Read {
-    Citation { json: Map<String, Value>, suffix: String },
-    Bibliography { json: Value, suffix: String },
-}
-
-/// The document's preferences as stored and the values needed for rendering.
-struct Prefs {
-    xml: String,
-    style: String,
-    locale: Option<String>,
-    options: DocumentOptions,
-    delay_updates: bool,
-}
-
 impl Engine {
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
@@ -288,15 +270,9 @@ fn refresh(
     }
     let prefs = match (&request.prefs, &request.style) {
         (Some(xml), style) if !xml.is_empty() => {
-            let Some(mut prefs) = Prefs::read(xml) else {
+            let Some(prefs) = Prefs::read(xml, request.app, style.as_deref()) else {
                 return Ok(Err(FieldsRefusal::UnreadablePrefs));
             };
-            if let Some(style) = style.as_deref().filter(|style| *style != prefs.style) {
-                // A change between note and in-text styles is answered with `notes`;
-                // the client moves the citations, as Zotero does.
-                let after = ibis_csl::Formatter::style_writes_notes(style).ok();
-                prefs.restyle(style, after.unwrap_or(false));
-            }
             prefs
         }
         (_, Some(style)) => Prefs::new(style, request.app),
@@ -325,12 +301,12 @@ fn refresh(
         let read = match &field.set {
             Some(FieldSet::Bibliography) => Read::Bibliography {
                 json: json!({"uncited": [], "omitted": [], "custom": []}),
-                suffix: random_suffix(request.app),
+                suffix: String::new(),
             },
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) if field.code.trim().is_empty() => {
                 Read::Citation {
                     json: Map::new(),
-                    suffix: random_suffix(request.app),
+                    suffix: String::new(),
                 }
             }
             _ => match Read::parse(&field.code) {
@@ -538,6 +514,7 @@ fn refresh(
             id: field.id.clone(),
             reason,
         };
+        let convert = request.app.needs_conversion(&field.code);
         match read {
             Read::Citation { mut json, suffix } => {
                 let (Some(cluster), Some(formatted)) = (cited, &formatted) else {
@@ -570,7 +547,7 @@ fn refresh(
                     // and every citation of a work carries its newest record, or
                     // the next refresh would take an older one back.
                     with_fresh_data(&mut json, &fresh);
-                    if Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
+                    if convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
                         edits.push(FieldEdit {
                             id: field.id.clone(),
                             expect: field.code.clone(),
@@ -595,7 +572,11 @@ fn refresh(
                 json.insert("properties".into(), Value::Object(properties));
                 json.entry("schema").or_insert_with(|| json!(SCHEMA));
                 let code = citation_code(request.app, &json, &suffix)?;
-                if new || field.text != plain || Read::parse(&field.code).is_none_or(|read| !read.same(&json)) {
+                if convert
+                    || new
+                    || field.text != plain
+                    || Read::parse(&field.code).is_none_or(|read| !read.same(&json))
+                {
                     edits.push(FieldEdit {
                         id: field.id.clone(),
                         expect: field.code.clone(),
@@ -609,17 +590,32 @@ fn refresh(
             }
             Read::Bibliography { mut json, suffix } => {
                 // Never guess how to rewrite another editor's custom entries.
-                if ["uncited", "omitted", "custom"].iter().any(|key| {
+                let protected = if ["uncited", "omitted", "custom"].iter().any(|key| {
                     json.get(key)
                         .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
                 }) {
-                    kept.push(keep(KeptReason::CustomBibliography));
-                    continue;
-                }
-                if let Some(previous) = json.get("ibisText")
-                    && previous != &bibliography_digest(&field.text)
+                    Some(KeptReason::CustomBibliography)
+                } else if json
+                    .get("ibisText")
+                    .is_some_and(|previous| previous != &bibliography_digest(&field.text))
                 {
-                    kept.push(keep(KeptReason::Edited));
+                    Some(KeptReason::Edited)
+                } else {
+                    None
+                };
+                if let Some(reason) = protected {
+                    kept.push(keep(reason));
+                    if convert {
+                        edits.push(FieldEdit {
+                            id: field.id.clone(),
+                            expect: field.code.clone(),
+                            code: bibliography_code(request.app, &json, &suffix)?,
+                            paragraphs: Vec::new(),
+                            text: field.text.clone(),
+                            indent: None,
+                            code_only: true,
+                        });
+                    }
                     continue;
                 }
                 let Ok(mut overrides) = serde_json::from_value::<BTreeMap<String, String>>(
@@ -926,6 +922,39 @@ fn with_fresh_data(json: &mut Map<String, Value>, fresh: &BTreeMap<String, Value
     }
 }
 
+fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
+    let value = match entry.get("locator") {
+        Some(Value::String(value)) if !value.is_empty() => value.clone(),
+        Some(Value::Number(value)) => value.to_string(),
+        None | Some(Value::Null | Value::String(_)) => return Some(None),
+        _ => return None,
+    };
+    let term = match entry.get("label") {
+        None => LocatorTerm::Page,
+        Some(label) => label_term(label.as_str()?)?,
+    };
+    Some(Some(Locator { term, value }))
+}
+
+impl Field {
+    /// Items in stored order, even when the style sorts their displayed text.
+    pub fn citation_locators(code: &str) -> Option<Vec<(String, Option<Locator>)>> {
+        let Read::Citation { json, .. } = Read::parse(code)? else {
+            return None;
+        };
+        json.get("citationItems")?
+            .as_array()?
+            .iter()
+            .map(|item| {
+                let title = item["itemData"]["title"]
+                    .as_str()
+                    .or_else(|| item["uris"][0].as_str())?;
+                Some((title.into(), read_locator(item.as_object()?)?))
+            })
+            .collect()
+    }
+}
+
 /// One citation item as the formatter reads it, its work recorded once.
 fn read_cite(
     entry: &Value,
@@ -951,17 +980,7 @@ fn read_cite(
     };
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let locator = match entry.get("locator") {
-        Some(Value::String(value)) if !value.is_empty() => Some(Locator {
-            term: label_term(entry.get("label").and_then(Value::as_str).unwrap_or("page"))?,
-            value: value.clone(),
-        }),
-        Some(Value::Number(value)) => Some(Locator {
-            term: label_term(entry.get("label").and_then(Value::as_str).unwrap_or("page"))?,
-            value: value.to_string(),
-        }),
-        _ => None,
-    };
+    let locator = read_locator(entry)?;
     Some(CitationItem {
         item: ibis_core::contract::ItemRef {
             library: library.clone(),
@@ -976,65 +995,6 @@ fn read_cite(
         annotation: None,
         expected_annotation_cite: None,
     })
-}
-
-impl Read {
-    fn parse(code: &str) -> Option<Self> {
-        let code = code.trim_start();
-        let code = code.strip_prefix("ADDIN ").unwrap_or(code);
-        if let Some(rest) = code.strip_prefix(CITATION) {
-            let (json, suffix) = first_json(rest)?;
-            Some(Self::Citation {
-                json: json.as_object()?.clone(),
-                suffix,
-            })
-        } else if let Some(rest) = code.strip_prefix(BIBLIOGRAPHY) {
-            let (json, suffix) = first_json(rest)?;
-            json.is_object().then_some(())?;
-            let suffix = suffix.trim().strip_prefix(BIBLIOGRAPHY_END.trim())?.trim().to_owned();
-            Some(Self::Bibliography { json, suffix })
-        } else {
-            None
-        }
-    }
-
-    fn same(&self, json: &Map<String, Value>) -> bool {
-        matches!(self, Self::Citation { json: old, .. } if old == json)
-    }
-}
-
-/// The JSON at the start of `text`, and what follows it (a LibreOffice mark's `RND…`).
-fn first_json(text: &str) -> Option<(Value, String)> {
-    let mut values = serde_json::Deserializer::from_str(text).into_iter::<Value>();
-    let json = values.next()?.ok()?;
-    let rest = text[values.byte_offset()..].trim().to_owned();
-    Some((json, rest))
-}
-
-fn citation_code(app: FieldsApp, json: &Map<String, Value>, suffix: &str) -> Result<String, EngineError> {
-    let json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
-    Ok(match app {
-        FieldsApp::Word => format!(" ADDIN {CITATION}{json} "),
-        FieldsApp::GoogleDocs => format!("{CITATION}{json}"),
-        FieldsApp::Libreoffice => format!("{CITATION}{json} {suffix}"),
-    })
-}
-
-fn bibliography_code(app: FieldsApp, json: &Value, suffix: &str) -> Result<String, EngineError> {
-    let json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
-    Ok(match app {
-        FieldsApp::Word => format!(" ADDIN {BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END} "),
-        FieldsApp::GoogleDocs => format!("{BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END}"),
-        FieldsApp::Libreoffice => format!("{BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END} {suffix}"),
-    })
-}
-
-/// A new LibreOffice mark's unique ending; Word fields have none.
-fn random_suffix(app: FieldsApp) -> String {
-    match app {
-        FieldsApp::Word | FieldsApp::GoogleDocs => String::new(),
-        FieldsApp::Libreoffice => format!("RND{}", random_id(10)),
-    }
 }
 
 /// Letters and digits, as Zotero's own ids are.
@@ -1143,175 +1103,6 @@ fn rtf(runs: &[DisplayRun]) -> String {
         }
     }
     out
-}
-
-const NOTE_TYPE: &str = r#"<pref name="noteType""#;
-const NOTE_FOOTNOTES: &str = r#"<pref name="noteType" value="1"/>"#;
-
-impl Prefs {
-    fn new(style: &str, app: FieldsApp) -> Self {
-        let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
-        let field_type = match app {
-            FieldsApp::Word => "Field",
-            FieldsApp::Libreoffice => "ReferenceMark",
-            FieldsApp::GoogleDocs => "NamedRange",
-        };
-        let xml = format!(
-            concat!(
-                r#"<data data-version="3" zotero-version="10.0"><session id="{session}"/>"#,
-                r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
-                r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
-                r#"<pref name="includeURL" value="false"/>"#,
-                r#"<pref name="automaticJournalAbbreviations" value="false"/></prefs></data>"#
-            ),
-            session = random_id(8),
-            prefix = STYLE_PREFIX,
-            style = escape(style),
-            field_type = field_type,
-            note = if notes { NOTE_FOOTNOTES } else { "" },
-        );
-        Self {
-            xml,
-            style: style.into(),
-            locale: None,
-            options: DocumentOptions::default(),
-            delay_updates: false,
-        }
-    }
-
-    /// Preferences Zotero could have written: a whole `<data>` element of a
-    /// version this reads, 3 or earlier.
-    fn read(xml: &str) -> Option<Self> {
-        let trimmed = xml.trim();
-        if !trimmed.starts_with("<data ") {
-            return None;
-        }
-        let (options, delay_updates) = document_options(trimmed)?;
-        let data = &trimmed[..trimmed.find('>')?];
-        let version: u32 = attribute(data, "data-version")?.parse().ok()?;
-        if version > 3 {
-            return None;
-        }
-        let element = &xml[xml.find("<style ")?..];
-        let element = &element[..element.find('>')?];
-        let id = attribute(element, "id")?;
-        let style = id.strip_prefix(STYLE_PREFIX).unwrap_or(&id).to_owned();
-        let locale = attribute(element, "locale").filter(|locale| !locale.is_empty());
-        Some(Self {
-            xml: xml.into(),
-            style,
-            locale,
-            options,
-            delay_updates,
-        })
-    }
-
-    /// Zotero's note setting: 0 in the text, 1 footnotes, 2 endnotes.
-    fn note_type(&self) -> Option<u8> {
-        let from = self.xml.find(NOTE_TYPE)?;
-        let element = &self.xml[from..from + self.xml[from..].find("/>")?];
-        attribute(element, "value")?.parse().ok()
-    }
-
-    /// The same preferences in another style. A style that writes notes keeps
-    /// the document's kind of note, footnotes when it had none.
-    fn restyle(&mut self, style: &str, notes: bool) {
-        let kind = self.note_type().filter(|kind| *kind != 0).unwrap_or(1);
-        let Some(start) = self.xml.find("<style ") else {
-            return;
-        };
-        let Some(end) = self.xml[start..].find('>').map(|end| start + end) else {
-            return;
-        };
-        let Some((from, to)) = attribute_span(&self.xml[start..end], "id") else {
-            return;
-        };
-        self.xml
-            .replace_range(start + from..start + to, &format!("{STYLE_PREFIX}{}", escape(style)));
-        self.style = style.into();
-        if let Some(from) = self.xml.find(NOTE_TYPE)
-            && let Some(to) = self.xml[from..].find("/>").map(|to| from + to + 2)
-        {
-            self.xml.replace_range(from..to, "");
-        }
-        if notes && let Some(at) = self.xml.find("<prefs>").map(|at| at + "<prefs>".len()) {
-            self.xml.insert_str(at, &format!(r#"{NOTE_TYPE} value="{kind}"/>"#));
-        }
-    }
-}
-
-/// Validate one `<data>` element with a `<style>`, and read its rendering options.
-fn document_options(xml: &str) -> Option<(DocumentOptions, bool)> {
-    use quick_xml::events::Event;
-    let mut reader = quick_xml::Reader::from_str(xml);
-    reader.config_mut().check_end_names = true;
-    let (mut depth, mut roots, mut style) = (0usize, 0usize, false);
-    let mut prefs = false;
-    let mut options = DocumentOptions::default();
-    let mut delay_updates = false;
-    loop {
-        let event = reader.read_event().ok()?;
-        let opens = matches!(event, Event::Start(_));
-        match event {
-            Event::Start(tag) | Event::Empty(tag) => {
-                if depth == 0 {
-                    roots += 1;
-                    if !opens || tag.name().as_ref() != "data" {
-                        return None;
-                    }
-                }
-                if depth == 1 {
-                    style |= tag.name().as_ref() == "style";
-                    prefs = opens && tag.name().as_ref() == "prefs";
-                } else if depth == 2 && prefs && tag.name().as_ref() == "pref" {
-                    let enabled = tag
-                        .try_get_attribute("value")
-                        .ok()?
-                        .is_some_and(|attr| matches!(attr.value.as_ref(), "true" | "1"));
-                    if let Some(name) = tag.try_get_attribute("name").ok()? {
-                        match name.value.as_ref() {
-                            "delayCitationUpdates" => delay_updates = enabled,
-                            "includeURL" => options.include_url = enabled,
-                            "automaticJournalAbbreviations" => options.journal_abbreviations = enabled,
-                            _ => {}
-                        }
-                    }
-                }
-                depth += usize::from(opens);
-            }
-            Event::End(_) => depth = depth.checked_sub(1)?,
-            Event::Text(text) if depth == 0 && !text.as_ref().trim().is_empty() => return None,
-            Event::Eof => return (depth == 0 && roots == 1 && style).then_some((options, delay_updates)),
-            _ => {}
-        }
-    }
-}
-
-/// The unescaped value of `name="…"` in one element's text.
-fn attribute(element: &str, name: &str) -> Option<String> {
-    let (from, to) = attribute_span(element, name)?;
-    Some(
-        element[from..to]
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&"),
-    )
-}
-
-fn attribute_span(element: &str, name: &str) -> Option<(usize, usize)> {
-    let needle = format!(" {name}=\"");
-    let from = element.find(&needle)? + needle.len();
-    let to = from + element[from..].find('"')?;
-    Some((from, to))
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
