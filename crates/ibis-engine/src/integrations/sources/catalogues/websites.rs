@@ -1,12 +1,12 @@
-//! Read one public page and, for known media providers, its oEmbed metadata.
+use super::*;
+#[path = "../../../online/web/html.rs"]
 mod html;
-
-use super::{Http, JSON, http, normalize_record, not_found, service};
-use crate::Cancellation;
 use ibis_core::contract::{EngineError, Fingerprint, added_date, utc_minute};
 use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
+
+pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Websites, &[]);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -109,7 +109,7 @@ impl Provider {
         if endpoint.host_str() == Some("www.youtube.com") {
             endpoint.query_pairs_mut().append_pair("format", "json");
         }
-        let response = http.get(&endpoint, JSON).ok()?;
+        let response = http.page(&endpoint, JSON).ok()?;
         response
             .status()
             .is_success()
@@ -125,10 +125,17 @@ fn youtube_video(url: &Url) -> bool {
             .any(|prefix| url.path().strip_prefix(prefix).is_some_and(|path| !path.is_empty()))
 }
 
-pub(super) fn record(http: &Http, text: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+pub(super) fn record(engine: &Engine, text: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let http = &engine.online_http(cancel)?;
     let page = http.link(text)?;
+    let replay = if page.host_str() == Some("web.archive.org") && page.path().starts_with("/web/") {
+        http.require(OnlineService::Wayback)?;
+        Some(lookup_wayback::Capture::parse(page.clone()).ok_or_else(input)?)
+    } else {
+        None
+    };
     let provider = Provider::of(&page);
-    let response = http.get(&page, "text/html, application/xhtml+xml");
+    let response = http.page(&page, "text/html, application/xhtml+xml");
     cancel.check()?;
     if response
         .as_ref()
@@ -152,15 +159,30 @@ pub(super) fn record(http: &Http, text: &str, cancel: &Cancellation) -> Result<V
         .unwrap_or_default()
         .as_millis();
     let today = utc_minute(u64::try_from(millisecond).unwrap_or_default());
+    // Fetch only the pasted page. A replay describes the original, and a
+    // live page may already have a matching capture from an explicit check.
+    let original = replay.as_ref().map_or(&page, |capture| &capture.original);
     let mut fields = describe(
-        &page,
+        original,
         &html,
         provider.as_ref(),
         embed.as_ref().unwrap_or(&Value::Null),
         &today,
     )?;
+    let archived = if let Some(capture) = &replay {
+        Some((capture.snapshot.to_string(), capture.date.to_string()))
+    } else {
+        engine.online_status().and_then(|status| {
+            let entry = status.links.get(page.as_str())?;
+            entry.snapshot_url.clone().zip(entry.snapshot_date.clone())
+        })
+    };
+    if let Some((url, day)) = archived {
+        fields.insert("archive-url".into(), json!(url));
+        fields.insert("archive-date".into(), date(&day).ok_or_else(service)?);
+    }
     if let Some((_, fragment)) = text.split_once('#') {
-        let mut citation_url = page.clone();
+        let mut citation_url = original.clone();
         citation_url.set_fragment(Some(fragment));
         fields.insert("URL".into(), json!(citation_url.as_str()));
     }

@@ -1,0 +1,234 @@
+use super::*;
+
+pub(super) const SOURCE: Catalogue = Catalogue {
+    id: ID,
+    access: Access::Search(OnlineService::Crossref, search),
+    hosts: &["doi.org", "api.crossref.org", "data.crosscite.org", "api.datacite.org"],
+};
+
+pub(super) fn isbn_record(http: &Http, isbn: &str) -> Result<Value, EngineError> {
+    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &format!("isbn:{isbn}"))
+        .append_pair("rows", "20");
+    let result = metadata(http, &endpoint, JSON)?;
+    isbn_record_from(&result, isbn)
+}
+
+fn isbn_record_from(result: &Value, isbn: &str) -> Result<Value, EngineError> {
+    let mut matches = array(&result["message"]["items"]).filter(|record| {
+        matches!(
+            record["type"].as_str(),
+            Some("book" | "monograph" | "edited-book" | "reference-book")
+        ) && array(&record["ISBN"]).filter_map(Value::as_str).any(|id| {
+            ibis_core::identifier::parse_query(id)
+                .is_some_and(|identifier| identifier.kind == "isbn" && identifier.value == isbn)
+        })
+    });
+    let mut record = matches.next().ok_or_else(not_found)?.clone();
+    if matches.next().is_some() {
+        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
+    }
+    record["ISBN"] = json!(isbn);
+    normalize_record(record, &format!("isbn:{isbn}"))
+}
+
+pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let mut endpoint = http.endpoint("https://doi.org/")?;
+    doi_path(&mut endpoint, doi)?;
+    let response = http.get(&endpoint, CSL)?;
+    let mut record = if response.status().is_redirection() {
+        let next = location(&response, "location", &endpoint).ok_or_else(service)?;
+        // Only one hop, to a registry other than the resolver itself.
+        // Http checks the scheme, port, credentials and service again.
+        if !next
+            .host_str()
+            .is_some_and(|host| host != "doi.org" && SOURCE.hosts.contains(&host))
+        {
+            return Err(service());
+        }
+        cancel.check()?;
+        metadata(http, &next, CSL)?
+    } else {
+        metadata_response(response)?
+    };
+    if record.is_object() {
+        // The registry's DOI wins only when it names another work, as an
+        // alias does; otherwise the DOI keeps the case it was asked in.
+        let returned = record["DOI"].as_str().and_then(public_doi);
+        if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
+            record["DOI"] = json!(doi);
+        }
+    }
+    normalize_record(record, doi)
+}
+
+pub(super) fn updates(http: &Http, doi: &str) -> Result<(RetractionStatus, Vec<WorkUpdate>), Limited> {
+    use RetractionStatus::*;
+    if public_doi(doi).is_none() {
+        return Ok((InvalidDoi, Vec::new()));
+    }
+    let result = (|| {
+        let mut endpoint = http.endpoint("https://api.crossref.org/works/")?;
+        doi_path(&mut endpoint, doi)?;
+        http.get(&endpoint, JSON)
+    })();
+    // Transport errors are per-DOI findings. Only a 429 stops the batch.
+    match result {
+        Ok(response) if response.status().as_u16() == 429 => Err(Limited),
+        Ok(response) if response.status().as_u16() == 404 => Ok((NoCrossrefRecord, Vec::new())),
+        Ok(response) => Ok(match metadata_response(response) {
+            Ok(body) if body["message"].is_object() => project(&body["message"], doi),
+            _ => (CouldNotCheck, Vec::new()),
+        }),
+        _ => Ok((CouldNotCheck, Vec::new())),
+    }
+}
+
+fn project(message: &Value, doi: &str) -> (RetractionStatus, Vec<WorkUpdate>) {
+    let mut updates = BTreeSet::new();
+    for (field, is_notice) in [("updated-by", false), ("update-to", true)] {
+        for update in array(&message[field]) {
+            if let Some(kind) = update["type"].as_str().and_then(update_kind) {
+                let related_doi = ["/DOI", "/updated/DOI", "/doi"]
+                    .into_iter()
+                    .filter_map(|path| update.pointer(path).and_then(doi_value))
+                    .find(|related| related != doi);
+                updates.insert(WorkUpdate {
+                    kind,
+                    is_notice,
+                    related_doi,
+                });
+            }
+        }
+    }
+    for (field, kind, is_notice) in [
+        ("is-retracted-by", UpdateKind::Retracted, false),
+        ("is-retraction-of", UpdateKind::Retracted, true),
+        ("is-corrected-by", UpdateKind::Corrected, false),
+        ("is-correction-of", UpdateKind::Corrected, true),
+        ("has-expression-of-concern", UpdateKind::Concern, false),
+        ("is-expression-of-concern-for", UpdateKind::Concern, true),
+    ] {
+        for update in array(&message["relation"][field]) {
+            updates.insert(WorkUpdate {
+                kind,
+                is_notice,
+                related_doi: doi_value(&update["id"]).filter(|related| related != doi),
+            });
+        }
+    }
+    let linked: BTreeSet<_> = updates
+        .iter()
+        .filter(|update| update.related_doi.is_some())
+        .map(|update| (update.kind, update.is_notice))
+        .collect();
+    updates.retain(|update| update.related_doi.is_some() || !linked.contains(&(update.kind, update.is_notice)));
+    let updates: Vec<_> = updates.into_iter().collect();
+    (RetractionStatus::listed(&updates), updates)
+}
+
+fn update_kind(kind: &str) -> Option<UpdateKind> {
+    let kind = kind.to_ascii_lowercase().replace([' ', '_'], "-");
+    match kind.as_str() {
+        "retraction" => Some(UpdateKind::Retracted),
+        "partial-retraction" => Some(UpdateKind::PartiallyRetracted),
+        "withdrawal" | "removal" => Some(UpdateKind::Withdrawn),
+        "correction" | "erratum" | "corrigendum" | "clarification" | "addendum" => Some(UpdateKind::Corrected),
+        "expression-of-concern" => Some(UpdateKind::Concern),
+        "reinstatement" => Some(UpdateKind::Reinstated),
+        _ => None,
+    }
+}
+
+fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    let reply = bibliographic(http, query, "DOI,title,author,issued,page,container-title")?;
+    Ok(array(&reply["message"]["items"])
+        .filter_map(|item| {
+            let doi = item["DOI"].as_str().and_then(public_doi)?;
+            let title = array(&item["title"]).find_map(Value::as_str)?;
+            let mut record = json!({"title":title, "DOI":doi});
+            if let Some(journal) = array(&item["container-title"]).find_map(Value::as_str) {
+                record["container-title"] = json!(journal);
+            }
+            for field in ["author", "issued", "page"] {
+                if !item[field].is_null() {
+                    record[field] = item[field].clone();
+                }
+            }
+            Some(record)
+        })
+        .collect())
+}
+
+fn bibliographic(http: &Http, query: &str, fields: &str) -> Result<Value, EngineError> {
+    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("query.bibliographic", query)
+        .append_pair("rows", "5")
+        .append_pair("select", fields);
+    metadata(http, &endpoint, JSON)
+}
+
+/// Whether doi.org knows `doi`. Only a 429 stops the batch.
+pub(super) fn resolves(http: &Http, doi: &str) -> Result<bool, Limited> {
+    let Ok(mut endpoint) = http.endpoint("https://doi.org/api/handles/") else {
+        return Ok(true);
+    };
+    if doi_path(&mut endpoint, doi).is_err() {
+        return Ok(true);
+    }
+    match http.get(&endpoint, JSON).map(|response| response.status().as_u16()) {
+        Ok(429) => Err(Limited),
+        Ok(404) => Ok(false),
+        // A transport error is not evidence that the DOI is wrong.
+        _ => Ok(true),
+    }
+}
+
+/// Crossref's DOI for a work with exactly this title and year, if just one has it.
+pub(super) fn missing_doi(http: &Http, title: &str, year: i64) -> Result<Option<String>, Limited> {
+    let body = match bibliographic(http, title, "DOI,title,issued") {
+        Ok(body) => body,
+        Err(error) if error.reason == Some(ErrorReason::OnlineLimited) => return Err(Limited),
+        Err(_) => return Ok(None),
+    };
+    let wanted = plain(title);
+    let found: Vec<String> = array(&body["message"]["items"])
+        .filter(|item| {
+            array(&item["title"])
+                .filter_map(Value::as_str)
+                .any(|candidate| plain(candidate) == wanted)
+                && year_of(item) == Some(year)
+        })
+        .filter_map(|item| item["DOI"].as_str().and_then(public_doi))
+        .collect();
+    Ok(match found.as_slice() {
+        [doi] => Some(doi.clone()),
+        _ => None,
+    })
+}
+
+fn year_of(item: &Value) -> Option<i64> {
+    item.pointer("/issued/date-parts/0/0").and_then(Value::as_i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_isbn_must_select_one_book_even_if_chapters_have_the_same_number() {
+        let isbn = "9780000000422";
+        let book = json!({"type":"monograph","title":["Lantern Atlas"],"ISBN":[isbn]});
+        let chapter = json!({"type":"book-chapter","title":["Light"],"ISBN":[isbn]});
+        let found = |items: Value| isbn_record_from(&json!({"message":{"items":items}}), isbn);
+        assert_eq!(found(json!([chapter])).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(found(json!([chapter, book])).unwrap()["title"], "Lantern Atlas");
+        assert_eq!(
+            found(json!([book, book])).unwrap_err().reason,
+            Some(ErrorReason::AmbiguousKey)
+        );
+    }
+}

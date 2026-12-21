@@ -667,7 +667,7 @@ rows! {
         Verify "verify": VerifyRequest => Checked<Verification> {
             action: Verify(VerifyCitations) Direct,
             agent: Search,
-            deadline: Read,
+            deadline: Verification,
             answer: verification::answer,
             reply: Reply::Verify,
             needs: Records,
@@ -984,7 +984,7 @@ rows! {
         /// Change one AI app connection against the revision shown.
         SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { action: SettingsAiChange Direct, turn: Change, deadline: Change }
         /// References, formatted citations and metadata for desktop system actions.
-        SystemAction "system/action": SystemActionRequest => SystemActionResult { action: SystemAction Direct, turn: Read, deadline: Read }
+        SystemAction "system/action": SystemActionRequest => SystemActionResult { action: SystemAction Direct, turn: Read, deadline: Verification }
         /// Apply a reference action the person chose in the desktop shell.
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { action: SystemReferenceChange Direct, turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.
@@ -1032,6 +1032,7 @@ rows! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Deadline {
+    Verification,
     Startup,
     Read,
     Change,
@@ -1047,6 +1048,7 @@ impl Deadline {
             // A successor can arrive just before a grant, then wait for Word.
             Self::Startup => Self::Delivery.millis() + Self::HeldWrite.millis() + 8_000,
             Self::Read => 10_000,
+            Self::Verification => 60_000,
             Self::Change => 20_000,
             Self::Delivery => ibis_core::destination::PASTE_DEADLINE_MS + 500,
             Self::HeldWrite => 30_000,

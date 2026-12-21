@@ -2,12 +2,9 @@ use super::*;
 use crate::Method;
 use ibis_core::contract::home::HomeUploadService;
 use serde_json::json;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::io::{BufRead, Read, Write};
+use std::sync::{Arc, Mutex, Weak};
+use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod web_legal;
 
@@ -21,38 +18,71 @@ struct Request {
 struct Server {
     url: Url,
     requests: Arc<Mutex<Vec<Request>>>,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+}
+
+// Exercise ureq's HTTP framing, headers and response readers without TCP,
+// a polling server thread or a race between the last response and shutdown.
+#[derive(Debug, Clone)]
+struct Fixture(Weak<Mutex<Vec<Request>>>);
+
+#[derive(Debug)]
+struct Exchange {
+    requests: Arc<Mutex<Vec<Request>>>,
+    buffers: LazyBuffers,
+    sent: Vec<u8>,
+}
+
+impl<In: Transport> Connector<In> for Fixture {
+    type Out = Exchange;
+    fn connect(&self, details: &ConnectionDetails, previous: Option<In>) -> Result<Option<Exchange>, ureq::Error> {
+        assert!(previous.is_none());
+        assert_eq!(details.uri.host(), Some("127.0.0.1"));
+        Ok(Some(Exchange {
+            requests: self.0.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
+            buffers: LazyBuffers::new(65536, 8192),
+            sent: Vec::new(),
+        }))
+    }
+}
+
+impl Transport for Exchange {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        &mut self.buffers
+    }
+
+    fn transmit_output(&mut self, amount: usize, _: NextTimeout) -> Result<(), ureq::Error> {
+        self.sent.extend_from_slice(&self.buffers.output()[..amount]);
+        Ok(())
+    }
+
+    fn await_input(&mut self, _: NextTimeout) -> Result<bool, ureq::Error> {
+        if self.sent.is_empty() {
+            return Ok(false);
+        }
+        let mut reply = Vec::new();
+        let request = serve(&self.sent, &mut reply);
+        self.requests.lock().unwrap().push(request);
+        self.sent.clear();
+        self.buffers.input_append_buf()[..reply.len()].copy_from_slice(&reply);
+        self.buffers.input_appended(reply.len());
+        Ok(true)
+    }
+
+    fn is_open(&mut self) -> bool {
+        true
+    }
 }
 
 impl Server {
     fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let stored = requests.clone();
-        let stopped = stop.clone();
-        let worker = thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((socket, _)) => {
-                        stored.lock().unwrap().push(serve(socket));
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(2));
-                    }
-                    Err(error) => panic!("{error}"),
-                }
-            }
-        });
         Self {
-            url,
-            requests,
-            stop,
-            worker: Some(worker),
+            url: Url::parse("http://127.0.0.1:41119/").unwrap(),
+            requests: Arc::default(),
         }
+    }
+
+    fn connector(&self) -> Fixture {
+        Fixture(Arc::downgrade(&self.requests))
     }
 
     fn engine(&self, folder: &std::path::Path, enabled: bool) -> Engine {
@@ -71,19 +101,12 @@ impl Server {
             .without_file_watches()
             .with_documents_in_process()
             .with_online_settings(settings);
-        engine.online_test_http = Some(Arc::new(Http::local(self.url.clone())));
+        engine.online_test_http = Some(Arc::new(Http::fixture(self.url.clone(), self.connector())));
         engine
     }
 
     fn url(&self, path: &str) -> String {
         self.url.join(path).unwrap().into()
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        self.worker.take().unwrap().join().unwrap();
     }
 }
 
@@ -114,10 +137,7 @@ fn through_zotero(record: &Value) -> (Value, Value) {
     (item, serde_json::to_value(read.record.csl).unwrap())
 }
 
-fn serve(mut socket: TcpStream) -> Request {
-    socket.set_nonblocking(false).unwrap();
-    socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let mut read = BufReader::new(&mut socket);
+fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     let mut line = String::new();
     assert_ne!(read.read_line(&mut line).unwrap(), 0);
     let mut headers = String::new();
@@ -144,7 +164,7 @@ fn serve(mut socket: TcpStream) -> Request {
         body,
     };
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {
-        send_reply(&mut socket, status, extra, reply);
+        send_reply(socket, status, extra, reply);
         return request;
     }
     let (status, extra, reply) = match path {
@@ -161,6 +181,18 @@ fn serve(mut socket: TcpStream) -> Request {
         ),
         "/gists" => ("401 Unauthorized", "", r#"{"message":"Bad credentials"}"#),
         upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
+        "/10.5555/alias" => (
+            "302 Found",
+            "Location: https://api.datacite.org/10.5555/lanterns\r\n",
+            "",
+        ),
+        "/10.5555/unsafe" => ("302 Found", "Location: https://api.openalex.org/works/W42\r\n", ""),
+        "/10.5555/again" => ("302 Found", "Location: https://api.crossref.org/10.5555/alias\r\n", ""),
+        "/pypi/lantern-kit/json" => ("200 OK", "", r#"{"info":{"name":"lantern-kit"}}"#),
+        "/glowplot" => ("200 OK", "", r#"{"Package":"glowplot"}"#),
+        "/@invented%2Flamp/latest" => ("200 OK", "", r#"{"name":"@invented/lamp"}"#),
+        "/invented/lantern/HEAD/CITATION.cff" => ("200 OK", "", "title: Lantern Kit\n"),
+        "/api/records/1234567" => ("200 OK", "", r#"{"metadata":{"title":"Lantern Kit"}}"#),
         "/10.5555/lanterns" => (
             "200 OK",
             "",
@@ -196,6 +228,21 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"results":[{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
         ),
+        "/works/https://doi.org/10.5555/lanterns" => (
+            "200 OK",
+            "",
+            r#"{"id":"https://openalex.org/W1","doi":"https://doi.org/10.5555/lanterns","referenced_works":["https://openalex.org/W2","https://openalex.org/W2","invalid"]}"#,
+        ),
+        "/works" if target.contains("filter=referenced_works%3AW1") => (
+            "200 OK",
+            "",
+            r#"{"meta":{"count":1},"results":[{"id":"https://openalex.org/W3"}]}"#,
+        ),
+        "/works" if target.contains("search=Invented+mirrors") => (
+            "200 OK",
+            "",
+            r#"{"results":[{"id":"https://openalex.org/W1","title":"Invented mirrors"},{"id":"https://openalex.org/W2","title":"Invented mirrors"}]}"#,
+        ),
         "/works" if target.contains("search=") => (
             "200 OK",
             "",
@@ -230,6 +277,17 @@ fn serve(mut socket: TcpStream) -> Request {
             r#"{"message":{"update-to":[{"type":"retraction","updated":{"DOI":"10.5555/lanterns"}}]}}"#,
         ),
         "/works/10.5555/rate" | "/10.5555/busy" => ("429 Too Many Requests", "", ""),
+        "/works" if target.contains("query.bibliographic=Invented+pause") => {
+            ("429 Too Many Requests", "Retry-After: 120\r\n", "")
+        }
+        "/works" if target.contains("query.bibliographic=Invented+twins") => (
+            "200 OK",
+            "",
+            r#"{"message":{"items":[
+                {"DOI":"10.5555/moss","title":["Invented twins"],"issued":{"date-parts":[[2025]]},"author":[{"family":"Fen"},{"family":"Moss"}],"container-title":["Signal Studies"]},
+                {"DOI":"10.5555/vale","title":["Invented twins"],"issued":{"date-parts":[[2025]]},"author":[{"family":"Fen"},{"family":"Vale"}],"container-title":["Lantern Studies"]},
+                {"DOI":"10.5555/MOSS","title":["Invented twins"],"issued":{"date-parts":[[2025]]}}]}}"#,
+        ),
         "/works" if target.contains("query.bibliographic=Invented+beacon") => (
             "200 OK",
             "",
@@ -274,12 +332,28 @@ fn serve(mut socket: TcpStream) -> Request {
         "/alive" => ("204 No Content", "", ""),
         "/get-only" => ("405 Method Not Allowed", "", ""),
         "/denied" => ("403 Forbidden", "", ""),
-        "/wayback/available" if target.contains("existing") || target.contains("missing") => (
+        "/wayback/available" if target.contains("missing") => (
             "200 OK",
             "",
-            r#"{"archived_snapshots":{"closest":{"available":true,"url":"http://web.archive.org/web/20250102030405/https://example.invalid/existing"}}}"#,
+            r#"{"archived_snapshots":{"closest":{"available":true,"url":"http://web.archive.org/web/20250102030405/https://example.invalid/missing"}}}"#,
+        ),
+        "/wayback/available" if target.contains("invalid-day") => (
+            "200 OK",
+            "",
+            r#"{"archived_snapshots":{"closest":{"available":true,"url":"https://web.archive.org/web/20250229030405/https://example.invalid/invalid-day"}}}"#,
+        ),
+        "/wayback/available" if target.contains("existing") => (
+            "200 OK",
+            "",
+            r#"{"archived_snapshots":{"closest":{"available":true,"status":"200","timestamp":"20250102030405","url":"http://web.archive.org/web/20250102030405/https://example.invalid/existing"}}}"#,
         ),
         "/wayback/available" => ("200 OK", "", r#"{"archived_snapshots":{}}"#),
+        "/save/https://example.invalid/unsafe" => (
+            "302 Found",
+            "Location: https://invented@web.archive.org/web/20250102030405/https://example.invalid/unsafe\r\n",
+            "",
+        ),
+        "/save/https://example.invalid/pending" => ("202 Accepted", "", ""),
         path if path.starts_with("/save/") => (
             "302 Found",
             "Content-Location: https://web.archive.org/web/20250102030405/https://example.invalid/new\r\n",
@@ -289,11 +363,11 @@ fn serve(mut socket: TcpStream) -> Request {
     };
     // The client never reads a response body for HEAD.
     let reply = if line.starts_with("HEAD ") { "" } else { reply };
-    send_reply(&mut socket, status, extra, reply);
+    send_reply(socket, status, extra, reply);
     request
 }
 
-fn send_reply(socket: &mut TcpStream, status: &str, extra: &str, reply: &str) {
+fn send_reply(socket: &mut Vec<u8>, status: &str, extra: &str, reply: &str) {
     write!(
         socket,
         "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -519,7 +593,10 @@ fn every_online_action_refuses_before_contacting_a_server_when_online_actions_ar
             Method::DeadLinkCheck,
             json!({"target":{"scope":"one","value":server.url("alive")}}),
         ),
-        (Method::ArchiveLink, json!({"url":server.url("new"),"save":true})),
+        (
+            Method::ArchiveLink,
+            json!({"url":"https://example.invalid/new","save":true}),
+        ),
         (
             Method::OpenAccess,
             json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
@@ -573,7 +650,11 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
             Method::DeadLinkCheck,
             json!({"target":{"scope":"one","value":server.url("alive")}}),
         ),
-        (Method::ArchiveLink, json!({"url":server.url("new")})),
+        (Method::ArchiveLink, json!({"url":"https://example.invalid/new"})),
+        (
+            Method::Lookup,
+            json!({"identifier":"https://web.archive.org/web/20240229010203/https://atlas.example/10.5555/a+b"}),
+        ),
         (Method::SuggestNames, json!({"target":{"scope":"library"}})),
     ] {
         let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
@@ -865,9 +946,8 @@ fn checks_local_batches_and_archives_only_on_request() {
     std::fs::write(
         &document,
         format!(
-            "(doi:10.5555/lanterns) 10.5555/notice. [Lamp]({}) {} {} <{}>",
+            "(doi:10.5555/lanterns) 10.5555/notice. [Lamp]({}) https://example.invalid/missing {} <{}>",
             server.url("redirect"),
-            server.url("missing"),
             server.url("get-only"),
             server.url("denied")
         ),
@@ -883,18 +963,11 @@ fn checks_local_batches_and_archives_only_on_request() {
 
     let checks = dispatch(&engine, Method::DeadLinkCheck, params);
     let checks = checks["checks"].as_array().unwrap();
-    assert_eq!(checks[2]["status"], "dead");
-    // Search flags a reference whose link was found dead. Libraries keep only
-    // public links, so the kept status stands in for a check of one.
-    super::status::update(&folder.path().join("settings.json"), |kept| {
-        let entry = kept.links.entry("https://example.org/gone".into()).or_default();
-        entry.checked = Some(super::status::now());
-        entry.status = Some(LinkStatus::Dead);
-    });
+    // Search uses the check just made, including the verified capture.
     let library = folder.path().join("invented.bib");
     std::fs::write(
         &library,
-        "@misc{gone, title={Invented gone page}, url={https://example.org/gone}}\n",
+        "@misc{gone, title={Invented gone page}, url={https://example.invalid/missing}}\n",
     )
     .unwrap();
     engine.open_file_observed(&library, &Cancellation::default()).unwrap();
@@ -902,23 +975,27 @@ fn checks_local_batches_and_archives_only_on_request() {
     assert_eq!(hits["hits"][0]["dead_link"], true);
     assert_eq!(checks[0]["status"], "could-not-check");
     assert_eq!(checks[1]["status"], "alive");
-    assert_eq!(checks[2]["status"], "dead");
-    assert_eq!(checks[2]["snapshot_date"], "2025-01-02");
+    assert_eq!(checks[2]["status"], "redirected");
+    assert_eq!(checks[2]["final_url"], server.url("alive"));
+    assert_eq!(checks[3]["status"], "dead");
+    assert_eq!(checks[3]["snapshot_date"], "2025-01-02");
     assert!(checks[1].get("snapshot_url").is_none());
-    assert_eq!(checks[3]["status"], "redirected");
-    assert_eq!(checks[3]["final_url"], server.url("alive"));
 
     let existing = dispatch(
         &engine,
         Method::ArchiveLink,
-        json!({"url":server.url("existing"), "save":true}),
+        json!({"url":"https://example.invalid/existing", "save":true}),
     );
     assert_eq!(
         existing["snapshot_url"],
         "https://web.archive.org/web/20250102030405/https://example.invalid/existing"
     );
     assert_eq!(existing["snapshot_date"], "2025-01-02");
-    let missing = dispatch(&engine, Method::ArchiveLink, json!({"url":server.url("new")}));
+    let missing = dispatch(
+        &engine,
+        Method::ArchiveLink,
+        json!({"url":"https://example.invalid/new"}),
+    );
     assert_eq!(missing["status"], "no-snapshot");
     assert!(
         !server
@@ -932,7 +1009,7 @@ fn checks_local_batches_and_archives_only_on_request() {
     let saved = dispatch(
         &engine,
         Method::ArchiveLink,
-        json!({"url":server.url("new"), "save":true}),
+        json!({"url":"https://example.invalid/new", "save":true}),
     );
     assert_eq!(saved["status"], "saved");
     assert_eq!(
@@ -947,6 +1024,32 @@ fn checks_local_batches_and_archives_only_on_request() {
             .count(),
         1
     );
+}
+
+#[test]
+fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for path in ["existing?edition=2", "invalid-day", "wrong-save", "unsafe"] {
+        let url = format!("https://example.invalid/{path}");
+        let result = engine.dispatch(
+            Method::ArchiveLink,
+            &json!({"url":url,"save":true}),
+            &Cancellation::default(),
+        );
+        assert!(result.is_err(), "{url}");
+        assert!(engine.online_status().unwrap().links.is_empty());
+    }
+    let pending = dispatch(
+        &engine,
+        Method::ArchiveLink,
+        json!({"url":"https://example.invalid/pending","save":true}),
+    );
+    assert_eq!(pending["status"], "requested");
+    assert!(engine.online_status().unwrap().links.is_empty());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.iter().filter(|r| r.line.contains("/save/")).count(), 3);
 }
 
 #[test]
@@ -1296,7 +1399,7 @@ fn a_lookup_says_whether_it_was_offline_or_rate_limited() {
     };
     assert_eq!(lookup(&engine, "doi:10.5555/busy"), Some(ErrorReason::OnlineLimited));
 
-    // Nothing listens on the port any more: no server can be reached.
+    // A disconnected fixture fails before transmitting the request.
     let gone = Server::new();
     let offline = gone.engine(folder.path(), true);
     drop(gone);
@@ -1404,6 +1507,135 @@ fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
 }
 
 #[test]
+fn verification_related_works_are_explicit_bounded_and_attributed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let doi = "10.5555/lanterns";
+    for denied in [
+        json!({"text":doi, "related":"references"}),
+        json!({"text":"10.5555/lanterns\n10.5555/other","online":true,"related":"cited-by"}),
+    ] {
+        assert!(
+            engine
+                .dispatch(Method::Verify, &denied, &Cancellation::default())
+                .is_err()
+        );
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+    let ordinary = dispatch(&engine, Method::Verify, json!({"text":doi, "online":true}));
+    assert!(ordinary.get("related").is_none());
+    assert_eq!(server.requests.lock().unwrap().len(), 2);
+    for (direction, work) in [("references", "W2"), ("cited-by", "W3")] {
+        let result = dispatch(
+            &engine,
+            Method::Verify,
+            json!({"text":doi,"online":true,"related":direction}),
+        );
+        assert_eq!(
+            result["related"],
+            json!({"source":"openalex","doi":doi,"direction":direction,
+            "works":[format!("https://openalex.org/{work}")],"truncated":false})
+        );
+    }
+}
+
+#[test]
+fn verification_uses_journals_and_coauthors_and_keeps_ties_for_review() {
+    use crate::service::verification::{VerificationSource, VerificationStatus};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R., & Moss, T. (2025). Invented twins.\n\
+                Fen, R. (2025). Invented twins. *Lantern Studies*, 7(2), 15.\n\
+                Fen, R. (2025). Invented twins.\n\
+                Fen, R. (2025). Invented mirrors.";
+    let result = engine
+        .verify(
+            &crate::VerifyRequest {
+                text: text.into(),
+                online: true,
+                search: true,
+                related: None,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap()
+        .value;
+    let rows = &result.citations;
+    assert_eq!(rows[0].doi.as_deref(), Some("10.5555/moss"));
+    assert_eq!(rows[1].doi.as_deref(), Some("10.5555/vale"));
+    for (row, source, candidates) in [
+        (&rows[2], VerificationSource::Crossref, ["10.5555/moss", "10.5555/vale"]),
+        (
+            &rows[3],
+            VerificationSource::Openalex,
+            ["https://openalex.org/W1", "https://openalex.org/W2"],
+        ),
+    ] {
+        assert_eq!(row.status, VerificationStatus::Ambiguous);
+        assert_eq!(row.source, Some(source));
+        assert_eq!(row.candidates, candidates);
+    }
+    let review = result.picker_review(ibis_core::contract::Language::default(), None, text.into());
+    for (index, candidate) in [(2, "10.5555/moss"), (3, "openalex.org/W2")] {
+        let row = &review.rows[index];
+        assert!(row.fix.is_empty() && row.identifier.is_none());
+        assert!(row.detail.contains(candidate) && review.report.contains(candidate));
+    }
+}
+
+#[test]
+fn verification_respects_provider_backoff_across_requests_and_still_uses_other_services() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let mut request = crate::VerifyRequest {
+        text: "Fen, R. (2025). Invented pause.".into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    assert!(server.requests.lock().unwrap().is_empty());
+    engine.verify(&request, &cancel).unwrap();
+    request.text = "Vale, B. (2026). Invented open lanterns.".into();
+    let result = engine.verify(&request, &cancel).unwrap().value;
+    assert_eq!(result.citations[0].doi.as_deref(), Some("10.5555/open-lanterns"));
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.line.contains("query.bibliographic="))
+            .count(),
+        1
+    );
+    assert!(!requests.iter().any(|r| r.line.contains("/works/10.")));
+}
+
+#[test]
+fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
+    use crate::service::verification::VerificationProblem;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = (0..26).map(|i| format!("10.5555/unknown{i}\n")).collect();
+    let request = crate::VerifyRequest {
+        text,
+        online: true,
+        search: false,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert_eq!(server.requests.lock().unwrap().len(), 25);
+    assert_eq!(rows[25].problems, [VerificationProblem::LimitReached]);
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();
@@ -1419,6 +1651,7 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
             text: text.into(),
             online: true,
             search,
+            related: None,
         };
         engine.verify(&request, &cancel).unwrap().value.citations
     };
@@ -1476,15 +1709,31 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
 }
 
 #[test]
-fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
+fn verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly() {
+    // Isolate the process environment from other test clients.
+    if std::env::var_os("IBIS_PROXY_FIXTURE").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "online::tests::verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denial_directly"])
+            .env("IBIS_PROXY_FIXTURE", "1")
+            .env("ALL_PROXY","http://127.0.0.1:3128")
+            .env("NO_PROXY","127.0.0.1")
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
     let server = Server::new();
-    let proxy = ureq::Proxy::new(&format!("http://{}", server.url.authority())).unwrap();
-    let agent = super::http::agent(Some(proxy), None);
-    // The loopback proxy is allowed; the invented target is never looked up here.
-    let _ = agent.get("http://lanterns.invalid/atlas").call();
+    let agent = super::http::make_agent(
+        super::http::system_proxy(),
+        ureq::unversioned::transport::ConnectProxyConnector::default().chain(server.connector()),
+        server.url.port(),
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(agent.get("http://lanterns.invalid/atlas").call().is_err());
+    assert_eq!(agent.get(server.url("/alive")).call().unwrap().status(), 200);
     let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0].line.contains("lanterns.invalid"), "{}", requests[0].line);
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].line.starts_with("CONNECT lanterns.invalid:80 "));
+    assert!(requests[1].line.starts_with("GET /alive "));
 }
 
 #[test]
@@ -1839,4 +2088,86 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     let found = lookup("Vale, B. (2026). Invented open lanterns.").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
     assert_eq!(found["record"]["DOI"], "10.5555/open-lanterns");
+}
+
+#[test]
+fn only_one_redirect_to_a_doi_registry_is_allowed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |suffix: &str| {
+        engine.dispatch(
+            Method::Lookup,
+            &json!({"identifier":format!("10.5555/{suffix}")}),
+            &Cancellation::default(),
+        )
+    };
+    assert_eq!(lookup("alias").unwrap().data["record"]["DOI"], "10.5555/lanterns");
+    for suffix in ["unsafe", "again"] {
+        assert_eq!(lookup(suffix).unwrap_err().reason, Some(ErrorReason::OnlineService));
+    }
+    let sent = server.requests.lock().unwrap();
+    let paths: Vec<_> = sent.iter().map(|r| r.line.split_whitespace().nth(1).unwrap()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/10.5555/alias",
+            "/10.5555/lanterns",
+            "/10.5555/unsafe",
+            "/10.5555/again",
+            "/10.5555/alias"
+        ]
+    );
+}
+
+#[test]
+fn explicitly_named_packages_use_only_their_own_registry() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":[]}"#,
+    )
+    .unwrap();
+    for (identifier, id) in [
+        ("PyPI:lantern-kit", "pypi:lantern-kit"),
+        ("cran:glowplot", "cran:glowplot"),
+        ("npm:@invented/lamp", "npm:@invented/lamp"),
+        ("github:invented/lantern", "github:invented/lantern"),
+        ("https://github.com/invented/lantern.git", "github:invented/lantern"),
+        ("zenodo:1234567", "zenodo:1234567"),
+        ("https://zenodo.org/records/1234567", "zenodo:1234567"),
+        ("10.5281/zenodo.1234567", "zenodo:1234567"),
+    ] {
+        let result = dispatch(&engine, Method::Lookup, json!({"identifier":identifier}));
+        assert_eq!(result["record"]["id"], id);
+    }
+    assert_eq!(server.requests.lock().unwrap().len(), 8);
+}
+
+#[test]
+fn catalogue_switches_and_hosts_have_one_owner() {
+    assert!(services().eq(OnlineService::ALL.map(|service| (service, service.id()))));
+    let mut hosts = BTreeSet::new();
+    for source in CATALOGUES {
+        for host in source.hosts {
+            assert!(hosts.insert(host), "duplicate catalogue host {host}");
+        }
+    }
+}
+
+#[test]
+fn cancelled_lookup_cannot_send_another_request() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let http = engine.online_http(&cancel).unwrap();
+    cancel.cancel();
+    assert_eq!(
+        lookup_openalex::first(&http, "Lanterns").unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
 }

@@ -50,7 +50,7 @@ let publicDeadlines: [String: Int] = [
     "suggest-names": 10000,
     "trials": 10000,
     "undo": 20000,
-    "verify": 10000,
+    "verify": 60000,
     "zotero-link": 10000,
 ]
 
@@ -484,7 +484,7 @@ enum SettingsAiChangeMethod: PickerRPC {
 enum SystemActionMethod: ReconnectableRPC {
     static let action = ActionId.systemAction
     static let name = action.rawValue
-    static let deadlineMs = 10000
+    static let deadlineMs = 60000
     typealias Parameters = SystemActionRequest
     typealias Reply = SystemActionResult
 }

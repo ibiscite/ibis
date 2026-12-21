@@ -1289,6 +1289,7 @@ dependencies = [
  "ibis-os",
  "nix",
  "notify",
+ "percent-encoding",
  "quick-xml",
  "rusqlite",
  "ryu-js",

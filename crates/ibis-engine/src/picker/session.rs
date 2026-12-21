@@ -2043,7 +2043,13 @@ impl PickerSession {
                 let page = page
                     .zip(highlight.as_ref())
                     .map(|(page, item)| self.file_page(engine, item, page));
-                palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default())
+                let mut links =
+                    palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default());
+                if highlight.is_none() && !self.practice {
+                    links.open =
+                        ibis_core::identifier::parse_query(self.reference_query()).and_then(|id| id.public_link());
+                }
+                links
             })
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();

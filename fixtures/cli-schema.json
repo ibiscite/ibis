@@ -17724,6 +17724,15 @@
       "network": "opt-in",
       "palette": [],
       "params": {
+        "$defs": {
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -17731,6 +17740,17 @@
             "default": false,
             "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
             "type": "boolean"
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `online` and one explicit DOI, ask OpenAlex for up to 25 works it\nreferences or that cite it. Requires a separate choice for each lookup."
           },
           "search": {
             "default": false,
@@ -18594,6 +18614,43 @@
               }
             ]
           },
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "doi": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/VerificationSource"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "works": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "doi",
+              "direction",
+              "works",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "RetractionStatus": {
             "enum": [
               "updates-listed",
@@ -18783,7 +18840,7 @@
               },
               {
                 "const": "ambiguous",
-                "description": "Several works fit; `candidates` lists those found online.",
+                "description": "Several works fit. Review the alternatives in `candidates`.",
                 "type": "string"
               },
               {
@@ -18801,7 +18858,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },
@@ -18936,6 +18993,16 @@
           "complete": {
             "description": "False when any citation could not be read or the citation limit was reached.",
             "type": "boolean"
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedWorks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
@@ -33701,6 +33768,16 @@
                 "description": "False when any citation could not be read or the citation limit was reached.",
                 "type": "boolean"
               },
+              "related": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RelatedWorks"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "source_health": {
                 "$ref": "#/$defs/SourceHealth"
               }
@@ -38884,6 +38961,43 @@
               }
             ]
           },
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "doi": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/VerificationSource"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "works": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "doi",
+              "direction",
+              "works",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "RenamedFile": {
             "description": "One attached file renamed, as paths from the library's folder.",
             "properties": {
@@ -40041,7 +40155,7 @@
               },
               {
                 "const": "ambiguous",
-                "description": "Several works fit; `candidates` lists those found online.",
+                "description": "Several works fit. Review the alternatives in `candidates`.",
                 "type": "string"
               },
               {
@@ -40059,7 +40173,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },

@@ -328,7 +328,7 @@ internal static class EngineMethods
         new(ActionIdConverter.Wire(ActionId.SettingsAiChange), false, 20000, EngineContractJson.Default.SettingsAiChangeRequest, EngineReader.For<SettingsAiResult>());
     /// <summary>References, formatted citations and metadata for desktop system actions.</summary>
     internal static EngineMethod<SystemActionRequest, SystemActionResult> SystemAction { get; } =
-        new(ActionIdConverter.Wire(ActionId.SystemAction), true, 10000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
+        new(ActionIdConverter.Wire(ActionId.SystemAction), true, 60000, EngineContractJson.Default.SystemActionRequest, EngineReader.For<SystemActionResult>());
     /// <summary>Apply a reference action the person chose in the desktop shell.</summary>
     internal static EngineMethod<SystemReferenceChange, SystemReferenceChanged> SystemReferenceChange { get; } =
         new(ActionIdConverter.Wire(ActionId.SystemReferenceChange), false, 20000, EngineContractJson.Default.SystemReferenceChange, EngineReader.For<SystemReferenceChanged>());

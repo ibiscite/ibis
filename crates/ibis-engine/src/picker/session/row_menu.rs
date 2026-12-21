@@ -20,12 +20,11 @@ pub(super) struct FilePage {
 }
 
 pub(super) fn link(record: &Record) -> Option<String> {
-    record
-        .csl
-        .get("URL")
-        .and_then(serde_json::Value::as_str)
-        .and_then(crate::online::public_link)
-        .or_else(|| ibis_core::identifier::record_doi(record).map(|doi| format!("https://doi.org/{doi}")))
+    let ids = ibis_core::identifier::of_record(record);
+    ids.iter()
+        .find(|id| id.kind == "url")
+        .or_else(|| ids.first())?
+        .public_link()
 }
 
 /// `x-bdsk://` with the key percent-encoded, for BibDesk to select the entry.

@@ -10,9 +10,9 @@ mod providers;
 mod review;
 mod software;
 pub(crate) mod status;
-mod web;
-mod wikidata;
 pub(crate) mod zenodo;
+
+include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 
 use crate::request::RecordsRequest;
 use crate::{Cancellation, DispatchResult, Engine};
@@ -25,7 +25,7 @@ use ibis_core::contract::{
 use ibis_core::identifier::{arxiv_from_doi, public_doi};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json as value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,18 +33,64 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub(crate) use download::pdf as download_pdf;
-use http::{Http, json, location};
+use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::accepts_text;
 pub(crate) use lookup_input::local_pdf_reference;
+pub(crate) use lookup_wayback::archive;
+use providers::person;
 pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
 pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
+
+/// The filename supplies the stable ID. Named software is requested
+/// explicitly. Every other catalogue has its own Settings switch.
+struct Catalogue {
+    id: &'static str,
+    hosts: &'static [&'static str],
+    access: Access,
+}
+
+enum Access {
+    Service(OnlineService),
+    Search(OnlineService, fn(&Http, &str) -> Result<Vec<Value>, EngineError>),
+    Software {
+        parse: fn(&str) -> Option<String>,
+        read: fn(&Http, &str) -> Result<Value, EngineError>,
+    },
+}
+
+impl Catalogue {
+    fn switch(&self) -> Option<OnlineService> {
+        match self.access {
+            Access::Service(service) | Access::Search(service, _) => Some(service),
+            Access::Software { .. } => None,
+        }
+    }
+
+    const fn service(id: &'static str, service: OnlineService, hosts: &'static [&'static str]) -> Self {
+        Self {
+            id,
+            hosts,
+            access: Access::Service(service),
+        }
+    }
+}
+
+/// Present switches in the contract's order, independent of file order.
+pub(crate) fn services() -> impl Iterator<Item = (OnlineService, &'static str)> {
+    let mut services: Vec<_> = CATALOGUES
+        .iter()
+        .filter_map(|source| Some((source.switch()?, source.id)))
+        .collect();
+    services.sort_unstable();
+    services.into_iter()
+}
 
 const CSL: &str = "application/vnd.citationstyles.csl+json";
 const JSON: &str = "application/json";
@@ -337,176 +383,6 @@ pub(crate) fn lookup_record(
     Ok(record)
 }
 
-fn isbn_record(http: &Http, isbn: &str) -> Result<Value, EngineError> {
-    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("filter", &format!("isbn:{isbn}"))
-        .append_pair("rows", "20");
-    let result = metadata(http, &endpoint, JSON)?;
-    let mut matches = array(&result["message"]["items"]).filter(|record| {
-        matches!(
-            record["type"].as_str(),
-            Some("book" | "monograph" | "edited-book" | "reference-book")
-        ) && array(&record["ISBN"]).filter_map(Value::as_str).any(|id| {
-            ibis_core::identifier::parse_query(id)
-                .is_some_and(|identifier| identifier.kind == "isbn" && identifier.value == isbn)
-        })
-    });
-    let mut record = matches.next().ok_or_else(not_found)?.clone();
-    if matches.next().is_some() {
-        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
-    }
-    record["ISBN"] = value!(isbn);
-    normalize_record(record, &format!("isbn:{isbn}"))
-}
-
-fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
-    let mut endpoint = http.endpoint("https://api.ncbi.nlm.nih.gov/lit/ctxp/v1/pubmed/")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("id", pmid)
-        .append_pair("format", "csl");
-    let id = format!("pmid:{pmid}");
-    // NCBI answers 406 to a bare `application/json`; it needs a wildcard too.
-    if let Ok(response) = http.get(&endpoint, "application/json, */*;q=0.1") {
-        // Both interfaces belong to NCBI. Don't try the other one to work around a limit.
-        if response.status().as_u16() == 429 {
-            return Err(limited());
-        }
-        match metadata_response(response).and_then(|record| normalize_record(record, &id)) {
-            Ok(record) => return Ok(record),
-            Err(error) if error.code == ErrorCode::NotFound => return Err(error),
-            Err(_) => {}
-        }
-    }
-    cancel.check()?;
-    let mut endpoint = http.endpoint("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("db", "pubmed")
-        .append_pair("id", pmid)
-        .append_pair("retmode", "json");
-    let summary = metadata(http, &endpoint, JSON)?;
-    let result = summary["result"].as_object().ok_or_else(service)?;
-    let record = result
-        .get(pmid)
-        .filter(|record| record["uid"].as_str() == Some(pmid))
-        .ok_or_else(not_found)?;
-    let mut item = value!({"type": "article-journal", "title": record["title"], "PMID": pmid});
-    for (from, to) in [
-        ("fulljournalname", "container-title"),
-        ("source", "container-title-short"),
-        ("volume", "volume"),
-        ("issue", "issue"),
-        ("pages", "page"),
-        ("issn", "ISSN"),
-    ] {
-        if let Some(text) = record[from].as_str().filter(|text| !text.is_empty()) {
-            item[to] = value!(text);
-        }
-    }
-    if let Some(date) = record["pubdate"].as_str().or_else(|| record["epubdate"].as_str()) {
-        let mut words = date.split_whitespace();
-        if let Some(year) = words.next().and_then(|word| word.parse::<u16>().ok()) {
-            let mut parts = vec![year];
-            let months = [
-                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-            ];
-            if let Some(month) = words
-                .next()
-                .and_then(|word| months.iter().position(|month| *month == word))
-            {
-                parts.push(month as u16 + 1);
-                parts.extend(
-                    words
-                        .next()
-                        .and_then(|word| word.parse::<u16>().ok())
-                        .filter(|day| (1..=31).contains(day)),
-                );
-            }
-            item["issued"] = value!({"date-parts":[parts]});
-        } else {
-            item["issued"] = value!({"literal":date});
-        }
-    }
-    let authors = array(&record["authors"])
-        .filter_map(|author| {
-            let name = author["name"].as_str()?;
-            Some(if author["authtype"] == "CollectiveName" {
-                value!({"literal": name})
-            } else {
-                summary_name(name)
-            })
-        })
-        .collect::<Vec<_>>();
-    if !authors.is_empty() {
-        item["author"] = value!(authors);
-    }
-    if let Some(doi) = array(&record["articleids"])
-        .find(|id| id["idtype"] == "doi")
-        .and_then(|id| doi_value(&id["value"]))
-    {
-        item["DOI"] = value!(doi);
-    }
-    normalize_record(item, &id)
-}
-
-/// A PubMed summary name, "Family Initials" with an optional suffix such as
-/// "de Azevedo WF Jr".
-fn summary_name(name: &str) -> Value {
-    let (rest, suffix) = match name.rsplit_once(' ') {
-        Some((rest, last)) if matches!(last, "Jr" | "Sr" | "2nd" | "3rd" | "4th" | "II" | "III" | "IV") => {
-            (rest, Some(last))
-        }
-        _ => (name, None),
-    };
-    let mut person = match rest.rsplit_once(' ') {
-        Some((family, given)) => value!({"family": family, "given": given}),
-        None => value!({"family": rest}),
-    };
-    if let Some(suffix) = suffix {
-        person["suffix"] = value!(suffix);
-    }
-    person
-}
-
-fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
-    let mut endpoint = http.endpoint("https://doi.org/")?;
-    doi_path(&mut endpoint, doi)?;
-    let response = http.get(&endpoint, CSL)?;
-    let mut record = if response.status().is_redirection() {
-        let next = location(&response, "location", &endpoint).ok_or_else(service)?;
-        if !trusted_doi_redirect(&next) {
-            return Err(service());
-        }
-        cancel.check()?;
-        metadata(http, &next, CSL)?
-    } else {
-        metadata_response(response)?
-    };
-    if record.is_object() {
-        // The registry's DOI wins only when it names another work, as an
-        // alias does; otherwise the DOI keeps the case it was asked in.
-        let returned = record["DOI"].as_str().and_then(public_doi);
-        if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
-            record["DOI"] = value!(doi);
-        }
-    }
-    normalize_record(record, doi)
-}
-
-fn trusted_doi_redirect(url: &Url) -> bool {
-    url.scheme() == "https"
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && matches!(
-            url.host_str(),
-            Some("api.crossref.org" | "data.crosscite.org" | "api.datacite.org")
-        )
-}
-
 fn doi_path(url: &mut Url, doi: &str) -> Result<(), EngineError> {
     // Keep the registry/suffix separator, while encoding URL syntax inside the DOI.
     let mut path = url.path_segments_mut().map_err(|_| input())?;
@@ -520,7 +396,7 @@ fn metadata(http: &Http, endpoint: &Url, accept: &str) -> Result<Value, EngineEr
 
 fn metadata_response(response: ureq::http::Response<ureq::Body>) -> Result<Value, EngineError> {
     match response.status().as_u16() {
-        200..=299 => json(response),
+        200..=299 => http::json(response),
         404 => Err(not_found()),
         429 => Err(limited()),
         _ => Err(service()),
@@ -542,21 +418,21 @@ fn normalize_record(record: Value, id: &str) -> Result<Value, EngineError> {
             _ => None,
         }
     {
-        *kind = value!(mapped);
+        *kind = json!(mapped);
     }
     for name in ["title", "container-title", "container-title-short", "publisher"] {
         if let Some(field) = fields.get_mut(name)
             && let Some(items) = field.as_array()
             && let Some(text) = items.iter().find_map(Value::as_str)
         {
-            *field = value!(text);
+            *field = json!(text);
         }
     }
     if let Some(arxiv) = arxiv_from_doi(id) {
-        fields.insert("type".into(), value!("article"));
-        fields.insert("number".into(), value!(format!("arXiv:{arxiv}")));
-        fields.insert("publisher".into(), value!("arXiv"));
-        fields.insert("DOI".into(), value!(id));
+        fields.insert("type".into(), json!("article"));
+        fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
+        fields.insert("publisher".into(), json!("arXiv"));
+        fields.insert("DOI".into(), json!(id));
     }
     let fields = CitableFields::new(fields);
     let mut record = serde_json::to_value(&fields).map_err(|_| service())?;
@@ -613,7 +489,7 @@ pub(crate) fn retraction_checks(
             updates: Vec::new(),
         };
         if !rate_limited {
-            match crossref(http, &check.doi) {
+            match lookup_crossref::updates(http, &check.doi) {
                 Ok((status, updates)) => {
                     check.status = status;
                     check.updates = updates;
@@ -670,100 +546,12 @@ pub(crate) fn check_added(settings: &std::path::Path, http: &Http, doi: &str, ca
 
 struct Limited;
 
-fn crossref(http: &Http, doi: &str) -> Result<(RetractionStatus, Vec<WorkUpdate>), Limited> {
-    use RetractionStatus::*;
-    let result = || {
-        if public_doi(doi).is_none() {
-            return Some((InvalidDoi, Vec::new()));
-        }
-        let mut endpoint = http.endpoint("https://api.crossref.org/works/").ok()?;
-        doi_path(&mut endpoint, doi).ok()?;
-        let Ok(response) = http.get(&endpoint, JSON) else {
-            return Some((CouldNotCheck, Vec::new()));
-        };
-        match response.status().as_u16() {
-            429 => return None,
-            404 => return Some((NoCrossrefRecord, Vec::new())),
-            _ => {}
-        }
-        let Some(message) = metadata_response(response)
-            .ok()
-            .and_then(|mut body| body.get_mut("message").map(Value::take))
-            .filter(Value::is_object)
-        else {
-            return Some((CouldNotCheck, Vec::new()));
-        };
-        let mut updates = BTreeSet::new();
-        for (field, is_notice) in [("updated-by", false), ("update-to", true)] {
-            for update in array(&message[field]) {
-                if let Some(kind) = update["type"].as_str().and_then(update_kind) {
-                    let related_doi = ["/DOI", "/updated/DOI", "/doi"]
-                        .into_iter()
-                        .filter_map(|path| update.pointer(path).and_then(doi_value))
-                        .find(|related| related != doi);
-                    updates.insert(WorkUpdate {
-                        kind,
-                        is_notice,
-                        related_doi,
-                    });
-                }
-            }
-        }
-        for (field, kind, is_notice) in [
-            ("is-retracted-by", UpdateKind::Retracted, false),
-            ("is-retraction-of", UpdateKind::Retracted, true),
-            ("is-corrected-by", UpdateKind::Corrected, false),
-            ("is-correction-of", UpdateKind::Corrected, true),
-            ("has-expression-of-concern", UpdateKind::Concern, false),
-            ("is-expression-of-concern-for", UpdateKind::Concern, true),
-        ] {
-            for update in array(&message["relation"][field]) {
-                updates.insert(WorkUpdate {
-                    kind,
-                    is_notice,
-                    related_doi: doi_value(&update["id"]).filter(|related| related != doi),
-                });
-            }
-        }
-        let linked: BTreeSet<_> = updates
-            .iter()
-            .filter(|update| update.related_doi.is_some())
-            .map(|update| (update.kind, update.is_notice))
-            .collect();
-        updates.retain(|update| update.related_doi.is_some() || !linked.contains(&(update.kind, update.is_notice)));
-        Some((
-            if updates.is_empty() {
-                NoUpdatesListed
-            } else {
-                UpdatesListed
-            },
-            updates.into_iter().collect(),
-        ))
-    };
-    // Transport errors are per-DOI findings. Only a 429 stops the batch.
-    // Keep the status distinct from an absent record or an empty updates list.
-    result().ok_or(Limited)
-}
-
 fn doi_value(value: &Value) -> Option<String> {
     public_doi(value.as_str()?)
 }
 
 fn array(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
-}
-
-fn update_kind(kind: &str) -> Option<UpdateKind> {
-    let kind = kind.to_ascii_lowercase().replace([' ', '_'], "-");
-    match kind.as_str() {
-        "retraction" => Some(UpdateKind::Retracted),
-        "partial-retraction" => Some(UpdateKind::PartiallyRetracted),
-        "withdrawal" | "removal" => Some(UpdateKind::Withdrawn),
-        "correction" | "erratum" | "corrigendum" | "clarification" | "addendum" => Some(UpdateKind::Corrected),
-        "expression-of-concern" => Some(UpdateKind::Concern),
-        "reinstatement" => Some(UpdateKind::Reinstated),
-        _ => None,
-    }
 }
 
 fn retraction_line(check: &RetractionCheck) -> String {
@@ -817,10 +605,10 @@ pub(crate) fn dead_link(engine: &Engine, request: CheckOnlineRequest, cancel: &C
         for check in checks.iter_mut().filter(|check| check.status == LinkStatus::Dead) {
             cancel.check()?;
             if let Ok(url) = http.link(&check.url)
-                && let Ok(Some(snapshot)) = wayback(http, &url)
+                && let Ok(Some(capture)) = lookup_wayback::closest(http, &url)
             {
-                check.snapshot_date = snapshot_date(&snapshot);
-                check.snapshot_url = Some(snapshot);
+                check.snapshot_date = Some(capture.date.to_string());
+                check.snapshot_url = Some(capture.snapshot.into());
             }
         }
     }
@@ -965,100 +753,6 @@ fn remember_links(settings: &std::path::Path, checks: &[LinkCheck]) {
     });
 }
 
-/// Wayback's closest snapshot of `url`, if it has one.
-fn wayback(http: &Http, url: &Url) -> Result<Option<String>, EngineError> {
-    let mut available = http.endpoint("https://archive.org/wayback/available")?;
-    available.query_pairs_mut().append_pair("url", url.as_str());
-    let available = metadata(http, &available, JSON)?;
-    let snapshots = available["archived_snapshots"].as_object().ok_or_else(service)?;
-    snapshots
-        .get("closest")
-        .filter(|found| found["available"] == true)
-        .map(|found| found["url"].as_str().and_then(snapshot_url).ok_or_else(service))
-        .transpose()
-}
-
-/// The capture day of a Wayback snapshot URL, as YYYY-MM-DD.
-fn snapshot_date(snapshot: &str) -> Option<String> {
-    let stamp = snapshot.split("/web/").nth(1)?.get(..8)?;
-    stamp
-        .bytes()
-        .all(|byte| byte.is_ascii_digit())
-        .then(|| format!("{}-{}-{}", &stamp[..4], &stamp[4..6], &stamp[6..8]))
-}
-
-pub(crate) fn archive(engine: &Engine, request: ArchiveRequest, cancel: &Cancellation) -> Answer<ArchiveResult> {
-    let http = &engine.online_http(cancel)?;
-    http.require(OnlineService::Wayback)?;
-    let settings = engine.online_permission(cancel)?;
-    let url = http.link(&request.url)?;
-    if let Some(snapshot) = wayback(http, &url)? {
-        return archive_result(settings, &url, ArchiveStatus::Existing, Some(snapshot));
-    }
-    if !request.save {
-        return archive_result(settings, &url, ArchiveStatus::NoSnapshot, None);
-    }
-    cancel.check()?;
-    let save = http.endpoint("https://web.archive.org/save/")?;
-    let target = Url::parse(&format!("{save}{url}")).map_err(|_| input())?;
-    let response = http.get(&target, "*/*")?;
-    let snapshot = ["content-location", "location"]
-        .into_iter()
-        .find_map(|name| location(&response, name, &save).and_then(|url| snapshot_url(url.as_str())));
-    match (response.status().as_u16(), snapshot) {
-        (200..=299 | 301 | 302 | 303 | 307 | 308, Some(snapshot)) => {
-            archive_result(settings, &url, ArchiveStatus::Saved, Some(snapshot))
-        }
-        (202, None) => archive_result(settings, &url, ArchiveStatus::Requested, None),
-        _ => Err(service()),
-    }
-}
-
-fn snapshot_url(value: &str) -> Option<String> {
-    let mut url = http::link(value).ok()?;
-    if url.host_str() != Some("web.archive.org") || url.port().is_some() {
-        return None;
-    }
-    let (timestamp, target) = url.path().strip_prefix("/web/")?.split_once('/')?;
-    if timestamp.len() != 14 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) || target.is_empty() {
-        return None;
-    }
-    url.set_scheme("https").ok()?;
-    Some(url.into())
-}
-
-fn archive_result(
-    settings: &std::path::Path,
-    url: &Url,
-    status: ArchiveStatus,
-    snapshot_url: Option<String>,
-) -> Answer<ArchiveResult> {
-    let snapshot_date = snapshot_url.as_deref().and_then(snapshot_date);
-    if let Some(snapshot) = &snapshot_url {
-        status::update(settings, |kept| {
-            let entry = kept.links.entry(url.to_string()).or_default();
-            entry.snapshot_url = Some(snapshot.clone());
-            entry.snapshot_date.clone_from(&snapshot_date);
-        });
-    }
-    let text = snapshot_url.as_ref().map_or_else(
-        || match status {
-            ArchiveStatus::Requested => "Wayback accepted the request. A snapshot URL is not available yet.".into(),
-            _ => "No snapshot found in Wayback.".into(),
-        },
-        |snapshot| format!("{snapshot} ({})", snapshot_date.as_deref().unwrap_or_default()),
-    );
-    answer(
-        ArchiveResult {
-            status,
-            snapshot_url,
-            snapshot_date,
-        },
-        text,
-        matches!(status, ArchiveStatus::NoSnapshot | ArchiveStatus::Requested),
-    )
-}
-
 #[derive(Clone, Copy)]
 enum Kind {
     Doi,
@@ -1196,6 +890,15 @@ fn lines(lines: impl Iterator<Item = String>, empty: &str, unresolved: usize) ->
         ));
     }
     text
+}
+
+/// Lowercase letters and digits, one space between words.
+fn plain(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]

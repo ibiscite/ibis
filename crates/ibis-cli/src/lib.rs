@@ -791,7 +791,9 @@ pub fn command() -> Command {
             Method::Verify => subcommand
                 .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list, or a text file that holds one. Omit to read stdin."))
                 .arg(flag("online", ""))
-                .arg(flag("search", "").requires("online")),
+                .arg(flag("search", "").requires("online"))
+                .arg(flag("related", "DIRECTION").requires("online").value_parser(["references", "cited-by"])
+                    .help(ibis_engine::catalogue::text("cli-related-help", None, &[]).unwrap_or_default())),
             Method::ImportPreflight => subcommand
                 .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
                     .help("The BibTeX, RIS or EndNote XML file to check")),
@@ -2948,7 +2950,7 @@ fn run_method<R: BufRead>(
                     text
                 }
             };
-            json!({"text":text,"online":args.get_flag("online"),"search":args.get_flag("search")})
+            json!({"text":text,"online":args.get_flag("online"),"search":args.get_flag("search"),"related":args.get_one::<String>("related")})
         }
         Method::ImportPreflight => {
             let path = args

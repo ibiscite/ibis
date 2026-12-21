@@ -15,15 +15,15 @@ use ibis_core::search::normalize;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_VERIFY_BYTES: usize = 64 * 1024;
 const MAX_CITATIONS: usize = 100;
-const MAX_ONLINE: usize = 8;
+const MAX_ONLINE: usize = 25;
 /// Title searches, for references with no identifier or one no registry knows.
-const MAX_SEARCHES: usize = 8;
+const MAX_SEARCHES: usize = 25;
 /// DOIs checked with Crossref for retractions in one request.
-const MAX_UPDATES: usize = 25;
+const MAX_UPDATES: usize = 50;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -38,11 +38,32 @@ pub struct VerifyRequest {
     /// references that have no identifier or whose DOI no registry knows.
     #[serde(default)]
     pub search: bool,
+    /// With `online` and one explicit DOI, ask OpenAlex for up to 25 works it
+    /// references or that cite it. Requires a separate choice for each lookup.
+    pub related: Option<RelatedDirection>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RelatedDirection {
+    References,
+    CitedBy,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct RelatedWorks {
+    pub source: VerificationSource,
+    pub doi: String,
+    pub direction: RelatedDirection,
+    pub works: Vec<String>,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Verification {
     pub citations: Vec<VerifiedCitation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related: Option<RelatedWorks>,
     /// False when any citation could not be read or the citation limit was reached.
     pub complete: bool,
 }
@@ -68,7 +89,7 @@ pub struct VerifiedCitation {
     pub retraction_checked: Option<u64>,
     /// Every source asked about this reference, whatever it answered.
     pub checked: Vec<VerificationSource>,
-    /// For an ambiguous title: the DOIs of the works that fit.
+    /// Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.
     pub candidates: Vec<String>,
     #[serde(skip)]
     #[schemars(skip)]
@@ -83,7 +104,7 @@ pub struct VerifiedCitation {
 pub enum VerificationStatus {
     FoundInLibrary,
     FoundOnline,
-    /// Several works fit; `candidates` lists those found online.
+    /// Several works fit. Review the alternatives in `candidates`.
     Ambiguous,
     /// A source that could answer was off, unreachable or over this
     /// request's limit, so the reference may still exist.
@@ -132,6 +153,8 @@ struct Evidence<'a> {
     key: Option<&'a str>,
     doi: Option<String>,
     author: Option<String>,
+    coauthors: Vec<String>,
+    journal: Option<String>,
     year: Option<u16>,
     written_year: Option<&'a str>,
     title: Option<&'a str>,
@@ -144,6 +167,8 @@ struct Evidence<'a> {
 #[derive(Clone)]
 struct Metadata<'a> {
     author: Option<String>,
+    coauthors: Vec<String>,
+    journal: Option<String>,
     year: Option<u16>,
     title: Option<String>,
     written_title: Option<&'a str>,
@@ -153,12 +178,21 @@ struct Metadata<'a> {
 
 impl<'a> Metadata<'a> {
     fn read(get: impl Fn(&str) -> Option<&'a Value>, doi: Option<String>) -> Self {
-        let author = get("author").or_else(|| get("editor")).and_then(|names| names.get(0));
+        let mut authors = get("author")
+            .or_else(|| get("editor"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|name| {
+                name.get("family")
+                    .or_else(|| name.get("literal"))
+                    .and_then(Value::as_str)
+                    .map(normalize)
+            });
         Self {
-            author: author
-                .and_then(|name| name.get("family").or_else(|| name.get("literal")))
-                .and_then(Value::as_str)
-                .map(normalize),
+            author: authors.next().flatten(),
+            coauthors: authors.take(12).flatten().collect(),
+            journal: get("container-title").and_then(Value::as_str).map(title_words),
             year: get("issued")
                 .and_then(|date| date.pointer("/date-parts/0/0"))
                 .and_then(Value::as_u64)
@@ -168,6 +202,14 @@ impl<'a> Metadata<'a> {
             doi,
             pages: get("page"),
         }
+    }
+
+    // Use positive evidence to break ties. Conflicting votes (e.g. one
+    // work has the journal, another the coauthors) stay reviewable.
+    fn support(&self, item: &Evidence<'_>) -> u8 {
+        u8::from(item.year.is_some() && item.year == self.year)
+            + u8::from(item.journal.is_some() && item.journal == self.journal)
+            + u8::from(!item.coauthors.is_empty() && item.coauthors.iter().all(|name| self.coauthors.contains(name)))
     }
 
     fn matches_title(&self, evidence: &Evidence<'_>) -> bool {
@@ -326,9 +368,26 @@ impl Engine {
         if request.text.len() > MAX_VERIFY_BYTES || request.text.trim().is_empty() {
             return Err(ErrorCode::BadInput.into());
         }
-        if request.online {
-            self.check_online_actions(cancel)?;
-        }
+        let http = request
+            .online
+            .then(|| self.online_http(cancel))
+            .transpose()?
+            .map(|http| http.until(std::time::Instant::now() + std::time::Duration::from_secs(55)));
+        let related = if let Some(direction) = request.related {
+            let doi = public_doi(&request.text).ok_or(ErrorCode::BadInput)?;
+            let http = http.as_ref().ok_or(ErrorCode::BadInput)?;
+            let (works, truncated) = http.related_works(&doi, direction)?;
+            cancel.check()?;
+            Some(RelatedWorks {
+                source: VerificationSource::Openalex,
+                doi,
+                direction,
+                works,
+                truncated,
+            })
+        } else {
+            None
+        };
         let (snapshot, libraries) = self.health()?;
         let mut evidence = Vec::new();
         let mut complete = true;
@@ -387,11 +446,6 @@ impl Engine {
                 }
             }
         }
-        let http = if request.online {
-            Some(self.online_http(cancel)?)
-        } else {
-            None
-        };
         let searcher = http.as_ref().filter(|_| request.search);
         let mut searches = 0;
         let mut citations = Vec::new();
@@ -400,7 +454,8 @@ impl Engine {
             cancel.check()?;
             let mut result = VerifiedCitation::new(&item);
             let mut unknown_doi = false;
-            let mut best = 0;
+            let mut best = (0, false, 0);
+            let mut candidates = BTreeSet::new();
             let mut found: Option<(&Record, Metadata<'_>)> = None;
             let mut other_years = 0;
             // With no library open, as when only online services are asked, none was checked.
@@ -411,7 +466,7 @@ impl Engine {
                 result.problems.push(VerificationProblem::MissingReferenceNumber);
             } else if let Some(key) = item.key {
                 if usable_citation_key(key) && snapshot.has_key(key) {
-                    best = 4;
+                    best.0 = 4;
                     found = snapshot
                         .unique_key_owner(key)
                         .and_then(|id| snapshot.get(id))
@@ -422,6 +477,17 @@ impl Engine {
                                 Metadata::read(|field| record.csl.get(field), record_doi(record)),
                             )
                         });
+                    if found.is_none() {
+                        for object in snapshot.objects() {
+                            cancel.check()?;
+                            if let Some(record) = object.object.as_record().filter(|r| r.answers_to(key))
+                                && let Some(label) =
+                                    record_doi(record).or_else(|| record.csl.get("title")?.as_str().map(str::to_owned))
+                            {
+                                candidates.insert(label);
+                            }
+                        }
+                    }
                 }
             } else {
                 let title = item.title.map(title_words);
@@ -436,20 +502,22 @@ impl Engine {
                     {
                         other_years += 1;
                     }
-                    let score = if author_matches && title.is_some() && title == metadata.title {
+                    let doi_matches = item.doi.is_some() && item.doi == metadata.doi;
+                    let rank = if author_matches && title.is_some() && title == metadata.title {
                         3
-                    } else if item.doi.is_some() && item.doi == metadata.doi {
+                    } else if doi_matches {
                         2
                     } else if author_matches && item.year.is_some() && item.year == metadata.year {
                         1
                     } else {
-                        0
+                        continue;
                     };
+                    let score = (rank, doi_matches, metadata.support(&item));
                     if score > best {
                         best = score;
+                        candidates.clear();
                         found = Some((record, metadata.clone()));
-                    } else if score != 0
-                        && score == best
+                    } else if score == best
                         && !found.as_ref().is_some_and(|(other, _)| {
                             record
                                 .citation_key()
@@ -459,6 +527,15 @@ impl Engine {
                         })
                     {
                         found = None;
+                    }
+                    if score == best
+                        && let Some(id) = metadata
+                            .doi
+                            .clone()
+                            .or_else(|| record.citation_key().ok().flatten().map(|key| format!("@{key}")))
+                            .or_else(|| metadata.written_title.map(|title| title.chars().take(200).collect()))
+                    {
+                        candidates.insert(id);
                     }
                 }
             }
@@ -474,16 +551,17 @@ impl Engine {
                     result.key = Some(key.into());
                     result.key_sources = record.citation_keys.iter().map(|claim| claim.source).collect();
                 }
-            } else if best > 0 {
-                result.status = VerificationStatus::Ambiguous;
-                result.problems.push(VerificationProblem::Ambiguous);
+            } else if best.0 > 0 {
+                result.source = Some(VerificationSource::Library);
+                result.ambiguous(candidates);
             } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
                 result.problems.push(VerificationProblem::YearMismatch);
-            } else if request.online
+            } else if let Some(http) = &http
                 && let Some(doi) = &item.doi
             {
                 if !online.contains_key(doi) && online.len() < MAX_ONLINE {
-                    let looked_up = online::lookup_record(self, &Identifier::new("doi", doi.clone()), cancel);
+                    let looked_up = http.identified(Identifier::new("doi", doi.clone()), cancel);
+                    cancel.check()?;
                     online.insert(doi.clone(), looked_up);
                 }
                 if online.contains_key(doi) {
@@ -509,6 +587,9 @@ impl Engine {
                         }
                     }
                     Some(Err(error)) if error.code == ErrorCode::NotFound => unknown_doi = true,
+                    Some(Err(error)) if error.code == ErrorCode::TimedOut => {
+                        result.problems.push(VerificationProblem::LimitReached)
+                    }
                     Some(Err(_)) => result.problems.push(VerificationProblem::OnlineUnavailable),
                     None => result.problems.push(VerificationProblem::LimitReached),
                 }
@@ -543,7 +624,11 @@ impl Engine {
         self.updates(http.as_ref(), &mut citations, cancel)?;
         cancel.check()?;
         Ok(health::Checked {
-            value: Verification { citations, complete },
+            value: Verification {
+                citations,
+                complete,
+                related,
+            },
             source_health: health::SourceHealth::of(libraries.iter()),
         })
     }
@@ -552,7 +637,7 @@ impl Engine {
 impl Engine {
     /// Find a reference with no usable identifier by its title. Only a work
     /// with the same title, and the same first author when both name one,
-    /// counts; of several, the one from the cited year.
+    /// counts. Year, journal and coauthors can distinguish same-title works.
     fn search_title(
         &self,
         http: &online::http::Http,
@@ -579,11 +664,12 @@ impl Engine {
         let of_year =
             |record: &Value| item.year.is_none() || Metadata::read(|field| record.get(field), None).year == item.year;
         let found = online::search_works(http, &query, accept, of_year, &mut asked, cancel);
+        cancel.check()?;
         result.checked.extend(asked.into_iter().map(|service| match service {
             OnlineService::Openalex => VerificationSource::Openalex,
             _ => VerificationSource::Crossref,
         }));
-        let (mut records, service) = match found {
+        let (records, service) = match found {
             Ok(Some(found)) => found,
             Ok(None) => return Ok(None),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
@@ -592,32 +678,36 @@ impl Engine {
                 return Ok(None);
             }
         };
-        records.dedup_by(|a, b| a["DOI"] == b["DOI"]);
-        if records.len() > 1 && item.year.is_some() {
-            let of_year: Vec<_> = records
-                .iter()
-                .filter(|record| Metadata::read(|field| record.get(field), None).year == item.year)
-                .cloned()
-                .collect();
-            if of_year.len() == 1 {
-                records = of_year;
-            }
-        }
-        let [record] = records.as_slice() else {
-            result.status = VerificationStatus::Ambiguous;
-            result.problems.push(VerificationProblem::Ambiguous);
-            result.candidates = records
-                .iter()
-                .filter_map(|record| record["DOI"].as_str().and_then(public_doi))
-                .collect();
-            return Ok(None);
-        };
-        let metadata = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
-        result.status = VerificationStatus::FoundOnline;
         result.source = Some(match service {
             OnlineService::Openalex => VerificationSource::Openalex,
             _ => VerificationSource::Crossref,
         });
+        let mut best = 0;
+        let mut candidates = BTreeMap::new();
+        for record in &records {
+            let metadata = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
+            let score = metadata.support(item);
+            if score > best {
+                best = score;
+                candidates.clear();
+            }
+            if score == best
+                && let Some(id) = metadata
+                    .doi
+                    .clone()
+                    .or_else(|| record["id"].as_str().map(str::to_owned))
+            {
+                candidates.entry(id).or_insert((record, metadata));
+            }
+        }
+        if candidates.len() > 1 {
+            result.ambiguous(candidates.into_keys());
+            return Ok(None);
+        }
+        let Some((record, metadata)) = candidates.into_values().next() else {
+            return Ok(None);
+        };
+        result.status = VerificationStatus::FoundOnline;
         result.problems = metadata.problems(item);
         result.fix = metadata.corrections(text, item, &result.problems);
         result.online_identifier.clone_from(&metadata.doi);
@@ -654,7 +744,18 @@ impl Engine {
         let Some(http) = http.filter(|http| http.allows(OnlineService::Crossref)) else {
             return Ok(());
         };
-        unchecked.truncate(MAX_UPDATES);
+        if unchecked.len() > MAX_UPDATES {
+            for row in citations.iter_mut() {
+                if row
+                    .doi
+                    .as_ref()
+                    .is_some_and(|doi| unchecked[MAX_UPDATES..].contains(doi))
+                {
+                    row.problems.push(VerificationProblem::LimitReached);
+                }
+            }
+            unchecked.truncate(MAX_UPDATES);
+        }
         if unchecked.is_empty() {
             return Ok(());
         }
@@ -669,6 +770,9 @@ impl Engine {
                 .filter(|row| row.doi.as_deref() == Some(check.doi.as_str()))
             {
                 let asked = check.status != RetractionStatus::CouldNotCheck;
+                if !asked {
+                    row.problems.push(VerificationProblem::OnlineUnavailable);
+                }
                 row.note_updates(check.status, check.updates.clone(), asked.then_some(checked));
             }
         }
@@ -699,6 +803,29 @@ impl VerifiedCitation {
             candidates: Vec::new(),
             fix: Vec::new(),
             online_identifier: None,
+        }
+    }
+
+    fn ambiguous(&mut self, candidates: impl IntoIterator<Item = String>) {
+        self.status = VerificationStatus::Ambiguous;
+        self.problems.push(VerificationProblem::Ambiguous);
+        self.candidates = candidates
+            .into_iter()
+            .take(10)
+            .map(|id| {
+                id.chars()
+                    .filter(|ch| !ch.is_control() && !ibis_core::model::is_hidden(*ch))
+                    .take(200)
+                    .collect()
+            })
+            .collect();
+    }
+
+    fn detail(&self, language: Language) -> String {
+        if self.status == VerificationStatus::Ambiguous {
+            self.candidates.join(" · ")
+        } else {
+            problem_labels(language, &self.problems).join(" · ")
         }
     }
 
@@ -902,6 +1029,7 @@ fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Can
                         line: at,
                         shown: part,
                         author: Some(author),
+                        coauthors: coauthors(name),
                         year: Some(year),
                         written_year: Some(written_year),
                         page_clause: Some(tail),
@@ -981,10 +1109,8 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
     // An unnumbered line must look like a bibliographic entry (the year closes
     // a date or author statement, then a title starts).
     let title = tail.strip_prefix(").").or_else(|| tail.strip_prefix(". "))?.trim();
-    let title = title
-        .split_once(". ")
-        .map_or(title, |(title, _)| title)
-        .trim_matches(['"', '“', '”', '*', '.']);
+    let (title, rest) = title.split_once(". ").unwrap_or((title, ""));
+    let title = title.trim_matches(['"', '“', '”', '*', '.']);
     if title.is_empty()
         || ["http:", "https:", "doi:"]
             .iter()
@@ -1006,6 +1132,13 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
         written_doi,
         written_year: Some(written_year),
         author: Some(author_name(before)?),
+        coauthors: coauthors(before),
+        journal: rest
+            .split([',', ';'])
+            .next()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && !name.contains(':') && public_doi(name).is_none())
+            .map(title_words),
         year: Some(year),
         title: Some(title),
         ..Evidence::default()
@@ -1038,6 +1171,24 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
         return Some((name, year, &rest[..4], tail));
     }
     None
+}
+
+fn coauthors(text: &str) -> Vec<String> {
+    // Paired surnames in prose, and alternating surnames and initials in APA lists.
+    let mut authors = text
+        .split(',')
+        .step_by(2)
+        .skip(1)
+        .filter_map(|name| author_name(name.trim_start_matches([' ', '&'])))
+        .take(12)
+        .collect::<Vec<_>>();
+    if let Some((_, last)) = text.rsplit_once(" & ").or_else(|| text.rsplit_once(" and "))
+        && let Some(name) = author_name(last)
+        && !authors.contains(&name)
+    {
+        authors.push(name);
+    }
+    authors
 }
 
 fn author_name(text: &str) -> Option<String> {
@@ -1120,9 +1271,9 @@ impl Verification {
                     VerificationStatus::NotFound => (NotFound, "verify-not-found"),
                 };
                 CitationReviewRow {
+                    detail: row.detail(language),
                     citation: row.citation,
                     label: crate::catalogue::say(language, label, &[]),
-                    detail: problem_labels(language, &row.problems).join(" · "),
                     status,
                     fix: row.fix,
                     fixed: false,
@@ -1155,25 +1306,25 @@ impl Verification {
                 .as_ref()
                 .map(|key| format!(" (@{key})"))
                 .unwrap_or_default();
-            // An ambiguous row says so once, in its status.
-            let problems: Vec<_> = citation
-                .problems
-                .iter()
-                .copied()
-                .filter(|problem| {
-                    !(citation.status == VerificationStatus::Ambiguous && *problem == VerificationProblem::Ambiguous)
-                })
-                .collect();
-            let problems = problem_labels(language, &problems);
-            let problems = if problems.is_empty() {
-                String::new()
-            } else {
-                format!(" · {}", problems.join(" · "))
-            };
+            let mut problems = citation.detail(language);
+            if !problems.is_empty() {
+                problems.insert_str(0, " · ");
+            }
             lines.push(format!(
                 "{} · {} · {status}{key}{problems}",
                 citation.line, citation.citation
             ));
+        }
+        if let Some(related) = &self.related {
+            let label = word(match related.direction {
+                RelatedDirection::References => "verify-references",
+                RelatedDirection::CitedBy => "verify-cited-by",
+            });
+            lines.push(format!("{} · {label}", related.doi));
+            lines.extend(related.works.iter().cloned());
+            if related.truncated {
+                lines.push("…".into());
+            }
         }
         if lines.is_empty() {
             lines.push(word("verify-empty"));
@@ -1239,6 +1390,45 @@ mod tests {
     }
 
     #[test]
+    fn verification_breaks_local_ties_only_with_corroborating_evidence() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("twins.bib");
+        std::fs::write(&path, r#"
+            @article{vale,title={Invented twins},author={Fen, R and Vale, B},year={2025},journal={Lantern Studies},doi={10.5555/vale}}
+            @article{moss,title={Invented twins},author={Fen, R and Moss, T},year={2025},journal={Signal Studies},doi={10.5555/moss}}
+        "#).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file(&path, &cancel).unwrap();
+        let text = "Fen and Vale (2025). Invented twins.\n\
+                    Fen, R. (2025). Invented twins. Signal Studies, 12.\n\
+                    Fen, R. (2025). Invented twins. doi:10.5555/vale\n\
+                    Fen, R., & Vale, B. (2025). Invented twins. Signal Studies, 12.\n\
+                    (Fen & Moss, 2025)\n(Fen et al., 2025)";
+        let rows = engine
+            .verify(
+                &VerifyRequest {
+                    text: text.into(),
+                    online: false,
+                    search: false,
+                    related: None,
+                },
+                &cancel,
+            )
+            .unwrap()
+            .value
+            .citations;
+        assert_eq!(
+            rows.iter().map(|r| r.key.as_deref()).collect::<Vec<_>>(),
+            [Some("vale"), Some("moss"), Some("vale"), None, Some("moss"), None]
+        );
+        for i in [3, 5] {
+            assert_eq!(rows[i].status, VerificationStatus::Ambiguous);
+            assert_eq!(rows[i].candidates, ["10.5555/moss", "10.5555/vale"]);
+        }
+    }
+
+    #[test]
     fn verifies_pasted_citations_and_flags_conflicting_evidence() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("lanterns.bib");
@@ -1252,8 +1442,7 @@ mod tests {
         let result = engine.verify(&VerifyRequest {
             text: "A lantern [@vale2024, p. 18].\nA second mention (Vale 2024, 16).\nA citation [1, p. 16] and [9].\n\n[1] Vale, N. (2023). Invented lanterns. doi:10.5555/invented.other\nVale, N. (2024). Other lanterns. doi:10.5555/invented.1\n10.5555/invented.1\n@missing\nSee [2].\n[2] N. Vale, “Invented lanterns,” 2024, doi:10.5555/invented.1".into(),
             online: false,
-            search: false,
-        }, &cancel).unwrap();
+            search: false, related: None }, &cancel).unwrap();
         let rows = result.value.citations;
         let on = |line| rows.iter().filter(|row| row.line == line).collect::<Vec<_>>();
         use VerificationProblem::*;
@@ -1289,6 +1478,7 @@ mod tests {
                     text: text.into(),
                     online: false,
                     search: false,
+                    related: None,
                 },
                 &cancel,
             )

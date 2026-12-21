@@ -166,6 +166,7 @@ pub(crate) fn perform(
                 online: engine.online_actions_enabled(),
                 // A person asked to check this text, so titles are searched too.
                 search: engine.online_actions_enabled(),
+                related: None,
             };
             let result = engine.verify(&input, &cancel)?;
             return Ok(SystemActionResult::CitationReview {

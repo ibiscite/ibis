@@ -19578,6 +19578,49 @@
             "trailingVarArg": false,
             "valueNames": []
           },
+          "related": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "With --online and one DOI, ask OpenAlex for up to 25 references or citing works",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "related",
+            "longAliases": [],
+            "possibleValues": {
+              "cited-by": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "references": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              }
+            },
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--related DIRECTION",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "DIRECTION"
+            ]
+          },
           "search": {
             "action": "SetTrue",
             "allowHyphenValues": false,
