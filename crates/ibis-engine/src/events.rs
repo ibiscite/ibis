@@ -21,7 +21,7 @@ pub(crate) struct Feed(Arc<Mutex<State>>);
 struct State {
     epoch: u64,
     sequence: u64,
-    current: Option<Change>,
+    current: Vec<Change>,
     listeners: BTreeMap<String, Listener>,
     // No windows, drafts or handles survive disconnect.
     disconnected: VecDeque<(String, VecDeque<Change>)>,
@@ -92,7 +92,10 @@ impl Feed {
         for listener in state.listeners.values_mut() {
             listener.push(change.clone());
         }
-        state.current = Some(change);
+        state
+            .current
+            .retain(|old| std::mem::discriminant(&old.event) != std::mem::discriminant(&change.event));
+        state.current.push(change);
     }
 
     /// Wake only signals readiness (try_send), never waits for the reader.
@@ -105,7 +108,10 @@ impl Feed {
         if state.listeners.len() >= SUBSCRIBERS {
             return Err(ErrorCode::ResourceLimit.into());
         }
-        let native = matches!(state.current.as_ref().map(|c| &c.event), Some(Event::Settings { .. }));
+        let native = state
+            .current
+            .iter()
+            .any(|change| matches!(change.event, Event::Settings { .. }));
         let previous = if let Some(id) = resume {
             if !native || state.listeners.contains_key(&id) {
                 return Err(ErrorCode::BadInput.into());
@@ -154,7 +160,7 @@ pub struct Subscription {
 impl Subscription {
     pub fn snapshot(&self) -> ChangeSnapshot {
         let mut state = self.state.recover_lock();
-        let mut changes: Vec<_> = state.current.iter().cloned().collect();
+        let mut changes = state.current.clone();
         if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener.pending.clear();
             listener.resync = false;
@@ -317,6 +323,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn library_publication_keeps_settings_and_the_native_session_in_the_snapshot() {
+        let feed = Feed::default();
+        feed.publish(settings(true));
+        feed.publish(Event::Library {
+            libraries: 1,
+            objects: 2,
+        });
+        let snapshot = feed.subscribe(None, || {}).unwrap().snapshot();
+        assert!(snapshot.session.is_some());
+        assert!(matches!(snapshot.changes[0].event, Event::Settings { .. }));
+        assert!(matches!(snapshot.changes[1].event, Event::Library { objects: 2, .. }));
     }
 
     #[test]
