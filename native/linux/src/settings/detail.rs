@@ -207,6 +207,16 @@ impl Content {
         }
         for control in row.controls {
             match control {
+                Control::Button {
+                    label,
+                    action: Effect::OpenLink { url },
+                    ..
+                } => {
+                    let link = gtk::LinkButton::with_label(&url, &label);
+                    link.set_valign(gtk::Align::Center);
+                    card.add_suffix(&link);
+                    card.set_activatable_widget(Some(&link));
+                }
                 Control::Button { label, action, main } => {
                     let button = gtk::Button::with_label(&label);
                     button.set_valign(gtk::Align::Center);

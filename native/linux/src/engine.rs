@@ -5,8 +5,8 @@ mod relay;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeModel, HomeOverviewRequest, HomeReadRequest,
-    HomeStartRequest, HomeWork,
+    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeModel, HomeOverviewRequest,
+    HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
@@ -132,7 +132,6 @@ pub enum Turn {
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
-    UseRecommended(bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -143,7 +142,6 @@ pub enum Turn {
     InputUsed(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
-    CreateLibrary(String),
     ChooseZotero,
     RestoreNightly,
     Discover,
@@ -299,10 +297,6 @@ impl Stream {
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::UseRecommended(on) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UseRecommended { on })
-                .map(Box::new)
-                .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
                 .change_settings(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
@@ -342,10 +336,9 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
-                    Turn::CreateLibrary(file) => SettingsChangeRequest::CreateFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     _ => unreachable!(),
@@ -458,7 +451,11 @@ impl Stream {
         })
     }
 
-    pub fn home_overview(&mut self, library_file: Option<String>, browse: Option<HomeLibraryQuery>) -> io::Result<HomeLibraryOverview> {
+    pub fn home_overview(
+        &mut self,
+        library_file: Option<String>,
+        browse: Option<HomeLibraryQuery>,
+    ) -> io::Result<HomeLibraryOverview> {
         self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
             browse,
             language: catalogue::language(),

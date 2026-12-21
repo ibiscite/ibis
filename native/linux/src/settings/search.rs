@@ -76,21 +76,12 @@ pub fn layout(
     sidebar.update_property(&[gtk::accessible::Property::Label(&word("shortcuts-command-settings"))]);
     let mut names = Vec::new();
     let declared_pages = &declaration.pages;
-    for declared in declared_pages
-        .iter()
-        .filter(|page| page.parent.is_none())
-        .flat_map(|root| {
-            std::iter::once(root).chain(declared_pages.iter().filter(move |page| page.parent == Some(root.id)))
-        })
-    {
+    for declared in declared_pages {
         let Some(child) = pages.child_by_name(declared.title) else {
             continue;
         };
         let page = pages.page(&child);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
-        if declared.parent.is_some() {
-            line.set_margin_start(design::GAP_GROUP);
-        }
         if let Some(icon) = page.icon_name() {
             line.append(&gtk::Image::from_icon_name(&icon));
         }
@@ -103,36 +94,6 @@ pub fn layout(
     }
     let names = Rc::new(names);
     let page_title = adw::WindowTitle::new("", "");
-    // A drilled-in page steps back to the page that opened it.
-    let back = gtk::Button::builder()
-        .icon_name("go-previous-symbolic")
-        .tooltip_text(word("onboarding-back"))
-        .visible(false)
-        .build();
-    let parents: Vec<(String, String)> = declaration
-        .pages
-        .iter()
-        .filter_map(|page| {
-            let parent = declaration.pages.iter().find(|parent| Some(parent.id) == page.parent)?;
-            Some((page.title.to_owned(), parent.title.to_owned()))
-        })
-        .collect();
-    let parents = Rc::new(parents);
-    back.connect_clicked(glib::clone!(
-        #[weak]
-        pages,
-        #[strong]
-        parents,
-        move |_| {
-            let name = pages.visible_child_name();
-            if let Some((_, parent)) = parents
-                .iter()
-                .find(|(child, _)| Some(child.as_str()) == name.as_deref())
-            {
-                pages.set_visible_child_name(parent);
-            }
-        }
-    ));
     let selection = sidebar.connect_row_selected(glib::clone!(
         #[weak]
         pages,
@@ -155,15 +116,10 @@ pub fn layout(
         sidebar,
         #[weak]
         page_title,
-        #[weak]
-        back,
         #[strong]
         names,
-        #[strong]
-        parents,
         move |pages: &adw::ViewStack| {
             let name = pages.visible_child_name();
-            back.set_visible(parents.iter().any(|(child, _)| Some(child.as_str()) == name.as_deref()));
             if let Some(index) = names.iter().position(|known| Some(*known) == name.as_deref()) {
                 let row = sidebar.row_at_index(index as i32);
                 if sidebar.selected_row() != row {
@@ -197,7 +153,19 @@ pub fn layout(
         .build();
     results.update_property(&[gtk::accessible::Property::Label(&word("settings-results"))]);
     let empty = gtk::Label::builder().wrap(true).build();
-    results.set_placeholder(Some(&empty));
+    let clear = gtk::Button::with_label(&word("settings-clear-query"));
+    clear.connect_clicked(glib::clone!(
+        #[weak]
+        entry,
+        move |_| {
+            entry.set_text("");
+            entry.grab_focus();
+        }
+    ));
+    let placeholder = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+    placeholder.append(&empty);
+    placeholder.append(&clear);
+    results.set_placeholder(Some(&placeholder));
     let matches = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .visible(false)
@@ -207,6 +175,23 @@ pub fn layout(
     content.add_child(&normal);
     content.add_child(&matches);
 
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        results,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, key, _, _| {
+            if key == gtk::gdk::Key::Down
+                && results.is_mapped()
+                && let Some(first) = results.row_at_index(0)
+            {
+                return first.grab_focus().into();
+            }
+            glib::Propagation::Proceed
+        }
+    ));
+    entry.add_controller(keys);
     entry.connect_stop_search(|entry| entry.set_text(""));
     entry.connect_activate(glib::clone!(
         #[weak]
@@ -227,6 +212,8 @@ pub fn layout(
         #[weak]
         results,
         #[weak]
+        page_title,
+        #[weak]
         empty,
         move |entry| {
             while let Some(row) = results.row_at_index(0) {
@@ -240,9 +227,13 @@ pub fn layout(
                 split.set_show_content(!searching);
             }
             if !searching {
+                if let Some(page) = pages.visible_child().and_downcast::<adw::PreferencesPage>() {
+                    page_title.set_title(&page.title());
+                }
                 matches.set_visible(false);
                 return;
             }
+            page_title.set_title(&catalogue::say(None, "settings-matching", &[("value", query)]));
             let no_results = catalogue::text("settings-no-results", None, &[("query", query)]).unwrap_or_default();
             empty.set_text(&no_results);
             for hit in declaration.search(query) {
@@ -353,8 +344,6 @@ pub fn layout(
 
     let toolbar = adw::ToolbarView::new();
     let content_header = adw::HeaderBar::builder().title_widget(&page_title).build();
-    back.update_property(&[gtk::accessible::Property::Label(&word("onboarding-back"))]);
-    content_header.pack_start(&back);
     toolbar.add_top_bar(&content_header);
     toolbar.set_content(Some(&content));
     let content_page = adw::NavigationPage::builder().title(&title).child(&toolbar).build();
