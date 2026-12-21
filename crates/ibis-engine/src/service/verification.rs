@@ -454,7 +454,7 @@ impl Engine {
             cancel.check()?;
             let mut result = VerifiedCitation::new(&item);
             let mut unknown_doi = false;
-            let mut best = (0, false, 0);
+            let mut best = (0, 0);
             let mut candidates = BTreeSet::new();
             let mut found: Option<(&Record, Metadata<'_>)> = None;
             let mut other_years = 0;
@@ -502,17 +502,16 @@ impl Engine {
                     {
                         other_years += 1;
                     }
-                    let doi_matches = item.doi.is_some() && item.doi == metadata.doi;
-                    let rank = if author_matches && title.is_some() && title == metadata.title {
+                    let rank = if item.doi.is_some() && item.doi == metadata.doi {
                         3
-                    } else if doi_matches {
+                    } else if author_matches && title.is_some() && title == metadata.title {
                         2
                     } else if author_matches && item.year.is_some() && item.year == metadata.year {
                         1
                     } else {
                         continue;
                     };
-                    let score = (rank, doi_matches, metadata.support(&item));
+                    let score = (rank, metadata.support(&item));
                     if score > best {
                         best = score;
                         candidates.clear();
@@ -1396,6 +1395,7 @@ mod tests {
         std::fs::write(&path, r#"
             @article{vale,title={Invented twins},author={Fen, R and Vale, B},year={2025},journal={Lantern Studies},doi={10.5555/vale}}
             @article{moss,title={Invented twins},author={Fen, R and Moss, T},year={2025},journal={Signal Studies},doi={10.5555/moss}}
+            @article{lamp,title={An invented lamp},author={Lark, J},year={2025},doi={10.5555/lamp}}
         "#).unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
         let cancel = Cancellation::default();
@@ -1404,7 +1404,8 @@ mod tests {
                     Fen, R. (2025). Invented twins. Signal Studies, 12.\n\
                     Fen, R. (2025). Invented twins. doi:10.5555/vale\n\
                     Fen, R., & Vale, B. (2025). Invented twins. Signal Studies, 12.\n\
-                    (Fen & Moss, 2025)\n(Fen et al., 2025)";
+                    (Fen & Moss, 2025)\n(Fen et al., 2025)\n\
+                    Fen, R. (2025). Invented twins. doi:10.5555/lamp";
         let rows = engine
             .verify(
                 &VerifyRequest {
@@ -1420,8 +1421,17 @@ mod tests {
             .citations;
         assert_eq!(
             rows.iter().map(|r| r.key.as_deref()).collect::<Vec<_>>(),
-            [Some("vale"), Some("moss"), Some("vale"), None, Some("moss"), None]
+            [
+                Some("vale"),
+                Some("moss"),
+                Some("vale"),
+                None,
+                Some("moss"),
+                None,
+                Some("lamp")
+            ]
         );
+        assert!(rows[6].problems.contains(&VerificationProblem::TitleMismatch));
         for i in [3, 5] {
             assert_eq!(rows[i].status, VerificationStatus::Ambiguous);
             assert_eq!(rows[i].candidates, ["10.5555/moss", "10.5555/vale"]);
