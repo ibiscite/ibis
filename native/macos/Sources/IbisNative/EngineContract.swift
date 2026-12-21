@@ -1871,16 +1871,22 @@ struct HomeCloudFolder: Codable, Hashable, Sendable {
 
 struct HomeDocument: Codable, Hashable, Sendable {
     let actions: [HomeAction]
-    let finishExtension: String?
     let name: String
     let path: String
+}
 
-    enum CodingKeys: String, CodingKey {
-        case actions = "actions"
-        case finishExtension = "finish_extension"
-        case name = "name"
-        case path = "path"
-    }
+struct HomeDocumentTools: Codable, Hashable, Sendable {
+    let exports: [HomeExport]
+    let finish: HomeSave?
+    let items: [ItemRef]
+    let path: String
+    let summary: String
+}
+
+struct HomeExport: Codable, Hashable, Sendable {
+    let file: HomeSave
+    let format: HomeExportFormat
+    let label: String
 }
 
 enum HomeExportFormat: String, Codable, Hashable, Sendable {
@@ -1948,13 +1954,17 @@ struct HomeLibraryOverview: Codable, Hashable, Sendable {
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
+    let exports: [HomeExport]
     let sections: [HomeSectionRow]
+    let styles: [SettingsCatalogueOption]
     let words: HomeWords
 
     enum CodingKeys: String, CodingKey {
         case cloudFolders = "cloud_folders"
         case documentExtensions = "document_extensions"
+        case exports = "exports"
         case sections = "sections"
+        case styles = "styles"
         case words = "words"
     }
 }
@@ -2026,6 +2036,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let note: String?
     let projectAppend: ProjectAppendUndo?
     let saved: String?
+    let tools: HomeDocumentTools?
     let undo: HomeUndo?
 
     enum CodingKeys: String, CodingKey {
@@ -2040,6 +2051,7 @@ struct HomeReport: Codable, Hashable, Sendable {
         case note = "note"
         case projectAppend = "project_append"
         case saved = "saved"
+        case tools = "tools"
         case undo = "undo"
     }
 }
@@ -2112,6 +2124,16 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encode(message, forKey: .message)
             try container.encode(path, forKey: .path)
         }
+    }
+}
+
+struct HomeSave: Codable, Hashable, Sendable {
+    let basename: String
+    let `extension`: String
+
+    enum CodingKeys: String, CodingKey {
+        case basename = "basename"
+        case `extension` = "extension"
     }
 }
 
@@ -2291,19 +2313,11 @@ struct HomeWords: Codable, Hashable, Sendable {
     let defaultStyle: String
     let documents: String
     let dropDocument: String
-    let exportBibtex: String
-    let exportCff: String
-    let exportCslJson: String
-    let exportCsv: String
-    let exportHtml: String
-    let exportMarkdown: String
     let exportReferences: String
     let exportRichText: String
-    let exportRis: String
     let exportText: String
     let fileCopied: String
     let finishDocument: String
-    let finishedSuffix: String
     let history: String
     let historyAll: String
     let historySinceOpening: String
@@ -2361,19 +2375,11 @@ struct HomeWords: Codable, Hashable, Sendable {
         case defaultStyle = "default_style"
         case documents = "documents"
         case dropDocument = "drop_document"
-        case exportBibtex = "export_bibtex"
-        case exportCff = "export_cff"
-        case exportCslJson = "export_csl_json"
-        case exportCsv = "export_csv"
-        case exportHtml = "export_html"
-        case exportMarkdown = "export_markdown"
         case exportReferences = "export_references"
         case exportRichText = "export_rich_text"
-        case exportRis = "export_ris"
         case exportText = "export_text"
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
-        case finishedSuffix = "finished_suffix"
         case history = "history"
         case historyAll = "history_all"
         case historySinceOpening = "history_since_opening"
@@ -2415,14 +2421,14 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
-    case exportDocument(destination: String, format: HomeExportFormat, path: String)
+    case exportDocument(destination: String, format: HomeExportFormat, path: String, style: String?)
     case finishDocument(destination: String, path: String, style: String?)
     case cited
     case citedSinceOpening
     case copyCitation(app: String?, items: [ItemRef])
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
-    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef])
+    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], style: String?)
     case share(destination: String?, folder: Bool?, numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case upload(numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?, title: String?, to: HomeUploadService)
     case archiveLink(revision: UInt64, url: String)
@@ -2461,14 +2467,14 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
-        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path))
+        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "cited": self = .cited
         case "cited-since-opening": self = .citedSinceOpening
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
-        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items))
+        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "upload": self = .upload(numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style), title: try container.decodeIfPresent(String.self, forKey: .title), to: try container.decode(HomeUploadService.self, forKey: .to))
         case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
@@ -2495,11 +2501,12 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
             try container.encode(path, forKey: .path)
-        case let .exportDocument(destination, format, path):
+        case let .exportDocument(destination, format, path, style):
             try container.encode("export-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(path, forKey: .path)
+            try container.encodeIfPresent(style, forKey: .style)
         case let .finishDocument(destination, path, style):
             try container.encode("finish-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
@@ -2520,11 +2527,12 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .openReference(item):
             try container.encode("open-reference", forKey: .action)
             try container.encode(item, forKey: .item)
-        case let .exportReferences(destination, format, items):
+        case let .exportReferences(destination, format, items, style):
             try container.encode("export-references", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
+            try container.encodeIfPresent(style, forKey: .style)
         case let .share(destination, folder, numbered, pdfs, referenceFiles, source, style):
             try container.encode("share", forKey: .action)
             try container.encodeIfPresent(destination, forKey: .destination)

@@ -2116,8 +2116,19 @@ public sealed partial record HomeCloudFolder(
 public sealed partial record HomeDocument(
     [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path);
+
+public sealed partial record HomeDocumentTools(
+    [property: JsonPropertyName("exports"), JsonRequired] HomeExport[] Exports,
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("finish_extension")] string? FinishExtension = null);
+    [property: JsonPropertyName("summary"), JsonRequired] string Summary,
+    [property: JsonPropertyName("finish")] HomeSave? Finish = null);
+
+public sealed partial record HomeExport(
+    [property: JsonPropertyName("file"), JsonRequired] HomeSave File,
+    [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(HomeExportFormatConverter))]
 public enum HomeExportFormat { Bibtex, Ris, CslJson, Csv, CitationCff, ReadingListHtml, ReadingListMarkdown, ReadingListText }
@@ -2225,7 +2236,9 @@ public sealed partial record HomeLibraryOverview(
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
+    [property: JsonPropertyName("exports"), JsonRequired] HomeExport[] Exports,
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
+    [property: JsonPropertyName("styles"), JsonRequired] SettingsCatalogueOption[] Styles,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
 
 public sealed partial record HomeOverviewRequest(
@@ -2262,6 +2275,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
     [property: JsonPropertyName("saved")] string? Saved = null,
+    [property: JsonPropertyName("tools")] HomeDocumentTools? Tools = null,
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
@@ -2294,6 +2308,10 @@ public sealed partial record HomeResultOpen(
 public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
+
+public sealed partial record HomeSave(
+    [property: JsonPropertyName("basename"), JsonRequired] string Basename,
+    [property: JsonPropertyName("extension"), JsonRequired] string Extension);
 
 [JsonConverter(typeof(HomeSectionConverter))]
 public enum HomeSection { ThisDocument, Cited, AddedByAi, Share }
@@ -2414,19 +2432,11 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("default_style"), JsonRequired] string DefaultStyle,
     [property: JsonPropertyName("documents"), JsonRequired] string Documents,
     [property: JsonPropertyName("drop_document"), JsonRequired] string DropDocument,
-    [property: JsonPropertyName("export_bibtex"), JsonRequired] string ExportBibtex,
-    [property: JsonPropertyName("export_cff"), JsonRequired] string ExportCff,
-    [property: JsonPropertyName("export_csl_json"), JsonRequired] string ExportCslJson,
-    [property: JsonPropertyName("export_csv"), JsonRequired] string ExportCsv,
-    [property: JsonPropertyName("export_html"), JsonRequired] string ExportHtml,
-    [property: JsonPropertyName("export_markdown"), JsonRequired] string ExportMarkdown,
     [property: JsonPropertyName("export_references"), JsonRequired] string ExportReferences,
     [property: JsonPropertyName("export_rich_text"), JsonRequired] string ExportRichText,
-    [property: JsonPropertyName("export_ris"), JsonRequired] string ExportRis,
     [property: JsonPropertyName("export_text"), JsonRequired] string ExportText,
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
-    [property: JsonPropertyName("finished_suffix"), JsonRequired] string FinishedSuffix,
     [property: JsonPropertyName("history"), JsonRequired] string History,
     [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
     [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
@@ -2493,7 +2503,8 @@ public sealed partial record HomeWorkCheckDocumentLocal(
 public sealed partial record HomeWorkExportDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkFinishDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2511,7 +2522,8 @@ public sealed partial record HomeWorkOpenReference(
 public sealed partial record HomeWorkExportReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
-    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items) : HomeWork;
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
+    [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
