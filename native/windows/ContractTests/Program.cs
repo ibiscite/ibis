@@ -146,6 +146,15 @@ try
     if (!events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Word callbacks ran out of order.");
 
+    foreach (var credentialTarget in new SettingsDetailTarget[] {
+        new SettingsDetailTargetZoteroWeb(), new SettingsDetailTargetOnlineServices() })
+    {
+        var detail = await engine.SettingsDetailAsync(new SettingsDetailRequest(credentialTarget), token);
+        if (!detail.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+                .OfType<SettingsDetailControlSecretEntry>().Any())
+            throw new Exception("Missing secure account control.");
+    }
+
     var model = await engine.ReadHomeAsync(token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");

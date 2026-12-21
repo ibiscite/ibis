@@ -257,28 +257,17 @@ impl Content {
                     });
                     card.add_suffix(&choice);
                 }
-                // What is typed goes back with the entry's purpose and the field
-                // empties; a secret entry hides it and shows no saved value.
-                Control::Entry {
+                Control::SecretEntry {
                     placeholder,
                     label,
-                    secret,
                     purpose,
                 } => {
-                    let field: gtk::Editable = if secret {
-                        gtk::PasswordEntry::builder()
-                            .placeholder_text(&placeholder)
-                            .show_peek_icon(true)
-                            .valign(gtk::Align::Center)
-                            .build()
-                            .upcast()
-                    } else {
-                        gtk::Entry::builder()
-                            .placeholder_text(&placeholder)
-                            .valign(gtk::Align::Center)
-                            .build()
-                            .upcast()
-                    };
+                    let field = gtk::PasswordEntry::builder()
+                        .placeholder_text(&placeholder)
+                        .show_peek_icon(true)
+                        .valign(gtk::Align::Center)
+                        .build();
+                    field.connect_unmap(|field| field.set_text(""));
                     field.set_width_chars(24);
                     field.update_property(&[gtk::accessible::Property::Label(&row.label)]);
                     let button = gtk::Button::with_label(&label);
@@ -291,7 +280,7 @@ impl Content {
                         }
                     });
                     let content = Rc::downgrade(self);
-                    let send = Rc::new(move |field: &gtk::Editable| {
+                    let send = Rc::new(move |field: &gtk::PasswordEntry| {
                         let text = field.text().trim().to_owned();
                         if text.is_empty() {
                             return;
@@ -311,12 +300,7 @@ impl Content {
                             on_click(&field);
                         }
                     });
-                    if let Some(entry) = field.downcast_ref::<gtk::Entry>() {
-                        let on_enter = send.clone();
-                        entry.connect_activate(move |entry| on_enter(entry.upcast_ref()));
-                    } else if let Some(entry) = field.downcast_ref::<gtk::PasswordEntry>() {
-                        entry.connect_activate(move |entry| send(entry.upcast_ref()));
-                    }
+                    field.connect_activate(move |field| send(field));
                     card.add_suffix(&field);
                     card.add_suffix(&button);
                 }

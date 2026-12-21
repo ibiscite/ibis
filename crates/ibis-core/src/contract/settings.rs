@@ -970,13 +970,10 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
-    /// A text field with a button: the shell sends what was typed back as
-    /// `SettingsChangeRequest::Enter` with `purpose`, and clears the field.
-    /// A `secret` field hides what is typed and is never prefilled.
-    Entry {
+    /// Always start blank and clear before sending SettingsChangeRequest::Enter.
+    SecretEntry {
         placeholder: String,
         label: String,
-        secret: bool,
         purpose: SettingsEntryPurpose,
     },
 }

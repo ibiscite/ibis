@@ -5693,7 +5693,7 @@ public sealed partial record SettingsDetailChoice(
 [JsonDerivedType(typeof(SettingsDetailControlButton), "button")]
 [JsonDerivedType(typeof(SettingsDetailControlToggle), "toggle")]
 [JsonDerivedType(typeof(SettingsDetailControlChoice), "choice")]
-[JsonDerivedType(typeof(SettingsDetailControlEntry), "entry")]
+[JsonDerivedType(typeof(SettingsDetailControlSecretEntry), "secret-entry")]
 public abstract partial record SettingsDetailControl;
 public sealed partial record SettingsDetailControlButton(
     [property: JsonPropertyName("action"), JsonRequired] SettingsDetailAction Action,
@@ -5705,11 +5705,10 @@ public sealed partial record SettingsDetailControlToggle(
 public sealed partial record SettingsDetailControlChoice(
     [property: JsonPropertyName("options"), JsonRequired] SettingsDetailChoice[] Options,
     [property: JsonPropertyName("selected"), JsonRequired] string Selected) : SettingsDetailControl;
-public sealed partial record SettingsDetailControlEntry(
+public sealed partial record SettingsDetailControlSecretEntry(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("placeholder"), JsonRequired] string Placeholder,
-    [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
-    [property: JsonPropertyName("secret"), JsonRequired] bool Secret) : SettingsDetailControl;
+    [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose) : SettingsDetailControl;
 
 public sealed partial record SettingsDetailGroup(
     [property: JsonPropertyName("rows"), JsonRequired] SettingsDetailRow[] Rows,

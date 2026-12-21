@@ -309,6 +309,19 @@ pub(crate) fn read(
     Ok(page)
 }
 
+fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>) -> Control {
+    let label = if saved == Ok(true) {
+        "settings-zotero-web-key-replace"
+    } else {
+        "settings-zotero-web-key-add"
+    };
+    Control::SecretEntry {
+        placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
+        label: crate::catalogue::say(None, label, &[]),
+        purpose,
+    }
+}
+
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
@@ -353,16 +366,7 @@ fn online_services(saved: &SettingsResult) -> Page {
         let mut row = Row::new(account.label, say(account.label))
             .help(say(account.help))
             .value(status);
-        row.controls.push(Control::Entry {
-            placeholder: say("settings-zotero-web-key-placeholder"),
-            label: say(if saved == Ok(true) {
-                "settings-zotero-web-key-replace"
-            } else {
-                "settings-zotero-web-key-add"
-            }),
-            secret: true,
-            purpose,
-        });
+        row.controls.push(secret_entry(purpose, saved));
         row = row.button(
             "account-manage",
             Effect::OpenLink {
@@ -695,16 +699,8 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let mut key = Row::new("key", say("settings-zotero-web-key"))
         .help(say("settings-zotero-web-key-line"))
         .value(say(accounts::status(saved_key)));
-    key.controls.push(Control::Entry {
-        placeholder: say("settings-zotero-web-key-placeholder"),
-        label: say(if saved_key == Ok(true) {
-            "settings-zotero-web-key-replace"
-        } else {
-            "settings-zotero-web-key-add"
-        }),
-        secret: true,
-        purpose: SettingsEntryPurpose::ZoteroWebKey,
-    });
+    key.controls
+        .push(secret_entry(SettingsEntryPurpose::ZoteroWebKey, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -1798,13 +1794,18 @@ mod online_services_tests {
         };
         let usable = |on| {
             let page = super::online_services(&set(on));
-            let keys = page.groups[1]
+            let purposes = page.groups[1]
                 .rows
                 .iter()
                 .flat_map(|row| &row.controls)
-                .filter(|control| matches!(control, Control::Entry { secret: true, .. }))
-                .count();
-            assert_eq!(keys, 3);
+                .filter_map(|control| {
+                    if let Control::SecretEntry { purpose, .. } = control {
+                        Some(*purpose)
+                    } else {
+                        None
+                    }
+                });
+            assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
             page.groups[0]
                 .rows
                 .iter()

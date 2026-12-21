@@ -5852,7 +5852,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     case button(action: SettingsDetailAction, label: String, main: Bool)
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
-    case entry(label: String, placeholder: String, purpose: SettingsEntryPurpose, secret: Bool)
+    case secretEntry(label: String, placeholder: String, purpose: SettingsEntryPurpose)
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
@@ -5864,7 +5864,6 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case selected = "selected"
         case placeholder = "placeholder"
         case purpose = "purpose"
-        case secret = "secret"
     }
 
     init(from decoder: Decoder) throws {
@@ -5873,7 +5872,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label), main: try container.decode(Bool.self, forKey: .main))
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
-        case "entry": self = .entry(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder), purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), secret: try container.decode(Bool.self, forKey: .secret))
+        case "secret-entry": self = .secretEntry(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder), purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
         }
     }
@@ -5894,12 +5893,11 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
             try container.encode("choice", forKey: .kind)
             try container.encode(options, forKey: .options)
             try container.encode(selected, forKey: .selected)
-        case let .entry(label, placeholder, purpose, secret):
-            try container.encode("entry", forKey: .kind)
+        case let .secretEntry(label, placeholder, purpose):
+            try container.encode("secret-entry", forKey: .kind)
             try container.encode(label, forKey: .label)
             try container.encode(placeholder, forKey: .placeholder)
             try container.encode(purpose, forKey: .purpose)
-            try container.encode(secret, forKey: .secret)
         }
     }
 }
