@@ -1307,6 +1307,7 @@ impl<'a> Connection<'a> {
                 let answer = crate::online::lookup(
                     &self.engine,
                     crate::online::LookupRequest {
+                        related: None,
                         identifier,
                         pdf: None,
                         style: None,

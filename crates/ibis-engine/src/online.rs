@@ -52,6 +52,9 @@ const JSON: &str = "application/json";
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LookupRequest {
+    /// Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<Relation>,
     /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record
     /// or a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
     /// Use either this or a PDF.
@@ -65,12 +68,30 @@ pub struct LookupRequest {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct LookupResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<RelatedWorks>,
     /// The id a citation of this lookup names, with `record` beside it.
     pub id: ItemRef,
     pub record: Value,
     pub citation: String,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Relation {
+    References,
+    CitedBy,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct RelatedWorks {
+    pub source: OnlineService,
+    pub work: String,
+    pub direction: Relation,
+    /// Review candidates only. No automatic addition or replacement.
+    pub records: Vec<Value>,
 }
 
 pub(crate) fn lookup_library() -> LibraryId {
@@ -284,8 +305,19 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
     if !lookup_input::local(&request) {
         engine.check_online_actions(cancel)?;
     }
+    let related = request
+        .related
+        .map(|direction| {
+            let digits = providers::openalex_id(request.identifier.trim()).ok_or_else(input)?;
+            Ok::<_, EngineError>((direction, digits))
+        })
+        .transpose()?;
     let (record, open_pdf) = lookup_input::record(engine, &request, cancel)?;
-    let result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
+    let mut result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
+    if let Some((direction, digits)) = related {
+        result.related = Some(providers::related(&engine.online_http(cancel)?, digits, direction)?);
+        cancel.check()?;
+    }
     let text = result.citation.clone();
     answer(result, text, false)
 }
@@ -319,6 +351,7 @@ pub(crate) fn preview_lookup(
         return Err(input());
     };
     Ok(LookupResult {
+        related: None,
         id: found.id.clone(),
         record,
         citation: text,

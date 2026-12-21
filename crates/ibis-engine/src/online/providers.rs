@@ -285,6 +285,68 @@ pub(super) fn openalex_by_id(http: &Http, digits: &str) -> Result<(Value, Option
     openalex_work(&metadata(http, &endpoint, JSON)?)
 }
 
+/// One bounded page, from a validated work ID only. OpenAlex names its
+/// filters from the perspective of the returned works.
+pub(super) fn related(
+    http: &Http,
+    digits: &str,
+    direction: super::Relation,
+) -> Result<super::RelatedWorks, EngineError> {
+    let endpoint = related_endpoint(http, digits, direction)?;
+    related_page(&metadata(http, &endpoint, JSON)?, digits, direction)
+}
+
+fn related_endpoint(http: &Http, digits: &str, direction: super::Relation) -> Result<url::Url, EngineError> {
+    let filter = match direction {
+        super::Relation::References => "cited_by",
+        super::Relation::CitedBy => "cites",
+    };
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &format!("{filter}:W{digits}"))
+        .append_pair("per_page", "5")
+        .append_pair("select", OPENALEX_FIELDS);
+    Ok(endpoint)
+}
+
+fn related_page(reply: &Value, digits: &str, direction: super::Relation) -> Result<super::RelatedWorks, EngineError> {
+    let mut seen = std::collections::HashSet::new();
+    let records = reply["results"]
+        .as_array()
+        .ok_or_else(service)?
+        .iter()
+        .take(5)
+        .filter_map(|work| openalex_work(work).ok().map(|(record, _)| record))
+        .filter(|record| seen.insert(record["id"].to_string()))
+        .collect();
+    Ok(super::RelatedWorks {
+        source: OnlineService::Openalex,
+        work: format!("W{digits}"),
+        direction,
+        records,
+    })
+}
+
+#[test]
+fn related_pages_label_both_directions_and_deduplicate_identical_works() {
+    use super::Relation;
+    let http = Http::shared().allowing([OnlineService::Openalex].into(), None);
+    let work = json!({"id":"https://openalex.org/W88","title":"Imaginary Harbours"});
+    let reply = json!({"results":[work,work]});
+    for (direction, filter) in [(Relation::References, "cited_by"), (Relation::CitedBy, "cites")] {
+        let url = related_endpoint(&http, "42", direction).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(name, value)| name == "filter" && value == format!("{filter}:W42"))
+        );
+        let page = related_page(&reply, "42", direction).unwrap();
+        assert_eq!(page.source, OnlineService::Openalex);
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0]["title"], "Imaginary Harbours");
+    }
+}
+
 fn openalex_work(work: &Value) -> Result<(Value, Option<String>), EngineError> {
     let location = &work["primary_location"];
     let kind = match work["type"].as_str() {

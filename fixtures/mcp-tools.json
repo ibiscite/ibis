@@ -4547,9 +4547,84 @@
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         },
+        "OnlineService": {
+          "oneOf": [
+            {
+              "const": "crossref",
+              "type": "string"
+            },
+            {
+              "const": "pubmed",
+              "type": "string"
+            },
+            {
+              "const": "arxiv",
+              "type": "string"
+            },
+            {
+              "const": "open-library",
+              "type": "string"
+            },
+            {
+              "const": "openalex",
+              "type": "string"
+            },
+            {
+              "const": "wikidata",
+              "type": "string"
+            },
+            {
+              "const": "wayback",
+              "type": "string"
+            },
+            {
+              "const": "websites",
+              "type": "string"
+            },
+            {
+              "const": "unpaywall",
+              "type": "string"
+            },
+            {
+              "const": "orcid",
+              "type": "string"
+            }
+          ]
+        },
         "RecordId": {
           "type": "string",
           "x-ibis-opaque": "RecordId"
+        },
+        "RelatedWorks": {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/Relation"
+            },
+            "records": {
+              "items": true,
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/OnlineService"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "work",
+            "direction",
+            "records"
+          ],
+          "type": "object"
+        },
+        "Relation": {
+          "enum": [
+            "references",
+            "cited-by"
+          ],
+          "type": "string"
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4568,7 +4643,17 @@
                 "null"
               ]
             },
-            "record": true
+            "record": true,
+            "related": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RelatedWorks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
           "required": [
             "id",

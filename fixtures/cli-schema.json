@@ -8735,6 +8735,15 @@
         "query"
       ],
       "params": {
+        "$defs": {
+          "Relation": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -8749,6 +8758,17 @@
               "string",
               "null"
             ]
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Relation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID."
           },
           "style": {
             "description": "CSL style ID. Defaults to APA.",
@@ -8785,9 +8805,96 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
+          "OnlineService": {
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "oneOf": [
+              {
+                "const": "crossref",
+                "description": "doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.",
+                "type": "string"
+              },
+              {
+                "const": "pubmed",
+                "description": "NCBI PubMed: PMID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "arxiv",
+                "description": "arXiv: arXiv ID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "open-library",
+                "description": "Open Library: ISBN lookups.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex: title and text lookups.",
+                "type": "string"
+              },
+              {
+                "const": "wikidata",
+                "description": "Wikidata: item lookups by QID.",
+                "type": "string"
+              },
+              {
+                "const": "wayback",
+                "description": "The Internet Archive's Wayback Machine: snapshots of links.",
+                "type": "string"
+              },
+              {
+                "const": "websites",
+                "description": "The websites references link to: link checks.",
+                "type": "string"
+              },
+              {
+                "const": "unpaywall",
+                "description": "Unpaywall: open-access status by DOI, with the email you give.",
+                "type": "string"
+              },
+              {
+                "const": "orcid",
+                "description": "ORCID's public registry: names of a work's claimed authors.",
+                "type": "string"
+              }
+            ]
+          },
           "RecordId": {
             "type": "string",
             "x-ibis-opaque": "RecordId"
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/Relation"
+              },
+              "records": {
+                "description": "Review candidates only. No automatic addition or replacement.",
+                "items": true,
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/OnlineService"
+              },
+              "work": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "work",
+              "direction",
+              "records"
+            ],
+            "type": "object"
+          },
+          "Relation": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8806,7 +8913,17 @@
               "null"
             ]
           },
-          "record": true
+          "record": true,
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedWorks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": [
           "id",
@@ -37111,7 +37228,17 @@
                   "null"
                 ]
               },
-              "record": true
+              "record": true,
+              "related": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RelatedWorks"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "required": [
               "id",
@@ -37595,6 +37722,61 @@
               "text"
             ],
             "type": "object"
+          },
+          "OnlineService": {
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "oneOf": [
+              {
+                "const": "crossref",
+                "description": "doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.",
+                "type": "string"
+              },
+              {
+                "const": "pubmed",
+                "description": "NCBI PubMed: PMID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "arxiv",
+                "description": "arXiv: arXiv ID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "open-library",
+                "description": "Open Library: ISBN lookups.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex: title and text lookups.",
+                "type": "string"
+              },
+              {
+                "const": "wikidata",
+                "description": "Wikidata: item lookups by QID.",
+                "type": "string"
+              },
+              {
+                "const": "wayback",
+                "description": "The Internet Archive's Wayback Machine: snapshots of links.",
+                "type": "string"
+              },
+              {
+                "const": "websites",
+                "description": "The websites references link to: link checks.",
+                "type": "string"
+              },
+              {
+                "const": "unpaywall",
+                "description": "Unpaywall: open-access status by DOI, with the email you give.",
+                "type": "string"
+              },
+              {
+                "const": "orcid",
+                "description": "ORCID's public registry: names of a work's claimed authors.",
+                "type": "string"
+              }
+            ]
           },
           "OpenAccess": {
             "description": "What Unpaywall says about a DOI's free copies.",
@@ -39028,6 +39210,38 @@
                 "type": "string"
               }
             ]
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/Relation"
+              },
+              "records": {
+                "description": "Review candidates only. No automatic addition or replacement.",
+                "items": true,
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/OnlineService"
+              },
+              "work": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "work",
+              "direction",
+              "records"
+            ],
+            "type": "object"
+          },
+          "Relation": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
           },
           "RenamedFile": {
             "description": "One attached file renamed, as paths from the library's folder.",

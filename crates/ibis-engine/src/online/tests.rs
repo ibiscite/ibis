@@ -793,6 +793,32 @@ fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
 }
 
 #[test]
+fn related_works_require_an_explicit_direction_and_an_allowed_service() {
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join("settings.json");
+    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(settings.clone());
+    let params = json!({"identifier":"W42","related":"references"});
+    assert!(
+        engine
+            .dispatch(Method::Lookup, &params, &Cancellation::default())
+            .is_err()
+    );
+    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["crossref"]}"#).unwrap();
+    let failure = engine
+        .dispatch(Method::Lookup, &params, &Cancellation::default())
+        .err()
+        .unwrap();
+    assert_eq!(failure.reason, Some(ErrorReason::OnlineServiceOff));
+    let private = json!({"identifier":"private title","related":"references"});
+    let failure = engine
+        .dispatch(Method::Lookup, &private, &Cancellation::default())
+        .err()
+        .unwrap();
+    assert_eq!(failure.code, ErrorCode::BadInput);
+}
+
+#[test]
 fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_bytes() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
