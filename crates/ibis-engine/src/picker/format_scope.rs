@@ -92,6 +92,35 @@ pub(crate) fn set_format_pin(owner: &Owner, format: String, pinned: bool) -> Res
     Ok(saved)
 }
 
+#[test]
+fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
+    let saved = Settings::default();
+    let lang = Language::English;
+    let choices = menu_choices(lang, None, None, &[], &["ieee".into(), "apa".into()]);
+    let menu = menu(
+        lang,
+        &PickerFormatMenuRequest {
+            query: String::new(),
+            revision: 1,
+            selection: Some("ieee".into()),
+        },
+        choices,
+        &for_destination(&saved, None, None),
+        Some("apa"),
+        &saved,
+        false,
+    );
+    let ids: Vec<_> = menu
+        .groups
+        .iter()
+        .flat_map(|group| &group.formats)
+        .map(|f| f.id.as_str())
+        .collect();
+    assert_eq!(ids.first(), Some(&"apa"));
+    assert_eq!(ids.len(), ids.iter().collect::<BTreeSet<_>>().len());
+    assert_eq!(menu.preferred_selection.as_deref(), Some("ieee"));
+}
+
 /// The groups that rank before the bundled catalogue in the format menu.
 pub(super) struct PickerFormatChoices {
     suggested: Option<String>,
@@ -162,7 +191,7 @@ pub(super) fn menu(
         }
     }
     let rank = |id: &str| {
-        if scope.project.is_some() && scope.format.as_deref() == Some(id) {
+        if current_format == Some(id) {
             (0, 0)
         } else if let Some(index) = choices.pinned.iter().position(|pinned| pinned == id) {
             (1, index)
@@ -198,11 +227,12 @@ pub(super) fn menu(
             continue;
         }
         let label = match rank(&format.id).0 {
-            0 => crate::catalogue::say(
+            0 if scope.project.is_some() && scope.format.as_deref() == current_format => crate::catalogue::say(
                 language,
                 "picker-format-active-project",
                 &[("name", scope.project.as_deref().unwrap_or_default())],
             ),
+            0 => crate::catalogue::say(language, "picker-format-current", &[]),
             1 => choices.pinned_label.clone(),
             2 => choices.recent_label.clone(),
             3 => choices.suggested_label.clone(),
@@ -221,7 +251,7 @@ pub(super) fn menu(
     }
     for style in bundled {
         // A common style can match its full CSL title instead of its short name.
-        if !seen.contains(&style.id) {
+        if seen.insert(style.id.clone()) {
             push(
                 choices.more_label.clone(),
                 PickerFormatOption {
@@ -268,8 +298,14 @@ pub(super) fn menu(
             .as_ref()
             .and(scope.format.as_ref())
             .and_then(|id| outputs::find(id).map(|format| super::output_name(&format, language))),
-        remember_label: can_remember_for_app
-            .then(|| crate::catalogue::say(language, "picker-format-remember-app", &[])),
+        remember_label: scope
+            .remembers_for
+            .as_deref()
+            .filter(|_| can_remember_for_app)
+            .map(|id| match super::actions::owner_name(None, None, id) {
+                Some(name) => crate::catalogue::say(language, "picker-remember-for", &[("name", &name)]),
+                None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
+            }),
     }
 }
 

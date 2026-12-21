@@ -6,11 +6,6 @@
     <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
           AllowDrop="True" Background="Transparent">
         <Grid.Resources>
-            <Style x:Key="FormatPaper" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="Padding" Value="{StaticResource GapRelatedInset}" />
-                <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
-            </Style>
             <Style x:Key="PeekSurface" TargetType="Border">
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />

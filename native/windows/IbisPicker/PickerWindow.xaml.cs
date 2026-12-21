@@ -1062,7 +1062,7 @@ public sealed partial class PickerWindow : Window
         if (previous == PickerMode.Formats)
         {
             formatMenuRequest = null;
-            formatHighlight = null;
+            formatList.Items.Clear();
             FormatError.IsOpen = false;
             ClearFormatPreview();
             SetSearchText(inputQuery);

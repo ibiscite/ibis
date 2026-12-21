@@ -435,7 +435,7 @@ def open_format_control(control):
 
 def format_choice(frame, name):
     return next((node for node in walk(frame)
-                 if plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
+                 if plain(node.name) == name and node.getRole() == pyatspi.ROLE_LIST_ITEM), None)
 
 
 def focus_format_search(frame):
@@ -477,9 +477,12 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
     entry = focus_format_search(frame)
     assert entry == search, "Format added a second search entry"
-    wait(lambda: showing(frame, apa), "the format chooser did not preview the current format")
+    wait(lambda: (current := format_choice(frame, "APA"))
+         and plain(current.description) == say("picker-format-current")
+         and current.getState().contains(pyatspi.STATE_SELECTED) and showing(frame, apa),
+         "the chooser did not identify and preview the current format")
     type_text("pandoc")
-    wait(lambda: format_choice(frame, "Pandoc"), "format search did not find Pandoc")
+    wait(lambda: (choice := format_choice(frame, "Pandoc")) and choice.getState().contains(pyatspi.STATE_SELECTED), "format search did not find Pandoc")
     wait(lambda: showing(frame, pandoc), "the first Pandoc choice had no preview")
     key("Down")
     wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),

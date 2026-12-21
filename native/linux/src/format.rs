@@ -40,19 +40,19 @@ pub struct Selector {
     options_button: gtk::MenuButton,
     remember: gtk::Button,
     use_once: gtk::Button,
-    choices: gtk::Box,
+    choices: gtk::ListBox,
     no_matches: gtk::Label,
     preview: gtk::Label,
     preview_title: gtk::Label,
     entry_heading: gtk::Label,
     entry: gtk::Label,
     note: gtk::Label,
-    selected: RefCell<Option<String>>,
+    restore: RefCell<Option<String>>,
     /// Pointer motion can change the sample, never the choice applied by the footer or Return.
     previewed: RefCell<Option<String>>,
     read_preview: RefCell<Option<Box<dyn Fn()>>>,
     remember_label: RefCell<Option<String>>,
-    options: RefCell<Vec<(gtk::Button, PickerFormatOption)>>,
+    options: RefCell<Vec<(gtk::ListBoxRow, PickerFormatOption)>>,
     generation: Cell<u64>,
     menu_loaded: Cell<bool>,
     revision: Cell<u64>,
@@ -152,7 +152,10 @@ impl Selector {
         footer.append(&gtk::Box::builder().hexpand(true).build());
         footer.append(&remember);
         footer.append(&use_once);
-        let choices = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let choices = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::Browse)
+            .css_classes(["navigation-sidebar"])
+            .build();
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.append(&choices);
         let no_matches = gtk::Label::builder()
@@ -193,7 +196,6 @@ impl Selector {
         let sheet = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_RELATED)
-            .css_classes(["card", "ibis-sample-page"])
             .build();
         sheet.append(&preview);
         sheet.append(&entry_heading);
@@ -254,7 +256,7 @@ impl Selector {
             entry_heading,
             entry,
             note,
-            selected: RefCell::default(),
+            restore: RefCell::default(),
             previewed: RefCell::default(),
             read_preview: RefCell::default(),
             remember_label: RefCell::default(),
@@ -267,6 +269,22 @@ impl Selector {
             held: Cell::default(),
             remembered_owner: RefCell::default(),
         });
+        selector.choices.connect_row_selected(glib::clone!(
+            #[weak]
+            selector,
+            move |_, _| {
+                if selector.menu_loaded.get() {
+                    selector.selection_changed();
+                }
+            }
+        ));
+        selector.choices.connect_row_activated(glib::clone!(
+            #[weak]
+            selector,
+            move |_, _| {
+                selector.find.grab_focus_without_selecting();
+            }
+        ));
         selector.button.connect_clicked(glib::clone!(
             #[weak]
             selector,
@@ -292,6 +310,26 @@ impl Selector {
         selector
     }
 
+    fn selection_changed(&self) {
+        if let Some(row) = self.choices.selected_row()
+            && let Some(id) = self.selected_id()
+        {
+            self.find
+                .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
+            self.update_accept_buttons();
+            self.preview_format(&id);
+        }
+    }
+
+    fn selected_id(&self) -> Option<String> {
+        let row = self.choices.selected_row()?;
+        self.options
+            .borrow()
+            .iter()
+            .find(|(option, _)| *option == row)
+            .map(|(_, entry)| entry.id.clone())
+    }
+
     /// Search keeps focus so that Return accepts and typing continues to filter the list.
     pub fn move_choice(&self, key: gtk::gdk::Key) -> bool {
         if !self.showing_menu() {
@@ -305,12 +343,12 @@ impl Selector {
         let choices = self.options.borrow();
         let Some(index) = choices
             .iter()
-            .position(|(_, entry)| self.selected.borrow().as_deref() == Some(&entry.id))
+            .position(|(row, _)| self.choices.selected_row().as_ref() == Some(row))
         else {
             return true;
         };
-        let (button, entry) = &choices[index.saturating_add_signed(step).min(choices.len() - 1)];
-        self.highlight(&entry.id);
+        let (button, _) = &choices[index.saturating_add_signed(step).min(choices.len() - 1)];
+        self.choices.select_row(Some(button));
         if let Some(viewport) = button
             .ancestor(gtk::Viewport::static_type())
             .and_downcast::<gtk::Viewport>()
@@ -381,7 +419,7 @@ impl Selector {
         {
             return;
         }
-        let Some(id) = self.selected.borrow().clone() else {
+        let Some(id) = self.selected_id() else {
             return;
         };
         if remember {
@@ -408,7 +446,6 @@ impl Selector {
 
     fn clear_menu(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
-        self.menu_loaded.set(false);
         self.find.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
         self.previewed.take();
         self.read_preview.take();
@@ -421,6 +458,10 @@ impl Selector {
         if self.showing_menu() && self.choices.focus_child().is_some() {
             self.find.grab_focus_without_selecting();
         }
+        if self.menu_loaded.get() {
+            self.restore.replace(self.selected_id());
+        }
+        self.menu_loaded.set(false);
         self.options.borrow_mut().clear();
         while let Some(child) = self.choices.first_child() {
             self.choices.remove(&child);
@@ -434,8 +475,8 @@ impl Selector {
         if let Some(why) = self.page.child_by_name("why") {
             self.page.remove(&why);
         }
-        self.selected.take();
         self.clear_menu();
+        self.restore.take();
         if let Some(toggled) = self.toggled.borrow().as_ref() {
             toggled(false, &query);
         }
@@ -564,7 +605,7 @@ impl Selector {
                 PickerFormatMenuRequest {
                     query: self.find.text().to_string(),
                     revision: self.revision.get(),
-                    selection: self.selected.borrow().clone(),
+                    selection: self.restore.borrow().clone(),
                 },
             )
         })
@@ -582,7 +623,6 @@ impl Selector {
         }) {
             return;
         }
-        self.menu_loaded.set(true);
         self.configure_options(&menu);
         self.remember.set_visible(menu.remember_label.is_some());
         if let Some(label) = &menu.remember_label {
@@ -590,22 +630,34 @@ impl Selector {
         }
         self.remember_label.replace(menu.remember_label);
         self.read_preview.replace(Some(Box::new(preview)));
+        self.restore.take();
         for group in menu.groups {
-            self.choices.append(&heading(&group.label));
+            self.choices.append(
+                &gtk::ListBoxRow::builder()
+                    .selectable(false)
+                    .activatable(false)
+                    .focusable(false)
+                    .child(&heading(&group.label))
+                    .build(),
+            );
             for entry in group.formats {
-                let (line, option) = self.option(&entry);
-                self.choices.append(&line);
-                self.options.borrow_mut().push((option, entry));
+                let row = self.option(&entry);
+                self.options.borrow_mut().push((row.clone(), entry));
+                self.choices.append(&row);
             }
         }
-        let selected = menu.preferred_selection;
-        self.no_matches.set_visible(selected.is_none());
+        self.no_matches.set_visible(menu.preferred_selection.is_none());
         self.reset_preview();
-        if let Some(id) = selected {
-            self.highlight(&id);
-        } else {
-            self.selected.take();
+        if let Some((row, _)) = self
+            .options
+            .borrow()
+            .iter()
+            .find(|(_, entry)| Some(&entry.id) == menu.preferred_selection.as_ref())
+        {
+            self.choices.select_row(Some(row));
         }
+        self.menu_loaded.set(true);
+        self.selection_changed();
     }
 
     fn configure_options(self: &Rc<Self>, menu: &PickerFormatMenu) {
@@ -717,7 +769,7 @@ impl Selector {
         self.options_button.set_sensitive(model.n_items() > 0);
     }
 
-    fn option(self: &Rc<Self>, entry: &PickerFormatOption) -> (gtk::Box, gtk::Button) {
+    fn option(self: &Rc<Self>, entry: &PickerFormatOption) -> gtk::ListBoxRow {
         let id = &entry.id;
         let name = &entry.name;
         let label = gtk::Label::builder()
@@ -736,14 +788,17 @@ impl Selector {
         let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         face.append(&check);
         face.append(&label);
-        let option = gtk::Button::builder()
+        let option = gtk::ListBoxRow::builder()
             .child(&face)
-            .focus_on_click(false)
             .tooltip_text(name)
-            .hexpand(true)
-            .css_classes(["flat", "ibis-menu-item"])
+            .focus_on_click(false)
             .build();
         option.update_property(&[gtk::accessible::Property::Label(name)]);
+        if current {
+            option.update_property(&[gtk::accessible::Property::Description(&crate::word(
+                "picker-format-current",
+            ))]);
+        }
         let pin_label = crate::word(if entry.pinned {
             "picker-format-unpin"
         } else {
@@ -766,9 +821,7 @@ impl Selector {
             self,
             move |_| selector.send(choice.clone(), false)
         ));
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        line.append(&option);
-        line.append(&pin);
+        face.append(&pin);
 
         let pointer = gtk::EventControllerMotion::new();
         pointer.connect_motion(glib::clone!(
@@ -782,40 +835,13 @@ impl Selector {
             #[weak(rename_to = selector)]
             self,
             move |_| {
-                if let Some(selected) = selector.selected.borrow().as_deref() {
-                    selector.preview_format(selected);
+                if let Some(selected) = selector.selected_id() {
+                    selector.preview_format(&selected);
                 }
             }
         ));
         option.add_controller(pointer);
-        option.connect_clicked(glib::clone!(
-            #[weak(rename_to = selector)]
-            self,
-            #[to_owned]
-            id,
-            move |_| {
-                selector.highlight(&id);
-                selector.find.grab_focus_without_selecting();
-            }
-        ));
-        (line, option)
-    }
-
-    fn highlight(&self, id: &str) {
-        self.selected.replace(Some(id.to_owned()));
-        for (button, entry) in self.options.borrow().iter() {
-            let selected = entry.id == id;
-            if selected {
-                button.add_css_class("ibis-format-selected");
-                self.find
-                    .update_relation(&[gtk::accessible::Relation::ActiveDescendant(button.upcast_ref())]);
-            } else {
-                button.remove_css_class("ibis-format-selected");
-            }
-            button.update_state(&[gtk::accessible::State::Selected(Some(selected))]);
-        }
-        self.update_accept_buttons();
-        self.preview_format(id);
+        option
     }
 
     fn preview_format(&self, id: &str) {
@@ -830,7 +856,7 @@ impl Selector {
     }
 
     fn update_accept_buttons(&self) {
-        let selected = self.selected.borrow();
+        let selected = self.selected_id();
         self.use_once.set_sensitive(selected.is_some());
         self.remember.set_sensitive(
             self.remember_label.borrow().is_some()
@@ -1032,8 +1058,16 @@ mod tests {
         assert_eq!(selector.preview.text(), "[@invented]");
 
         // A keyboard user can be on the pin when its reply rebuilds this group.
-        let pin = selector.choices.last_child().unwrap().last_child().unwrap();
+        let pin = selector
+            .choices
+            .selected_row()
+            .unwrap()
+            .child()
+            .unwrap()
+            .last_child()
+            .unwrap();
         assert!(pin.grab_focus());
+        assert!(selector.choices.selected_row().unwrap().is_selected());
         selector.find.set_text("zzqxv");
         selector.search_changed();
         assert!(

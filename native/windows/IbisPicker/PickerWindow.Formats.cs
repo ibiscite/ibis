@@ -20,7 +20,6 @@ public sealed partial class PickerWindow
     private readonly Border formatPreviewBand = new();
     private const int FormatHeadingHeight = 28;
     private PickerFormatMenuRequest? formatMenuRequest;
-    private string? formatHighlight;
     private long formatPreviewRequest;
     private bool formatSampleStacked;
 
@@ -53,7 +52,6 @@ public sealed partial class PickerWindow
             FormatRemember.IsEnabled = FormatOnce.IsEnabled && format?.CanRemember == true;
             if (format is not null)
             {
-                formatHighlight = format.Id;
                 PreviewFormat(format.Id);
             }
         };
@@ -180,7 +178,8 @@ public sealed partial class PickerWindow
             return;
         if (formatMenuRequest is { } previous && previous.Query == Search.Text && previous.Revision == state.Revision)
             return;
-        var request = new PickerFormatMenuRequest(Search.Text, state.Revision, formatHighlight);
+        var selected = (formatList.SelectedItem as ListViewItem)?.Tag as PickerFormatOption;
+        var request = new PickerFormatMenuRequest(Search.Text, state.Revision, selected?.Id ?? formatMenuRequest?.Selection);
         formatMenuRequest = request;
         ClearFormatPreview();
         FormatOptions.IsEnabled = FormatOnce.IsEnabled = FormatRemember.IsEnabled = false;
@@ -223,9 +222,8 @@ public sealed partial class PickerWindow
             AutomationProperties.SetAutomationId(empty, "FormatNoMatches");
             formatList.Items.Add(empty);
         }
-        formatHighlight = menu.PreferredSelection;
         var highlight = FormatRows
-            .FirstOrDefault(row => row.Tag is PickerFormatOption option && option.Id == formatHighlight);
+            .FirstOrDefault(row => row.Tag is PickerFormatOption option && option.Id == menu.PreferredSelection);
         if (highlight is not null)
         {
             formatList.SelectedItem = highlight;
@@ -243,6 +241,7 @@ public sealed partial class PickerWindow
         {
             Content = text,
             IsHitTestVisible = false,
+            IsEnabled = false,
             IsTabStop = false,
             MinHeight = FormatHeadingHeight,
             Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, DesignTokens.GapTight),
@@ -273,7 +272,6 @@ public sealed partial class PickerWindow
         ToolTipService.SetToolTip(pin, label);
         pin.Click += (_, _) =>
         {
-            formatHighlight = format.Id;
             ChangeSavedFormat(new PickerChangeFormatRequestPin(format.Id, !format.Pinned));
         };
         Grid.SetColumn(pin, 2);
@@ -291,7 +289,7 @@ public sealed partial class PickerWindow
         AutomationProperties.SetAutomationId(item, $"FormatChoice-{format.Id}");
         ToolTipService.SetToolTip(item, format.Name);
         if (current)
-            AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("cited"));
+            AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("currentFormat"));
         return item;
     }
 
@@ -381,6 +379,13 @@ public sealed partial class PickerWindow
         {
             var sample = result.Sample;
             var page = new StackPanel { Spacing = DesignTokens.GapTight };
+            if (formatList.SelectedItem is ListViewItem { Tag: PickerFormatOption selected })
+            {
+                var name = new TextBlock { Text = selected.Name, TextWrapping = TextWrapping.Wrap };
+                AutomationProperties.SetHeadingLevel(name, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+                TrackPickerText(name);
+                page.Children.Add(name);
+            }
             var sentence = new Paragraph();
             if (sample?.NoteMark is { } mark)
             {
@@ -427,10 +432,9 @@ public sealed partial class PickerWindow
                 page.Children.Add(separator);
             }
 
-            var paper = new Border { Style = (Style)Layout.Resources["FormatPaper"], Child = page };
             var scroll = new ScrollViewer
             {
-                Content = paper, IsTabStop = true,
+                Content = page, IsTabStop = true,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             };
