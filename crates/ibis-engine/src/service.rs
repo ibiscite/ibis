@@ -36,6 +36,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
+pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
 pub(crate) mod bibfile;
