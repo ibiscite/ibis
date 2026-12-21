@@ -4,7 +4,7 @@
 //! opens a database, executes preferences or writes files. Candidates need not
 //! exist and must be validated by the offline reader before use. Multiple
 //! candidates require an explicit choice; discovery does not select a library.
-//! Missing profile configuration falls back to `home/Zotero`. Unsupported profile
+//! Only a configured profile can name the default data directory. Unsupported profile
 //! data and interrupted migrations require manual override; no database or
 //! migration marker is inspected here. See Zotero's directory selection:
 //! <https://github.com/zotero/zotero/blob/main/chrome/content/zotero/xpcom/dataDirectory.js>.
@@ -218,10 +218,7 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
     let registry = read_text(&roots.profiles.join("profiles.ini"), MAX_REGISTRY_BYTES);
     let profiles = match registry.and_then(|text| text.map(|text| profile_paths(&text, roots)).transpose()) {
         Ok(Some(profiles)) => profiles,
-        Ok(None) => {
-            result.add(roots.home.join("Zotero"), None, None, roots.platform);
-            return result;
-        }
+        Ok(None) => return result,
         Err(warning) => {
             result.warn(warning);
             return result;
@@ -236,7 +233,7 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
             .map(PathBuf::from)
             .filter(|folder| absolute(folder, roots.platform));
         match text.and_then(|text| {
-            preferences::data_directory(text.as_deref().unwrap_or_default())
+            preferences::data_directory(text.as_deref().ok_or(Warning::UnreadableConfiguration)?)
                 .map_err(|()| Warning::UnsupportedPreferences)
         }) {
             Ok(Some(path)) if absolute(Path::new(&path), roots.platform) => {
