@@ -2237,6 +2237,7 @@ public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
     [property: JsonPropertyName("exports"), JsonRequired] HomeExport[] Exports,
+    [property: JsonPropertyName("pack_defaults"), JsonRequired] HomePackOptions PackDefaults,
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("styles"), JsonRequired] SettingsCatalogueOption[] Styles,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
@@ -2244,6 +2245,23 @@ public sealed partial record HomeModel(
 public sealed partial record HomeOverviewRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
+
+public sealed partial record HomePack(
+    [property: JsonPropertyName("exclusions"), JsonRequired] string[] Exclusions,
+    [property: JsonPropertyName("filename"), JsonRequired] string Filename,
+    [property: JsonPropertyName("files"), JsonRequired] string[] Files,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("summary"), JsonRequired] string Summary,
+    [property: JsonPropertyName("titles"), JsonRequired] string[] Titles,
+    [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("text")] string? Text = null);
+
+public sealed partial record HomePackOptions(
+    [property: JsonPropertyName("folder"), JsonRequired] bool Folder,
+    [property: JsonPropertyName("numbered"), JsonRequired] bool Numbered,
+    [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
+    [property: JsonPropertyName("reference_files"), JsonRequired] bool ReferenceFiles,
+    [property: JsonPropertyName("style")] string? Style = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomePackSourceDraft), "draft")]
@@ -2279,6 +2297,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeResultPack), "pack")]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
 [JsonDerivedType(typeof(HomeResultReport), "report")]
 [JsonDerivedType(typeof(HomeResultCited), "cited")]
@@ -2287,6 +2306,8 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
 public abstract partial record HomeResult;
+public sealed partial record HomeResultPack(
+    [property: JsonPropertyName("pack"), JsonRequired] HomePack Pack) : HomeResult;
 public sealed partial record HomeResultDocument(
     [property: JsonPropertyName("document"), JsonRequired] HomeDocument Document) : HomeResult;
 public sealed partial record HomeResultReport(
@@ -2314,7 +2335,7 @@ public sealed partial record HomeSave(
     [property: JsonPropertyName("extension"), JsonRequired] string Extension);
 
 [JsonConverter(typeof(HomeSectionConverter))]
-public enum HomeSection { ThisDocument, Cited, AddedByAi, Share }
+public enum HomeSection { ThisDocument, Cited, AddedByAi }
 
 internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
 {
@@ -2323,7 +2344,6 @@ internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
         "this-document" => HomeSection.ThisDocument,
         "cited" => HomeSection.Cited,
         "added-by-ai" => HomeSection.AddedByAi,
-        "share" => HomeSection.Share,
         _ => null,
     };
 
@@ -2332,7 +2352,6 @@ internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
         HomeSection.ThisDocument => "this-document",
         HomeSection.Cited => "cited",
         HomeSection.AddedByAi => "added-by-ai",
-        HomeSection.Share => "share",
         _ => throw new JsonException($"Unknown HomeSection {value}"),
     };
 
@@ -2418,13 +2437,14 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("change_changed"), JsonRequired] string ChangeChanged,
     [property: JsonPropertyName("change_moved"), JsonRequired] string ChangeMoved,
     [property: JsonPropertyName("change_removed"), JsonRequired] string ChangeRemoved,
+    [property: JsonPropertyName("change_selection"), JsonRequired] string ChangeSelection,
     [property: JsonPropertyName("choose_document"), JsonRequired] string ChooseDocument,
     [property: JsonPropertyName("choose_references"), JsonRequired] string ChooseReferences,
     [property: JsonPropertyName("chosen_references"), JsonRequired] string ChosenReferences,
     [property: JsonPropertyName("citation_style"), JsonRequired] string CitationStyle,
     [property: JsonPropertyName("citations"), JsonRequired] string Citations,
+    [property: JsonPropertyName("continue_without_files"), JsonRequired] string ContinueWithoutFiles,
     [property: JsonPropertyName("copy_bibliography"), JsonRequired] string CopyBibliography,
-    [property: JsonPropertyName("copy_file"), JsonRequired] string CopyFile,
     [property: JsonPropertyName("copy_hint_files"), JsonRequired] string CopyHintFiles,
     [property: JsonPropertyName("copy_hint_text"), JsonRequired] string CopyHintText,
     [property: JsonPropertyName("copy_pack"), JsonRequired] string CopyPack,
@@ -2432,6 +2452,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("default_style"), JsonRequired] string DefaultStyle,
     [property: JsonPropertyName("documents"), JsonRequired] string Documents,
     [property: JsonPropertyName("drop_document"), JsonRequired] string DropDocument,
+    [property: JsonPropertyName("edit_pack"), JsonRequired] string EditPack,
     [property: JsonPropertyName("export_references"), JsonRequired] string ExportReferences,
     [property: JsonPropertyName("export_rich_text"), JsonRequired] string ExportRichText,
     [property: JsonPropertyName("export_text"), JsonRequired] string ExportText,
@@ -2448,9 +2469,10 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("no_citations"), JsonRequired] string NoCitations,
     [property: JsonPropertyName("open_document"), JsonRequired] string OpenDocument,
     [property: JsonPropertyName("open_reference"), JsonRequired] string OpenReference,
+    [property: JsonPropertyName("open_with"), JsonRequired] string OpenWith,
     [property: JsonPropertyName("pack_folder"), JsonRequired] string PackFolder,
     [property: JsonPropertyName("pack_format"), JsonRequired] string PackFormat,
-    [property: JsonPropertyName("pack_references"), JsonRequired] string PackReferences,
+    [property: JsonPropertyName("pack_numbered"), JsonRequired] string PackNumbered,
     [property: JsonPropertyName("pack_zip"), JsonRequired] string PackZip,
     [property: JsonPropertyName("paste_to_add"), JsonRequired] string PasteToAdd,
     [property: JsonPropertyName("reading_list"), JsonRequired] string ReadingList,
@@ -2460,6 +2482,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
+    [property: JsonPropertyName("review_pack"), JsonRequired] string ReviewPack,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
     [property: JsonPropertyName("save_pack"), JsonRequired] string SavePack,
     [property: JsonPropertyName("search_styles"), JsonRequired] string SearchStyles,
@@ -2525,13 +2548,8 @@ public sealed partial record HomeWorkExportReferences(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkShare(
-    [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
-    [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
-    [property: JsonPropertyName("destination")] string? Destination = null,
-    [property: JsonPropertyName("folder")] bool? Folder = null,
-    [property: JsonPropertyName("numbered")] bool? Numbered = null,
-    [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
-    [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
+    [property: JsonPropertyName("options"), JsonRequired] HomePackOptions Options,
+    [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
 public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,

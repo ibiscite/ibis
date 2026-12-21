@@ -1955,6 +1955,7 @@ struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
     let exports: [HomeExport]
+    let packDefaults: HomePackOptions
     let sections: [HomeSectionRow]
     let styles: [SettingsCatalogueOption]
     let words: HomeWords
@@ -1963,6 +1964,7 @@ struct HomeModel: Codable, Hashable, Sendable {
         case cloudFolders = "cloud_folders"
         case documentExtensions = "document_extensions"
         case exports = "exports"
+        case packDefaults = "pack_defaults"
         case sections = "sections"
         case styles = "styles"
         case words = "words"
@@ -1976,6 +1978,33 @@ struct HomeOverviewRequest: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case language = "language"
         case libraryFile = "library_file"
+    }
+}
+
+struct HomePack: Codable, Hashable, Sendable {
+    let exclusions: [String]
+    let filename: String
+    let files: [String]
+    let html: String?
+    let path: String
+    let summary: String
+    let text: String?
+    let titles: [String]
+}
+
+struct HomePackOptions: Codable, Hashable, Sendable {
+    let folder: Bool
+    let numbered: Bool
+    let pdfs: Bool
+    let referenceFiles: Bool
+    let style: String?
+
+    enum CodingKeys: String, CodingKey {
+        case folder = "folder"
+        case numbered = "numbered"
+        case pdfs = "pdfs"
+        case referenceFiles = "reference_files"
+        case style = "style"
     }
 }
 
@@ -2057,6 +2086,7 @@ struct HomeReport: Codable, Hashable, Sendable {
 }
 
 enum HomeResult: Codable, Hashable, Sendable {
+    case pack(pack: HomePack)
     case document(document: HomeDocument)
     case report(report: HomeReport)
     case cited(groups: [HomeCitedGroup], message: String)
@@ -2067,6 +2097,7 @@ enum HomeResult: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
+        case pack = "pack"
         case document = "document"
         case report = "report"
         case groups = "groups"
@@ -2081,6 +2112,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
+        case "pack": self = .pack(pack: try container.decode(HomePack.self, forKey: .pack))
         case "document": self = .document(document: try container.decode(HomeDocument.self, forKey: .document))
         case "report": self = .report(report: try container.decode(HomeReport.self, forKey: .report))
         case "cited": self = .cited(groups: try container.decode([HomeCitedGroup].self, forKey: .groups), message: try container.decode(String.self, forKey: .message))
@@ -2095,6 +2127,9 @@ enum HomeResult: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .pack(pack):
+            try container.encode("pack", forKey: .outcome)
+            try container.encode(pack, forKey: .pack)
         case let .document(document):
             try container.encode("document", forKey: .outcome)
             try container.encode(document, forKey: .document)
@@ -2141,7 +2176,6 @@ enum HomeSection: String, Codable, Hashable, Sendable {
     case thisDocument = "this-document"
     case cited = "cited"
     case addedByAi = "added-by-ai"
-    case share = "share"
 }
 
 struct HomeSectionRow: Codable, Hashable, Sendable {
@@ -2299,13 +2333,14 @@ struct HomeWords: Codable, Hashable, Sendable {
     let changeChanged: String
     let changeMoved: String
     let changeRemoved: String
+    let changeSelection: String
     let chooseDocument: String
     let chooseReferences: String
     let chosenReferences: String
     let citationStyle: String
     let citations: String
+    let continueWithoutFiles: String
     let copyBibliography: String
-    let copyFile: String
     let copyHintFiles: String
     let copyHintText: String
     let copyPack: String
@@ -2313,6 +2348,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let defaultStyle: String
     let documents: String
     let dropDocument: String
+    let editPack: String
     let exportReferences: String
     let exportRichText: String
     let exportText: String
@@ -2329,9 +2365,10 @@ struct HomeWords: Codable, Hashable, Sendable {
     let noCitations: String
     let openDocument: String
     let openReference: String
+    let openWith: String
     let packFolder: String
     let packFormat: String
-    let packReferences: String
+    let packNumbered: String
     let packZip: String
     let pasteToAdd: String
     let readingList: String
@@ -2341,6 +2378,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let refresh: String
     let revealFile: String
     let reviewChanges: String
+    let reviewPack: String
     let saveBibliography: String
     let savePack: String
     let searchStyles: String
@@ -2361,13 +2399,14 @@ struct HomeWords: Codable, Hashable, Sendable {
         case changeChanged = "change_changed"
         case changeMoved = "change_moved"
         case changeRemoved = "change_removed"
+        case changeSelection = "change_selection"
         case chooseDocument = "choose_document"
         case chooseReferences = "choose_references"
         case chosenReferences = "chosen_references"
         case citationStyle = "citation_style"
         case citations = "citations"
+        case continueWithoutFiles = "continue_without_files"
         case copyBibliography = "copy_bibliography"
-        case copyFile = "copy_file"
         case copyHintFiles = "copy_hint_files"
         case copyHintText = "copy_hint_text"
         case copyPack = "copy_pack"
@@ -2375,6 +2414,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case defaultStyle = "default_style"
         case documents = "documents"
         case dropDocument = "drop_document"
+        case editPack = "edit_pack"
         case exportReferences = "export_references"
         case exportRichText = "export_rich_text"
         case exportText = "export_text"
@@ -2391,9 +2431,10 @@ struct HomeWords: Codable, Hashable, Sendable {
         case noCitations = "no_citations"
         case openDocument = "open_document"
         case openReference = "open_reference"
+        case openWith = "open_with"
         case packFolder = "pack_folder"
         case packFormat = "pack_format"
-        case packReferences = "pack_references"
+        case packNumbered = "pack_numbered"
         case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
         case readingList = "reading_list"
@@ -2403,6 +2444,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case refresh = "refresh"
         case revealFile = "reveal_file"
         case reviewChanges = "review_changes"
+        case reviewPack = "review_pack"
         case saveBibliography = "save_bibliography"
         case savePack = "save_pack"
         case searchStyles = "search_styles"
@@ -2429,7 +2471,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], style: String?)
-    case share(destination: String?, folder: Bool?, numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
+    case share(options: HomePackOptions, source: HomePackSource)
     case upload(numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?, title: String?, to: HomeUploadService)
     case archiveLink(revision: UInt64, url: String)
     case startReferences(destination: String)
@@ -2446,11 +2488,11 @@ enum HomeWork: Codable, Hashable, Sendable {
         case app = "app"
         case items = "items"
         case item = "item"
-        case folder = "folder"
+        case options = "options"
+        case source = "source"
         case numbered = "numbered"
         case pdfs = "pdfs"
         case referenceFiles = "reference_files"
-        case source = "source"
         case title = "title"
         case to = "to"
         case revision = "revision"
@@ -2475,7 +2517,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
-        case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "share": self = .share(options: try container.decode(HomePackOptions.self, forKey: .options), source: try container.decode(HomePackSource.self, forKey: .source))
         case "upload": self = .upload(numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style), title: try container.decodeIfPresent(String.self, forKey: .title), to: try container.decode(HomeUploadService.self, forKey: .to))
         case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
@@ -2533,15 +2575,10 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
             try container.encodeIfPresent(style, forKey: .style)
-        case let .share(destination, folder, numbered, pdfs, referenceFiles, source, style):
+        case let .share(options, source):
             try container.encode("share", forKey: .action)
-            try container.encodeIfPresent(destination, forKey: .destination)
-            try container.encodeIfPresent(folder, forKey: .folder)
-            try container.encodeIfPresent(numbered, forKey: .numbered)
-            try container.encode(pdfs, forKey: .pdfs)
-            try container.encodeIfPresent(referenceFiles, forKey: .referenceFiles)
+            try container.encode(options, forKey: .options)
             try container.encode(source, forKey: .source)
-            try container.encodeIfPresent(style, forKey: .style)
         case let .upload(numbered, pdfs, referenceFiles, source, style, title, to):
             try container.encode("upload", forKey: .action)
             try container.encodeIfPresent(numbered, forKey: .numbered)
