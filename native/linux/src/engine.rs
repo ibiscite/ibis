@@ -530,7 +530,7 @@ impl Stream {
         self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
     }
 
-    fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
+    pub(crate) fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
         let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });

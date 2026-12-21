@@ -3692,6 +3692,7 @@ picker-deliver-entry = Deliver Bibliography Entry
 picker-tray-recent-citations = Recent Citations
 picker-tray-recent-bibliography = Copy Bibliography Entry · { $citation }
 picker-tray-last-ai-request = Last AI request { $time }
+picker-desktop-search-library = Show references from { $name } in desktop search
 picker-spotlight-library = Show references in Spotlight
 picker-spotlight-named-library = Show { $name } in Spotlight
 picker-spotlight-explanation = Spotlight can find these titles outside Ibis on this Mac.

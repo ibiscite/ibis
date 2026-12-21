@@ -2803,6 +2803,7 @@ picker-deliver-entry = Pegar o copiar entrada bibliográfica
 picker-tray-recent-citations = Citas recientes
 picker-tray-recent-bibliography = Copiar entrada bibliográfica · { $citation }
 picker-tray-last-ai-request = Última solicitud de IA: { $time }
+picker-desktop-search-library = Mostrar referencias de { $name } en la búsqueda del escritorio
 picker-spotlight-library = Mostrar referencias en Spotlight
 picker-spotlight-named-library = Mostrar { $name } en Spotlight
 picker-spotlight-explanation = Spotlight puede encontrar estos títulos en este Mac fuera de Ibis.

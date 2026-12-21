@@ -2730,6 +2730,7 @@ picker-deliver-entry = 文献リストの項目を出力
 picker-tray-recent-citations = 最近の引用
 picker-tray-recent-bibliography = 文献リストの項目をコピー · { $citation }
 picker-tray-last-ai-request = 最後のAIリクエスト：{ $time }
+picker-desktop-search-library = デスクトップ検索に { $name } の参考文献を表示
 picker-spotlight-library = Spotlightに参考文献を表示
 picker-spotlight-named-library = Spotlightに { $name } を表示
 picker-spotlight-explanation = このMacのSpotlightで、Ibisを開かなくてもこれらのタイトルを検索できます。

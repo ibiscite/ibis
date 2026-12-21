@@ -36,6 +36,7 @@ pub struct Settings {
     window: adw::Window,
     shortcut: adw::ActionRow,
     pub library: LibraryRow,
+    search_grants: gtk::Box,
     preferences: Vec<Rc<PreferenceRow>>,
     paste_access: Option<PasteAccess>,
     keys: Rc<KeyRows>,
@@ -222,6 +223,7 @@ impl Settings {
         let select = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
+        let search_grants = crate::system_search::grants();
         let mut preferences = Vec::new();
         let mut paste_access = None;
         let allow_paste = Rc::new(allow_paste);
@@ -510,6 +512,9 @@ impl Settings {
                     };
                     place(rendered.upcast_ref());
                     drawn = true;
+                    if row.id == RowId::SearchLibrary {
+                        place(search_grants.upcast_ref());
+                    }
                     if matches!(row.control, Control::Library)
                         && let Some(library) = &library
                     {
@@ -548,6 +553,7 @@ impl Settings {
         Self {
             window,
             shortcut: shortcut.expect("the Linux Settings declaration has an opening shortcut"),
+            search_grants,
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
             paste_access,
@@ -668,6 +674,7 @@ impl Settings {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
         self.library.saved(state);
+        crate::system_search::refresh(&self.search_grants);
     }
 
     /// The engine refused a change: the rows waiting for it say so and can be changed again.

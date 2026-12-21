@@ -800,6 +800,7 @@ picker-deliver-entry = سلّم مدخل قائمة المراجع
 picker-tray-recent-citations = الاستشهادات الأخيرة
 picker-tray-recent-bibliography = انسخ مدخل قائمة المراجع · { $citation }
 picker-tray-last-ai-request = آخر طلب للذكاء الاصطناعي { $time }
+picker-desktop-search-library = عرض المراجع من { $name } في بحث سطح المكتب
 picker-spotlight-library = اعرض المراجع في Spotlight
 picker-spotlight-named-library = اعرض { $name } في Spotlight
 picker-spotlight-explanation = يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.

@@ -153,10 +153,11 @@ fn main() -> ExitCode {
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
+    let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
         [] => None,
-        _ if service || preview => None,
+        _ if service || preview || walker => None,
         [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
@@ -216,7 +217,9 @@ fn main() -> ExitCode {
             } else {
                 args
             };
-            if args.first().is_some_and(|argument| argument == "--preview") {
+            if args.len() == 1 && args[0] == "--walker" {
+                system_search::walker(app.upcast_ref());
+            } else if args.first().is_some_and(|argument| argument == "--preview") {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
                 };
@@ -264,7 +267,7 @@ fn main() -> ExitCode {
         app.set_inactivity_timeout(30_000);
     }
     let mut arguments = vec!["ibis-gtk".to_string()];
-    if preview {
+    if preview || walker {
         // Stop GApplication's local option parser so the primary instance gets
         // the preview arguments, including options used only by the reader.
         arguments.push("--".into());
@@ -414,19 +417,14 @@ impl PickerApplication {
                 }
             }
         });
-        // GNOME Shell finds references while Ibis runs; a chosen one opens
-        // the picker on it.
+        // Desktop results always refer to the saved library.
         let opener = Rc::downgrade(self);
         let application = app.downgrade();
-        system_search::on_open(move |query| {
+        system_search::on_open(move |query, token| {
             let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
                 return;
             };
-            state.show(&app, None, None, false);
-            if let Some(window) = state.window.borrow().as_ref() {
-                window.picker.search.set_text(&query);
-                window.picker.search.set_position(-1);
-            }
+            state.show_for(&app, None, token.as_deref(), false, None, Some(query));
         });
         let quit = gio::SimpleAction::new("quit", None);
         quit.connect_activate(glib::clone!(
@@ -862,7 +860,7 @@ impl PickerApplication {
                         && !window.picker.welcome.get().is_some_and(|view| view.is_visible())
                 })
             {
-                owner.show_for(app, None, None, false, Some(request.clone()));
+                owner.show_for(app, None, None, false, Some(request.clone()), None);
                 *shown = Some(request);
             }
         }
@@ -1002,7 +1000,7 @@ impl PickerApplication {
     }
 
     fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>, from_shortcut: bool) {
-        self.show_for(app, file, token, from_shortcut, None);
+        self.show_for(app, file, token, from_shortcut, None, None);
     }
 
     fn show_for(
@@ -1012,6 +1010,7 @@ impl PickerApplication {
         token: Option<&str>,
         from_shortcut: bool,
         editor: Option<String>,
+        desktop_query: Option<String>,
     ) {
         let current = self.window.borrow().clone();
         match current {
@@ -1034,6 +1033,9 @@ impl PickerApplication {
                         return;
                     }
                 }
+                if desktop_query.is_some() {
+                    window.picker.file.take();
+                }
                 window.picker.editor.replace(editor.clone());
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
@@ -1046,7 +1048,7 @@ impl PickerApplication {
                 }
                 window.present(token);
                 window.picker.summoned();
-                if editor.is_none() {
+                if editor.is_none() && desktop_query.is_none() {
                     window.picker.seed_from_selection();
                 }
             }
@@ -1167,6 +1169,17 @@ impl PickerApplication {
                 }
                 window.picker.start(true);
             }
+        }
+        if let Some(query) = desktop_query
+            && let Some(window) = self.window.borrow().as_ref()
+        {
+            let picker = &window.picker;
+            picker.format.dismiss();
+            picker.applying_query.set(true);
+            picker.search.set_text(&query);
+            picker.search.set_position(-1);
+            picker.applying_query.set(false);
+            picker.search_changed();
         }
     }
 

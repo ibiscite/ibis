@@ -711,6 +711,7 @@ picker-deliver-entry = 粘贴或拷贝参考文献条目
 picker-tray-recent-citations = 最近的引用
 picker-tray-recent-bibliography = 拷贝参考文献条目 · { $citation }
 picker-tray-last-ai-request = 上次 AI 请求 { $time }
+picker-desktop-search-library = 在桌面搜索中显示 { $name } 的参考文献
 picker-spotlight-library = 在聚焦中显示参考文献
 picker-spotlight-named-library = 在聚焦中显示 { $name }
 picker-spotlight-explanation = 聚焦可以在这台 Mac 上于 Ibis 之外找到这些标题。
