@@ -641,7 +641,7 @@ pub struct SettingsAiApp {
     pub id: String,
     pub name: String,
     pub status: String,
-    /// The proposed new entry when updating a file-backed connection.
+    /// The reviewed local command or entry. Previous credentials stay private.
     pub preview: Option<String>,
     pub action: Option<SettingsAiAction>,
 }
@@ -670,6 +670,7 @@ pub struct SettingsAiResult {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct SettingsAiActivity {
+    pub succeeded: bool,
     pub time: u64,
     pub tool: String,
     pub library: Option<super::LibraryId>,

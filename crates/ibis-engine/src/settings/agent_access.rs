@@ -17,6 +17,9 @@ const LIMIT: usize = 100;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AppGrants {
+    /// An already running process outlives removal from its client's config.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disconnected: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<Attribution>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -82,19 +85,22 @@ pub fn attachment(settings: &Settings, app: Option<&str>, library: &LibraryId) -
     Attachment { grant, granted }
 }
 
-pub fn paused(path: &Path) -> bool {
-    load(path).cites().is_ok_and(|saved| saved.device.pause_ai)
+fn active(settings: &Settings, app: Option<&str>) -> bool {
+    !settings.device.pause_ai
+        && app.is_none_or(|id| adding_app(id) && !settings.device.ai_grants.get(id).is_some_and(|g| g.disconnected))
 }
 
-pub fn search_enabled(path: &Path, app: &str) -> bool {
-    load(path)
-        .cites()
-        .is_ok_and(|saved| !saved.device.ai_search_denied.contains(app))
+pub fn paused(path: &Path, app: Option<&str>) -> bool {
+    !load(path).cites().is_ok_and(|saved| active(saved, app))
+}
+
+pub fn search_enabled(settings: &Settings, app: &str) -> bool {
+    active(settings, Some(app)) && !settings.device.ai_search_denied.contains(app)
 }
 
 pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
-    !settings.device.pause_ai
-        && crate::agent_apps::ids().any(|id| id == app)
+    app != MANUAL
+        && active(settings, Some(app))
         && !settings
             .device
             .ai_grants
@@ -109,7 +115,7 @@ pub fn adding_app(app: &str) -> bool {
 }
 
 pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
-    adding_app(app)
+    active(settings, Some(app))
         && !settings
             .device
             .ai_grants
@@ -117,39 +123,47 @@ pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
             .is_some_and(|grants| grants.adding_denied)
 }
 
-/// Consume the one-use grant under the same settings writer as remembered grants.
-pub fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId) -> Result<bool, EngineError> {
-    let saved = load(path);
-    let saved = saved.cites().map_err(crate::settings::SettingsError::code)?;
-    match attachment(saved, app, library).grant {
-        Grant::Remember => return Ok(true),
-        Grant::Off => return Ok(false),
-        Grant::Once => {}
+/// Validate the same library and scope again after extraction. The writer
+/// serializes the final decision for Once, never the slow PDF operation.
+/// Even a failed extraction counts as the one request.
+pub fn finish_attachment(
+    path: &Path,
+    before: &Settings,
+    app: Option<&str>,
+    library: &LibraryId,
+    reads_text: bool,
+) -> Result<bool, EngineError> {
+    let rule = attachment(before, app, library);
+    if rule.grant == Grant::Off || !active(before, app) {
+        return Ok(false);
     }
-    let (_, allowed) = super::transaction(path, |settings| {
-        if let Some(rule) = app.and_then(|app| settings.device.ai_grants.get_mut(app)?.attachment_text.get_mut(library))
-        {
-            let grant = rule.grant;
-            if grant == Grant::Once {
-                // Retain an explicit denial so a global default cannot grant a second read.
-                *rule = Attachment {
-                    grant: Grant::Off,
-                    granted: None,
-                };
-            }
-            return Ok(grant != Grant::Off);
+    let current = |saved: &Settings| {
+        active(saved, app)
+            && saved.device.attachment_text_outside_library == before.device.attachment_text_outside_library
+            && attachment(saved, app, library) == rule
+            && app.is_none_or(|id| attachment_override(saved, id, library) == attachment_override(before, id, library))
+    };
+    if !reads_text || rule.grant == Grant::Remember {
+        return Ok(load(path).cites().is_ok_and(current));
+    }
+    super::transaction(path, |saved| {
+        if !current(saved) {
+            return Ok::<_, SettingsError>(false);
         }
-        if settings.attachment_text(library) {
-            return Ok(true);
+        if let Some(rule) = app.and_then(|id| saved.device.ai_grants.get_mut(id)?.attachment_text.get_mut(library)) {
+            // Do not fall back to a more permissive library default.
+            *rule = Attachment {
+                grant: Grant::Off,
+                granted: None,
+            };
+        } else {
+            saved.device.attachment_text_once.retain(|id| id != library);
+            saved.device.attachment_text_grants.remove(library);
         }
-        let once = &mut settings.device.attachment_text_once;
-        let allowed = once.contains(library);
-        once.retain(|id| id != library);
-        settings.device.attachment_text_grants.remove(library);
-        Ok::<_, SettingsError>(allowed)
+        Ok(true)
     })
-    .map_err(EngineError::from)?;
-    Ok(allowed)
+    .map(|(_, allowed)| allowed)
+    .map_err(EngineError::from)
 }
 
 pub(super) fn change_attachment(
@@ -213,6 +227,7 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
     let (_, before) = super::transaction(path, |settings| {
         let before = settings.device.ai_grants.get(app).cloned();
         let grants = settings.device.ai_grants.entry(app.to_owned()).or_default();
+        grants.disconnected = !connected;
         if connected {
             grants.search.get_or_insert_with(|| attribution(by));
             if !grants.outputs_denied {
@@ -285,16 +300,26 @@ pub fn clear(settings: &Path, app: &str) -> Result<(), EngineError> {
 
 /// Only callers with a recognized tool name may record a request. The log
 /// holds no response text or paths. Query text is off unless the person opts in.
-pub fn record(settings: &Path, app: &str, tool: &str, library: Option<&LibraryId>, query: Option<&str>) {
+pub fn record(
+    settings: &Path,
+    app: &str,
+    tool: &str,
+    library: Option<&LibraryId>,
+    query: Option<&str>,
+    succeeded: bool,
+) {
     let Some(path) = activity_path(settings, app) else {
         return;
     };
     let Ok(_lock) = writer_lock(&path) else { return };
     let mut recent = read(&path);
-    let query = query.filter(|_| load(settings).cites().is_ok_and(|saved| saved.device.ai_log_queries));
+    let query = query.filter(|_| {
+        succeeded && tool == "search" && load(settings).cites().is_ok_and(|saved| saved.device.ai_log_queries)
+    });
     recent.insert(
         0,
         SettingsAiActivity {
+            succeeded,
             time: now(),
             tool: tool.to_owned(),
             library: library.cloned(),
@@ -310,6 +335,32 @@ pub fn record(settings: &Path, app: &str, tool: &str, library: Option<&LibraryId
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId) -> Result<bool, EngineError> {
+        finish_attachment(path, load(path).cites().unwrap(), app, library, true)
+    }
+
+    #[test]
+    fn disconnect_revokes_live_clients_even_with_a_library_default() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let path = owner.path();
+        let library = LibraryId::new("invented-library").unwrap();
+        change_attachment(&owner, None, library.clone(), Some(Grant::Remember), Actor::Settings).unwrap();
+        for connected in [true, false, true] {
+            note_connection(path, "cursor", connected, Actor::CommandLine).unwrap();
+            let loaded = load(path);
+            let saved = loaded.cites().unwrap();
+            assert_eq!(search_enabled(saved, "cursor"), connected);
+            assert_eq!(outputs_enabled(saved, "cursor"), connected);
+            assert_eq!(adding_enabled(saved, "cursor"), connected);
+            assert_eq!(
+                take_attachment_grant(path, Some("cursor"), &library).unwrap(),
+                connected
+            );
+            assert!(take_attachment_grant(path, None, &library).unwrap());
+        }
+    }
 
     #[test]
     fn once_is_consumed_by_one_request_from_one_assistant() {

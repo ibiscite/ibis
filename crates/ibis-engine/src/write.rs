@@ -294,7 +294,7 @@ pub fn enabled(path: &Path, app: Option<&str>) -> bool {
 
 fn permission(saved: Option<&settings::Settings>, app: &str) -> Result<(), WriteProblem> {
     saved
-        .filter(|saved| !saved.device.pause_ai && agent_access::adding_enabled(saved, app))
+        .filter(|saved| agent_access::adding_enabled(saved, app))
         .map(|_| ())
         .ok_or(WriteProblem::AddingDisabled)
 }

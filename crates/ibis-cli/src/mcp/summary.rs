@@ -39,6 +39,7 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         "find" => find_in(data),
         "highlights" => highlights(data),
         "quote" => [
+            "citekey",
             "notice",
             if data.get("text").is_some_and(Value::is_string) {
                 "text"

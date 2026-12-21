@@ -588,7 +588,11 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        let mut pending = self
+            .changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
             if settings && let Some(editors) = self.editors() {
@@ -2444,16 +2448,15 @@ impl<'a> Connection<'a> {
         }
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
         for app in &mut result.apps {
-            app.adding_enabled = settings::agent_access::adding_enabled(saved, &app.id);
+            let id = if app.managed {
+                app.id.as_str()
+            } else {
+                settings::agent_access::MANUAL
+            };
+            app.adding_enabled = app.connected && settings::agent_access::adding_enabled(saved, id);
             app.activity = activity(&self.settings, &app.id);
-            app.search_enabled = app.connected && (!app.managed || !saved.device.ai_search_denied.contains(&app.id));
-            app.outputs_enabled = app.connected
-                && app.managed
-                && !saved
-                    .device
-                    .ai_grants
-                    .get(&app.id)
-                    .is_some_and(|grants| grants.outputs_denied);
+            app.search_enabled = app.connected && settings::agent_access::search_enabled(saved, id);
+            app.outputs_enabled = app.connected && settings::agent_access::outputs_enabled(saved, id);
             if let Some(grants) = saved.device.ai_grants.get(&app.id) {
                 app.search_grant = grants.search.filter(|_| app.search_enabled);
                 app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
