@@ -530,7 +530,7 @@ impl Engine {
             document_keys,
             not_in_list: place(&list.items),
             not_in_bibtex: if data { place(&in_bibtex) } else { Vec::new() },
-            not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
+            not_in_ris: not_in_ris.iter().map(|&at| picks[at].0).collect(),
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
@@ -590,6 +590,19 @@ impl Engine {
                         }
                     }
                 }
+            }
+            // Zenodo flattens the pack and a Gist omits attachments. Neither
+            // has the local Attachments folder mentioned in the list footer.
+            if has.pdfs {
+                let remote = reading_list(
+                    &listed,
+                    &fields,
+                    Holds { pdfs: false, ..has },
+                    &not_in_ris,
+                    request.numbered,
+                )?;
+                files[0].1 = Content::Bytes(remote.html.into_bytes());
+                files[1].1 = Content::Bytes(remote.markdown.into_bytes());
             }
             review.upload.files = files;
         }
@@ -878,6 +891,12 @@ struct Holds {
     pdfs: bool,
 }
 
+// Pack content and the title submitted with it use the same language,
+// even if the application language changes between review and confirmation.
+fn pack_word(id: &str) -> String {
+    crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default()
+}
+
 fn reading_list(
     list: &CitationResult,
     fields: &[CitableFields],
@@ -900,11 +919,7 @@ fn reading_list(
     if order.is_empty() {
         return Err(EngineError::citation(CitationError::UnsupportedForm));
     }
-    // A pack is written for other people: what it holds never follows the
-    // language this app speaks.
-    let words =
-        |id: &str| crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default();
-    let title = words("app-share-page-title");
+    let title = pack_word("app-share-page-title");
     let mut page = String::from("<!doctype html>\n<html");
     if let Some(language) = list
         .language
@@ -1014,13 +1029,13 @@ fn reading_list(
     // Say only what the pack holds.
     let mut notes = Vec::new();
     if has.bibtex {
-        notes.push(words("app-share-page-import"));
+        notes.push(pack_word("app-share-page-import"));
     }
     if has.ris {
-        notes.push(words("app-share-page-ris"));
+        notes.push(pack_word("app-share-page-ris"));
     }
     if has.pdfs {
-        notes.push(words("app-share-page-pdfs"));
+        notes.push(pack_word("app-share-page-pdfs"));
     }
     if !notes.is_empty() {
         let notes = notes.join(" ");

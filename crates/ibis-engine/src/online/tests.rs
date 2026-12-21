@@ -1615,6 +1615,7 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         .find(|r| r.line.starts_with("POST /api/deposit") && r.headers.contains("invented-token"))
         .unwrap();
     let metadata: Value = serde_json::from_slice(&created.body).unwrap();
+    assert_eq!(metadata["metadata"]["title"], "Reading list");
     assert!(
         metadata["metadata"]["description"]
             .as_str()
@@ -1648,7 +1649,14 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     );
     let sent: Value = serde_json::from_slice(&requests.last().unwrap().body).unwrap();
     assert_eq!(sent["public"], false);
+    assert_eq!(sent["description"], "Reading list");
     let files = sent["files"].as_object().unwrap();
+    assert!(
+        files
+            .values()
+            .all(|file| !file["content"].as_str().unwrap().contains("Attachments")),
+        "A text-only Gist must not promise an Attachments folder"
+    );
     assert!(
         files["References.bib"]["content"]
             .as_str()
