@@ -22,7 +22,7 @@ string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "targe
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
-foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA" })
+foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
     Environment.SetEnvironmentVariable(variable, home.FullName);
 try
 {
@@ -107,6 +107,10 @@ try
     var model = await engine.ReadHomeAsync(token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
+    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+        throw new Exception($"Missing staged pack: {reviewPack.Status}");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
@@ -139,6 +143,9 @@ try
         || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
         || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
+    engine.Dispose();
+    if (File.ReadAllBytes(pack.Path).Length == 0)
+        throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
 {

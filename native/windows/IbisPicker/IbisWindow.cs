@@ -45,6 +45,7 @@ public sealed partial class IbisWindow : Window
         Closed += (_, _) =>
         {
             closing.Cancel();
+            sharePresenter.Dispose();
             engine?.Dispose();
             engine = null;
         };
@@ -445,16 +446,26 @@ public sealed partial class IbisWindow : Window
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
+            void AddShare(ItemRef[] items)
+            {
+                var share = new MenuFlyoutItem { Text = model.Words.Share };
+                share.Click += (_, _) => SharePack(new HomePackSourceSelection(items), null, CitedStyle);
+                menu.Items.Add(share);
+            }
             if (button.DataContext is CitedReference reference)
             {
                 var open = new MenuFlyoutItem { Text = model.Words.OpenReference };
                 open.Click += async (_, _) => await OpenReferenceAsync(reference.Item);
                 menu.Items.Add(open);
                 menu.Items.Add(new MenuFlyoutSeparator());
+                AddShare([reference.Item]);
                 AddExports(menu, model.Exports, [reference.Item]);
             }
             else if (button.DataContext is CitedGroup group)
+            {
+                AddShare(group.Items);
                 AddExports(menu, model.Exports, group.Items);
+            }
         };
     }
 
@@ -709,6 +720,9 @@ public sealed partial class IbisWindow : Window
         if (report.Tools is { } controls && controls.Exports.Length > 0)
         {
             DocumentStyle.Visibility = Visibility.Visible;
+            var share = new AppBarButton { Label = words.Share, Icon = new SymbolIcon(Symbol.Share) };
+            share.Click += (_, _) => SharePack(new HomePackSourceDocument(controls.Path), null, DocumentStyle);
+            DocumentActions.SecondaryCommands.Add(share);
             var menu = new MenuFlyout();
             AddExports(menu, controls.Exports, null);
             DocumentActions.SecondaryCommands.Add(new AppBarButton { Label = words.ExportReferences, Flyout = menu });

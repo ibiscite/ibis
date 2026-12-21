@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Shapes;
 using System.Runtime.InteropServices;
 using System.ComponentModel;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Foundation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Windows.Storage;
 using Windows.Storage.Streams;
