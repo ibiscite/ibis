@@ -6,6 +6,7 @@ pub(crate) mod bib;
 pub mod bibtools;
 mod files;
 mod folder;
+pub mod handoff;
 mod key;
 pub(crate) mod manuscript;
 pub(crate) mod project;
@@ -661,6 +662,7 @@ impl Engine {
                         return Err(WriteProblem::Invalid.into());
                     };
                     let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
+                    let _writer = crate::library::store::LocalLibrary::direct_writer(settings_path, &client, *zotero)?;
                     client.add(plan, key, attachment.as_deref()).map(Some)
                 }
                 _ => Err(WriteProblem::Invalid.into()),

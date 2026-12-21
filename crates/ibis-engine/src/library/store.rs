@@ -25,7 +25,7 @@ type Result<T> = std::result::Result<T, EngineError>;
 pub struct LocalLibrary {
     pub(crate) db: Connection,
     pub(crate) id: LibraryId,
-    pub(super) root: PathBuf,
+    pub(crate) root: PathBuf,
     engine: Engine,
 }
 
@@ -93,6 +93,13 @@ impl LocalLibrary {
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_writers (target TEXT PRIMARY KEY, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_scopes (source TEXT PRIMARY KEY, target TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_jobs (
+                 operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
+                 intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
+                 UNIQUE(target,item), UNIQUE(target,external)
+             );
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
@@ -143,13 +150,25 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash)
+        self.save(None, fields, key, hash, None)
+    }
+
+    /// Save offline and enqueue the chosen one-time copy in the same commit.
+    pub fn add_for_zotero(
+        &mut self,
+        fields: Csl,
+        key: Option<&str>,
+        pdf: Option<&[u8]>,
+        target: ibis_core::zotero::WebLibrary,
+    ) -> Result<Saved> {
+        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
+        self.save(None, fields, key, hash, Some(target))
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None)
+        self.save(Some((item, expected)), fields, key, None, None)
     }
 
     fn save(
@@ -158,6 +177,7 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
+        target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
             .db
@@ -213,6 +233,10 @@ impl LocalLibrary {
             }
         }
         let snapshot = merge::snapshot(&tx, objects)?;
+        if let Some(target) = target {
+            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
+            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
+        }
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,
@@ -302,7 +326,7 @@ fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
-pub(super) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
+pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());
     }

@@ -119,6 +119,26 @@ impl LocalLibrary {
             }
         }
         dois.retain(|_, owner| !owner.is_some_and(|i| projections.contains(&i)));
+        // An outbound copy remains Ibis-owned. Reimport supplies a
+        // provider handle only, never a replacement for the original.
+        let mut copies = HashMap::new();
+        if private {
+            let mut stmt = tx.prepare("SELECT source,external,item FROM zotero_jobs JOIN zotero_scopes USING(target) WHERE external IS NOT NULL").map_err(unavailable)?;
+            let mut rows = stmt.query([]).map_err(unavailable)?;
+            while let Some(row) = rows.next().map_err(unavailable)? {
+                let item: String = row.get(2).map_err(unavailable)?;
+                if let Some(index) = ids.get(&item) {
+                    let source: String = row.get(0).map_err(unavailable)?;
+                    copies.insert(
+                        ItemRef {
+                            library: LibraryId::new(&source).map_err(unavailable)?,
+                            key: row.get(1).map_err(unavailable)?,
+                        },
+                        *index,
+                    );
+                }
+            }
+        }
         let mut linked = HashMap::new();
         for row in snapshot.objects() {
             cancel.check()?;
@@ -127,6 +147,13 @@ impl LocalLibrary {
             };
             if file.is_some_and(|scope| scope != &observed.id.library) {
                 return Err(ErrorCode::BadInput.into());
+            }
+            if let Some(&index) = copies.get(&observed.id) {
+                if links.get(&observed.id).is_some_and(|prior| *prior != index) {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+                linked.insert(index, observed.id.clone());
+                continue;
             }
             let scope = observed.id.library.as_str();
             let external = &observed.id.key;
