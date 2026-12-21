@@ -35,6 +35,7 @@ impl PickerPractice {
             PickerPracticeRequest::Type { query } => PickerIntent::Type { query },
             PickerPracticeRequest::Move { step } => PickerIntent::Move { step },
             PickerPracticeRequest::Highlight { item } => PickerIntent::Highlight { item },
+            PickerPracticeRequest::Add => PickerIntent::Add,
             PickerPracticeRequest::Complete => {
                 let state = self.session.refresh(&self.engine);
                 return self.result(state, true);
@@ -45,23 +46,15 @@ impl PickerPractice {
     }
 
     fn result(&mut self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
-        // Practice returns one highlighted reference. Shorthand can help find
-        // it, but the exercise does not add locators or build citation groups.
-        state.citation.clear();
+        // Use the picker's staged works and highlight, but never issue a delivery
+        // ticket or apply shorthand locators in the sample sentence.
         state.reads_as = None;
-        let preview = self
-            .session
-            .practice_selection()
-            .map(|row| {
-                state.citation.push(PickerEntry {
-                    row: row.clone(),
-                    details: PickerDetails::default(),
-                    added: false,
-                    occurrence: None,
-                    note: None,
-                });
-                self.preview(row)
-            })
+        for entry in &mut state.citation {
+            entry.details = PickerDetails::default();
+            entry.note = None;
+        }
+        let preview = (!state.citation.is_empty() && !self.session.blocked())
+            .then(|| self.preview(&state.citation))
             .transpose()?;
         let completed = if complete {
             Some(preview.as_ref().ok_or(ErrorCode::BadInput)?.text.clone())
@@ -80,19 +73,22 @@ impl PickerPractice {
         })
     }
 
-    fn preview(&self, row: &PickerRow) -> Result<PickerPracticePreview, EngineError> {
+    fn preview(&self, entries: &[PickerEntry]) -> Result<PickerPracticePreview, EngineError> {
         let request = CitationRequest {
-            items: vec![CitationItem {
-                item: row.id.clone(),
-                expected_cite: Some(row.cite.clone()),
-                form: None,
-                locator: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
-            }],
+            items: entries
+                .iter()
+                .map(|entry| CitationItem {
+                    item: entry.row.id.clone(),
+                    expected_cite: Some(entry.row.cite.clone()),
+                    form: None,
+                    locator: None,
+                    prefix: vec![],
+                    suffix: vec![],
+                    suppress_author: false,
+                    annotation: None,
+                    expected_annotation_cite: None,
+                })
+                .collect(),
             output: OutputSpec::Csl { style: "apa".into() },
             form: CitationForm::Normal,
             keep_order: false,

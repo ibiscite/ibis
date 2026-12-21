@@ -1773,6 +1773,7 @@ pub enum PickerPracticeRequest {
     Type { query: String },
     Move { step: i32 },
     Highlight { item: ItemRef },
+    Add,
     Complete,
 }
 
