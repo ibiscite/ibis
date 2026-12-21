@@ -4429,6 +4429,10 @@ internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKi
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerRowGroup(
+    [property: JsonPropertyName("commands"), JsonRequired] PickerRowCommand[] Commands,
+    [property: JsonPropertyName("label")] string? Label = null);
+
 [JsonConverter(typeof(PickerRowKindConverter))]
 public enum PickerRowKind { Article, Book, Chapter, Thesis, Web, Report, Other }
 
@@ -4466,7 +4470,8 @@ internal sealed class PickerRowKindConverter : JsonConverter<PickerRowKind>
 }
 
 public sealed partial record PickerRowMenu(
-    [property: JsonPropertyName("commands"), JsonRequired] PickerRowCommand[] Commands,
+    [property: JsonPropertyName("actions"), JsonRequired] PickerActionId[] Actions,
+    [property: JsonPropertyName("groups"), JsonRequired] PickerRowGroup[] Groups,
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items);
 
 public sealed partial record PickerScopeSuggestion(
