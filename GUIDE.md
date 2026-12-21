@@ -160,5 +160,5 @@ Use **Copy Manual Setup** for the local MCP server.
 
 Use the same local setup as Codex.
 Test search with a reference the person knows. Ask before changing their
-settings, adding an unverified reference or sharing library or document
+settings, adding a reference or sharing library or document
 content outside their computer. Read the [CLI details](docs/cli.md#ai-agents-mcp).

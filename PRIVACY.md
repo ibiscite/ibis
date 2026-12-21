@@ -63,12 +63,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **AI additions:** connected apps can add references or append to an
   append-enabled project's bibliography. The Add references switch is on by
   default per app. With Online actions on, Ibis sends only the identifier to
-  the catalogue. A verified new reference is added automatically. Other
-  requests wait for your confirmation in Ibis. Ibis labels additions and keeps
+  the catalogue. Every addition waits for your confirmation in Ibis,
+  including a catalogue match. Ibis labels additions and keeps
   a private journal beside its settings, with bibliographic metadata, the app,
   the destination and an Undo receipt. BibTeX writes retain local backups.
-  Zotero 10 uses its authorized desktop API. The remembered local Zotero API
-  key stays in a private file beside Ibis's settings, outside settings exports.
+  Zotero 10 uses its authorized desktop API. The system password store keeps
+  the remembered local Zotero API key outside settings exports.
   An AI app with terminal access can edit files its account can edit.
 - **Search text:** local search can use note text and attachment text after
   ranking metadata. It prepares a bounded in-memory index in the background
