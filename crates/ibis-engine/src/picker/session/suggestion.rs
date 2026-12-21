@@ -22,8 +22,7 @@ impl SuggestionRead {
         format: Option<String>,
         language: Language,
         details: RowDetails,
-        selection: bool,
-        titles: Vec<String>,
+        selection_titles: Option<Vec<String>>,
         wake: Option<Arc<dyn Fn() + Send + Sync>>,
         change: Option<Completion>,
     ) -> Option<Self> {
@@ -53,9 +52,7 @@ impl SuggestionRead {
                     }) {
                         return Some(card);
                     }
-                    if !selection {
-                        return None;
-                    }
+                    let titles = selection_titles?;
                     // Without Better BibTeX, the titles the shell read name the selection.
                     let selected = reading
                         .selected_items(port, Duration::from_secs(1))
@@ -63,9 +60,7 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                if send.send(found).is_ok()
-                    && !worker.is_cancelled()
-                {
+                if send.send(found).is_ok() && !worker.is_cancelled() {
                     if let Some(wake) = wake {
                         wake();
                     }

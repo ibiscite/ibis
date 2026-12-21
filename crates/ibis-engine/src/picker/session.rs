@@ -643,8 +643,7 @@ impl PickerSession {
                 format,
                 self.language,
                 self.choices.details,
-                selection,
-                titles,
+                selection.then_some(titles),
                 self.wake.clone(),
                 change,
             );
