@@ -9,7 +9,7 @@
       "params": {
         "$defs": {
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -706,7 +706,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -1891,7 +1891,7 @@
             "type": "string"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -2107,6 +2107,7 @@
           },
           "CitationKeySource": {
             "enum": [
+              "ibis",
               "bibtex",
               "csl-json-citation-key",
               "zotero",
@@ -2620,7 +2621,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -2713,22 +2714,6 @@
                   },
                   "kind": {
                     "const": "tag",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "data"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/$defs/SavedSearch"
-                  },
-                  "kind": {
-                    "const": "saved-search",
                     "type": "string"
                   }
                 },
@@ -3438,48 +3423,6 @@
               }
             ]
           },
-          "SavedSearch": {
-            "properties": {
-              "conditions": {
-                "description": "Source conditions are data only; this contract never executes them.",
-                "items": {
-                  "$ref": "#/$defs/SearchCondition"
-                },
-                "type": "array"
-              },
-              "id": {
-                "$ref": "#/$defs/ItemRef"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "conditions"
-            ],
-            "type": "object"
-          },
-          "SearchCondition": {
-            "properties": {
-              "field": {
-                "type": "string"
-              },
-              "operator": {
-                "type": "string"
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "field",
-              "operator",
-              "value"
-            ],
-            "type": "object"
-          },
           "SearchDisplay": {
             "properties": {
               "byline": {
@@ -3917,7 +3860,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -4054,6 +3997,7 @@
           },
           "CitationKeySource": {
             "enum": [
+              "ibis",
               "bibtex",
               "csl-json-citation-key",
               "zotero",
@@ -4538,7 +4482,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -4631,22 +4575,6 @@
                   },
                   "kind": {
                     "const": "tag",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "data"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/$defs/SavedSearch"
-                  },
-                  "kind": {
-                    "const": "saved-search",
                     "type": "string"
                   }
                 },
@@ -5193,48 +5121,6 @@
               }
             ]
           },
-          "SavedSearch": {
-            "properties": {
-              "conditions": {
-                "description": "Source conditions are data only; this contract never executes them.",
-                "items": {
-                  "$ref": "#/$defs/SearchCondition"
-                },
-                "type": "array"
-              },
-              "id": {
-                "$ref": "#/$defs/ItemRef"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "conditions"
-            ],
-            "type": "object"
-          },
-          "SearchCondition": {
-            "properties": {
-              "field": {
-                "type": "string"
-              },
-              "operator": {
-                "type": "string"
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "field",
-              "operator",
-              "value"
-            ],
-            "type": "object"
-          },
           "SourceFinding": {
             "description": "A problem with one library a result consulted. Codes only: no source text.",
             "oneOf": [
@@ -5441,7 +5327,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -5893,7 +5779,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -6594,7 +6480,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -7939,7 +7825,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -8895,7 +8781,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -9015,7 +8901,7 @@
             "type": "string"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -9180,6 +9066,7 @@
           },
           "CitationKeySource": {
             "enum": [
+              "ibis",
               "bibtex",
               "csl-json-citation-key",
               "zotero",
@@ -9329,7 +9216,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -9630,7 +9517,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -9829,7 +9716,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -10082,7 +9969,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -10291,7 +10178,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -10451,7 +10338,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -10621,7 +10508,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           }
@@ -10781,7 +10668,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -12260,7 +12147,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -13716,7 +13603,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -14623,7 +14510,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -16675,7 +16562,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -17752,6 +17639,7 @@
         "$defs": {
           "CitationKeySource": {
             "enum": [
+              "ibis",
               "bibtex",
               "csl-json-citation-key",
               "zotero",
@@ -18138,7 +18026,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -19991,7 +19879,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -20190,7 +20078,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -20619,7 +20507,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -21292,7 +21180,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -21753,7 +21641,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -22847,7 +22735,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -23903,7 +23791,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -24604,7 +24492,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -25226,7 +25114,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -25891,7 +25779,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -26388,7 +26276,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -27398,7 +27286,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -28077,7 +27965,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -28550,7 +28438,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -29319,7 +29207,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -29780,7 +29668,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -30644,7 +30532,7 @@
             ]
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -31500,7 +31388,7 @@
             "type": "object"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -33915,6 +33803,7 @@
           },
           "CitationKeySource": {
             "enum": [
+              "ibis",
               "bibtex",
               "csl-json-citation-key",
               "zotero",
@@ -36554,7 +36443,7 @@
             "type": "string"
           },
           "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
@@ -36795,22 +36684,6 @@
                   },
                   "kind": {
                     "const": "tag",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "data"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/$defs/SavedSearch"
-                  },
-                  "kind": {
-                    "const": "saved-search",
                     "type": "string"
                   }
                 },
@@ -38979,29 +38852,6 @@
             ],
             "type": "string"
           },
-          "SavedSearch": {
-            "properties": {
-              "conditions": {
-                "description": "Source conditions are data only; this contract never executes them.",
-                "items": {
-                  "$ref": "#/$defs/SearchCondition"
-                },
-                "type": "array"
-              },
-              "id": {
-                "$ref": "#/$defs/ItemRef"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "conditions"
-            ],
-            "type": "object"
-          },
           "ScanProblem": {
             "description": "Why text that starts a citation is not one.",
             "oneOf": [
@@ -39051,25 +38901,6 @@
               "superscript"
             ],
             "type": "string"
-          },
-          "SearchCondition": {
-            "properties": {
-              "field": {
-                "type": "string"
-              },
-              "operator": {
-                "type": "string"
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "field",
-              "operator",
-              "value"
-            ],
-            "type": "object"
           },
           "SearchDisplay": {
             "properties": {
