@@ -128,21 +128,13 @@ pub fn overview(
     let defaults = settings::Settings::default();
     let saved = loaded.cites().unwrap_or(&defaults);
     let source = library_source(request.library_file, saved)?;
-    let work = Work {
-        revision: 0,
-        manuscript: Default::default(),
-        engine: engine.with_online_settings(settings.clone()),
-        settings,
-        opening: None,
-        words: Words(request.language),
-        cancel: Cancellation::default(),
-        progress: Progress::default(),
-    };
+    let work = Work::local(&settings, Words(request.language), engine);
     Ok(work.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()))
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) library: library::Browser,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -435,6 +427,19 @@ struct Work {
 }
 
 impl Work {
+    fn local(settings: &Path, words: Words, engine: Engine) -> Self {
+        Self {
+            revision: 0,
+            manuscript: Default::default(),
+            engine: engine.with_online_settings(settings.to_owned()),
+            settings: settings.to_owned(),
+            opening: None,
+            words,
+            cancel: Cancellation::default(),
+            progress: Progress::default(),
+        }
+    }
+
     fn phase(&self, id: &'static str) -> Result<(), String> {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         self.progress.phase(|job| job.status = self.words.get(id));
@@ -508,6 +513,16 @@ impl Work {
                 &self.cancel,
             )
             .map_err(|error| self.words.error(error))?;
+        }
+        if source.is_none()
+            && !matches!(
+                work,
+                ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
+            )
+        {
+            crate::library::store::load(&self.settings)
+                .and_then(|library| library.publish(&self.engine))
+                .map_err(|error| self.words.error(error))?;
         }
         match work {
             ChooseDocument { path } => Ok(HomeResult::Document {

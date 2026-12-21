@@ -758,6 +758,10 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    pub(super) fn has_library(&self) -> bool {
+        self.opening.ready()
+    }
+
     pub(super) fn keeps_draft(&self) -> bool {
         !self.opened_for_editor
     }

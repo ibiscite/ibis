@@ -5,6 +5,44 @@ use std::time::Instant;
 use crate::test_support::snapshot;
 
 pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
+    let language = Language::English;
+    let overview = s.run(ShellMethod::HomeOverview, json!({"language":language}));
+    assert!(overview["problem"].is_null(), "{overview}");
+    let page = s
+        .request::<shell_methods::HomeLibrary>(json!({
+            "language":language,"revision":0,"values":[],"selected":[]
+        }))
+        .unwrap();
+    assert!(page["rows"].as_array().unwrap().is_empty());
+    assert_eq!(
+        s.turn(
+            ShellMethod::HomeLibrary,
+            json!({
+                "language":language,"revision":page["revision"],"command":"apply","values":[],"selected":[]
+            })
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::BadInput
+    );
+    let values: Vec<_> = page["fields"].as_array().unwrap().iter().map(|f| &f["value"]).collect();
+    let form = s.run(
+        ShellMethod::HomeLibrary,
+        json!({
+            "language":language,"revision":page["revision"],"command":"new","values":values,"selected":[]
+        }),
+    );
+    s.run(
+        ShellMethod::HomeLibrary,
+        json!({
+            "language":language,"revision":form["revision"],"command":"save",
+            "values":["Invented moonlight","Gale","2026","moonlight","",""],"selected":[]
+        }),
+    );
+    let local = s.run(ShellMethod::Open, json!({"language":language}));
+    assert_eq!(local["libraries"][0]["condition"], "ready");
+    let hit = s.run(ShellMethod::Act, json!({"intent":"type","query":"moonlight"}));
+    assert!(hit["highlight"].is_object(), "{hit}");
     preferences(s, root, file);
     let state = picker(s, file);
     delivery(s, file, &state["screen"]["preview"]);

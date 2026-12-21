@@ -236,6 +236,10 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
                 ShellMethod::Feedback => decode::<FeedbackRequest, FeedbackLink>(turn),
                 ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeLibrary => decode::<
+                    ibis_core::contract::home::HomeLibraryRequest,
+                    ibis_core::contract::home::HomeLibraryPage,
+                >(turn),
                 ShellMethod::HomeOverview => decode::<
                     ibis_core::contract::home::HomeOverviewRequest,
                     ibis_core::contract::home::HomeLibraryOverview,

@@ -1019,7 +1019,8 @@ rows! {
         HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { action: HomeModel Direct, turn: Read, deadline: Read }
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview Direct, turn: Read, deadline: Read }
-        /// The number of proposals waiting for approval.
+        /// Browse and review changes to the local library.
+        HomeLibrary "home/library": ibis_core::contract::home::HomeLibraryRequest => ibis_core::contract::home::HomeLibraryPage { action: HomeLibrary Review, turn: Change, deadline: Change }
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart Review, turn: Change, deadline: Change }
         /// Cancel a window job on the connection that started it.
