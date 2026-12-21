@@ -164,17 +164,24 @@ impl LocalLibrary {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
-        if let Some((item, _)) = edit
-            && tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM source_links WHERE item=? AND projection IS NOT NULL)",
-                    [&item.key],
-                    |row| row.get::<_, bool>(0),
-                )
-                .map_err(unavailable)?
-        {
-            // Provider metadata never enters an Ibis edit or its history.
-            return Err(ErrorCode::BadInput.into());
+        // Edits may rename the Ibis key, never copy provider metadata into
+        // the saved record. Keep aliases with the device-local projection.
+        let projected = if let Some((item, _)) = edit {
+            tx.query_row(
+                "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
+                [&item.key],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(unavailable)?
+        } else {
+            None
+        };
+        if let Some(data) = &projected {
+            let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
+            if prior.as_record().is_none_or(|record| record.csl != fields) {
+                return Err(ErrorCode::BadInput.into());
+            }
         }
         let record = saved_record(&self.id, &mut objects, edit, fields, key)?;
         let item = record.id.clone();
@@ -199,11 +206,16 @@ impl LocalLibrary {
             } else {
                 "INSERT INTO objects(id,data) VALUES (?1,?2)"
             };
-            tx.execute(
-                sql,
-                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
-            )
-            .map_err(unavailable)?;
+            let mut data = serde_json::to_string(object).map_err(unavailable)?;
+            if projected.is_some() {
+                tx.execute(
+                    "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
+                    params![object.id().key, data],
+                )
+                .map_err(unavailable)?;
+                data = link_data(object)?;
+            }
+            tx.execute(sql, params![object.id().key, data]).map_err(unavailable)?;
         }
         let snapshot = Snapshot::new(objects).map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
@@ -236,6 +248,21 @@ impl LocalLibrary {
         }
         read_pdf(&self.root, file.content_hash.as_ref().ok_or(ErrorCode::NotFound)?)
     }
+}
+
+/// The only Ibis-owned fields for a linked manager item.
+pub(crate) fn link_data(object: &LibraryObject) -> Result<String> {
+    let record = object.as_record().ok_or(ErrorCode::Internal)?;
+    serde_json::to_string(&LibraryObject::Record(ibis_core::contract::Record {
+        id: record.id.clone(),
+        citation_keys: record.citation_keys.clone(),
+        aliases: Vec::new(),
+        warnings: Vec::new(),
+        identifiers: Vec::new(),
+        added_at: None,
+        csl: Csl::new(),
+    }))
+    .map_err(unavailable)
 }
 
 pub(crate) fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {

@@ -92,6 +92,7 @@ impl LocalLibrary {
         }
         let mut links = HashMap::new();
         let mut prior = HashMap::new();
+        let mut moved = HashMap::new();
         let mut bases = HashMap::new();
         {
             let mut stmt = tx
@@ -126,6 +127,12 @@ impl LocalLibrary {
                     continue;
                 }
                 let digest = Fingerprint::of_bytes(base.as_bytes());
+                if file.is_none_or(|scope| scope.as_str() != bound) {
+                    let previous = moved.entry((index, key.clone())).or_insert_with(|| Some(base.clone()));
+                    if previous.as_ref() != Some(&base) {
+                        *previous = None;
+                    }
+                }
                 for identity in [
                     (true, bound, digest.as_str().to_owned()),
                     (false, key, digest.as_str().to_owned()),
@@ -183,7 +190,15 @@ impl LocalLibrary {
                 if doi(&record).zip(identifier.clone()).is_some_and(|(a, b)| a != b) {
                     return Err(review(ErrorReason::AdditionDuplicate));
                 }
-                if let Some(base) = bases.remove(&index) {
+                let mut base = bases.remove(&index);
+                if base.is_none()
+                    && by_doi.is_some()
+                    && let Some(previous) = moved.remove(&(index, external.clone()))
+                {
+                    let previous = previous.ok_or_else(|| review(ErrorReason::AdditionChanged))?;
+                    base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
+                }
+                if let Some(base) = base {
                     refresh(&mut record.csl, &base, &incoming)?;
                     record.warnings.clone_from(&observed.warnings);
                     record.identifiers.clone_from(&observed.identifiers);
@@ -213,13 +228,7 @@ impl LocalLibrary {
                     // Persist only the random identity and assigned key as
                     // Ibis data. Everything supplied by Zotero is device-only.
                     projection = Some(serde_json::to_string(&object).map_err(unavailable)?);
-                    let mut link = object.as_record().ok_or(ErrorCode::Internal)?.clone();
-                    link.csl = Csl::new();
-                    link.aliases.clear();
-                    link.warnings.clear();
-                    link.identifiers.clear();
-                    link.added_at = None;
-                    serde_json::to_string(&LibraryObject::Record(link)).map_err(unavailable)?
+                    crate::library::store::link_data(&object)?
                 } else {
                     serde_json::to_string(&object).map_err(unavailable)?
                 };
@@ -505,6 +514,59 @@ mod tests {
             library.refresh().unwrap();
             assert_eq!(library.engine().snapshot().unwrap(), current);
         }
+    }
+
+    #[test]
+    fn manager_refresh_after_moving_an_export_preserves_the_last_import_base() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let original = home.path().join("old.bib");
+        let moved = home.path().join("new.bib");
+        let import = |library: &mut LocalLibrary, path: &Path, title: &str| {
+            std::fs::write(path, format!("@book{{tide,title={{{title}}},doi={{10.1234/tide}}}}")).unwrap();
+            library
+                .import(&ibis_sources::load_file(path).unwrap(), &Cancellation::default())
+                .unwrap();
+        };
+        import(&mut library, &original, "First");
+        let before = library.engine().snapshot().unwrap();
+        let id = before.unique_key_owner("tide").unwrap();
+        std::fs::rename(&original, &moved).unwrap();
+        import(&mut library, &moved, "Revised");
+        let after = library.engine().snapshot().unwrap();
+        assert_eq!(after.objects().len(), 1);
+        assert_eq!(
+            after.get(id).unwrap().object.as_record().unwrap().csl["title"],
+            "Revised"
+        );
+    }
+
+    #[test]
+    fn manager_refresh_accepts_an_independent_edited_key() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let path = home.path().join("invented.bib");
+        std::fs::write(&path, "@book{suggestion,title={Invented}}").unwrap();
+        let mut source = ibis_sources::load_file(&path).unwrap();
+        source.kind = LibraryKind::Zotero;
+        library.import(&source, &Cancellation::default()).unwrap();
+        let before = library.engine().snapshot().unwrap();
+        let row = &before.objects()[0];
+        let record = row.object.as_record().unwrap();
+        library
+            .edit(&record.id, &row.fingerprints.full, record.csl.clone(), Some("chosen"))
+            .unwrap()
+            .published
+            .unwrap();
+        library.import(&source, &Cancellation::default()).unwrap();
+        let snapshot = library.engine().snapshot().unwrap();
+        assert_eq!(snapshot.unique_key_owner("suggestion"), Some(&record.id));
+        assert_eq!(snapshot.unique_key_owner("chosen"), Some(&record.id));
+        let raw: String = library
+            .db
+            .query_row("SELECT data FROM objects", [], |r| r.get(0))
+            .unwrap();
+        assert!(raw.contains("chosen") && !raw.contains("suggestion") && !raw.contains("Invented"));
     }
 
     #[test]
