@@ -137,8 +137,8 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                // WinUI copies Windows App SDK assets into its build output.
-                if dir.ends_with("native/windows/IbisPicker")
+                // Windows shell projects copy SDK assets into their build outputs.
+                if (dir.ends_with("native/windows/IbisPicker") || dir.ends_with("native/windows/IbisPalette"))
                     && matches!(entry.file_name().to_str(), Some("obj" | "bin"))
                 {
                     continue;
@@ -158,6 +158,7 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     for dir in [
         "native/macos/Sources",
         "native/windows/IbisPicker",
+        "native/windows/IbisPalette",
         "native/linux/src",
         "plugins/word",
         "plugins/obsidian",
