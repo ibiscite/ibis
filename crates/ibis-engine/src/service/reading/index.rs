@@ -32,11 +32,17 @@ impl Engine {
                 continue;
             }
             let path = match &owner {
-                Owner::File(library) => file_attachment(library, parent, &attachment, self.outside_library(), cancel),
-                Owner::Zotero(reading, port) => reading
+                Owner::File(library) => file_attachment(
+                    library,
+                    &self.file_parent(parent),
+                    &attachment,
+                    self.outside_library(),
+                    cancel,
+                ),
+                Owner::Zotero(reading, port, source) => reading
                     .file(
                         &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                        parent.object.id(),
+                        source,
                         &attachment,
                         self.outside_library(),
                     )

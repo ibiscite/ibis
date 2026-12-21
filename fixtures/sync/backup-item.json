@@ -1,0 +1,12 @@
+{
+  "kind": "record",
+  "data": {
+    "id": {
+      "library": "11111111111111111111111111111111",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "csl": {"title": "Invented tides", "type": "book"},
+    "citation_keys": [{"value": "Tern", "source": "ibis"}],
+    "aliases": []
+  }
+}

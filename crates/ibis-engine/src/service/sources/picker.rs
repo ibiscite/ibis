@@ -315,7 +315,8 @@ impl Cache {
         let Some(key) = Key::new(engine, &source.libraries(), source.profile()) else {
             return;
         };
-        if !state.zotero_ready
+        if !state.manager.is_empty()
+            || !state.zotero_ready
             || key
                 .libraries
                 .iter()
@@ -323,6 +324,18 @@ impl Cache {
         {
             return;
         }
+        // Only the provider's own rows may enter the shared cache.
+        let state = if state.libraries.values().any(|info| info.kind != LibraryKind::Zotero) {
+            let Ok(filtered) = State::replacement(&state, vec![], |info| info.kind != LibraryKind::Zotero) else {
+                return;
+            };
+            Arc::new(State {
+                accepted: state.accepted.clone(),
+                ..filtered
+            })
+        } else {
+            state
+        };
         let next = Arc::new(Publication {
             at,
             restored: false,
@@ -444,6 +457,7 @@ impl Publication {
         }
         let state = State {
             accepted: Arc::new(()),
+            manager: Arc::default(),
             zotero_generation: 0,
             zotero_ready: true,
             zotero_reread: false,

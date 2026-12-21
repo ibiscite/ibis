@@ -10,8 +10,9 @@ use thiserror::Error;
 
 /// A library's opaque token. It says nothing about the library: its kind and
 /// capabilities are fields of its description, and nothing may read them from
-/// here. Sources mint one with [`LibraryId::digest`] over a private key and the
-/// source's identity, so a seen id confirms no guessed location.
+/// here. Ibis saves a random 128-bit ID. Source observations use
+/// [`LibraryId::digest`] over a private key and the source identity, so a
+/// seen id confirms no guessed location.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
 pub struct LibraryId(#[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,64}$"))] String);
 
@@ -68,10 +69,15 @@ pub struct ItemRef {
 }
 
 impl ItemRef {
+    /// The same identity backs document URIs and opaque selectors. Neither
+    /// depends on a citation key, the current metadata or the storage path.
+    pub fn identity_digest(&self) -> Fingerprint {
+        Fingerprint::of_bytes(&serde_json::to_vec(self).unwrap_or_default())
+    }
+
     /// A digest selector that exposes neither the source nor its lookup key.
     pub fn opaque_reference(&self) -> String {
-        let identity = serde_json::to_vec(self).unwrap_or_default();
-        format!("id:{}", Fingerprint::of_bytes(&identity).as_str())
+        format!("id:{}", self.identity_digest().as_str())
     }
 }
 
@@ -125,6 +131,7 @@ pub struct Fingerprints {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CitationKeySource {
+    Ibis,
     Bibtex,
     CslJsonCitationKey,
     Zotero,
@@ -135,6 +142,7 @@ pub enum CitationKeySource {
 impl CitationKeySource {
     pub const fn label_id(self) -> &'static str {
         match self {
+            Self::Ibis => "picker-native-app",
             Self::Bibtex => "key-source-bibtex",
             Self::CslJsonCitationKey => "key-source-csl-json",
             Self::Zotero => "key-source-zotero",
@@ -204,7 +212,8 @@ impl Record {
                 .is_some_and(|(left, right)| left == right)
     }
 
-    pub(crate) fn lookup_keys(&self) -> impl Iterator<Item = &str> {
+    /// All current claims and retained aliases reserve a name when saving.
+    pub fn lookup_keys(&self) -> impl Iterator<Item = &str> {
         self.citation_keys
             .iter()
             .map(|candidate| candidate.value.as_str())
@@ -305,22 +314,6 @@ pub struct Tag {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SearchCondition {
-    pub field: String,
-    pub operator: String,
-    pub value: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SavedSearch {
-    #[serde(deserialize_with = "super::response::additive")]
-    pub id: ItemRef,
-    pub name: String,
-    /// Source conditions are data only; this contract never executes them.
-    pub conditions: Vec<SearchCondition>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", content = "data", rename_all = "kebab-case")]
 pub enum LibraryObject {
     Record(Record),
@@ -329,7 +322,6 @@ pub enum LibraryObject {
     Annotation(Annotation),
     Collection(Collection),
     Tag(Tag),
-    SavedSearch(SavedSearch),
 }
 
 impl LibraryObject {
@@ -348,7 +340,6 @@ impl LibraryObject {
             Self::Annotation(object) => &object.id,
             Self::Collection(object) => &object.id,
             Self::Tag(object) => &object.id,
-            Self::SavedSearch(object) => &object.id,
         }
     }
 

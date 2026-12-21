@@ -58,7 +58,7 @@ pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> 
         .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
-/// The library an opening reads: the file it names, else the saved one.
+/// A one-shot file takes precedence over the optional refresh source.
 fn open_library_setting(
     request: &PickerOpenRequest,
     saved: Option<&settings::Settings>,
@@ -184,6 +184,14 @@ fn open_result(
             condition,
             file,
         }
+    });
+    let library = library.or_else(|| {
+        loaded.cites().is_ok().then(|| PickerLibrary {
+            name: catalogue::say(language, "picker-native-app", &[]),
+            kind: LibraryKind::Snapshot,
+            condition: PickerLibraryCondition::Ready,
+            file: None,
+        })
     });
     // A settings file that does not read leaves every saved choice unknown:
     // that comes before anything about the library.

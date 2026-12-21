@@ -19,11 +19,12 @@ use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
 use super::format::office_request;
 use super::{Problem as KeyProblem, key_problem};
+pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, Fingerprint, LibraryId,
-    LibraryObject, Locator, LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
+    LocatorTerm, Script, TextRun,
 };
 use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
@@ -784,18 +785,6 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
         ));
     }
     Ok(items)
-}
-
-/// The same identity and projection for key-based and granted citations.
-pub(crate) fn field_record(record: &ibis_core::contract::Record) -> Result<(String, Map<String, Value>), EngineError> {
-    let identity = serde_json::to_vec(&record.id).map_err(|_| error(ErrorCode::Internal))?;
-    let uri = format!("urn:ibis:{}", Fingerprint::of_bytes(&identity).as_str());
-    let mut data = match serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())) {
-        Ok(Value::Object(data)) => data,
-        _ => return Err(error(ErrorCode::Internal)),
-    };
-    data.insert("id".into(), Value::String(uri.clone()));
-    Ok((uri, data))
 }
 
 fn resolved_items(

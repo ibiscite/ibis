@@ -13,6 +13,8 @@ autotests = false
 test-support = []
 
 [dependencies]
+directories = "6.0.0"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 base64 = "0.23.1"
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }
@@ -76,9 +78,8 @@ serde_json = "1.0.154"
 [dev-dependencies]
 # Property tests over invented library entries.
 proptest = "1.12.0"
-rusqlite = { version = "0.43.0", default-features = false }
 # Document tests read in process; the engine itself only starts the child.
-ibis-sources = { path = "../ibis-sources", features = ["documents"] }
+ibis-sources = { path = "../ibis-sources", features = ["documents", "pdf-reader"] }
 
 [[test]]
 name = "engine"

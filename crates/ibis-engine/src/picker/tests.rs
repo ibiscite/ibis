@@ -2149,13 +2149,6 @@ fn picker_open_names_the_library_and_offers_its_fix() {
             },
         )
     };
-    let unchosen = open(None, None);
-    assert!(unchosen.state.screen.search_prompt.is_none());
-    assert!(matches!(
-        unchosen.state.screen.empty.unwrap().kind,
-        PickerEmptyKind::Choose
-    ));
-
     let error = Some(ErrorCode::BadInput.into());
     let unreadable = open(Some(&source), error);
     assert!(unreadable.state.screen.search_prompt.is_none());

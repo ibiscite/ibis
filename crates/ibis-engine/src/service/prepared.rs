@@ -450,7 +450,7 @@ impl Engine {
         let uses_zotero = request.items.iter().any(|pick| {
             state
                 .libraries
-                .get(&pick.item.library)
+                .get(&state.counterpart(&pick.item).library)
                 .is_some_and(|library| library.kind == ibis_core::contract::LibraryKind::Zotero)
         });
         if uses_zotero && !state.zotero_ready {

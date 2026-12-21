@@ -371,3 +371,82 @@ fn an_endnote_xml_export_opens_and_searches_as_a_library() {
     assert_eq!(book.csl["title"], "Lanterns of the invented coast");
     assert_eq!(book.csl["publisher"], "Imaginary Press");
 }
+
+#[test]
+fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
+    use ibis_core::contract::picker::PickerIntent;
+    use ibis_core::contract::picker::{PickerOpenResult, PickerState};
+    use ibis_engine::settings::{LibrarySetting, SettingsError};
+    use ibis_engine::{
+        ShellMethod,
+        picker::connection::{Access, Checks, Connection, Histories, Services, Turned},
+    };
+    use std::sync::{Arc, mpsc};
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let owner = Arc::new(ibis_engine::settings::Owner::open(settings.clone()));
+    let path = dir.path().join("source.bib");
+    let moved = path.with_file_name("moved.bib");
+    let write = |key: &str, title: &str| {
+        std::fs::write(
+            &path,
+            format!("@book{{{key},title={{{title} Tides}},doi={{10.1234/reef}}}}"),
+        )
+        .unwrap();
+    };
+    let open = |path: Option<&std::path::Path>, title: &str| {
+        owner
+            .change(|saved| {
+                saved.portable.library = path.map(|p| LibrarySetting::Bibtex(p.to_owned()));
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        let (send, loaded) = mpsc::channel();
+        let services = Services {
+            engine: &|| Ok(Engine::new()?.without_file_watches()),
+            settings: &|_| owner.clone(),
+            histories: &Histories::default(),
+            problems: &ibis_engine::diagnostics::Problems::default(),
+            checks: &Checks::default(),
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+        };
+        let mut picker = Connection::new(services, Access::Private { paste: false }, settings.clone()).unwrap();
+        let call =
+            |picker: &mut Connection, method, args| match picker.answer(method, &args, |_| unreachable!()).unwrap() {
+                Turned::Reply(reply) => reply.unwrap(),
+                _ => unreachable!(),
+            };
+        let opened: PickerOpenResult =
+            serde_json::from_value(call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}))).unwrap();
+        if opened
+            .libraries
+            .first()
+            .is_some_and(|l| l.condition == ibis_core::contract::picker::PickerLibraryCondition::Loading)
+        {
+            picker
+                .complete_library(loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap())
+                .unwrap();
+        }
+        let state: PickerState = serde_json::from_value(call(
+            &mut picker,
+            ShellMethod::Act,
+            json!(PickerIntent::Type { query: "tides".into() }),
+        ))
+        .unwrap();
+        let rows: Vec<_> = state.screen.sections.iter().flat_map(|s| &s.rows).collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, title);
+        assert_eq!(rows[0].citation_key.as_deref(), Some("reef"));
+        rows[0].id.clone()
+    };
+    write("reef", "Invented");
+    let first = open(Some(&path), "Invented Tides");
+    write("waves", "Revised");
+    assert_eq!(open(Some(&path), "Revised Tides"), first);
+    std::fs::rename(&path, &moved).unwrap();
+    assert_eq!(open(Some(&path), "Revised Tides"), first);
+    assert_eq!(open(Some(&moved), "Revised Tides"), first);
+    assert_eq!(open(None, "Revised Tides"), first);
+    assert_eq!(open(Some(&moved), "Revised Tides"), first);
+}
