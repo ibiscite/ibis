@@ -74,7 +74,7 @@ The remaining work includes these areas:
    recorder with conflict recovery, recent-citation controls, projects.
 4. **Zotero.** Find the installation, group libraries, profiles and the saved copy.
 5. **Install and update.** The direct installer or MSIX, background updates
-   and the Stable/Nightly switch ([TODO](../TODO.md#windows)).
+   and the Stable/Nightly switch ([TODO](../TODO.md#build)).
 6. **The Ibis window and Word.** Home's jobs and the Word pane's preferences,
    matching the Mac.
 7. **Accessibility and input.** Narrator, high contrast, text size and Japanese IME.
