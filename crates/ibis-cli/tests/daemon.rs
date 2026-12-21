@@ -2606,7 +2606,7 @@ fn shell_replies_are_captured_for_the_shells() {
         "home/overview",
         json!({"language":"en-US", "library_file":library}),
     );
-    assert_eq!(reply(&overview)["result"]["bib"], true);
+    assert_eq!(reply(&overview)["result"]["path"], json!(library));
     window.extend(overview);
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
