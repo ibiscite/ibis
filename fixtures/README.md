@@ -23,9 +23,8 @@ node scripts/gen.mjs
 | Folder | Contents |
 | --- | --- |
 | `bibtex/` | `.bib` files: real-world quirks, damaged files, empty file |
-| `matrix/` | Invented libraries for the setup matrix (`crates/ibis-cli/tests/setup_matrix.rs`): BibTeX with `@string`, crossref and missing fields; biblatex with `@xdata`; a BibDesk save; CSL-JSON sharing a DOI with the BibTeX |
+| `matrix/` | Invented libraries for the Word document tests, the search quality test and the Windows and GNOME desktop checks: BibTeX with `@string`, crossref and missing fields; biblatex with `@xdata`; a BibDesk save; CSL-JSON sharing a DOI with the BibTeX |
 | `ris/`, `csv/` | RIS exports and the CSV template: a good file, damaged records with known lines, an empty file, a header missing `title` |
-| `updates/` | A synthetic package with unversioned, Stable and Nightly signatures from CLI 2.12.3, a forged trusted comment, and an unrelated public key; throwaway private keys were discarded |
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |
 | `reference-set/` | An invented reference set in the canonical layout, read back by Ibis unchanged; see its README |

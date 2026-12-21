@@ -14,18 +14,12 @@ exports into `website/dist`. It also generates `picker-tokens.css` from that
 same file, replacing only `:root` with the picture's `[data-app-tokens]` scope.
 Every declaration and conditional stays in order, including dark, contrast and
 notice rules; the page's prose colours cannot override the app pictures.
-There is no maintained second palette. Check with
-`node --test scripts/website*.test.mjs`.
+There is no maintained second palette.
 
 The assistant section of [GUIDE.md](../GUIDE.md#connect-assistants) supplies `/setup` and `/setup.md`. The build
 publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
-
-Browser checks in `scripts/website-controls.test.mjs` use an existing Playwright
-runtime when `IBIS_PLAYWRIGHT_MODULE` is set. `IBIS_CHROMIUM_EXECUTABLE` can select
-an existing browser. They serve build files through request interception; no local
-server or network access is needed.
 
 ## Publish
 
