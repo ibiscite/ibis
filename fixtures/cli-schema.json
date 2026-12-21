@@ -17729,7 +17729,7 @@
         "properties": {
           "online": {
             "default": false,
-            "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
+            "description": "Resolve missing DOIs and case citations online, and check every matched\nDOI for retractions, if Online actions are enabled.",
             "type": "boolean"
           },
           "search": {
@@ -18751,6 +18751,12 @@
           "VerificationSource": {
             "oneOf": [
               {
+                "enum": [
+                  "court-listener"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "library",
                 "description": "An open library.",
                 "type": "string"
@@ -18801,7 +18807,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Candidate DOIs or CourtListener opinion links for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },
@@ -40014,6 +40020,12 @@
           "VerificationSource": {
             "oneOf": [
               {
+                "enum": [
+                  "court-listener"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "library",
                 "description": "An open library.",
                 "type": "string"
@@ -40064,7 +40076,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Candidate DOIs or CourtListener opinion links for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },

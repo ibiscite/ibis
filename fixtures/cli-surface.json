@@ -19561,7 +19561,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Resolve cited DOIs that are missing locally, and check every matched DOI for retractions, if Online actions are enabled.",
+            "help": "Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled.",
             "hidden": false,
             "ignoreCase": false,
             "index": null,

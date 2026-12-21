@@ -2866,6 +2866,9 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
 }
 
 enum OnlineService: String, Codable, Hashable, Sendable {
+    case clinicalTrials = "clinical-trials"
+    case federalRegister = "federal-register"
+    case courtListener = "court-listener"
     case crossref = "crossref"
     case pubmed = "pubmed"
     case arxiv = "arxiv"

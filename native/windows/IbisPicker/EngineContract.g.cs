@@ -3051,12 +3051,15 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
     internal static OnlineService? Parse(string? wire) => wire switch
     {
+        "clinical-trials" => OnlineService.ClinicalTrials,
+        "federal-register" => OnlineService.FederalRegister,
+        "court-listener" => OnlineService.CourtListener,
         "crossref" => OnlineService.Crossref,
         "pubmed" => OnlineService.Pubmed,
         "arxiv" => OnlineService.Arxiv,
@@ -3072,6 +3075,9 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 
     internal static string Wire(OnlineService value) => value switch
     {
+        OnlineService.ClinicalTrials => "clinical-trials",
+        OnlineService.FederalRegister => "federal-register",
+        OnlineService.CourtListener => "court-listener",
         OnlineService.Crossref => "crossref",
         OnlineService.Pubmed => "pubmed",
         OnlineService.Arxiv => "arxiv",

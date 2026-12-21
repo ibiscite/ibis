@@ -2415,7 +2415,7 @@
       "properties": {
         "online": {
           "default": false,
-          "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
+          "description": "Resolve missing DOIs and case citations online, and check every matched\nDOI for retractions, if Online actions are enabled.",
           "type": "boolean"
         },
         "search": {
@@ -3364,6 +3364,12 @@
         },
         "VerificationSource": {
           "oneOf": [
+            {
+              "enum": [
+                "court-listener"
+              ],
+              "type": "string"
+            },
             {
               "const": "library",
               "type": "string"
