@@ -2,27 +2,22 @@
 <meta charset="utf-8">
 <base target="_top">
 <style>
-  :root { font: 14px/1.45 Roboto, system-ui, sans-serif; color: #202124; background: white; --ink: #0b57d0; --tint: #e9f1ff }
-  body { margin: 16px }
+  :root { color-scheme: light dark; font: 100%/1.45 system-ui, sans-serif }
+  body { margin: 1rem; overflow-wrap: anywhere }
   * { box-sizing: border-box }
-  button, input, select { font: inherit; border: 1px solid #c4c7c5; background: white; color: inherit; padding: 8px 12px; border-radius: 8px; max-width: 100% }
-  button { border-radius: 24px; cursor: pointer; color: var(--ink); font-weight: 500 }
-  button:hover, [aria-selected=true] { background: var(--tint) }
-  button.primary { background: var(--ink); color: white; border-color: transparent }
-  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px }
-  label, h2, h3, small { display: block; font-size: 12px; color: #53575e; margin: 8px 0 4px }
-  h2 { font-size: 14px; margin-top: 20px; border-top: 1px solid #dadce0; padding-top: 14px }
+  button, input, select { font: inherit; padding: .4rem; max-width: 100%; min-width: 0 }
+  button.primary { font-weight: bold }
+  label, h2, h3, small { display: block; font-size: .9rem; margin: .5rem 0 .25rem }
+  h2 { font-size: 1rem; margin-top: 1.2rem; border-top: 1px solid; padding-top: .8rem }
   input, select, .row { width: 100% }
-  #query { border-radius: 24px; background: #f0f4f9 }
-  #results { max-height: 38vh; overflow-y: auto; margin: 8px 0 }
-  .row { text-align: start; color: inherit; border-radius: 10px; border: none; padding: 8px; overflow-wrap: anywhere }
+  #results { max-height: 38vh; overflow-y: auto; margin-block: .5rem }
+  .row { text-align: start; background: Canvas; color: CanvasText; border: 0; overflow-wrap: anywhere }
+  .row[aria-selected=true] { background: Highlight; color: HighlightText }
   small { margin: 0; font-weight: 400 }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
-  .page { display: flex; gap: 8px; margin: 8px 0 16px }
-  #status, #preview { overflow-wrap: anywhere; white-space: pre-wrap; margin-block: 8px }
-  #status:not(:empty) { background: var(--tint); padding: 10px; border-radius: 8px }
-  #basket button { font-size: 12px; margin-block: 2px }
-  [aria-busy=true] { opacity: .7; pointer-events: none }
+  .actions, .page, #basket { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem }
+  .page input { flex: 1 1 6rem }
+  #status, #preview { white-space: pre-wrap; margin-block: .5rem }
+  [aria-busy=true] { pointer-events: none }
 </style>
 <div id="status" role="status"></div>
 <button id="connect" class="primary" data-word="connect"></button>
@@ -33,8 +28,8 @@
   <div id="basket"></div>
   <div id="preview" aria-live="polite"></div>
   <div class="actions">
-    <button id="insert" class="primary" data-word="insert"></button>
-    <button id="add" data-word="add"></button>
+    <button id="insert" disabled class="primary" data-word="insert"></button>
+    <button id="add" disabled data-word="add"></button>
   </div>
   <h2 data-word="document"></h2>
   <label for="style" data-word="style"></label>
@@ -45,6 +40,7 @@
   </div>
   <h2 data-word="citations"></h2>
   <div id="citations"></div>
+  <button id="disconnect" data-word="disconnect"></button>
 </main>
 <script type="module">
 /* ibis */

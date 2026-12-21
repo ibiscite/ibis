@@ -154,12 +154,13 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     // Every app and plugin a person reads: the three apps, the Word pane, the
-    // Obsidian plugin and the LibreOffice macro.
+    // Docs sidebar, Obsidian plugin and the LibreOffice macro.
     for dir in [
         "native/macos/Sources",
         "native/windows/IbisPicker",
         "native/linux/src",
         "plugins/word",
+        "plugins/google-docs",
         "plugins/obsidian",
         "plugins/libreoffice",
     ] {
@@ -382,6 +383,19 @@ fn shell_literals() -> BTreeSet<String> {
         }
     }
     found
+}
+
+#[test]
+fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
+    let html = include_str!("../../../plugins/google-docs/sidebar.html");
+    let script = include_str!("../../../plugins/google-docs/sidebar.mjs");
+    let lookup = regex::Regex::new(r#"(?:data-word="|words\.)([a-zA-Z0-9]+)"#).unwrap();
+    let pane = ibis_engine::picker::google_docs_words(Language::English);
+    for source in [html, script] {
+        for key in lookup.captures_iter(source) {
+            assert!(pane.words.contains_key(&key[1]), "missing Docs word {}", &key[1]);
+        }
+    }
 }
 
 #[test]

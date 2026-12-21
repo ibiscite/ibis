@@ -120,7 +120,6 @@ export class FakeDoc {
   body = new Body();
   named = new Map();
   store = new Properties();
-  user = new Properties();
   writes = 0;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
     this.line = this.body.insertParagraph(0, text).getChild(0);
@@ -132,7 +131,7 @@ export class FakeDoc {
         ParagraphHeading: { HEADING1: "heading1" },
         TextAlignment: { NORMAL: "normal", SUPERSCRIPT: "super", SUBSCRIPT: "sub" },
       },
-      PropertiesService: { getDocumentProperties: () => this.store, getUserProperties: () => this.user },
+      PropertiesService: { getDocumentProperties: () => this.store },
       LockService: { getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }) },
       Utilities: { newBlob: value => ({ getBytes: () => Buffer.from(value) }) },
     });
@@ -152,4 +151,44 @@ export class FakeDoc {
     assert.ok(!this.named.has(name));
     this.named.set(name, { getName: () => name, getRange: () => range, remove: () => this.named.delete(name) });
   }
+}
+
+export async function mountSidebar(html, doc, events, fetch) {
+  const script = {
+    withSuccessHandler(resolve) {
+      return { withFailureHandler(reject) {
+        return new Proxy({}, { get: (_, name) => (...args) => {
+          events.push(name);
+          try { resolve(structuredClone(doc.context[name](...structuredClone(args)))); }
+          catch (error) { reject(error); }
+        } });
+      } };
+    },
+  };
+  class Element {
+    value = "";
+    children = [];
+    add(option) { this.append(option); }
+    get options() { return this.children; }
+    get childElementCount() { return this.children.length; }
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = items; }
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { delete this[name]; }
+    focus() { document.activeElement = this; }
+    select() {}
+    scrollIntoView() {}
+  }
+  const elements = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
+  const main = { hidden: true };
+  const document = {
+    documentElement: {}, body: new Element(), getElementById: id => elements[id],
+    createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
+  };
+  await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
+    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
+    Option: class { constructor(title, value) { this.title = title; this.value = value; } },
+    fetch,
+  });
+  return { elements, main, document };
 }

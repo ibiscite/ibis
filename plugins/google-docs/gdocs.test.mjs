@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import vm from "node:vm";
-import { FakeDoc } from "./fake.mjs";
+import { FakeDoc, mountSidebar } from "./fake.mjs";
 import { citations, documentStyle, fields, run, survey } from "../word/client.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
@@ -111,6 +111,15 @@ test("two citations, zero edits on refresh, then a page edit keeps the other ran
   assert.equal(second.text, "(Fen, 2023)");
 });
 
+test("a CSL sub verbo locator reopens with its picker term", async () => {
+  const doc = new Doc();
+  await doc.insert();
+  const [first] = await citations(doc.adapter());
+  await doc.command("revise", { original: first, field: first.id, index: 0, locator: { term: "sub-verbo", value: "fog" } });
+  const [original] = await citations(doc.adapter());
+  assert.equal(original.items[0].label, "sub-verbo");
+});
+
 test("insertions are read in document order even when made backwards", async () => {
   const doc = new Doc("A. B.");
   await doc.insert();
@@ -153,7 +162,7 @@ test("APA to Chicago author-date rewrites two citations and the list in one writ
   assert.equal(doc.writes, 4);
 });
 
-test("a hand edit is kept and named by the engine", async () => {
+test("Keep preserves the hand-edited named range and Restore replaces only that range", async () => {
   const doc = new Doc();
   await doc.insert();
   const [first] = await citations(doc.adapter());
@@ -162,6 +171,15 @@ test("a hand edit is kept and named by the engine", async () => {
   assert.deepEqual(result.kept, [{ id: first.id, reason: "edited" }]);
   assert.equal(doc.line.value, "(Reed, 2024)");
   assert.equal(doc.writes, 1);
+  const range = doc.named.get("ibis_" + first.id);
+  const [manual] = await citations(doc.adapter());
+  await doc.command("keep", { field: first.id, original: manual });
+  assert.equal(doc.named.get("ibis_" + first.id), range);
+  assert.equal(doc.line.value, "(Reed, 2024)");
+  await assert.rejects(doc.command("restore", { field: first.id, original: manual }), { word: "actionCitationChanged" });
+  const [kept] = await citations(doc.adapter());
+  await doc.command("restore", { field: first.id, original: kept });
+  assert.equal(doc.line.value, "(Vale, 2024)");
 });
 
 test("a deleted range loses its orphan code, leaving unrelated properties and other tabs alone", async () => {
@@ -220,25 +238,65 @@ test("Unicode property pieces reassemble and overflow is refused before any text
   assert.equal(full.line.value, "");
 });
 
-test("tokens are user properties only", () => {
+test("a lost Docs reply is uncertain only once the host write starts", async () => {
   const doc = new Doc();
-  const invented = "a".repeat(64);
-  assert.equal(doc.context.pairingToken(), null);
-  doc.context.savePairing(invented);
-  assert.equal(doc.context.pairingToken(), invented);
-  assert.deepEqual(doc.store.values, {});
+  let began = false;
+  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc.adapter(), ibis,
+    () => { began = true; }));
+  assert.equal(began, false);
+  const before = [];
+  const adapter = googleDocument(async name => {
+    before.push(name);
+    if (name === "applyEdits") throw Error("lost reply");
+    return structuredClone(doc.context[name]());
+  });
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, adapter, ibis,
+    () => before.push("begin")), /lost reply/);
+  assert.deepEqual(before, ["readDocument", "begin", "applyEdits"]);
 });
 
-test("build inlines the real client, session and words with no browser imports", () => {
+test("the packaged sidebar forgets expired permission and reconnects only on request", async () => {
   const dir = join(folder, "build");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary } });
+  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary }, stdio: "inherit" });
   assert.deepEqual(readdirSync(dir).sort(), ["Code.js", "appsscript.json", "sidebar.html"]);
   const html = readFileSync(join(dir, "sidebar.html"), "utf8");
   const js = html.split('<script type="module">')[1].split("</script>")[0];
   assert.doesNotMatch(js, /(?:^import |^export |node:child_process|\/\* ibis \*\/)/m);
-  for (const value of ["function run(", "function pickerSession(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
-  new vm.Script(js);
-  new vm.Script(readFileSync(join(dir, "Code.js"), "utf8"));
+  const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.js"), "utf8"));
+  const events = [], requests = [];
+  let expired = false;
+  const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
+    const { method, params } = JSON.parse(options.body);
+    requests.push(method ?? "pair");
+    const ok = data => Response.json({ ok: true, data });
+    if (url.endsWith("/pair")) return ok({ token: "invented" });
+    assert.equal(options.headers.Authorization, "Bearer invented");
+    if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
+    if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
+    if (method === "changes") return new Response(new ReadableStream());
+    if (method === "disconnect") return ok(null);
+    const { id, method: turn } = params.frame;
+    const state = { revision: id, screen: { sections: [], actions: [] }, citation: [], status: [] };
+    return ok({ id, jsonrpc: "2.0", result: turn === "library/open" ? { state } : state });
+  });
+  const { connect, query, disconnect } = elements;
+  assert.deepEqual(events, []);
+  await connect.onclick();
+  assert.equal(main.hidden, false, elements.status.textContent);
+  assert.equal(document.activeElement, query);
+  assert.deepEqual(events, ["readDocument"]);
+  expired = true;
+  query.value = "Invented";
+  await query.oninput();
+  assert.equal(main.hidden, true);
+  assert.equal(document.activeElement, connect);
+  assert.equal(query.value, "");
+  assert.equal(requests.filter(method => method === "pair").length, 1);
+  expired = false;
+  await connect.onclick();
+  await disconnect.onclick();
+  assert.equal(requests.at(-1), "disconnect");
+  assert.equal(main.hidden, true);
 });
 
 test("the ping probe accepts messages only from the pinned popup and sidebar windows", async () => {

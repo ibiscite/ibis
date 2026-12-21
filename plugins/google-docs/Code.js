@@ -8,14 +8,6 @@ function showSidebar() {
   DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutputFromFile("sidebar").setTitle(ibisWords_.app));
 }
 
-function pairingToken() {
-  return PropertiesService.getUserProperties().getProperty("ibis.token");
-}
-function savePairing(token) {
-  if (!/^[a-f0-9]{64}$/.test(token)) throw Error("pairing");
-  PropertiesService.getUserProperties().setProperty("ibis.token", token);
-}
-
 // The properties service is shared across tabs, named ranges are local to
 // one tab. Never garbage-collect another tab's codes.
 function context_() {

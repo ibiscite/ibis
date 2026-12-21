@@ -197,7 +197,8 @@ fn picker_turn(params: &Value) -> bool {
                 && p["target_label"].is_null()
                 && p["word_fallback"] != true
                 && p["word_automation_denied"] != true
-                && (p["effect"] == json!({"outcome":"word-inserted"})
+                && (p["effect"] == json!({"outcome":"write-failed"})
+                    || p["effect"] == json!({"outcome":"word-inserted"})
                     || p["effect"] == json!({"outcome":"unknown","uncertainty":"word-field"}))
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
@@ -248,20 +249,32 @@ fn handle(
             Ok(paired)
         }
         (Some("POST"), Some("/rpc")) => {
-            if !pairing.accepts(only(&request, "authorization")) {
+            let authorization = only(&request, "authorization");
+            if !pairing.accepts(authorization) {
                 return Err(refuse("401 Unauthorized", "token"));
             }
             let call = json_body(reader, &request)?;
-            // Of the Word pane's methods the sidebar needs only styles and
-            // its own fields. Pairing does not grant PDF or lookup access.
+            // Pairing does not grant PDF or lookup access.
             match call["method"].as_str() {
+                Some("disconnect") => {
+                    // A newer grant may have replaced this one while the body arrived.
+                    let mut saved = pairing.token.lock().map_err(|_| denied())?;
+                    if saved
+                        .take_if(|token| authorization == Some(format!("Bearer {token}").as_bytes()))
+                        .is_none()
+                    {
+                        return Err(refuse("401 Unauthorized", "token"));
+                    }
+                    libraries.shells.revoke();
+                    return Ok(Value::Null);
+                }
                 Some("changes") => {
                     let bearer = only(&request, "authorization").ok_or_else(denied)?;
                     *changes = Some((libraries.shells.follow(&call["params"])?, bearer.to_vec()));
                     return Ok(Value::Null);
                 }
                 Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
-                Some("picker" | "styles") => {}
+                Some("picker" | "styles" | "field-review") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {}
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
@@ -400,8 +413,19 @@ mod tests {
         let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
         assert_eq!(send(&header).unwrap()["outcome"], "refreshed");
         assert_eq!(send(&header.repeat(2)), Err("token"));
-        assert_ne!(answer(&pairing, true).unwrap(), token);
-        assert_eq!(send(&header), Err("token"));
+        let rotated = answer(&pairing, true).unwrap();
+        assert_ne!(rotated, token);
+        let disconnect = |bearer: &str| {
+            send_request(
+                &request("/rpc", bearer, r#"{"method":"disconnect"}"#),
+                &pairing,
+                &Mutex::default(),
+            )
+        };
+        assert_eq!(disconnect(&header), Err("token"));
+        let current = format!("Authorization: Bearer {}\r\n", rotated["token"].as_str().unwrap());
+        assert_eq!(disconnect(&current), Ok(Value::Null));
+        assert_eq!(send(&current), Err("token"));
     }
 
     #[test]
@@ -457,6 +481,8 @@ mod tests {
         assert!(!picker_turn(&json!({"acknowledge":"held","editor":true})));
         assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
         assert!(picker_turn(&json!({"acknowledge":"held"})));
+        assert!(picker_turn(&json!({"frame":{"method":"picker/delivery-receipt",
+            "params":{"attempted_paste":false, "effect":{"outcome":"write-failed"}}}})));
         assert!(!picker_turn(&json!({"libraryChanged":1})));
         assert!(picker_turn(
             &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})
