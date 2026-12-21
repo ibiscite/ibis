@@ -1716,12 +1716,17 @@ pub(super) mod tests {
         let plan = client
             .prepare(library, version, fields.as_object().unwrap(), true, None)
             .unwrap();
+        // Only the route and receipt go in the review journal. The
+        // reusable key belongs to the native store and authenticated client.
+        let receipt = plan.receipt(&client).unwrap();
+        let journal = serde_json::to_string(&(&client.route, &receipt)).unwrap();
+        assert!(!journal.contains(&client.key));
         let Receipt::Zotero {
             key,
             version,
             attachment: None,
             attachment_version: None,
-        } = plan.receipt(&client).unwrap()
+        } = receipt
         else {
             panic!("Zotero receipt")
         };

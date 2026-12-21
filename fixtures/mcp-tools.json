@@ -6030,7 +6030,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
+    "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalogue match waits for confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
       "anyOf": [
@@ -6124,7 +6124,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
+    "description": "Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

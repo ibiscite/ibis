@@ -48,9 +48,8 @@ fn instructions(session: &Session) -> String {
             .into();
     }
     if session.can_add() {
-        format!(
-            "{INSTRUCTIONS} Use add_reference for new references. An unverified request is pending until confirmed in Ibis."
-        )
+        let add = ibis_engine::catalogue::text("mcp-add-instructions", None, &[]).unwrap_or_default();
+        format!("{INSTRUCTIONS} {add}")
     } else {
         INSTRUCTIONS.into()
     }
@@ -210,6 +209,18 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                 }
                                 continue;
                             }
+                            // Inline requests share the worker's ID namespace. Refuse
+                            // duplicates before refreshing or changing session state.
+                            let key = message.get("id").and_then(request_key);
+                            if let Some(key) = &key {
+                                let mut transport = transport.recover_lock();
+                                if transport.requests.contains_key(key) {
+                                    let reason =
+                                        ibis_engine::catalogue::text("mcp-duplicate-id", None, &[]).unwrap_or_default();
+                                    write_reply(&mut transport.writer, &error(message["id"].clone(), -32600, &reason))?;
+                                    continue;
+                                }
+                            }
                             if uses_library_selection(&message)
                                 && let Some((selected, problem)) = refresh()?
                             {
@@ -222,65 +233,61 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             // a cancellation or another request is read while they run.
                             if message["jsonrpc"] == "2.0"
                                 && (message["method"] == "tools/call" || message["method"] == "completion/complete")
-                                && let Some(key) = message.get("id").and_then(request_key)
+                                && let Some(key) = key
                             {
                                 let mut transport = transport.recover_lock();
                                 if let Some(error) = transport.failure.take() {
                                     return Err(error);
                                 }
-                                if transport.requests.contains_key(&key) {
-                                    Some(error(message["id"].clone(), -32600, "Duplicate request id"))
-                                } else {
-                                    let cancel = Arc::new(Cancellation::default());
-                                    transport.requests.insert(key.clone(), cancel.clone());
-                                    let job = ToolRequest {
-                                        key: key.clone(),
-                                        cancel: cancel.clone(),
-                                        engine: engine.clone(),
-                                        session: session.clone(),
-                                        citation: if message["method"] == "tools/call"
-                                            && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
-                                        {
-                                            Some(
-                                                engine
-                                                    .citations()
-                                                    .reserve(
-                                                        session
-                                                            .citations
-                                                            .as_ref()
-                                                            .ok_or_else(|| {
-                                                                io::Error::other("citation session unavailable")
-                                                            })?
-                                                            .id,
-                                                        (*cancel).clone(),
-                                                    )
-                                                    .map_err(io::Error::other)?,
-                                            )
-                                        } else {
-                                            None
-                                        },
-                                        message,
-                                    };
-                                    match send.try_send(job) {
-                                        Ok(()) => None,
-                                        Err(mpsc::TrySendError::Full(job)) if job.message["method"] != "tools/call" => {
-                                            transport.requests.remove(&key);
-                                            Some(error(job.message["id"].clone(), -32603, "Server busy"))
+                                let cancel = Arc::new(Cancellation::default());
+                                transport.requests.insert(key.clone(), cancel.clone());
+                                let job = ToolRequest {
+                                    key: key.clone(),
+                                    cancel: cancel.clone(),
+                                    engine: engine.clone(),
+                                    session: session.clone(),
+                                    citation: if message["method"] == "tools/call"
+                                        && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
+                                    {
+                                        Some(
+                                            engine
+                                                .citations()
+                                                .reserve(
+                                                    session
+                                                        .citations
+                                                        .as_ref()
+                                                        .ok_or_else(|| {
+                                                            io::Error::other("citation session unavailable")
+                                                        })?
+                                                        .id,
+                                                    (*cancel).clone(),
+                                                )
+                                                .map_err(io::Error::other)?,
+                                        )
+                                    } else {
+                                        None
+                                    },
+                                    message,
+                                };
+                                match send.try_send(job) {
+                                    Ok(()) => None,
+                                    Err(mpsc::TrySendError::Full(job)) if job.message["method"] != "tools/call" => {
+                                        transport.requests.remove(&key);
+                                        Some(error(job.message["id"].clone(), -32603, "Server busy"))
+                                    }
+                                    Err(mpsc::TrySendError::Full(job)) => {
+                                        transport.requests.remove(&key);
+                                        let mut result =
+                                            tools::tool_error(tools::Refusal::bad(errors::ToolProblem::Busy, &[]));
+                                        if job.message["params"]["_meta"][VERSION_KEY] == PROTOCOL_VERSION {
+                                            result["resultType"] = json!("complete");
+                                            result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
                                         }
-                                        Err(mpsc::TrySendError::Full(job)) => {
-                                            transport.requests.remove(&key);
-                                            let mut result =
-                                                tools::tool_error(tools::Refusal::bad(errors::ToolProblem::Busy, &[]));
-                                            if job.message["params"]["_meta"][VERSION_KEY] == PROTOCOL_VERSION {
-                                                result["resultType"] = json!("complete");
-                                                result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
-                                            }
-                                            Some(json!({"jsonrpc":"2.0", "id":job.message["id"], "result":result}))
-                                        }
-                                        Err(mpsc::TrySendError::Disconnected(job)) => {
-                                            transport.requests.remove(&key);
-                                            Some(error(job.message["id"].clone(), -32603, "Tool queue unavailable"))
-                                        }
+                                        Some(json!({"jsonrpc":"2.0", "id":job.message["id"], "result":result}))
+                                    }
+                                    Err(mpsc::TrySendError::Disconnected(job)) => {
+                                        transport.requests.remove(&key);
+                                        Some(error(job.message["id"].clone(), -32603, "Tool queue unavailable"))
                                     }
                                 }
                             } else {
