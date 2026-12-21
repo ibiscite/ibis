@@ -120,6 +120,11 @@ pub enum PreviewAction {
     CopyWithCitation,
     CiteSelection,
     Share,
+    Print,
+    ReadPage,
+    Highlight,
+    Passages,
+    ExportPassages,
     Open,
     Zotero,
 }
@@ -133,6 +138,18 @@ pub struct PreviewActRequest {
     pub page: Option<u32>,
     pub from_page: Option<u32>,
     pub selection: Option<u64>,
+    pub note: Option<String>,
+    pub review: Option<PreviewReview>,
+}
+
+/// Half-open UTF-16 positions from native text controls. Only OCR can be edited.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireReview")]
+pub struct PreviewReview {
+    pub start: u32,
+    pub end: u32,
+    pub correction: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
