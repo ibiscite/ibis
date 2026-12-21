@@ -50,6 +50,34 @@ fn entry_html(html: &str, numeric: bool) -> String {
     }
 }
 
+/// Zotero's layout as Ibis writes it for Word. Move the hanging indent from
+/// the bibliography body onto each paragraph and preserve its spacing below.
+fn for_word(html: &str) -> String {
+    const INDENT: &str = "margin-left: 2em; text-indent:-2em;";
+    let Some((head, entries)) = html.split_once('>') else {
+        return html.to_owned();
+    };
+    if !head.contains(INDENT) {
+        return html.to_owned();
+    }
+    let mut out = format!("{}>", head.replace(INDENT, ""));
+    let mut parts = entries.split("<div class=\"csl-entry\"");
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        let (style, rest) = part.split_once('>').unwrap_or_default();
+        let after = style
+            .trim()
+            .strip_prefix("style=\"margin-bottom: ")
+            .and_then(|value| value.strip_suffix("em;\""))
+            .unwrap_or("0");
+        let (text, rest) = rest.split_once("</div>").unwrap_or((rest, ""));
+        out.push_str(&format!(
+            "<p class=\"csl-entry\" style=\"margin: 0 0 {after}em 0.5in; text-indent: -0.5in; \">{text}</p>{rest}"
+        ));
+    }
+    out
+}
+
 /// A bibliography's layout: each block's inline style, in order. A numeric
 /// entry has no number in Ibis, so only the layout around it compares.
 fn layout(html: &str, numeric: bool) -> String {
@@ -99,12 +127,7 @@ fn zotero_views(case: &Value, numeric: bool) -> Option<Views> {
     }
     views.insert("bibliography text", entry);
     views.insert("bibliography html", entry_html);
-    // For Word the hanging indent moves from the body to the single entry.
-    let expected = layout(html, numeric).replace(
-        "margin-left: 2em; text-indent:-2em;",
-        " | csl-entry: margin: 0 0 0em 0.5in; text-indent: -0.5in; ",
-    );
-    views.insert("bibliography layout", expected);
+    views.insert("bibliography layout", layout(&for_word(html), numeric));
     Some(views)
 }
 

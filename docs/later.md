@@ -112,3 +112,15 @@ late results. Measure idle CPU before and after.
   The Release workflow already publishes them.
 - Check the Claude plugin directory listing once the verified organisation
   is ready.
+
+## 9. Ideas
+
+- Build a Zotero collection from a manuscript's citations and export Wikipedia
+  `{{cite Q}}` from a Wikidata QID.
+- Add a Highlights list to each reference's menu.
+- Extend verification to US case citations, shared service budgets, and
+  journal and coauthor matching.
+- Suggest the page of the PDF or the paper in the browser in front.
+- Start GNOME search on demand through D-Bus and add per-result icons.
+- Evaluate a library browse view and ClinicalTrials.gov lookup.
+- Simplify scaled GTK CSS when the supported GTK versions read CSS variables.

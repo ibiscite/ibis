@@ -5,8 +5,7 @@
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
 Mac needs Xcode 27 or later, Windows needs .NET 8 and the Visual Studio C++
-tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`. With Nix, `nix develop`
-gives the Linux tools.
+tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
 
 ## Develop
 
@@ -28,9 +27,6 @@ Release notes come from the titles.
   `xvfb-run -a dbus-run-session -- python3 native/linux/check-picker.py target/debug/ibis-gtk`.
 - Website: `node website/build.mjs`.
 
-After a contract change, regenerate the Swift and C# bindings with
-`node scripts/gen.mjs`.
-
 ## Add or change a feature
 
 1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
@@ -46,32 +42,23 @@ After a contract change, regenerate the Swift and C# bindings with
 
 ## Test
 
-`scripts/dev.sh verify` picks the checks from the diff. `scripts/dev.sh check`
-runs format, Clippy and the regular Rust tests. Use `scripts/dev.sh check scripts`
-for generation and script tests or `scripts/dev.sh check native` for this desktop.
-`scripts/dev.sh check tests -p CRATE FILTER` runs one. Test the changed path with invented data, never a real library.
-`scripts/dev.sh check release` runs the Zotero Quick Copy comparison before every Nightly and numbered release.
+`scripts/dev.sh verify` picks checks from the diff. `scripts/dev.sh check` runs
+format, Clippy and the regular Rust tests. Its `scripts`, `native` and
+`tests -p CRATE FILTER` modes narrow the run. Use invented data. The `release`
+mode runs the Zotero Quick Copy comparison before every release.
 
-`IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
-no outside host is reached even after a test turns them on, and update
-checks wait to be asked. CI, `scripts/dev.sh`, the
-Rust test homes and every app's test fixture set it; set `0` to try real
-lookups. `scripts/dev.sh shots` uses `shots`: the real defaults, still
-offline.
+CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
+Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
-On a pull request, Quick check runs the Rust tests and script checks on
-Linux. CI builds the affected apps when desktop code, shared declarations
-or build scripts change.
-Engine changes are checked by hand on the real Mac, Windows and Ubuntu
-desktops: open the picker, search, cite into a text editor and Word, open
-Settings. Compare the same screens on all three systems side by side.
+Quick check runs Rust and script tests on Linux. CI builds affected desktop
+apps for shell, shared declaration and build changes. On Mac, Windows and
+Ubuntu, open the picker, search, cite in a text editor and Word, and open
+Settings. Compare the same screens side by side.
 
-## Machines
+## Sharing one machine
 
 The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
 Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
-
-### Sharing one machine
 
 Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once so old build output is cleared.

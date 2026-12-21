@@ -23,7 +23,7 @@ node scripts/gen.mjs
 | Folder | Contents |
 | --- | --- |
 | `bibtex/` | `.bib` files: real-world quirks, damaged files, empty file |
-| `matrix/` | Invented libraries read by the Word document and search tests: BibTeX with `@string`, crossref and missing fields; a BibDesk save |
+| `matrix/` | Invented Word and search fixtures: BibTeX with `@string`, crossref and missing fields, a BibDesk save, and CSL-JSON sharing a DOI with the BibTeX |
 | `ris/`, `csv/` | RIS exports and the CSV template: a good file, damaged records with known lines, an empty file, a header missing `title` |
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |

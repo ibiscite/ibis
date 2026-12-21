@@ -8,7 +8,7 @@ the way the [Windows design guide](design/windows-and-linux.md) describes.
 
 1. [AGENTS.md](../AGENTS.md) and [GUIDE.md](../GUIDE.md): rules, branches, tests, release.
 2. [native/windows/README.md](../native/windows/README.md): what the Windows picker does today, how to build and run it.
-3. Native parity ledger: every outcome with its Mac file and the Windows state.
+3. [fixtures/parity-gaps.txt](../fixtures/parity-gaps.txt): what each system still lacks.
 4. [Design](design.md) and the [Windows and Linux design guide](design/windows-and-linux.md); [layout](design/layout.md) holds the shared numbers.
 5. (one warm engine, thin shells), 0066 (system parts) and 0076 (lanes).
 
@@ -62,8 +62,8 @@ yourself and paste its output in the PR.
 
 ## What is left
 
-`fixtures/parity-gaps.txt` lists each thing Windows still lacks; build it, then
-delete its line. The remaining work includes these areas:
+`fixtures/parity-gaps.txt` lists what Windows still lacks; it may only shrink.
+The remaining work includes these areas:
 
 1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
    Linux has `native/linux/shots.py`, and Windows has `native/windows/qualification/shots.py`.
@@ -89,7 +89,7 @@ it; expect a conflict in `SettingsWindow.xaml.cs`.
   auto-merge once **Checks** passes.
 - Each Windows PR shows the affected screens on Mac and Windows side by side,
   in light and dark, and names the root cause of any fix.
-- Update the ledger when an outcome changes.
+- Delete a line from `fixtures/parity-gaps.txt` when you close that gap.
 - Use invented data and a test profile (`IBIS_CONFIG_DIR`). Never touch a real
   Zotero library, and never change another app's settings.
 - No Windows Nightly until Windows matches the Mac feature for feature and

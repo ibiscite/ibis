@@ -43,6 +43,9 @@ development and [Later](docs/later.md) for deferred work.
   from an earlier delivery leaves a newer delivery untouched.
 - [ ] In the Word pane, use the engine's row commands for Copy and Open PDF in
   Cite and Swap. Check caret editing and explicit Keep/Restore for manual edits.
+- [ ] Recheck the open findings from the 2026-12-11 external reviews in the
+  Git history under `docs/reports/`, including BOM handling, offline links,
+  Mac Peek page selection, Zotero Web duplicate rows, and test timing.
 - [ ] On a fresh Windows account, check Start search, PATH in a new terminal,
   login, automatic updates and removal from Installed apps, including Writer.
   Check that a separate MSIX install stays untouched.
