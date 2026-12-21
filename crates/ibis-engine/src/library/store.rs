@@ -2,6 +2,7 @@
 //! owner publishes in order to its own engine and reloads on open or refresh.
 //! No writer uses a previously published snapshot as the basis for a write.
 use super::identity::{random_id, saved_record};
+use super::merge;
 use crate::{Engine, error};
 use ibis_core::contract::{
     Attachment, Availability, Csl, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryKind, LibraryObject,
@@ -24,7 +25,7 @@ type Result<T> = std::result::Result<T, EngineError>;
 pub struct LocalLibrary {
     pub(crate) db: Connection,
     pub(crate) id: LibraryId,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     engine: Engine,
 }
 
@@ -91,7 +92,7 @@ impl LocalLibrary {
             .map_err(unavailable)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
@@ -126,8 +127,7 @@ impl LocalLibrary {
     }
 
     pub fn refresh(&mut self) -> Result<()> {
-        let objects = read_objects(&self.db, &self.id)?;
-        self.publish(Snapshot::new(objects).map_err(unavailable)?)
+        self.publish(merge::committed(&self.db, &self.id)?)
     }
 
     pub(crate) fn publish(&self, snapshot: Snapshot) -> Result<()> {
@@ -201,23 +201,18 @@ impl LocalLibrary {
             }));
         }
         for object in &objects[start..] {
-            let sql = if edit.is_some() && object.id() == &item {
-                "UPDATE objects SET data=?2 WHERE id=?1"
-            } else {
-                "INSERT INTO objects(id,data) VALUES (?1,?2)"
-            };
-            let mut data = serde_json::to_string(object).map_err(unavailable)?;
             if projected.is_some() {
                 tx.execute(
                     "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
-                    params![object.id().key, data],
+                    params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
                 )
                 .map_err(unavailable)?;
-                data = link_data(object)?;
+                merge::save(&tx, &link_data(object)?)?;
+            } else {
+                merge::save(&tx, object)?;
             }
-            tx.execute(sql, params![object.id().key, data]).map_err(unavailable)?;
         }
-        let snapshot = Snapshot::new(objects).map_err(unavailable)?;
+        let snapshot = merge::snapshot(&tx, objects)?;
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,
@@ -251,9 +246,9 @@ impl LocalLibrary {
 }
 
 /// The only Ibis-owned fields for a linked manager item.
-pub(crate) fn link_data(object: &LibraryObject) -> Result<String> {
+pub(crate) fn link_data(object: &LibraryObject) -> Result<LibraryObject> {
     let record = object.as_record().ok_or(ErrorCode::Internal)?;
-    serde_json::to_string(&LibraryObject::Record(ibis_core::contract::Record {
+    Ok(LibraryObject::Record(ibis_core::contract::Record {
         id: record.id.clone(),
         citation_keys: record.citation_keys.clone(),
         aliases: Vec::new(),
@@ -262,13 +257,13 @@ pub(crate) fn link_data(object: &LibraryObject) -> Result<String> {
         added_at: None,
         csl: Csl::new(),
     }))
-    .map_err(unavailable)
 }
 
 pub(crate) fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {
     let mut stmt = db
         .prepare(
-            "SELECT id, coalesce(projection, data) FROM objects
+            "SELECT id, CASE WHEN projection IS NULL THEN data ELSE
+            json_set(projection, '$.data.citation_keys', json_extract(data, '$.data.citation_keys')) END FROM objects
         LEFT JOIN source_links ON item=id AND projection IS NOT NULL",
         )
         .map_err(unavailable)?;
@@ -307,7 +302,7 @@ fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
-fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
+pub(super) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());
     }
@@ -323,7 +318,7 @@ fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     Ok(hash)
 }
 
-fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
+pub(super) fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
     let file = paths::open_private_file(&pdf_path(root, hash)?).map_err(unavailable)?;
     let mut bytes = Vec::new();
     file.take(pdf::MAX_FILE_BYTES + 1)

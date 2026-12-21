@@ -4,7 +4,7 @@
 use super::*;
 use crate::library::{
     identity::random_id,
-    merge::Base,
+    merge::{self, Base},
     store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::identifier::record_doi;
@@ -199,16 +199,11 @@ impl LocalLibrary {
                     // Persist only the random identity and assigned key as
                     // Ibis data. Everything supplied by Zotero is device-only.
                     projection = Some(serde_json::to_string(&object).map_err(unavailable)?);
-                    crate::library::store::link_data(&object)?
+                    Some(crate::library::store::link_data(&object)?)
                 } else {
-                    serde_json::to_string(&object).map_err(unavailable)?
+                    None
                 };
-                let sql = if matched.is_some() {
-                    "UPDATE objects SET data=?2 WHERE id=?1"
-                } else {
-                    "INSERT INTO objects(id,data) VALUES (?1,?2)"
-                };
-                tx.execute(sql, params![id, stored]).map_err(unavailable)?;
+                merge::save(&tx, stored.as_ref().unwrap_or(&object))?;
                 if matched.is_some() {
                     objects[index] = object;
                 } else {
@@ -229,7 +224,7 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
-        let snapshot = Snapshot::new(objects).map_err(unavailable)?;
+        let snapshot = merge::snapshot(&tx, objects)?;
         cancel.check()?;
         tx.commit().map_err(unavailable)?;
         Ok(Imported {
@@ -346,12 +341,12 @@ impl Engine {
 
     pub(crate) fn open_committed(&self, settings: &Path) -> Result<(), EngineError> {
         let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let objects = read_objects(&local.db, &local.id)?;
+        let snapshot = merge::committed(&local.db, &local.id)?;
         self.publish_library(&LoadedLibrary::new(
             local.id,
             LibraryKind::Snapshot,
             SourceCapability::SNAPSHOT,
-            Snapshot::new(objects).map_err(unavailable)?,
+            snapshot,
         ))
     }
 

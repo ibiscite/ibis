@@ -1,0 +1,24 @@
+{
+  "item": {
+    "library": "11111111111111111111111111111111",
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "kind": "record",
+  "changes": [
+    {
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seen": [],
+      "fields": {
+        "citation_keys": [{"value": "Tern", "source": "ibis"}],
+        "csl/title": "Invented currents",
+        "csl/type": "book",
+        "live": true
+      }
+    },
+    {
+      "id": "cccccccccccccccccccccccccccccccc",
+      "seen": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],
+      "fields": {"csl/title": "Invented tides", "live": true}
+    }
+  ]
+}
