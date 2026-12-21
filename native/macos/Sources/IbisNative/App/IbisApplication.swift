@@ -101,19 +101,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
-        store.didReceiveDelivery = { [weak store] text, effect, copied in
-            let kind: NoticeHUD.Kind = switch effect {
-            case .copied: copied == nil ? .info : .copy
-            case .pasteSent: copied == nil ? .info : .confirmation
-            case .wordInserted, .destinationSent(_, .confirmed): .confirmation
-            case .destinationSent: .info
-            case .unknown, .writeFailed: .info
-            }
-            if kind == .copy {
-                NoticeHUD.shared.showCopy(text, copied: copied, animate: store?.smallSurprises == true)
-            } else {
-                NoticeHUD.shared.show(text, kind: kind, animate: store?.smallSurprises == true)
-            }
+        store.didReceiveDelivery = { text, _, _ in
+            // A closed picker has no notice line. Announce the outcome without
+            // opening another panel or putting the copied citation on screen.
+            NoticeHUD.announce(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in

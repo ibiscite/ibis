@@ -491,7 +491,7 @@ pub struct Connection<'a> {
     loading: Option<Loading>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
-    last_delivery: Option<(DeliveryId, String)>,
+    last_delivery: Option<(DeliveryId, String, Option<String>)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -588,7 +588,11 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        let mut pending = self
+            .changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
             if settings && let Some(editors) = self.editors() {
@@ -932,26 +936,22 @@ impl<'a> Connection<'a> {
                 } else {
                     DeliveryAck::Written
                 };
-                let observed = self
-                    .last_delivery
-                    .as_ref()
-                    .is_some_and(|(id, _)| *id == request.delivery);
-                let delivered_text = if observed {
-                    if let Some(changes) = &self.changes {
-                        changes.delivery(request.delivery.clone(), ack, Some(request.effect));
-                    }
-                    self.last_delivery.take().map(|(_, text)| text)
-                } else {
-                    None
-                };
-                let receipt = delivery::receipt(
+                let delivery = self.last_delivery.take_if(|(id, ..)| *id == request.delivery);
+                let observed = delivery.is_some();
+                if observed && let Some(changes) = &self.changes {
+                    changes.delivery(request.delivery.clone(), ack, Some(request.effect));
+                }
+                let (delivered_text, project_notice) = delivery
+                    .map(|(_, text, notice)| (Some(text), notice))
+                    .unwrap_or_default();
+                let mut receipt = delivery::receipt(
                     crate::SYSTEM,
                     request,
                     &self.owner().view().settings.portable,
                     delivered_text,
                 );
                 if observed {
-                    self.session.set_receipt(&receipt);
+                    self.session.set_receipt(&mut receipt, project_notice);
                 }
                 Ok(receipt)
             }),
@@ -2631,7 +2631,7 @@ impl<'a> Connection<'a> {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 if accepted != DeliveryAck::Declined {
-                    delivered_text = Some(result.text.clone());
+                    delivered_text = Some((result.text.clone(), result.project_notice));
                 }
                 if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
                     citation_text = Some(SystemCitation {
@@ -2691,7 +2691,7 @@ impl<'a> Connection<'a> {
                         name: self.session.captured_name().map(str::to_owned),
                         document: self.history_document.clone(),
                     };
-                    self.last_delivery = delivered_text.map(|text| (delivery.clone(), text));
+                    self.last_delivery = delivered_text.map(|(text, notice)| (delivery.clone(), text, notice));
                     if ack == DeliveryAck::Held {
                         self.pending = Some((
                             delivery,

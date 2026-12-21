@@ -452,10 +452,18 @@ impl PickerSession {
         self.delivered();
     }
 
-    pub(super) fn set_receipt(&mut self, receipt: &DeliveryReceipt) {
-        if matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
-            self.notices.set_receipt(receipt, Instant::now());
+    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt, project_notice: Option<String>) {
+        // An append can fail independently of the clipboard or editor write.
+        if let Some(problem) = project_notice {
+            receipt.text = if receipt.show {
+                format!("{}\n{problem}", receipt.text)
+            } else {
+                problem
+            };
+            receipt.show = true;
+            receipt.copied_text = None;
         }
+        self.notices.set_receipt(receipt, Instant::now());
     }
 
     pub(super) fn has_remark(&self) -> bool {

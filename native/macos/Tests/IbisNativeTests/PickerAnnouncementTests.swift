@@ -49,18 +49,6 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     @MainActor
-    func testAlreadySpokenCopyReceiptLeavesOtherPartsIntact() throws {
-        let announcer = PickerAnnouncer()
-        let reply = PickerAnnouncement(citation: ["Added"], hint: "Continue", notice: "Copied", results: opened.results)
-        var posted: PickerSpeech?
-        announcer.update(reply, query: "bridge", skipNotice: true) { posted = $0 }
-        let speech = try XCTUnwrap(posted)
-        XCTAssertEqual(speech.text(query: "bridge", isKey: true), "Added\nContinue\n2 results\nLanterns")
-        XCTAssertEqual(speech.text(query: "bridges", isKey: true), "Added\nContinue")
-        XCTAssertNil(speech.text(query: "bridge", isKey: false))
-    }
-
-    @MainActor
     func testDelayedSelectionChecksCurrentInputAndFocus() async throws {
         let announcer = PickerAnnouncer()
         var posted: PickerSpeech?

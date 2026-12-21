@@ -850,10 +850,8 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // A copy receipt belongs to the reopened picker when it can show it.
-        if (hidden && delivered is { Show: true } && !closing.IsCancellationRequested &&
-            (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
-            notificationArea?.Notify(delivered.CopiedText is { } copiedText ? $"{delivered.Text}\n{copiedText}" : delivered.Text);
+        // The engine publishes the outcome on the delivery stream. A hidden
+        // picker must never forward the citation or target to a tray balloon.
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
             Enqueue(ReadSetupSettings);
@@ -1214,7 +1212,7 @@ public sealed partial class PickerWindow : Window
             }
         }
         SetNoticePaused(AppWindow.IsVisible && NoticeBar.IsOpen && (pointerOnNotice || focused) &&
-            notice is { Kind: PickerNoticeKind.Removal } shown
+            notice is { } shown && (shown.RemainingMs is not null || pausedNotice == shown.Id)
             ? shown.Id : null);
     }
 

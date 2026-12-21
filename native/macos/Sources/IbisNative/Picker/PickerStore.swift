@@ -245,8 +245,6 @@ final class PickerStore: ObservableObject {
     /// A locator kind chosen while the value is still blank: nothing is sent yet, but the field shows it.
     @Published private var chosenKind: [CitationTarget: LocatorTerm] = [:]
     private var delivery: UUID?
-    private var projectDeliveryNotice: String?
-    private var copyReceiptAlreadySpoken = false
     private var targetName: String?
     private var targetPID: Int32?
     private var wordDestination: AccessibilityWindow.WordDestination?
@@ -690,12 +688,11 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private func open(_ request: PickerOpenRequest, copyReceiptSpoken: Bool = false) {
+    private func open(_ request: PickerOpenRequest) {
         suggestionChange = nil
         closeWhyFormat(refocus: false)
         setPeek(nil)
         announcer.cancel()
-        if copyReceiptSpoken { copyReceiptAlreadySpoken = true }
         pendingReturn = nil
         heldReturn = nil
         resolvedReturn = nil
@@ -801,7 +798,6 @@ final class PickerStore: ObservableObject {
     func dismiss(forDelivery: Bool = false) {
         openDocument = nil
         announcer.cancel()
-        copyReceiptAlreadySpoken = false
         cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
         openingGeneration &+= 1
@@ -1438,13 +1434,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func announce(_ next: PickerState) {
-        var skipNotice = false
-        if copyReceiptAlreadySpoken, let notice = next.screen.notice,
-           notice.kind == .copy, notice.remainingMs != nil {
-            skipNotice = true
-            copyReceiptAlreadySpoken = false
-        }
-        announcer.update(next.announcement, query: next.query, skipNotice: skipNotice) { [weak self] in $0.post(in: self) }
+        announcer.update(next.announcement, query: next.query) { [weak self] in $0.post(in: self) }
     }
 
     func move(_ step: Int) {
@@ -1755,7 +1745,6 @@ final class PickerStore: ObservableObject {
         let submittedText = textRevision
         let wordDestination = self.wordDestination
         delivery = attempt
-        projectDeliveryNotice = nil
         isDelivering = true
         // The engine pastes only on the first claim of this id, in any process.
         let request = PickerDeliverRequest(contentHash: preview.contentHash,
@@ -1763,7 +1752,6 @@ final class PickerStore: ObservableObject {
                                            intent: intent, ticket: preview.ticket)
         Task { [self] in
             var reopen = false
-            var copyReceiptSpoken = false
             do {
                 let result = try await engine.deliver(request, started: started, wordDestination: { [weak self] in
                     guard self?.delivery == attempt else { return nil }
@@ -1787,7 +1775,6 @@ final class PickerStore: ObservableObject {
                     }
                     if receipt != 0 || grant.destinationSend != nil {
                         if let append = grant.projectAppend { self.didAppendProject?(append) }
-                        self.projectDeliveryNotice = grant.projectNotice
                     }
                     return receipt
                 })
@@ -1817,20 +1804,8 @@ final class PickerStore: ObservableObject {
                     default: break
                     }
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
-                    if result.show {
-                        let text = [result.text, projectDeliveryNotice].compactMap { $0 }.joined(separator: " ")
-                        if case .copied = result.effect, willReopen {
-                            copyReceiptSpoken = true
-                            if projectDeliveryNotice != nil || result.fix != nil {
-                                didReceiveDelivery?(text, result.effect, nil)
-                            } else {
-                                NoticeHUD.announce([text, result.copiedText].compactMap { $0 }.joined(separator: " "))
-                            }
-                        } else {
-                            didReceiveDelivery?(text, result.effect, projectDeliveryNotice == nil ? result.copiedText : nil)
-                        }
-                    } else if let projectDeliveryNotice {
-                        didReceiveDelivery?(projectDeliveryNotice, result.effect, nil)
+                    if !willReopen && result.show {
+                        didReceiveDelivery?(result.text, result.effect, nil)
                     }
                     didDeliver?()
                     if result.fix == .allowPaste {
@@ -1863,8 +1838,7 @@ final class PickerStore: ObservableObject {
                                            file: opening.file, historyDocument: opening.historyDocument,
                                            identity: opening.identity, language: opening.language,
                                            presentation: initialPresentation(), reload: nil, resume: true,
-                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false),
-                         copyReceiptSpoken: copyReceiptSpoken)
+                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
                     panel?.show(takeFocus: false)
                 }
             }

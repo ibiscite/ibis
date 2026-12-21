@@ -2504,7 +2504,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         "Copied. Ibis doesn’t paste into password fields. Press ⌘V to paste."
     );
     assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
-    let sent = receipt(
+    let mut sent = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2519,7 +2519,13 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         None,
     );
     assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
-    let uncertain = receipt(
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    sent.show = false;
+    picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
+    assert!(sent.show);
+    assert_eq!(sent.text, "Invented project refusal");
+    let mut uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2535,6 +2541,12 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         &preferences,
         None,
     );
+    picker.set_receipt(&mut uncertain, None);
+    let shown = act(&mut picker, &engine, json!({"intent":"refresh-notice"}));
+    let notice = shown.screen.notice.unwrap();
+    assert_eq!(notice.text, uncertain.text);
+    assert!(matches!(notice.kind, PickerNoticeKind::Remark));
+    assert!(notice.command.is_none());
     assert_eq!(
         crate::catalogue::unmarked(&uncertain.text),
         "Ibis couldn’t finish sending paste. Check Word and press Ctrl+V there only if the citation is missing."

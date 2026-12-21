@@ -3934,8 +3934,7 @@ impl Picker {
                     } else {
                         DeliveryEffect::WriteFailed {}
                     };
-                    // A copy puts the picker away as on the Mac: the person pastes with Ctrl+V,
-                    // and a notification carries the receipt.
+                    // Give the editor its keyboard back. Keep the receipt inside Ibis.
                     if current
                         && (copied || sent)
                         && !to_editor
@@ -4049,28 +4048,15 @@ impl Picker {
                         }
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
-                        let reopened = same_presentation && hid && (accepted || sent) && picker.reopen_pinned();
-                        if same_presentation && let Some(receipt) = receipt {
-                            let project = grant.project_notice.as_deref();
-                            let show = receipt.show && !matches!(receipt.effect, DeliveryEffect::PasteSent {});
-                            if hid
-                                && (project.is_some() || (show && !reopened))
-                                && let Some(app) = gio::Application::default()
-                            {
-                                let notice = gio::Notification::new(&word("picker-native-app"));
-                                let text = joined(
-                                    [
-                                        if receipt.show { &receipt.text } else { "" },
-                                        project.unwrap_or_default(),
-                                    ],
-                                    " ",
-                                );
-                                let text = joined([&text, receipt.copied_text.as_deref().unwrap_or_default()], "\n");
-                                notice.set_body(Some(&text));
-                                app.send_notification(Some("delivery"), &notice);
-                            } else if show && !matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
-                                picker.receipt.show(&receipt.text, false);
-                            }
+                        if same_presentation && hid && (accepted || sent) {
+                            picker.reopen_pinned();
+                        }
+                        if same_presentation
+                            && let Some(receipt) = receipt
+                            && receipt.show
+                            && matches!(receipt.effect, DeliveryEffect::WriteFailed { .. })
+                        {
+                            picker.receipt.show(&receipt.text, false);
                         }
                         picker.stream.set(Some(stream));
                         picker.next();
@@ -4084,11 +4070,6 @@ impl Picker {
                             };
                             let text = word(id);
                             picker.receipt.show(&text, true);
-                            if hid && let Some(app) = gio::Application::default() {
-                                let notice = gio::Notification::new(&word("picker-native-app"));
-                                notice.set_body(Some(&text));
-                                app.send_notification(Some("delivery"), &notice);
-                            }
                         }
                         picker.connection_lost(false);
                     }
@@ -5237,7 +5218,7 @@ impl Picker {
             .notice
             .borrow()
             .as_ref()
-            .filter(|notice| hovered && matches!(notice.kind, PickerNoticeKind::Removal))
+            .filter(|_| hovered)
             .filter(|notice| notice.remaining_ms.is_some() || previous == Some(notice.id))
             .map(|notice| notice.id);
         if self.notice_paused.replace(paused) != paused {
@@ -5305,14 +5286,14 @@ impl Picker {
         })
     }
 
-    fn reopen_pinned(self: &Rc<Self>) -> bool {
+    fn reopen_pinned(self: &Rc<Self>) {
         let Some(window) = self
             .search
             .root()
             .and_downcast::<gtk::Window>()
             .filter(|_| self.keep_open.get())
         else {
-            return false;
+            return;
         };
         // Map without requesting activation or recapturing the writing app.
         if let Some(surface) = window.surface().and_downcast::<gdk4_x11::X11Surface>() {
@@ -5320,7 +5301,6 @@ impl Picker {
         }
         window.set_visible(true);
         self.enqueue(Input::Edit(PickerIntent::RefreshNotice {}));
-        true
     }
 
     fn dismiss_notice(self: &Rc<Self>) {
