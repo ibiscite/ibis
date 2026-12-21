@@ -30679,6 +30679,25 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Entry URI to replacement text. Empty text omits, null restores.\nAn empty map requests the editable list without writing anything.",
+                "properties": {
+                  "edit-bibliography": {
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "edit-bibliography"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Rewrite one reference in an existing citation. A null locator removes it.",
                 "properties": {
                   "revise": {
@@ -30914,6 +30933,10 @@
           "app": {
             "$ref": "#/$defs/FieldsApp"
           },
+          "current_library": {
+            "description": "Explicitly resolve the manuscript against the open library. Ordinary\nrefreshes and delivery grants use only the records they carry.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Every Zotero field, a note's where its reference mark is.",
             "items": {
@@ -31099,6 +31122,29 @@
                 },
                 "type": "array"
               },
+              "entries": {
+                "description": "Entries in style order: identity, generated text, optional override.",
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Fields left as they are, and why.",
                 "items": {
@@ -31113,6 +31159,18 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "unresolved": {
+                "additionalProperties": {
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "description": "Field IDs and zero-based citation positions kept on embedded data.",
+                "type": "object"
               }
             },
             "required": [
@@ -35503,6 +35561,29 @@
                 },
                 "type": "array"
               },
+              "entries": {
+                "description": "Entries in style order: identity, generated text, optional override.",
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Fields left as they are, and why.",
                 "items": {
@@ -35517,6 +35598,18 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "unresolved": {
+                "additionalProperties": {
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "description": "Field IDs and zero-based citation positions kept on embedded data.",
+                "type": "object"
               }
             },
             "required": [

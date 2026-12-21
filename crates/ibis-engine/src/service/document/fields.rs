@@ -40,7 +40,6 @@ const SCHEMA: &str = "https://github.com/citation-style-language/schema/raw/mast
 const CITATION: &str = "ZOTERO_ITEM CSL_CITATION ";
 const BIBLIOGRAPHY: &str = "ZOTERO_BIBL ";
 const BIBLIOGRAPHY_END: &str = " CSL_BIBLIOGRAPHY";
-const EMPTY_BIBLIOGRAPHY: &str = r#"{"uncited":[],"omitted":[],"custom":[]}"#;
 
 /// Which program holds the document: it decides how codes are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -59,6 +58,10 @@ pub enum FieldsApp {
 #[serde(deny_unknown_fields)]
 pub struct FieldsRequest {
     pub app: FieldsApp,
+    /// Explicitly resolve the manuscript against the open library. Ordinary
+    /// refreshes and delivery grants use only the records they carry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub current_library: bool,
     /// The document's Zotero preferences as stored (in Word the custom
     /// properties `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, … joined); absent when
     /// the document has none.
@@ -75,12 +78,13 @@ pub struct FieldsRequest {
 
 impl FieldsRequest {
     pub fn needs_library(&self) -> bool {
-        self.fields.iter().any(|field| {
-            matches!(
-                field.set,
-                Some(FieldSet::Citation(_) | FieldSet::Revise { item: Some(_), .. })
-            )
-        })
+        self.current_library
+            || self.fields.iter().any(|field| {
+                matches!(
+                    field.set,
+                    Some(FieldSet::Citation(_) | FieldSet::Revise { item: Some(_), .. })
+                )
+            })
     }
 }
 
@@ -111,6 +115,9 @@ pub enum FieldSet {
     /// Share-safe items held by a delivery grant. Never reread their source.
     ResolvedCitation(Vec<ibis_core::contract::picker::PickerWordReference>),
     Bibliography,
+    /// Entry URI to replacement text. Empty text omits, null restores.
+    /// An empty map requests the editable list without writing anything.
+    EditBibliography(BTreeMap<String, Option<String>>),
     /// Rewrite one reference in an existing citation. A null locator removes it.
     Revise {
         index: usize,
@@ -163,6 +170,12 @@ pub struct FieldsAnswer {
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
     pub kept: Vec<KeptField>,
+    /// Field IDs and zero-based citation positions kept on embedded data.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unresolved: BTreeMap<String, Vec<usize>>,
+    /// Entries in style order: identity, generated text, optional override.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<(String, String, Option<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -243,6 +256,7 @@ struct Prefs {
     style: String,
     locale: Option<String>,
     options: DocumentOptions,
+    delay_updates: bool,
 }
 
 impl Engine {
@@ -264,6 +278,14 @@ fn refresh(
     request: &FieldsRequest,
     cancel: &Cancellation,
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
+    let operations = request.fields.iter().filter_map(|field| field.set.as_ref());
+    let review = operations
+        .clone()
+        .any(|set| matches!(set, FieldSet::EditBibliography(edits) if edits.is_empty()));
+    let count = operations.count();
+    if (request.current_library && count != 0) || (review && count != 1) {
+        return Err(error(ErrorCode::BadInput));
+    }
     let prefs = match (&request.prefs, &request.style) {
         (Some(xml), style) if !xml.is_empty() => {
             let Some(mut prefs) = Prefs::read(xml) else {
@@ -339,7 +361,10 @@ fn refresh(
         let Some(set) = &field.set else {
             continue;
         };
-        if matches!(set, FieldSet::Bibliography) {
+        if matches!(set, FieldSet::Bibliography | FieldSet::EditBibliography(_)) {
+            if !matches!(read, Read::Bibliography { .. }) {
+                return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+            }
             continue;
         }
         let Read::Citation { json, .. } = read else {
@@ -357,10 +382,14 @@ fn refresh(
         }
     }
 
+    let current = request.current_library.then(|| engine.snapshot()).transpose()?;
+    let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
+    let mut redirects = BTreeMap::new();
     // The works the document cites, one record each, by their first URI.
     let library = LibraryId::digest(b"references a document carries");
     let mut works: Vec<Value> = Vec::new();
     let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
+    let mut item_uris = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
@@ -381,16 +410,8 @@ fn refresh(
             }
         };
         json.insert("citationID".into(), Value::String(id));
-        let Some(Value::Array(list)) = json.get("citationItems") else {
-            return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
-        };
-        if list.is_empty() {
-            return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
-        }
-        ibis_core::citation::check_item_limit(items.len() + list.len())
-            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         let mut cluster = ibis_csl::Cluster {
-            items: Vec::with_capacity(list.len()),
+            items: Vec::new(),
             note: field.note,
             unsorted: json
                 .get("properties")
@@ -398,10 +419,40 @@ fn refresh(
                 .and_then(Value::as_bool)
                 == Some(true),
         };
-        for entry in list {
-            let Some(cite) = read_cite(entry, &library, &mut works, &mut by_uri, &fresh) else {
+        let Some(Value::Array(list)) = json.get_mut("citationItems") else {
+            return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+        };
+        if list.is_empty() {
+            return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+        }
+        ibis_core::citation::check_item_limit(items.len() + list.len())
+            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        for (index, entry) in list.iter_mut().enumerate() {
+            let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
+            if let Some(snapshot) = &current {
+                if let Some(record) = snapshot.cited_record(&uri) {
+                    let (live, data) = field_record(record)?;
+                    if live != uri {
+                        redirects.insert(uri, live.clone());
+                        uri = live;
+                        entry["id"] = json!(uri);
+                        if let Some(uris) = entry.get_mut("uris").and_then(Value::as_array_mut) {
+                            uris[0] = json!(uri);
+                        } else {
+                            entry["uri"] = json!(uri);
+                        }
+                    }
+                    entry["itemData"] = Value::Object(data);
+                } else {
+                    unresolved.entry(field.id.clone()).or_default().push(index);
+                }
+            }
+            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &mut by_uri, &fresh) else {
+                return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+            };
+            item_uris.push(uri);
             cluster.items.push(items.len());
             items.push(cite);
         }
@@ -468,10 +519,21 @@ fn refresh(
         return Err(error(ErrorCode::Internal));
     }
 
+    // During an insertion or revision, leave the other fields untouched.
+    // An explicit refresh has no set operations and settles the whole document.
+    let delayed = prefs.delay_updates && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
+    let mut entries = Vec::new();
     for ((field, read), cited) in request.fields.iter().zip(reads).zip(cited) {
         cancel.check()?;
+        let defer = delayed && field.set.is_none();
+        if (review || defer) && field.set.is_none() && fresh.is_empty() {
+            continue;
+        }
+        if defer && matches!(read, Read::Bibliography { .. }) {
+            continue;
+        }
         let keep = |reason| KeptField {
             id: field.id.clone(),
             reason,
@@ -486,7 +548,7 @@ fn refresh(
                 let old = json.get("properties").cloned().unwrap_or_else(|| json!({}));
                 let new = field.set.is_some();
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = if new {
+                let kept_as = if new && !matches!(field.set, Some(FieldSet::Revise { .. })) {
                     None
                 } else if old.get("dontUpdate").and_then(Value::as_bool) == Some(true) {
                     Some(KeptReason::DontUpdate)
@@ -500,8 +562,10 @@ fn refresh(
                 } else {
                     None
                 };
-                if let Some(reason) = kept_as {
-                    kept.push(keep(reason));
+                if defer || kept_as.is_some() {
+                    if let Some(reason) = kept_as {
+                        kept.push(keep(reason));
+                    }
                     // The person's text stays, but a copy needs its own identity
                     // and every citation of a work carries its newest record, or
                     // the next refresh would take an older one back.
@@ -543,41 +607,91 @@ fn refresh(
                     });
                 }
             }
-            Read::Bibliography { json, suffix } => {
-                let customized = ["uncited", "omitted"].iter().any(|key| {
+            Read::Bibliography { mut json, suffix } => {
+                // Never guess how to rewrite another editor's custom entries.
+                if ["uncited", "omitted", "custom"].iter().any(|key| {
                     json.get(key)
-                        .and_then(Value::as_array)
-                        .is_some_and(|list| !list.is_empty())
-                }) || json
-                    .get("custom")
-                    .and_then(Value::as_array)
-                    .is_some_and(|list| !list.is_empty());
-                if customized {
+                        .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
+                }) {
                     kept.push(keep(KeptReason::CustomBibliography));
                     continue;
                 }
-                let (paragraphs, hanging_indent) = match &formatted {
-                    Some(formatted) => (
-                        formatted
-                            .entries
-                            .iter()
-                            .map(|entry| {
-                                let mut runs = entry.margin.clone();
-                                if !runs.is_empty() {
-                                    runs.push(plain_run("\t"));
-                                }
-                                runs.extend(entry.content.iter().cloned());
-                                runs
-                            })
-                            .collect::<Vec<_>>(),
-                        formatted.hanging_indent,
-                    ),
-                    None => (Vec::new(), false),
+                if let Some(previous) = json.get("ibisText")
+                    && previous != &bibliography_digest(&field.text)
+                {
+                    kept.push(keep(KeptReason::Edited));
+                    continue;
+                }
+                let Ok(mut overrides) = serde_json::from_value::<BTreeMap<String, String>>(
+                    json.get("ibisEntries").cloned().unwrap_or_else(|| json!({})),
+                ) else {
+                    return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
                 };
+                // Two different overrides for one survivor need a human choice.
+                for (old, live) in &redirects {
+                    if let Some(text) = overrides.remove(old)
+                        && let Some(other) = overrides.insert(live.clone(), text.clone())
+                        && other != text
+                    {
+                        return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+                    }
+                }
+                let mut paragraphs = Vec::new();
+                let mut hanging_indent = false;
+                let changes = match &field.set {
+                    Some(FieldSet::EditBibliography(changes)) => Some(changes),
+                    _ => None,
+                };
+                let mut applied = 0;
+                if let Some(formatted) = &formatted {
+                    hanging_indent = formatted.hanging_indent;
+                    for (entry, item) in formatted.entries.iter().zip(&formatted.entry_items) {
+                        let mut runs = entry.margin.clone();
+                        if !runs.is_empty() {
+                            runs.push(plain_run("\t"));
+                        }
+                        if let Some(uri) = item.and_then(|i| item_uris.get(i)) {
+                            if let Some(change) = changes.and_then(|changes| changes.get(uri)) {
+                                applied += 1;
+                                if let Some(text) = change {
+                                    if text.chars().any(char::is_control) {
+                                        return Err(error(ErrorCode::BadInput));
+                                    }
+                                    overrides.insert(uri.clone(), text.clone());
+                                } else {
+                                    overrides.remove(uri);
+                                }
+                            }
+                            if changes.is_some_and(BTreeMap::is_empty) {
+                                let original = entry.content.iter().map(|run| run.text.as_str()).collect();
+                                entries.push((uri.clone(), original, overrides.get(uri).cloned()));
+                            }
+                            if let Some(custom) = overrides.get(uri) {
+                                if !custom.is_empty() {
+                                    runs.push(plain_run(custom));
+                                    paragraphs.push(runs);
+                                }
+                                continue;
+                            }
+                        }
+                        runs.extend(entry.content.iter().cloned());
+                        paragraphs.push(runs);
+                    }
+                }
+                if changes.is_some_and(BTreeMap::is_empty) {
+                    continue;
+                }
+                if changes.is_some_and(|changes| applied != changes.len() || paragraphs.is_empty()) {
+                    return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+                }
+                if !overrides.is_empty() || json.get("ibisEntries").is_some() {
+                    json["ibisEntries"] = json!(overrides);
+                }
                 let text: String = paragraphs
                     .iter()
                     .map(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() + "\n")
                     .collect();
+                json["ibisText"] = bibliography_digest(&text);
                 let code = bibliography_code(request.app, &json, &suffix)?;
                 if field.set.is_some() || normalized(&field.text) != normalized(&text) || code != field.code {
                     edits.push(FieldEdit {
@@ -606,6 +720,8 @@ fn refresh(
         notes,
         edits,
         kept,
+        unresolved,
+        entries,
     }))
 }
 
@@ -676,9 +792,11 @@ fn revise(
             }
             new
         }
-        FieldSet::Fix | FieldSet::Bibliography => Vec::new(),
+        FieldSet::Fix | FieldSet::Bibliography | FieldSet::EditBibliography(_) => Vec::new(),
     };
-    if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
+    if matches!(set, FieldSet::Fix)
+        && let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut)
+    {
         for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
             properties.remove(key);
         }
@@ -811,23 +929,23 @@ fn with_fresh_data(json: &mut Map<String, Value>, fresh: &BTreeMap<String, Value
 /// One citation item as the formatter reads it, its work recorded once.
 fn read_cite(
     entry: &Value,
+    uri: &str,
     library: &LibraryId,
     works: &mut Vec<Value>,
     by_uri: &mut BTreeMap<String, usize>,
     fresh: &BTreeMap<String, Value>,
 ) -> Option<CitationItem> {
-    let uri = first_uri(entry)?;
     let entry = entry.as_object()?;
-    let work = match by_uri.get(&uri) {
+    let work = match by_uri.get(uri) {
         Some(work) => *work,
         None => {
-            let Some(Value::Object(data)) = fresh.get(&uri).or_else(|| entry.get("itemData")) else {
+            let Some(Value::Object(data)) = fresh.get(uri).or_else(|| entry.get("itemData")) else {
                 return None;
             };
             let mut data = data.clone();
             data.insert("id".into(), Value::String(format!("w{}", works.len())));
             works.push(Value::Object(data));
-            by_uri.insert(uri, works.len() - 1);
+            by_uri.insert(uri.to_owned(), works.len() - 1);
             works.len() - 1
         }
     };
@@ -903,10 +1021,7 @@ fn citation_code(app: FieldsApp, json: &Map<String, Value>, suffix: &str) -> Res
 }
 
 fn bibliography_code(app: FieldsApp, json: &Value, suffix: &str) -> Result<String, EngineError> {
-    let mut json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
-    if json == r#"{"custom":[],"omitted":[],"uncited":[]}"# {
-        json = EMPTY_BIBLIOGRAPHY.into();
-    }
+    let json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
     Ok(match app {
         FieldsApp::Word => format!(" ADDIN {BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END} "),
         FieldsApp::GoogleDocs => format!("{BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END}"),
@@ -939,6 +1054,10 @@ fn random_id(length: usize) -> String {
         }
     }
     out
+}
+
+fn bibliography_digest(text: &str) -> Value {
+    json!(ibis_core::contract::Fingerprint::of_bytes(normalized(text).as_bytes()).as_str())
 }
 
 fn normalized(text: &str) -> String {
@@ -1056,6 +1175,7 @@ impl Prefs {
             style: style.into(),
             locale: None,
             options: DocumentOptions::default(),
+            delay_updates: false,
         }
     }
 
@@ -1066,7 +1186,7 @@ impl Prefs {
         if !trimmed.starts_with("<data ") {
             return None;
         }
-        let options = document_options(trimmed)?;
+        let (options, delay_updates) = document_options(trimmed)?;
         let data = &trimmed[..trimmed.find('>')?];
         let version: u32 = attribute(data, "data-version")?.parse().ok()?;
         if version > 3 {
@@ -1082,6 +1202,7 @@ impl Prefs {
             style,
             locale,
             options,
+            delay_updates,
         })
     }
 
@@ -1120,13 +1241,14 @@ impl Prefs {
 }
 
 /// Validate one `<data>` element with a `<style>`, and read its rendering options.
-fn document_options(xml: &str) -> Option<DocumentOptions> {
+fn document_options(xml: &str) -> Option<(DocumentOptions, bool)> {
     use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().check_end_names = true;
     let (mut depth, mut roots, mut style) = (0usize, 0usize, false);
     let mut prefs = false;
     let mut options = DocumentOptions::default();
+    let mut delay_updates = false;
     loop {
         let event = reader.read_event().ok()?;
         let opens = matches!(event, Event::Start(_));
@@ -1148,6 +1270,7 @@ fn document_options(xml: &str) -> Option<DocumentOptions> {
                         .is_some_and(|attr| matches!(attr.value.as_ref(), "true" | "1"));
                     if let Some(name) = tag.try_get_attribute("name").ok()? {
                         match name.value.as_ref() {
+                            "delayCitationUpdates" => delay_updates = enabled,
                             "includeURL" => options.include_url = enabled,
                             "automaticJournalAbbreviations" => options.journal_abbreviations = enabled,
                             _ => {}
@@ -1158,7 +1281,7 @@ fn document_options(xml: &str) -> Option<DocumentOptions> {
             }
             Event::End(_) => depth = depth.checked_sub(1)?,
             Event::Text(text) if depth == 0 && !text.as_ref().trim().is_empty() => return None,
-            Event::Eof => return (depth == 0 && roots == 1 && style).then_some(options),
+            Event::Eof => return (depth == 0 && roots == 1 && style).then_some((options, delay_updates)),
             _ => {}
         }
     }

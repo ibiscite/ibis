@@ -22,6 +22,7 @@ fn word_fixture(name: &str) -> FieldsRequest {
     let path = format!("{}/../../fixtures/zotero/word/{name}.json", env!("CARGO_MANIFEST_DIR"));
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: Some(fixture["prefs"].as_str().unwrap().into()),
         style: None,
@@ -90,6 +91,7 @@ fn code_json(code: &str) -> Value {
 fn a_new_document_gets_zotero_fields_and_preferences() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -126,10 +128,8 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
     assert_eq!(two["citationItems"][1]["uris"], item["uris"]);
     assert_eq!(first.edits[1].text, "(Fen, 2023; Vale, 2024)");
     let bibliography = &first.edits[2];
-    assert_eq!(
-        bibliography.code,
-        r#" ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY "#
-    );
+    assert!(bibliography.code.starts_with(" ADDIN ZOTERO_BIBL "));
+    assert!(bibliography.code.ends_with(" CSL_BIBLIOGRAPHY "));
     assert_eq!(bibliography.paragraphs.len(), 2);
     assert_eq!(
         bibliography.indent,
@@ -157,6 +157,7 @@ const JOURNALS: &str = "\
 
 fn journal_document() -> FieldsRequest {
     FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -239,6 +240,7 @@ fn document_preferences_use_item_journal_abbreviations() {
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -452,6 +454,7 @@ fn a_kept_copy_gets_its_own_id_and_custom_text_stays() {
 fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -469,6 +472,17 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
     request
         .fields
         .push(field("new", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)]))));
+    let mut delayed = request.clone();
+    delayed.prefs = Some(first.prefs.replace(
+        "</prefs>",
+        r#"<pref name="delayCitationUpdates" value="true"/></prefs>"#,
+    ));
+    let insert = answer(&engine, &delayed);
+    apply(&mut delayed, &insert);
+    assert_eq!(delayed.fields[0].text, "(Vale, 2023)");
+    let settled = answer(&engine, &delayed);
+    apply(&mut delayed, &settled);
+    assert_eq!(delayed.fields[0].text, "(Vale, 2024)");
     let answer = answer(&engine, &request);
     let texts: Vec<_> = answer
         .edits
@@ -487,6 +501,7 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
 fn an_unsorted_citation_keeps_its_order() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -534,6 +549,7 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
 fn too_many_new_references_are_refused_before_any_is_looked_up() {
     let (engine, _folder) = open(None);
     let request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -552,6 +568,7 @@ fn too_many_new_references_are_refused_before_any_is_looked_up() {
 fn a_kept_citation_carries_the_newest_record_too() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -621,6 +638,7 @@ fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
 fn the_item_limit_counts_the_citations_already_there() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
@@ -649,6 +667,7 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
         "{LIBRARY}@misc{{tide2020, author = {{Smith-Jones, Aino}}, title = {{Tide street}}, year = {{2020}}}}\n"
     )));
     let request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::Word,
         prefs: None,
         style: Some("chicago-notes-bibliography".into()),
@@ -673,6 +692,7 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
 fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::GoogleDocs,
         prefs: None,
         style: Some("apa".into()),
@@ -705,10 +725,194 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
 fn google_docs_refuses_note_styles_before_insertion() {
     let (engine, _folder) = open(None);
     let request = FieldsRequest {
+        current_library: false,
         app: FieldsApp::GoogleDocs,
         prefs: None,
         style: Some("chicago-notes-bibliography".into()),
         fields: vec![],
     };
     assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
+}
+
+#[test]
+fn a_refresh_keeps_a_bibliography_edited_in_the_document() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word", "style":"apa", "fields":[
+            {"id":"one","set":{"citation":[cite("vale2024",None)]}},
+            {"id":"bib","set":"bibliography"}
+        ]
+    }))
+    .unwrap();
+    let initial = answer(&engine, &request);
+    apply(&mut request, &initial);
+    request.fields[1].text.push_str(" My correction.");
+    request.style = Some("chicago-author-date".into());
+    let refreshed = answer(&engine, &request);
+    assert!(refreshed.edits.iter().all(|edit| edit.id != "bib"));
+    assert_eq!(refreshed.kept[0].reason, KeptReason::Edited);
+}
+
+#[test]
+fn manuscript_follows_reviewed_identity_after_rename_merge_and_restore() {
+    use crate::library::{merge::Decision, store::LocalLibrary};
+    let home = tempfile::tempdir().unwrap();
+    let mut local = LocalLibrary::open_in(&home.path().join("desk")).unwrap();
+    let book = |title: &str| {
+        serde_json::from_value(json!({
+            "type":"book","title":title,"author":[{"family":"Tern"}],"issued":{"date-parts":[[if title=="Island" {2020} else {2021}]]},
+            "note":"private margin"
+        }))
+        .unwrap()
+    };
+    let old = local.add(book("Draft"), Some("draft"), None).unwrap().item;
+    let lost = local.add(book("Island"), Some("island"), None).unwrap().item;
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word","style":"apa","fields":[
+            {"id":"a","set":{"citation":[cite("draft",Some("17"))]}},
+            {"id":"b","set":{"citation":[cite("draft",None)]}},
+            {"id":"c","set":{"citation":[cite("island",None)]}},
+            {"id":"bib","set":"bibliography"}
+        ]
+    }))
+    .unwrap();
+    let first = answer(local.engine(), &request);
+    apply(&mut request, &first);
+    request.fields[1].text = "My wording".into();
+    let embedded = request.fields[2].code.clone();
+    let snapshot = local.engine().snapshot().unwrap();
+    local
+        .edit(
+            &old,
+            &snapshot.get(&old).unwrap().fingerprints.full,
+            book("Renamed"),
+            Some("newkey"),
+        )
+        .unwrap()
+        .published
+        .unwrap();
+    assert!(answer(local.engine(), &request).edits.is_empty());
+    request.current_library = true;
+    assert!(request.needs_library());
+    let renamed = answer(local.engine(), &request);
+    assert!(renamed.edits[0].code.contains("Renamed"));
+    apply(&mut request, &renamed);
+    let live = local.add(book("Final"), Some("final"), None).unwrap().item;
+    local
+        .decide(&local.review().unwrap(), &old, Decision::Redirect(Some(live)))
+        .unwrap();
+    local
+        .decide(&local.review().unwrap(), &lost, Decision::Trash(true))
+        .unwrap();
+    let backup = local.backup(std::io::Cursor::new(Vec::new())).unwrap();
+    let mut other = LocalLibrary::open_in(&home.path().join("laptop")).unwrap();
+    other.restore(backup).unwrap();
+    let refresh = answer(other.engine(), &request);
+    assert_eq!(refresh.unresolved["c"], [0]);
+    let manual = refresh.edits.iter().find(|edit| edit.id == "b").unwrap();
+    assert!(manual.code_only);
+    assert_eq!(manual.text, "My wording");
+    apply(&mut request, &refresh);
+    let data = code_json(&request.fields[0].code);
+    assert_eq!(data["citationItems"][0]["locator"], "17");
+    assert_eq!(data["citationItems"][0]["itemData"]["title"], "Final");
+    assert!(!request.fields[0].code.contains("private margin"));
+    assert_eq!(request.fields[2].code, embedded);
+    assert!(request.fields[3].text.contains("Island"));
+    assert!(request.fields[3].text.contains("Final"));
+    assert!(answer(other.engine(), &request).edits.is_empty());
+}
+
+#[test]
+fn delayed_updates_leave_the_list_alone_until_refresh() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word","style":"apa","fields":[
+            {"id":"one","set":{"citation":[cite("vale2024",None)]}},
+            {"id":"bib","set":"bibliography"}
+        ]
+    }))
+    .unwrap();
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    request.prefs = Some(first.prefs.replace(
+        "</prefs>",
+        r#"<pref name="delayCitationUpdates" value="true"/></prefs>"#,
+    ));
+    request.fields[0].text = "Kept by hand".into();
+    request
+        .fields
+        .push(field("two", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)]))));
+    let inserted = answer(&engine, &request);
+    assert_eq!(inserted.edits.len(), 1);
+    assert_eq!(inserted.edits[0].id, "two");
+    apply(&mut request, &inserted);
+    let settled = answer(&engine, &request);
+    assert_eq!(settled.kept[0].reason, KeptReason::Edited);
+    assert!(bibliography(&settled).contains("Clouds"));
+}
+
+#[test]
+fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.fields[0].text = "By hand".into();
+    request.fields[0].set = Some(FieldSet::Revise {
+        index: 0,
+        item: None,
+        locator: cite("draft", Some("17")).locator,
+    });
+    let changed = answer(&engine, &request);
+    assert!(changed.edits[0].code_only);
+    apply(&mut request, &changed);
+    assert_eq!(request.fields[0].text, "By hand");
+    request.fields[0].set = Some(FieldSet::Fix);
+    let restored = answer(&engine, &request);
+    assert!(restored.edits[0].text.contains("17"));
+}
+
+#[test]
+fn bibliography_overrides_follow_the_work_through_reordering_and_restore() {
+    let (engine, _folder) = open(Some(JOURNALS));
+    let mut request = journal_document();
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    let edit = |request: &mut FieldsRequest, changes| {
+        request.fields[1].set = Some(FieldSet::EditBibliography(changes));
+        answer(&engine, request)
+    };
+    request.style = Some("chicago-author-date".into());
+    let review = edit(&mut request, BTreeMap::new());
+    assert!(review.edits.is_empty());
+    request.style = None;
+    let fen = review
+        .entries
+        .iter()
+        .find(|(_, text, _)| text.contains("Clouds"))
+        .unwrap()
+        .0
+        .clone();
+    let vale = review
+        .entries
+        .iter()
+        .find(|(_, text, _)| text.contains("Tides"))
+        .unwrap()
+        .0
+        .clone();
+    let changed = edit(
+        &mut request,
+        BTreeMap::from([
+            (fen.clone(), Some("Manually corrected".into())),
+            (vale.clone(), Some(String::new())),
+        ]),
+    );
+    apply(&mut request, &changed);
+    request.style = Some("chicago-author-date".into());
+    let restyled = answer(&engine, &request);
+    assert!(bibliography(&restyled).contains("Manually corrected"));
+    assert!(!bibliography(&restyled).contains("Tides"));
+    apply(&mut request, &restyled);
+    let restored = edit(&mut request, BTreeMap::from([(fen, None), (vale, None)]));
+    assert!(bibliography(&restored).contains("Clouds"));
+    assert!(bibliography(&restored).contains("Tides"));
 }

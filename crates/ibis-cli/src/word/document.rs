@@ -303,6 +303,7 @@ fn run_steps(
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
+            current_library: false,
             app,
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
