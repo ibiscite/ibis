@@ -362,6 +362,18 @@ pub fn trusted_folder(path: &Path) -> PathBuf {
     path.to_owned()
 }
 
+/// Resolve a folder only after the platform has established local residency.
+pub fn resident_folder(path: &Path) -> Result<PathBuf, ClosedError> {
+    let control = Control::within(Arc::new(|| false), LOCAL_FILE_BUDGET);
+    let path = path.to_owned();
+    control.local_io(move |control| {
+        let folder = platform::directory(&path, control)?;
+        #[cfg(windows)]
+        let folder = canonicalize_without_recall(&folder).map_err(|_| ClosedError::UnsafeSource)?;
+        Ok(folder)
+    })
+}
+
 /// The text Zotero cached for attachment `key` of the data directory `data`,
 /// or `None` when Zotero cached none. Only a regular local file is read, in
 /// at most ten seconds, and the text stays in memory (decision 0036).

@@ -5,14 +5,13 @@ use super::identity::{random_id, saved_record};
 use super::merge;
 use crate::{Engine, error};
 use ibis_core::contract::{
-    Attachment, Availability, Csl, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryKind, LibraryObject,
-    Snapshot,
+    Attachment, Availability, Csl, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryObject, Snapshot,
 };
 use ibis_os::{
     atomic_file::{AtomicFile, create_private},
     paths,
 };
-use ibis_sources::{LoadedLibrary, SourceCapability, pdf};
+use ibis_sources::pdf;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
     fs,
@@ -25,7 +24,7 @@ type Result<T> = std::result::Result<T, EngineError>;
 pub struct LocalLibrary {
     pub(crate) db: Connection,
     pub(crate) id: LibraryId,
-    pub(super) root: PathBuf,
+    pub(crate) root: PathBuf,
     engine: Engine,
 }
 
@@ -131,12 +130,16 @@ impl LocalLibrary {
     }
 
     pub(crate) fn publish(&self, snapshot: Snapshot) -> Result<()> {
-        self.engine.publish_library(&LoadedLibrary::new(
-            self.id.clone(),
-            LibraryKind::Snapshot,
-            SourceCapability::SNAPSHOT,
-            snapshot,
-        ))
+        self.publish_replacing(snapshot, None, crate::sync::folder::health(&self.db)?)
+    }
+
+    pub(crate) fn publish_replacing(
+        &self,
+        snapshot: Snapshot,
+        prior: Option<LibraryId>,
+        sync: Option<ibis_core::contract::events::SyncHealth>,
+    ) -> Result<()> {
+        self.engine.publish_committed(&self.id, &snapshot, prior, sync)
     }
 
     /// Manual entry or a reviewed copy. A provider's identity is never an
@@ -302,7 +305,7 @@ fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
-pub(super) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
+pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());
     }
@@ -318,7 +321,7 @@ pub(super) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     Ok(hash)
 }
 
-pub(super) fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
+pub(crate) fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
     let file = paths::open_private_file(&pdf_path(root, hash)?).map_err(unavailable)?;
     let mut bytes = Vec::new();
     file.take(pdf::MAX_FILE_BYTES + 1)

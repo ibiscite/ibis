@@ -683,6 +683,30 @@ impl Engine {
         self.shared.install(info, &loaded.snapshot, None)
     }
 
+    /// Publish a committed store view directly, without refreshing a provider.
+    pub(crate) fn publish_committed(
+        &self,
+        library: &LibraryId,
+        snapshot: &Snapshot,
+        prior: Option<LibraryId>,
+        sync: Option<events::SyncHealth>,
+    ) -> Result<(), EngineError> {
+        let _publication = self.shared.publication.recover_lock();
+        let old = self.shared.state_view()?;
+        let mut info = LibraryInfo::clean(
+            library.clone(),
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            snapshot.fingerprints().full.clone(),
+        );
+        info.objects = snapshot.objects().len();
+        let next = State::replacement(&old, vec![(info, snapshot)], |old| prior.as_ref() == Some(&old.id))?;
+        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
+        *state = Arc::new(next);
+        self.shared.events.publish(state.library_event(sync));
+        Ok(())
+    }
+
     /// Whether Zotero's references here came from its closed database, the
     /// only read a profile choice affects.
     pub fn zotero_read_closed(&self) -> bool {
@@ -1396,9 +1420,14 @@ fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> hea
 }
 impl State {
     fn event(&self) -> events::Event {
+        self.library_event(None)
+    }
+
+    fn library_event(&self, sync: Option<events::SyncHealth>) -> events::Event {
         events::Event::Library {
             libraries: self.libraries.len(),
             objects: self.index.snapshot().objects().len(),
+            sync,
         }
     }
 

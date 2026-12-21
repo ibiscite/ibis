@@ -75,11 +75,15 @@ fn conflict(values: &Fields) -> bool {
 }
 
 impl History {
+    pub(crate) fn item(&self) -> &ItemRef {
+        &self.item
+    }
+
     pub(super) fn current(&self) -> Result<LibraryObject> {
         self.object(&self.values()?)
     }
 
-    pub(super) fn pdf_hashes(&self) -> Result<Vec<Fingerprint>> {
+    pub(crate) fn pdf_hashes(&self) -> Result<Vec<Fingerprint>> {
         self.changes
             .iter()
             .filter_map(|change| change.fields.get("content_hash"))
@@ -524,6 +528,31 @@ fn inspect(db: &Connection, id: &LibraryId) -> Result<Review> {
     Ok(review)
 }
 
+pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
+    inspect(db, id)
+}
+
+pub(crate) fn histories(db: &Connection) -> Result<Vec<History>> {
+    let mut stmt = db
+        .prepare("SELECT history FROM objects ORDER BY id")
+        .map_err(unavailable)?;
+    let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)).map_err(unavailable)?;
+    rows.map(|row| serde_json::from_slice(&row.map_err(unavailable)?).map_err(unavailable))
+        .collect()
+}
+
+pub(crate) fn replay_in(db: &Connection, library: &LibraryId, other: &History) -> Result<()> {
+    if other.item.library != *library {
+        return Err(ErrorCode::BadInput.into());
+    }
+    if let Some(mut ours) = load(db, &other.item)? {
+        ours.join(other)?;
+        persist(db, &ours)
+    } else {
+        persist(db, other)
+    }
+}
+
 pub enum Decision {
     Choose { field: String, value: Value },
     Trash(bool),
@@ -539,13 +568,7 @@ impl LocalLibrary {
     }
 
     pub fn histories(&self) -> Result<Vec<History>> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT history FROM objects ORDER BY id")
-            .map_err(unavailable)?;
-        let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)).map_err(unavailable)?;
-        rows.map(|row| serde_json::from_slice(&row.map_err(unavailable)?).map_err(unavailable))
-            .collect()
+        histories(&self.db)
     }
 
     pub fn replay(&mut self, histories: &[History]) -> Result<()> {
@@ -554,15 +577,7 @@ impl LocalLibrary {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         for other in histories {
-            if other.item.library != self.id {
-                return Err(ErrorCode::BadInput.into());
-            }
-            if let Some(mut ours) = load(&tx, &other.item)? {
-                ours.join(other)?;
-                persist(&tx, &ours)?;
-            } else {
-                persist(&tx, other)?;
-            }
+            replay_in(&tx, &self.id, other)?;
         }
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
         tx.commit().map_err(unavailable)?;

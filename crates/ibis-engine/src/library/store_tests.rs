@@ -25,7 +25,8 @@ fn manual_entry_cites_the_printed_page_and_exports_after_an_offline_move() {
         changes.drain().pop_front().unwrap().event,
         Event::Library {
             libraries: 1,
-            objects: 2
+            objects: 2,
+            sync: None,
         }
     ));
     let before = local.engine().snapshot().unwrap();

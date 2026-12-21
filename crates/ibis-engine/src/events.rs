@@ -332,6 +332,7 @@ mod tests {
         feed.publish(Event::Library {
             libraries: 1,
             objects: 2,
+            sync: None,
         });
         let snapshot = feed.subscribe(None, || {}).unwrap().snapshot();
         assert!(snapshot.session.is_some());

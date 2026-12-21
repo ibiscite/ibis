@@ -342,12 +342,7 @@ impl Engine {
     pub(crate) fn open_committed(&self, settings: &Path) -> Result<(), EngineError> {
         let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
         let snapshot = merge::committed(&local.db, &local.id)?;
-        self.publish_library(&LoadedLibrary::new(
-            local.id,
-            LibraryKind::Snapshot,
-            SourceCapability::SNAPSHOT,
-            snapshot,
-        ))
+        self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)
     }
 
     /// Attach provider handles to the publication, never to the identity
