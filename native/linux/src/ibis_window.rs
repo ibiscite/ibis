@@ -808,13 +808,14 @@ impl Home {
             return;
         }
         self.reviewing.take();
+        let share_work = matches!(work, HomeWork::Share { .. } | HomeWork::Upload { .. });
         // A check or a new library changes what the Library page says.
-        if !matches!(work, HomeWork::Share { .. }) && self.document.borrow().is_none() {
+        if !share_work && self.document.borrow().is_none() {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
         self.job.replace(None);
-        if !matches!(work, HomeWork::Share { .. }) {
+        if !share_work {
             self.messages.borrow_mut()[slot(destination)] = None;
             self.output_reports.borrow_mut()[slot(destination)] = None;
         }
@@ -857,6 +858,11 @@ impl Home {
                     let message = problem(&error);
                     if let HomeWork::Share { source, options } = work {
                         home.resume_share(source, options, &message);
+                    } else if matches!(work, HomeWork::Upload { .. }) {
+                        home.end(destination);
+                        if let Some(model) = home.model.borrow().as_ref() {
+                            home.upload_result(&model.words, &model.words.upload_unknown, None);
+                        }
                     } else {
                         home.messages.borrow_mut()[slot(destination)] = Some(message);
                         home.end(destination);
@@ -926,6 +932,13 @@ impl Home {
                 self.resume_share(source, options, &answer.status);
                 return;
             }
+            if matches!(work, HomeWork::Upload { .. }) {
+                self.end(destination);
+                if let Some(model) = self.model.borrow().as_ref() {
+                    self.upload_result(&model.words, &answer.status, None);
+                }
+                return;
+            }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
             self.end(destination);
             return;
@@ -942,6 +955,13 @@ impl Home {
         let mut bibliography_items = Vec::new();
         match result {
             HomeResult::Document { document } => self.set_document(document),
+            HomeResult::Report { report } if matches!(work, HomeWork::Upload { .. }) => {
+                self.end(destination);
+                if let Some(model) = self.model.borrow().as_ref() {
+                    self.upload_result(&model.words, &report.message, report.link.as_deref());
+                }
+                return;
+            }
             HomeResult::Report { report }
                 if matches!(
                     work,

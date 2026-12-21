@@ -686,14 +686,29 @@ private struct HomeShareSheet: View {
                         }
                     }
                 }
+                if let pack = store.reviewedPack {
+                    ForEach(pack.uploads.indices, id: \.self) { index in
+                        let offer = pack.uploads[index]
+                        Section(offer.label) {
+                            Text(offer.review).textSelection(.enabled)
+                            if store.uploadConfirmation(for: offer) != nil {
+                                Button(offer.label) { store.upload(offer) }
+                            }
+                        }
+                    }
+                }
                 if let report = store.uploadReport {
                     Section {
                         Text(report.message).textSelection(.enabled)
                         if let link = report.link, let url = URL(string: link),
-                           url.scheme == "https", url.host == "zenodo.org" {
-                            Link(PickerWords.text(.zenodoOpenDraft), destination: url)
+                           url.scheme == "https", url.user == nil, url.password == nil,
+                           let host = url.host, ["zenodo.org", "sandbox.zenodo.org", "gist.github.com", "github.com"].contains(host) {
+                            Link(words.openUpload, destination: url)
                         }
                     }
+                }
+                if let message = store.uploadMessage {
+                    Section { Text(message).textSelection(.enabled) }
                 }
             }
             .formStyle(.grouped)
@@ -702,7 +717,9 @@ private struct HomeShareSheet: View {
             HStack(spacing: DesignTokens.gapRelated) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
+                Button(words.cancel) { store.sharing = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(store.busy)
                 Button(words.savePack) { store.savePack() }
                     .disabled(store.handoffPack == nil)
                 // Return copies: the quickest way into a chat, an email or a folder.
@@ -714,6 +731,7 @@ private struct HomeShareSheet: View {
             .padding(DesignTokens.gapSection)
         }
         .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
+        .interactiveDismissDisabled(store.busy)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
             if needed { store.preparePack() }
         }
@@ -774,18 +792,6 @@ private struct HomeShareView: View {
                 Text(words.shareLinkHelp).foregroundStyle(.secondary)
             }
         }
-        Section {
-            Toggle(words.includePdfs, isOn: $store.includeZenodoAttachments)
-                .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
-            HStack {
-                Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
-                    .disabled(store.handoffPack == nil)
-                Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
-            }
-        } footer: {
-            Text(PickerWords.text(.zenodoAttachmentHelp)).foregroundStyle(.secondary)
-        }
-        .disabled(store.busy)
     }
 }
 

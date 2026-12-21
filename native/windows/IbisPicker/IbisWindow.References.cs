@@ -190,12 +190,12 @@ public sealed partial class IbisWindow
             };
             var request = new HomeWorkShare(options, sets[selection.SelectedIndex].Source);
             if (await JobAsync(client, request, file) is not HomeResultPack result ||
-                !await ReviewPack(result.Pack, options.Folder, words))
+                !await ReviewPack(client, result.Pack, options.Folder, words))
                 return;
         }
     });
 
-    private async Task<bool> ReviewPack(HomePack pack, bool folder, HomeWords words)
+    private async Task<bool> ReviewPack(PickerEngine client, HomePack pack, bool folder, HomeWords words)
     {
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
         body.Children.Add(ReviewText(pack.Summary));
@@ -211,21 +211,42 @@ public sealed partial class IbisWindow
         body.Children.Add(copyButton);
         dialog.PrimaryButtonText = words.SavePack;
         dialog.SecondaryButtonText = words.SharePack;
+        string? confirmation = null;
+        var uploads = new StackPanel { Spacing = DesignTokens.GapRelated };
+        foreach (var offer in pack.Uploads)
+        {
+            uploads.Children.Add(ReviewText(offer.Review));
+            var upload = new Button { Content = offer.Label, IsEnabled = offer.Confirmation is not null };
+            upload.Click += (_, _) => { confirmation = offer.Confirmation; dialog.Hide(); };
+            uploads.Children.Add(upload);
+        }
         if (pack.Exclusions.Length > 0)
         {
+            uploads.Visibility = Visibility.Collapsed;
             copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
             var proceed = new CheckBox { Content = words.ContinueWithoutFiles };
-            void Update(object sender, RoutedEventArgs args) =>
-                copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = proceed.IsChecked == true;
+            void Update(object sender, RoutedEventArgs args)
+            {
+                bool accepted = proceed.IsChecked == true;
+                copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = accepted;
+                uploads.Visibility = accepted ? Visibility.Visible : Visibility.Collapsed;
+            }
             proceed.Checked += Update;
             proceed.Unchecked += Update;
             body.Children.Insert(body.Children.Count - 2, proceed);
         }
+        body.Children.Add(uploads);
         while (!closing.IsCancellationRequested)
         {
             copy = false;
             var choice = await dialog.ShowAsync();
-            if (closing.IsCancellationRequested || (!copy && choice == ContentDialogResult.None))
+            if (closing.IsCancellationRequested) return false;
+            if (confirmation is not null)
+            {
+                await UploadPack(client, confirmation, words);
+                return false;
+            }
+            if (!copy && choice == ContentDialogResult.None)
                 return edit;
             try
             {
@@ -285,6 +306,31 @@ public sealed partial class IbisWindow
             }
         }
         return false;
+    }
+
+    private async Task UploadPack(PickerEngine client, string confirmation, HomeWords words)
+    {
+        HomeResult? result;
+        try
+        {
+            result = await JobAsync(client, new HomeWorkUpload(confirmation));
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error) && error is not PickerRequestException { ClosesConnection: false })
+        {
+            engine?.Dispose();
+            engine = null;
+            ShowProblem(words.UploadUnknown);
+            return;
+        }
+        if (result is not HomeResultReport { Report: var report } || closing.IsCancellationRequested) return;
+        var receipt = ReferenceDialog(words.SharePack, ReviewText(report.Message));
+        if (report.Link is { } link)
+        {
+            receipt.PrimaryButtonText = words.OpenUpload;
+            if (await receipt.ShowAsync() == ContentDialogResult.Primary)
+                await OpenLinkAsync(link);
+        }
+        else await receipt.ShowAsync();
     }
 
     private static void SaveFolder(HomePack pack, string parent)

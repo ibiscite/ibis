@@ -39,7 +39,6 @@ final class HomeStore: ObservableObject {
             if !sharing {
                 packSource = nil
                 packTitle = nil
-                includeZenodoAttachments = false
                 clearShareReport()
             }
         }
@@ -64,13 +63,14 @@ final class HomeStore: ObservableObject {
     @Published private(set) var reviewedPack: HomePack?
     @Published private(set) var packMessage: String?
     @Published private(set) var uploadReport: HomeReport?
+    @Published private(set) var uploadMessage: String?
+    @Published private var submittedUpload = false
     @Published var acceptedExclusions = false
     @Published var includeAttachments = false { didSet { clearShareReport() } }
     @Published var includeReferenceFiles = false { didSet { clearShareReport() } }
     @Published var numbered = false { didSet { clearShareReport() } }
     @Published var packStyle: SettingsCatalogueOption? { didSet { clearShareReport() } }
     @Published var packFolder = false { didSet { clearShareReport() } }
-    @Published var includeZenodoAttachments = false
 
     var packIsText: Bool { !includeAttachments && !includeReferenceFiles }
     private var pendingShare: (references: [HomeReference], draft: Bool)?
@@ -107,12 +107,10 @@ final class HomeStore: ObservableObject {
     weak var window: NSWindow?
     var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
-    let openZenodoSettings: () -> Void
     var didAppendProject: ((ProjectAppendUndo) -> Void)?
     private let engine: EngineClient
     private let startHome: (HomeStartRequest) async throws -> EngineClient.HomeJobs
     private let noteRecentDocument: (URL) -> Void
-    private let zenodoTokens: any ZenodoTokenStore
     private let fileSharing = FileSharingPicker()
     private let useLibrary: (URL) -> Void
     private let dropPDF: (URL) -> Void
@@ -170,8 +168,6 @@ final class HomeStore: ObservableObject {
     init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
          useLibrary: @escaping (URL) -> Void,
          dropPDF: @escaping (URL) -> Void, lookup: @escaping (String) -> Void,
-         openZenodoSettings: @escaping () -> Void = {},
-         zenodoTokens: any ZenodoTokenStore = ZenodoKeychain(),
          startHome: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil,
          noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
@@ -181,10 +177,8 @@ final class HomeStore: ObservableObject {
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
             }
         }
-        self.zenodoTokens = zenodoTokens
         self.libraryFile = libraryFile
         self.openPicker = openPicker
-        self.openZenodoSettings = openZenodoSettings
         self.useLibrary = useLibrary
         self.dropPDF = dropPDF
         self.lookup = lookup
@@ -699,17 +693,18 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func uploadToZenodo() {
-        guard let source = packSource, handoffPack != nil else { return }
-        do {
-            guard let token = try zenodoTokens.readToken() else {
-                openZenodoSettings()
-                return
-            }
-            uploadReport = nil
-            run(.upload(numbered: numbered, pdfs: includeZenodoAttachments, referenceFiles: includeReferenceFiles,
-                        source: source, style: packStyle?.id, title: nil, to: .zenodo(sandbox: nil, token: token)))
-        } catch { packMessage = PickerWords.text(.settingsReadFailed) }
+    func uploadConfirmation(for offer: HomeUploadOffer) -> String? {
+        guard let confirmation = offer.confirmation, let pack = handoffPack,
+              pack.uploads.contains(offer), !submittedUpload else { return nil }
+        return confirmation
+    }
+
+    func upload(_ offer: HomeUploadOffer) {
+        guard let confirmation = uploadConfirmation(for: offer) else { return }
+        submittedUpload = true
+        uploadReport = nil
+        uploadMessage = nil
+        run(.upload(confirmation: confirmation))
     }
 
     func copyPack() {
@@ -786,7 +781,8 @@ final class HomeStore: ObservableObject {
                 throw LinkError.changed
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                if work.isPackWork { packMessage = problem(error) }
+                if case .upload = work { uploadMessage = model?.words.uploadUnknown }
+                else if work.isPackWork { packMessage = problem(error) }
                 else { messages[destination] = problem(error) }
                 end(section: destination)
             }
@@ -796,7 +792,8 @@ final class HomeStore: ObservableObject {
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
                           checkOnlineAfterChoosing: Bool) {
         guard let result = answer.result else {
-            if work.isPackWork { packMessage = answer.status }
+            if case .upload = work { uploadMessage = answer.status.isEmpty ? model?.words.uploadUnknown : answer.status }
+            else if work.isPackWork { packMessage = answer.status }
             else { messages[destination] = answer.status }
             end(section: destination)
             return
@@ -918,6 +915,8 @@ final class HomeStore: ObservableObject {
         acceptedExclusions = false
         packMessage = nil
         uploadReport = nil
+        uploadMessage = nil
+        submittedUpload = false
     }
 
     // MARK: Recent documents

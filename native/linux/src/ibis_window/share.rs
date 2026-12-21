@@ -209,18 +209,54 @@ impl Home {
             });
             line.append(&copy);
         }
+        let handoff = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+        handoff.append(&line);
+        let submitted = Rc::new(Cell::new(false));
+        for offer in pack.uploads {
+            let review = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+            review.append(&label(&offer.review));
+            let upload = button(&offer.label, false);
+            upload.set_sensitive(offer.confirmation.is_some());
+            if let Some(confirmation) = offer.confirmation {
+                let close = dialog.downgrade();
+                let submitted = submitted.clone();
+                self.on_click(&upload, move |home| {
+                    if home.busy.get() || submitted.get() {
+                        return;
+                    }
+                    if let Some(dialog) = close.upgrade() {
+                        submitted.set(true);
+                        dialog.close();
+                        home.run(HomeWork::Upload {
+                            confirmation: confirmation.clone(),
+                        });
+                    }
+                });
+            }
+            review.append(&upload);
+            handoff.append(&review);
+        }
         if !pack.exclusions.is_empty() {
-            line.set_visible(false);
+            handoff.set_visible(false);
             let proceed = button(&words.continue_without_files, true);
-            let handoff = line.clone();
+            let actions = handoff.clone();
             proceed.connect_clicked(move |button| {
-                handoff.set_visible(true);
+                actions.set_visible(true);
                 button.set_visible(false);
                 save.grab_focus();
             });
             content.append(&proceed);
         }
-        content.append(&line);
+        content.append(&handoff);
+        dialog.present(Some(&self.window));
+    }
+
+    pub(super) fn upload_result(&self, words: &HomeWords, message: &str, link: Option<&str>) {
+        let (dialog, content) = pack_dialog(&words.share_pack);
+        content.append(&label(message));
+        if let Some(link) = link {
+            content.append(&gtk::LinkButton::with_label(link, &words.open_upload));
+        }
         dialog.present(Some(&self.window));
     }
 

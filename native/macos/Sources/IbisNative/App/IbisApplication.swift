@@ -830,9 +830,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.useLibrary(.file(file), fromSettings: true)
             }, dropPDF: { [weak self] in _ = self?.openDroppedDocument($0) }, lookup: { [weak self] text in
                 _ = self?.lookUpReference(text)
-            }, openZenodoSettings: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
             })
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
             home.openPreview = { [weak self] item in
