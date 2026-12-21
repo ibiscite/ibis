@@ -454,6 +454,7 @@ pub fn word_pane_words(language: Language) -> WordPaneWords {
             ("cited-here", "picker-recent-heading", Some("cited")),
             ("recently-added", "picker-recent-heading", Some("added")),
             ("in-citation", "picker-native-cited", None),
+            ("unconfirmed", "picker-delivery-app-unconfirmed-generic", None),
         ]
         .into_iter()
         .map(|(name, id, state)| {

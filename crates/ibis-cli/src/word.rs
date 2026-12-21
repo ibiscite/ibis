@@ -21,7 +21,7 @@ use std::{
 
 #[cfg(any(target_os = "macos", windows, test))]
 mod certificate;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, test))]
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;

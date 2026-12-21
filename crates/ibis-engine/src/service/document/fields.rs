@@ -288,7 +288,7 @@ fn refresh(
     };
     let notes = ibis_csl::Formatter::style_writes_notes(&prefs.style).map_err(formatter_error)?;
 
-    if notes && request.app == FieldsApp::GoogleDocs {
+    if !request.app.can_place(notes) {
         return Ok(Err(FieldsRefusal::StyleCannotWrite));
     }
 

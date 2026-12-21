@@ -465,9 +465,16 @@ fn a_client_waits_for_a_retiring_engine_to_release_its_lease() {
     lease.lock().unwrap();
 
     let mut client = search_cli(&home, &path);
-    // Keep the retiring lease past both of the premature launch attempts,
-    // while leaving time for the client to start the replacement.
-    std::thread::sleep(Duration::from_secs(2));
+    let start = home.socket_path().with_extension("start");
+    wait_for("the client to start a successor", READINESS_TIMEOUT, || {
+        let file = std::fs::File::open(&start)?;
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => Ok(()),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
+            Ok(()) => Err(std::io::ErrorKind::WouldBlock.into()),
+        }
+    })
+    .unwrap();
     let fell_back = client.try_wait().unwrap().is_some();
     drop(lease);
 
@@ -1299,7 +1306,8 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
     let after_writes = home.connect(Path::new(IBIS));
     assert_eq!(after_writes.status().pid, connection.status().pid);
     assert_eq!(after_writes.status().cli_connections, 3);
-    std::thread::sleep(Duration::from_secs(3));
+    // Each project command replies after the settings owner has published
+    // the change and synchronously cleared disabled history.
     let after = std::fs::metadata(&history).unwrap();
     assert_eq!(after.modified().unwrap(), before.modified().unwrap());
     #[cfg(unix)]
@@ -1918,6 +1926,90 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
     }
 }
 
+#[test]
+fn a_busy_profile_keeps_its_editor_setting_and_does_not_advertise_the_address() {
+    let home = Home::new();
+    let path = editor_settings(&home, 43210);
+    let lease = ibis_os::atomic_file::open_private(&path.with_file_name("editor.lock")).unwrap();
+    lease.lock().unwrap();
+    let mut picker = PrivateEngine::start(&home);
+    let snapshot = picker.call("changes/subscribe", json!({"desktop":true}));
+    assert!(
+        snapshot["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["event"]["kind"] == "editor")
+    );
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], true);
+    assert!(state["editor_endpoint"]["address"].is_null());
+    assert!(std::fs::read_to_string(&path).unwrap().contains(INVENTED_EDITOR_TOKEN));
+    picker.close();
+}
+
+#[test]
+fn private_and_warm_desktops_cannot_displace_an_editor_owner() {
+    for (first, second) in [
+        ("__picker_stdio", "__picker_daemon"),
+        ("__picker_daemon", "__picker_stdio"),
+    ] {
+        let home = Home::new();
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let settings = editor_settings(&home, port);
+        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+        home.connect(Path::new(IBIS));
+        let mut owner = PrivateEngine::start_with_mode(&home, first);
+        let mut rival = PrivateEngine::start_with_mode(&home, second);
+        owner.call("library/open", json!({"language":"en-US"}));
+        owner.call("changes/subscribe", json!({"desktop":true}));
+        assert!(owner.call("settings/read", json!({"operation":"read"}))["editor_endpoint"]["address"].is_string());
+        let editor = editor_http(port, "format=citet", "");
+        let request = desktop_event(&mut owner, "editor");
+        rival.call("changes/subscribe", json!({"desktop":true}));
+        let state = rival.call("settings/read", json!({"operation":"read"}));
+        assert!(state["editor_endpoint"]["address"].is_null());
+        assert!(
+            std::fs::read_to_string(&settings)
+                .unwrap()
+                .contains(INVENTED_EDITOR_TOKEN)
+        );
+        let open = json!({"language":"en-US","editor":request["request"]});
+        assert_eq!(
+            rival.reply("library/open", open.clone())["error"]["data"]["code"],
+            "not-found"
+        );
+        owner.call("library/open", open.clone());
+        owner.call("library/open", open);
+        let state = owner.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let preview = &state["screen"]["preview"];
+        owner.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+                "intent":{"action":"return","shown":"send-to-editor"}, "delivery":"c".repeat(32)
+            }),
+        );
+        assert_eq!(owner.finish_editor_delivery()["result"], true);
+        assert!(http_reply(editor).ends_with(r"\citet{lantern}"));
+        owner.close();
+        wait_for("editor ownership handoff", READINESS_TIMEOUT, || {
+            let state = rival.call("settings/read", json!({"operation":"read"}));
+            state["editor_endpoint"]["address"]
+                .is_string()
+                .then_some(())
+                .ok_or("still owned")
+        })
+        .unwrap();
+        assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
+        rival.close();
+    }
+}
+
 /// Capture desktop changes while driving the actual HTTP listener and held
 /// picker turn. The editor cannot see a response before the shell's copy.
 #[test]
@@ -2043,6 +2135,9 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
         assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
         if action == "copy" {
             assert!(desktop_event(&mut wait, "editor")["request"].is_null());
+        } else {
+            assert_eq!(state["query"], "lantern");
+            assert_ne!(state["screen"]["preview"]["ticket"], preview["ticket"]);
         }
     }
     picker.call("picker/act", json!({"intent":"dismiss"}));
@@ -2583,7 +2678,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(bibliography.contains("Invented Lantern") && bibliography.contains("Invented Bridge"));
     transcripts.push(("picker-deliver", held));
     transcripts.push(("picker-delivery-receipt", shell_turn(engine, "picker/delivery-receipt", json!({
-        "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"paste-sent"},"attempted_paste":true,"target_label":"Invented Writer","language":"en-US"
+        "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null},"attempted_paste":false,"language":"en-US"
     }))));
 
     // The library changes on disk after the preview was made.
@@ -3715,8 +3810,20 @@ fn interrupt_word(mode: &str, restart: bool) {
                     document.push(reply["result"]["text"].clone());
                 }
                 if phase == AfterReceipt {
-                    let confirmed = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
-                    assert_eq!(confirmed["effect"]["outcome"], "word-inserted");
+                    // Lose the final reply after the engine commits the outcome.
+                    write_frame(
+                        &mut shell.input,
+                        &json!({"jsonrpc":"2.0","id":shell.next,"method":"picker/delivery-receipt",
+                                "params":word_receipt(WORD_ID)}),
+                    )
+                    .unwrap();
+                    wait_for("committed Word outcome", READINESS_TIMEOUT, || {
+                        (word_outcome(&home)["outcome"] == "word-inserted")
+                            .then_some(())
+                            .ok_or("still unknown")
+                    })
+                    .unwrap();
+                    drop(shell.output);
                 }
             }
         }
@@ -3783,6 +3890,23 @@ fn held_word_reenters_and_only_its_own_receipt_releases_the_fence() {
 }
 
 #[test]
+fn a_refused_word_write_keeps_the_draft_with_a_fresh_ticket() {
+    let home = Home::new();
+    home.library();
+    let (mut shell, request) = word_turn(&home, "__picker_stdio");
+    shell.call("picker/deliver", request.clone());
+    write_frame(&mut shell.input, &json!("held")).unwrap();
+    let mut receipt = word_receipt(WORD_ID);
+    receipt["effect"] = json!({"outcome":"write-failed"});
+    shell.call("picker/delivery-receipt", receipt);
+    let state = shell.call("picker/format", json!({}));
+    assert_eq!(state["query"], "lantern");
+    let ticket = &state["screen"]["preview"]["ticket"];
+    assert!(ticket.is_string() && ticket != &request["ticket"]);
+    assert_eq!(word_outcome(&home)["outcome"], "write-failed");
+}
+
+#[test]
 fn private_word_reenters_and_keeps_its_fence_against_a_second_engine() {
     let home = Home::new();
     home.library();
@@ -3796,6 +3920,11 @@ fn reenter_word(home: &Home, mode: &str) {
     write_frame(&mut shell.input, &json!("held")).unwrap();
     let other = shell.reply("picker/delivery-receipt", word_receipt(&"e".repeat(32)));
     assert_eq!(other["error"]["data"]["code"], "bad-input");
+    let mut unrelated = word_receipt(WORD_ID);
+    unrelated["effect"] = json!({"outcome":"paste-sent"});
+    let invalid = shell.reply("picker/delivery-receipt", unrelated);
+    assert_eq!(invalid["error"]["data"]["code"], "bad-input", "{invalid}");
+    assert_eq!(word_outcome(home)["outcome"], "unknown");
     let (mut rival, mut another) = word_turn(home, "__picker_stdio");
     another["delivery"] = json!("f".repeat(32));
     assert_eq!(
@@ -4267,8 +4396,14 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
                 "attempted_paste":false,"language":"en-US"
             })
         };
-        let other = picker.call("picker/delivery-receipt", receipt(&"f".repeat(32)));
-        assert!(other["copied_text"].is_null());
+        let mut wrong = receipt(&id);
+        wrong["effect"] = json!({"outcome":"paste-sent"});
+        assert_eq!(
+            picker.reply("picker/delivery-receipt", wrong)["error"]["data"]["code"],
+            "bad-input"
+        );
+        let other = picker.reply("picker/delivery-receipt", receipt(&"f".repeat(32)));
+        assert_eq!(other["error"]["data"]["code"], "bad-input");
         let result = picker.call("picker/delivery-receipt", receipt(&id));
         assert_eq!(result["show"], show);
         assert_eq!(
@@ -4279,8 +4414,8 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
                 Value::Null
             }
         );
-        let repeated = picker.call("picker/delivery-receipt", receipt(&id));
-        assert!(repeated["copied_text"].is_null());
+        let repeated = picker.reply("picker/delivery-receipt", receipt(&id));
+        assert_eq!(repeated["error"]["data"]["code"], "bad-input");
     }
     picker.close();
 }

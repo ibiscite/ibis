@@ -984,7 +984,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
                 if reply["result"]["editor"].is_object() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                lease.hold(params["delivery"].clone(), lock);
+                lease.hold(params["delivery"].clone(), reply["result"]["word"].is_object(), lock);
                 relay.lost = relay.forward(&serde_json::to_value(ack)?, until).is_err();
             } else {
                 relay.forward(&serde_json::to_value(ack)?, until)?;
@@ -1057,4 +1057,39 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
         mcp::serve(engine, framed, options, &connections.draining)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Build;
+
+    #[test]
+    fn drain_order_uses_protocol_then_semver_then_file_identity() {
+        let build = |version: &str| Build {
+            protocol: 1,
+            version: version.into(),
+            modified_ns: 1,
+            bytes: 10,
+        };
+        for (old, new) in [
+            ("1.0.0-rc.2", "1.0.0-rc.10"),
+            ("1.0.0-rc.10", "1.0.0"),
+            ("999", "0.1.0"),
+            ("broken-a", "broken-b"),
+        ] {
+            assert!(build(new).newer_than(&build(old)), "{old} < {new}");
+            assert!(!build(old).newer_than(&build(new)));
+        }
+        let current = build("1.0.0+z");
+        let same = build("1.0.0+a");
+        assert!(!current.newer_than(&same));
+        assert!(Build { bytes: 11, ..same }.newer_than(&current));
+        assert!(
+            Build {
+                protocol: 2,
+                ..build("0.1.0")
+            }
+            .newer_than(&current)
+        );
+    }
 }

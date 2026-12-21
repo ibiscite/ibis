@@ -166,9 +166,10 @@ fn delivery(s: &mut Session<'_>, file: &str, preview: &Value) {
     let deliver = s.case::<Deliver>();
     let request = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
         "intent":{"action":"copy"},"delivery":"0123456789abcdef0123456789abcdef"});
+    let until = Instant::now() + deliver.deadline().duration();
     let outcome = s
         .connection
-        .answer(deliver, &request, |grant| {
+        .answer(deliver, &request, until, |grant| {
             assert_eq!(grant.text, preview["text"]);
             Ok(DeliveryAck::Written)
         })

@@ -35,7 +35,6 @@
   background-color: var(--background-secondary);
   font-family: var(--font-monospace);
   font-size: var(--font-ui-small);
-  cursor: pointer;
 }
 
 .ibis-chip:hover,
@@ -47,9 +46,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  background: none;
+  box-shadow: none;
+  font: inherit;
 }
 
-.ibis-chip-remove.clickable-icon {
+.ibis-chip-action.clickable-icon {
   padding: 0 var(--size-2-2);
   height: auto;
   font-size: var(--font-ui-medium);
@@ -71,41 +73,6 @@
 .ibis-chip-title {
   font-weight: var(--font-semibold);
   font-size: var(--font-ui-small);
-}
-
-.ibis-chip-fields {
-  display: grid;
-  grid-template-columns: 16em 1fr 1fr;
-  gap: var(--size-4-2);
-}
-
-.ibis-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2-1);
-  min-width: 0;
-}
-
-.ibis-field-label {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-}
-
-.ibis-field-pair {
-  display: grid;
-  grid-template-columns: 9em 1fr;
-  gap: var(--size-4-1);
-}
-
-.ibis-field input {
-  width: 100%;
-}
-
-.ibis-chip-toggles {
-  display: flex;
-  gap: var(--size-4-4);
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
 }
 
 .ibis-preview {

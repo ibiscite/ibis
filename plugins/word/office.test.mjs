@@ -974,6 +974,15 @@ class Slides {
   }
 }
 
+test("a plain-text grant is written once even without a field or ledger", async () => {
+  const sheet = new Slides();
+  let starts = 0;
+  await sheet.doc(true, "See", "See").type("(Vale, 2024)", () => starts++);
+  assert.deepEqual(sheet.put, ["See (Vale, 2024)"]);
+  assert.equal(starts, 1);
+  assert.deepEqual(sheet.values, {});
+});
+
 test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {
   const slides = new Slides();
   const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, ibis);
@@ -994,7 +1003,7 @@ test("PowerPoint takes citations as text, numbered on across the file, and their
 test("Excel puts a reference list one entry to a cell, and a quotation with its citation in one", async () => {
   const sheet = new Slides();
   const doc = sheet.doc(true);
-  await doc.type("“The harbour was charted.”");
+  await doc.quote("“The harbour was charted.”");
   await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, ibis);
   await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), ibis);
   await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), ibis);

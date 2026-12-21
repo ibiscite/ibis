@@ -11,6 +11,9 @@ function showSidebar() {
 function pairingToken() {
   return PropertiesService.getUserProperties().getProperty("ibis.token");
 }
+function clearPairing(token) {
+  if (token && pairingToken() === token) PropertiesService.getUserProperties().deleteProperty("ibis.token");
+}
 function savePairing(token) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw Error("pairing");
   PropertiesService.getUserProperties().setProperty("ibis.token", token);

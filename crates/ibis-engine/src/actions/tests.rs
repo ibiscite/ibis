@@ -157,7 +157,12 @@ impl Session<'_> {
     }
 
     fn turn(&mut self, method: ShellMethod, args: Value) -> Result<Value, ShellError> {
-        match self.connection.answer(method, &args, |_| unreachable!()).unwrap() {
+        let until = std::time::Instant::now() + method.deadline().duration();
+        match self
+            .connection
+            .answer(method, &args, until, |_| unreachable!())
+            .unwrap()
+        {
             Turned::Reply(reply) => reply,
             _ => panic!("expected a reply to {method:?}"),
         }

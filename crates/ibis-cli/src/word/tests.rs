@@ -377,6 +377,31 @@ fn the_pane_is_served_every_word_it_reads() {
 }
 
 #[test]
+fn a_change_stream_requires_the_pane_origin_framing_and_own_session() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let libraries = Libraries::local(&engine);
+    let body = r#"{"method":"changes","params":{"session":"invented-unrelated-pane"}}"#;
+    for (extra, reason) in [
+        (String::new(), "picker"),
+        (format!("Origin: https://localhost:{PORT}\r\n"), "origin"),
+        ("Host: example.test\r\n".into(), "host"),
+        ("Transfer-Encoding: chunked\r\n".into(), "framing"),
+        (format!("Content-Length: {}\r\n", body.len()), "framing"),
+        ("X: y\r\n".repeat(61), "headers"),
+        (format!("X: {}\r\n", "x".repeat(8192)), "headers"),
+    ] {
+        let request = format!(
+            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+            Content-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = None;
+        assert!(response(&mut request.as_bytes(), PORT, &libraries, &mut stream).is_err_and(|r| r.kind == reason));
+        assert!(stream.is_none());
+    }
+}
+
+#[test]
 fn a_pane_from_an_earlier_server_is_told_to_reload() {
     let engine = Engine::new().unwrap().without_file_watches();
     let libraries = Libraries::local(&engine);

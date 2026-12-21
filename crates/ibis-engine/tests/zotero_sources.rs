@@ -866,10 +866,12 @@ mod picker {
 
     impl Picker<'_> {
         fn call(&mut self, method: ShellMethod, params: Value) -> Value {
-            match self
-                .inner
-                .answer(method, &params, |_| unreachable!("only a delivery is held"))
-            {
+            match self.inner.answer(
+                method,
+                &params,
+                std::time::Instant::now() + method.deadline().duration(),
+                |_| unreachable!("only a delivery is held"),
+            ) {
                 Ok(Turned::Reply(Ok(value))) => value,
                 _ => panic!("the picker answers {method:?}"),
             }
@@ -934,10 +936,15 @@ mod picker {
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
                 "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
             matches!(
-                self.inner.answer(ShellMethod::Deliver, &request, |grant| {
-                    assert_eq!(grant.text, preview.text);
-                    Ok(ibis_core::contract::picker::DeliveryAck::Written)
-                }),
+                self.inner.answer(
+                    ShellMethod::Deliver,
+                    &request,
+                    std::time::Instant::now() + ShellMethod::Deliver.deadline().duration(),
+                    |grant| {
+                        assert_eq!(grant.text, preview.text);
+                        Ok(ibis_core::contract::picker::DeliveryAck::Written)
+                    }
+                ),
                 Ok(Turned::Delivered)
             )
         }
@@ -1142,6 +1149,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             picker.inner.answer(
                 ibis_engine::ShellMethod::Act,
                 &serde_json::json!({"intent": "type", "query": long}),
+                std::time::Instant::now() + ibis_engine::ShellMethod::Act.deadline().duration(),
                 |_| unreachable!()
             ),
             Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))

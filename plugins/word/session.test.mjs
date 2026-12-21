@@ -139,7 +139,8 @@ test("the pane releases the turn before writing, then reports the same delivery"
       if (outcome !== "write-failed") beginWrite();
       if (outcome !== "word-inserted") throw new Error("write did not finish");
     });
-    if (outcome !== "word-inserted") await assert.rejects(sent, /write did not finish/);
+    if (outcome === "unknown") await assert.rejects(sent, { unconfirmed: true });
+    else if (outcome === "write-failed") await assert.rejects(sent, /write did not finish/);
     else await sent;
     assert.deepEqual(events, ["library/open", "picker/deliver", "held", "insert", "picker/delivery-receipt"]);
   }
@@ -175,7 +176,7 @@ test("the grant and held write each spend one deadline, including their final fr
     beginWrite();
     writes += 1;
     clock += deadlineMs["picker/delivery-receipt"];
-  }), { code: "timed-out" });
+  }), { code: "timed-out", unconfirmed: true });
   await assert.rejects(session.deliver({ delivery: "d".repeat(32) }, async (_, beginWrite) => {
     clock += deadlineMs["picker/delivery-receipt"];
     beginWrite();

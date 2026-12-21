@@ -31,6 +31,163 @@ const LANGUAGES = {
   "ja": "ja",
   "zh": "zh-Hans"
 };
+const LOCATOR_TERMS = {
+  "ar": {
+    "act": "فصل مسرحي",
+    "appendix": "ملحق",
+    "article-locator": "مادة",
+    "book": "كتاب",
+    "canon": "قانون كنسي",
+    "chapter": "فصل",
+    "column": "عمود",
+    "elocation": "موقع",
+    "equation": "معادلة",
+    "figure": "شكل",
+    "folio": "ورقة",
+    "issue": "عدد",
+    "line": "سطر",
+    "note": "حاشية",
+    "opus": "عمل",
+    "page": "صفحة",
+    "paragraph": "فقرة",
+    "part": "جزء",
+    "rule": "قاعدة",
+    "scene": "مشهد",
+    "section": "قسم",
+    "sub-verbo": "تحت مادة",
+    "supplement": "تكملة",
+    "table": "جدول",
+    "timestamp": "الوقت",
+    "title-locator": "عنوان",
+    "verse": "آية",
+    "version": "إصدار",
+    "volume": "مجلد"
+  },
+  "en-US": {
+    "act": "Act",
+    "appendix": "Appendix",
+    "article-locator": "Article",
+    "book": "Book",
+    "canon": "Canon",
+    "chapter": "Chapter",
+    "column": "Column",
+    "elocation": "Location",
+    "equation": "Equation",
+    "figure": "Figure",
+    "folio": "Folio",
+    "issue": "Issue",
+    "line": "Line",
+    "note": "Note",
+    "opus": "Opus",
+    "page": "Page",
+    "paragraph": "Paragraph",
+    "part": "Part",
+    "rule": "Rule",
+    "scene": "Scene",
+    "section": "Section",
+    "sub-verbo": "Sub verbo",
+    "supplement": "Supplement",
+    "table": "Table",
+    "timestamp": "Time",
+    "title-locator": "Title",
+    "verse": "Verse",
+    "version": "Version",
+    "volume": "Volume"
+  },
+  "es": {
+    "act": "Acto",
+    "appendix": "Apéndice",
+    "article-locator": "Artículo",
+    "book": "Libro",
+    "canon": "Canon",
+    "chapter": "Capítulo",
+    "column": "Columna",
+    "elocation": "Ubicación",
+    "equation": "Ecuación",
+    "figure": "Figura",
+    "folio": "fol.",
+    "issue": "Número",
+    "line": "Línea",
+    "note": "Nota",
+    "opus": "Opus",
+    "page": "Página",
+    "paragraph": "Párrafo",
+    "part": "Parte",
+    "rule": "Regla",
+    "scene": "Escena",
+    "section": "Sección",
+    "sub-verbo": "Sub verbo",
+    "supplement": "Suplemento",
+    "table": "Tabla",
+    "timestamp": "Marca de tiempo",
+    "title-locator": "Título",
+    "verse": "Versículo",
+    "version": "Versión",
+    "volume": "Volumen"
+  },
+  "ja": {
+    "act": "幕",
+    "appendix": "付録",
+    "article-locator": "条",
+    "book": "編",
+    "canon": "戒律",
+    "chapter": "章",
+    "column": "段",
+    "elocation": "位置",
+    "equation": "式",
+    "figure": "図",
+    "folio": "葉",
+    "issue": "号",
+    "line": "行",
+    "note": "注",
+    "opus": "作品番号",
+    "page": "ページ",
+    "paragraph": "段落",
+    "part": "部",
+    "rule": "規則",
+    "scene": "場",
+    "section": "節",
+    "sub-verbo": "見出し語",
+    "supplement": "補遺",
+    "table": "表",
+    "timestamp": "時刻",
+    "title-locator": "タイトル",
+    "verse": "節",
+    "version": "版",
+    "volume": "巻"
+  },
+  "zh-Hans": {
+    "act": "法案",
+    "appendix": "附录",
+    "article-locator": "条",
+    "book": "书",
+    "canon": "教规",
+    "chapter": "章",
+    "column": "栏",
+    "elocation": "位置",
+    "equation": "公式",
+    "figure": "图",
+    "folio": "对开页",
+    "issue": "期",
+    "line": "行",
+    "note": "注",
+    "opus": "作品号",
+    "page": "页",
+    "paragraph": "段",
+    "part": "部分",
+    "rule": "规则",
+    "scene": "场",
+    "section": "节",
+    "sub-verbo": "见词条",
+    "supplement": "增刊",
+    "table": "表",
+    "timestamp": "时间",
+    "title-locator": "标题",
+    "verse": "诗节",
+    "version": "版本",
+    "volume": "卷"
+  }
+};
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "ar": {
@@ -130,6 +287,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: تنقص هذه النتيجة تفاصيل الاستشهاد. ابحث مجددًا.",
     "missingKeys": "ليس في مكتباتك: \u2068{keys}\u2069.",
+    "moveEarlier": "انقل إلى الأمام",
+    "moveLater": "انقل إلى الخلف",
     "narrative": "المؤلف في الجملة",
     "noCitation": "Ibis: لا استشهاد لهذا المرجع",
     "noKey": "لا مفتاح استشهاد",
@@ -308,6 +467,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: this result is missing citation details. Search again.",
     "missingKeys": "Not in your libraries: \u2068{keys}\u2069.",
+    "moveEarlier": "Move Earlier",
+    "moveLater": "Move Later",
     "narrative": "Author in the sentence",
     "noCitation": "Ibis: no citation for this reference",
     "noKey": "no citation key",
@@ -482,6 +643,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: faltan datos de la cita en este resultado. Vuelve a buscar.",
     "missingKeys": "Faltan en tus bibliotecas: \u2068{keys}\u2069.",
+    "moveEarlier": "Mover a una posición anterior",
+    "moveLater": "Mover a una posición posterior",
     "narrative": "Nombre en la frase",
     "noCitation": "Ibis: no hay cita para esta referencia",
     "noKey": "sin clave de cita",
@@ -653,6 +816,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis：この検索結果には引用に必要な情報がありません。検索し直してください。",
     "missingKeys": "ライブラリにありません：\u2068{keys}\u2069。",
+    "moveEarlier": "前に移動",
+    "moveLater": "後ろに移動",
     "narrative": "著者名を文中に表示",
     "noCitation": "Ibis：この参考文献の引用を作成できませんでした。",
     "noKey": "引用キーなし",
@@ -823,6 +988,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis：此结果缺少引用详细信息。请重新搜索。",
     "missingKeys": "不在你的文献库中：\u2068{keys}\u2069。",
+    "moveEarlier": "前移",
+    "moveLater": "后移",
     "narrative": "作者在句中",
     "noCitation": "Ibis：此参考文献没有引用",
     "noKey": "无引用键",
@@ -915,7 +1082,8 @@ const WORDS = {
 // End of generated words.
 
 // The plugin's words in Obsidian's language, which needs a restart to change.
-const WORDS_HERE = WORDS[LANGUAGES[require("obsidian").getLanguage?.()]] ?? WORDS["en-US"];
+const LANGUAGE_HERE = LANGUAGES[require("obsidian").getLanguage?.()] ?? "en-US";
+const WORDS_HERE = WORDS[LANGUAGE_HERE];
 
 /**
  * One of the plugin's words, with each `{name}` in it filled in. A counted
@@ -1301,12 +1469,6 @@ async function cite(plugin, picks) {
   return text;
 }
 
-// The places a citation can point to, as CSL names them, most used first.
-const TERMS = [
-  "page", "chapter", "section", "paragraph", "line", "figure", "table", "note", "volume", "book", "part",
-  "verse", "column", "folio", "issue", "equation", "appendix", "article-locator", "canon", "elocation",
-  "opus", "rule", "scene", "act", "sub-verbo", "supplement", "timestamp", "title-locator", "version",
-];
 // How a term reads before its value; the others read as their name.
 const SHORT = { page: "p.", chapter: "chap.", section: "sec.", paragraph: "para.", line: "l.", figure: "fig.", volume: "vol.", note: "n.", verse: "v." };
 
@@ -1385,16 +1547,32 @@ async function picksOf(plugin, found) {
   return picks;
 }
 
+// The user can move the selection or switch notes while the engine works.
+function noteTarget(plugin, editor) {
+  const file = plugin.app.workspace.getActiveFile?.();
+  const text = editor.getValue();
+  const from = { ...editor.getCursor("from") }, to = { ...editor.getCursor("to") };
+  function moved(side, saved) {
+    const cursor = editor.getCursor(side);
+    return cursor.line !== saved.line || cursor.ch !== saved.ch;
+  }
+  function check() {
+    if (file !== plugin.app.workspace.getActiveFile?.() || moved("from", from) || moved("to", to) || editor.getValue() !== text) {
+      throw new Error(word("noteChanged"));
+    }
+  }
+  return { from, to, text, check };
+}
+
 /** Opens the picker on the citation at the cursor, to change it in place. */
 async function editCitation(plugin, editor) {
   try {
-    const text = editor.getValue();
-    const cursor = editor.getCursor("from");
-    const found = await citationAt(plugin, text.split("\n"), cursor);
+    const target = noteTarget(plugin, editor);
+    const found = await citationAt(plugin, target.text.split("\n"), target.from);
     if (!found) return new Notice(word("putCursor"));
     const picks = await picksOf(plugin, found);
-    if (editor.getValue() !== text) return;
-    const modal = new CiteModal(plugin, editor, { from: found.from, to: found.to, text }, picks);
+    target.check();
+    const modal = new CiteModal(plugin, editor, { ...target, from: found.from, to: found.to }, picks);
     modal.open();
   } catch (error) {
     new Notice(error.message);
@@ -1567,8 +1745,7 @@ class CiteModal extends SuggestModal {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
-    // Where the citation goes: the selection when the command ran, in the note as it was then.
-    this.target = target || { from: editor.getCursor("from"), to: editor.getCursor("to"), text: editor.getValue() };
+    this.target = target || noteTarget(plugin, editor);
     this.editing = !!target;
     this.asked = 0;
     this.newest = { asked: 0, found: [] };
@@ -1636,7 +1813,8 @@ class CiteModal extends SuggestModal {
 
   remove(index) {
     this.picks.splice(index, 1);
-    if (this.openChip >= this.picks.length) this.openChip = -1;
+    if (this.openChip === index) this.openChip = -1;
+    else if (this.openChip > index) this.openChip--;
     this.changed();
   }
 
@@ -1658,64 +1836,81 @@ class CiteModal extends SuggestModal {
     }
     head.toggleClass?.("is-empty", false);
     const chips = head.createDiv({ cls: "ibis-chips" });
+    const labels = [];
     this.picks.forEach((pick, index) => {
       const chip = chips.createDiv({ cls: `ibis-chip${index === this.openChip ? " is-open" : ""}` });
-      chip.setAttr?.("aria-label", word("chip", { title: pick.title }));
-      chip.createSpan({ cls: "ibis-chip-text", text: picked(pick) });
-      const remove = chip.createEl("button", { cls: "ibis-chip-remove clickable-icon", text: "×" });
-      remove.setAttr?.("aria-label", word("remove"));
-      remove.addEventListener("click", (event) => {
-        event.stopPropagation();
-        this.remove(index);
-      });
-      chip.addEventListener("click", () => {
+      const label = chip.createEl("button", { cls: "ibis-chip-text", text: picked(pick) });
+      labels.push(label);
+      label.setAttr("aria-label", word("chip", { title: pick.title }));
+      label.setAttr("aria-expanded", String(index === this.openChip));
+      label.addEventListener("click", () => {
         this.openChip = this.openChip === index ? -1 : index;
-        this.show();
+        this.show()[index].focus();
       });
+      const button = (name, icon, activate) => {
+        const control = chip.createEl("button", { cls: "ibis-chip-action clickable-icon" });
+        control.setAttr("aria-label", word(name));
+        control.setAttr("title", word(name));
+        setIcon(control, icon);
+        control.addEventListener("click", activate);
+      };
+      const move = (offset) => {
+        const to = index + offset;
+        [this.picks[index], this.picks[to]] = [this.picks[to], this.picks[index]];
+        if (this.openChip === index) this.openChip = to;
+        else if (this.openChip === to) this.openChip = index;
+        this.show()[to].focus();
+      };
+      if (index > 0) button("moveEarlier", "chevron-up", () => move(-1));
+      if (index + 1 < this.picks.length) button("moveLater", "chevron-down", () => move(1));
+      button("remove", "x", () => this.remove(index));
     });
     if (this.openChip >= 0) this.details(head.createDiv({ cls: "ibis-chip-details" }), this.picks[this.openChip]);
     this.previewEl = head.createDiv({ cls: "ibis-preview" });
     this.preview();
+    return labels;
   }
 
   /** The fields of one chosen reference: page, words before and after, the author. */
   details(el, pick) {
     el.createDiv({ cls: "ibis-chip-title", text: pick.title });
-    const row = el.createDiv({ cls: "ibis-chip-fields" });
-    const field = (label) => {
-      const box = row.createEl("label", { cls: "ibis-field" });
-      box.createSpan({ cls: "ibis-field-label", text: label });
-      return box;
-    };
-    const where = field(word("pageOrPlace")).createDiv({ cls: "ibis-field-pair" });
-    const term = where.createEl("select", { cls: "dropdown" });
-    for (const name of TERMS) term.createEl("option", { text: name.replace(/-/g, " "), value: name });
-    term.value = pick.locator?.term || "page";
-    const value = where.createEl("input", { type: "text", placeholder: "12-14", value: pick.locator?.value || "" });
-    const before = field(word("before")).createEl("input", { type: "text", placeholder: word("beforeExample"), value: pick.prefix || "" });
-    const after = field(word("after")).createEl("input", { type: "text", placeholder: word("afterExample"), value: pick.suffix || "" });
-    const update = () => {
-      pick.locator = value.value.trim() ? { term: term.value, value: value.value.trim() } : null;
-      pick.prefix = before.value.trim();
-      pick.suffix = after.value.trim();
-      el.parentElement?.querySelectorAll?.(".ibis-chip-text")?.[this.openChip]?.setText?.(picked(pick));
+    const refresh = () => {
+      el.parentElement?.querySelectorAll(".ibis-chip-text")[this.openChip]?.setText(picked(pick));
       this.preview();
     };
-    for (const input of [term, value, before, after]) input.addEventListener("input", update);
-    term.addEventListener("change", update);
-    const toggles = el.createDiv({ cls: "ibis-chip-toggles" });
-    const toggle = (label, name) => {
-      const box = toggles.createEl("label");
-      const check = box.createEl("input", { type: "checkbox" });
-      check.checked = !!pick[name];
-      box.appendText(` ${label}`);
-      check.addEventListener("change", () => {
-        pick[name] = check.checked;
-        update();
-      });
-    };
-    toggle(word("narrative"), "narrative");
-    toggle(word("suppress"), "suppress");
+    let currentTerm = pick.locator?.term || "page";
+    const location = new Setting(el).setName(word("pageOrPlace"));
+    location.addDropdown((dropdown) => dropdown
+      .addOptions(LOCATOR_TERMS[LANGUAGE_HERE])
+      .setValue(currentTerm)
+      .onChange((term) => {
+        currentTerm = term;
+        if (pick.locator) pick.locator.term = term;
+        refresh();
+      }));
+    location.addText((text) => text
+      .setValue(pick.locator?.value || "")
+      .onChange((value) => {
+        pick.locator = value.trim() ? { term: currentTerm, value: value.trim() } : null;
+        refresh();
+      }));
+    const affix = (label, example, name) => new Setting(el).setName(word(label)).addText((text) => text
+      .setPlaceholder(word(example))
+      .setValue(pick[name] || "")
+      .onChange((value) => {
+        pick[name] = value.trim();
+        refresh();
+      }));
+    affix("before", "beforeExample", "prefix");
+    affix("after", "afterExample", "suffix");
+    const toggle = (label, name) => new Setting(el).setName(word(label)).addToggle((control) => control
+      .setValue(!!pick[name])
+      .onChange((checked) => {
+        pick[name] = checked;
+        refresh();
+      }));
+    toggle("narrative", "narrative");
+    toggle("suppress", "suppress");
   }
 
   /** The first row's words with references chosen. */
@@ -1839,10 +2034,10 @@ class CiteModal extends SuggestModal {
     const fresh = item && !item.chosen && !this.repeats(item);
     const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
     if (!picks.length) return;
-    this.choosing = true;
-    this.close?.();
-    await this.write(() => cite(this.plugin, picks));
-    remember(this.plugin, picks).catch(() => {});
+    this.picks = picks;
+    if (await this.write(() => cite(this.plugin, picks))) {
+      remember(this.plugin, picks).catch(() => {});
+    }
   }
 
   /**
@@ -1888,21 +2083,36 @@ class CiteModal extends SuggestModal {
   /** Writes a link to the chosen reference's note instead of a citation. */
   async link(item) {
     if (!item || item.chosen || !this.usable(item)) return;
-    this.close?.();
     await this.write(async () => noteLink(this.plugin, item.key));
   }
 
   async write(make) {
+    if (this.choosing) return false;
+    this.choosing = true;
+    const query = this.inputEl.value;
+    const { from, to } = this.target;
+    let text;
     try {
-      const text = await make();
-      const { from, to, text: note } = this.target;
-      if (this.editor.getValue() !== note) return new Notice(word("noteChanged"));
+      text = await make();
+      this.target.check();
       this.editor.replaceRange(text, from, to);
-      const lines = text.split("\n");
+    } catch (error) {
+      new Notice(error.message);
+      this.choosing = false;
+      this.open();
+      this.show();
+      this.inputEl.value = query;
+      this.inputEl.dispatchEvent(new Event("input"));
+      return false;
+    }
+    this.close?.();
+    const lines = text.split("\n");
+    try {
       this.editor.setCursor?.({ line: from.line + lines.length - 1, ch: (lines.length > 1 ? 0 : from.ch) + lines[lines.length - 1].length });
     } catch (error) {
       new Notice(error.message);
     }
+    return true;
   }
 }
 
@@ -1923,10 +2133,11 @@ function pick(plugin) {
     const write = modal.write.bind(modal);
     modal.write = async (make) => {
       modal.writing = true;
-      await write(make);
-      finish(null);
+      const written = await write(make);
+      modal.writing = false;
+      return written;
     };
-    // Obsidian closes the picker before it writes, so wait a turn to see whether it will.
+    // Let a host selection callback start before treating a close as cancellation.
     modal.onClose = () => window.setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
     modal.open();
   });
@@ -3310,18 +3521,18 @@ class NoteModal extends SuggestModal {
  * in quoted, cited with the printed page it is on.
  */
 async function quoteFromPdf(plugin, editor) {
-  const at = editor.getCursor("to");
+  const target = noteTarget(plugin, editor);
   const start = async (item) => {
     try {
       const answer = await plugin.engine.call("attachments", { item: { by: "id", value: item.id } });
       const pdf = answer.attachments.find((one) => one.media_type === "application/pdf" && one.text === "available");
       if (!pdf) return new Notice(word("quoteNoPdf", { key: item.key || item.title }));
-      new QuoteModal(plugin, editor, at, item, pdf.id).open();
+      new QuoteModal(plugin, editor, target, item, pdf.id).open();
     } catch (error) {
       new Notice(error.message);
     }
   };
-  const cursor = editor.getCursor("from");
+  const cursor = target.from;
   const found = keyAt(editor.getLine(cursor.line), cursor.ch);
   if (found) {
     try {
@@ -3335,11 +3546,11 @@ async function quoteFromPdf(plugin, editor) {
 }
 
 class QuoteModal extends SuggestModal {
-  constructor(plugin, editor, at, item, attachment) {
+  constructor(plugin, editor, target, item, attachment) {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
-    this.at = at;
+    this.target = target;
     this.item = item;
     this.attachment = attachment;
     this.asked = 0;
@@ -3384,8 +3595,10 @@ class QuoteModal extends SuggestModal {
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
       const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
-      this.editor.replaceRange(text, this.at);
-      this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
+      this.target.check();
+      const { to } = this.target;
+      this.editor.replaceRange(text, to);
+      this.editor.setCursor?.({ line: to.line, ch: to.ch + text.length });
       if (!page) new Notice(word("quotePageUnknown"));
       remember(this.plugin, [this.item]).catch(() => {});
     } catch (error) {
@@ -3704,10 +3917,11 @@ class IbisPlugin extends Plugin {
       name: word("insertList"),
       editorCallback: async (editor, view) => {
         try {
-          const text = editor.getValue();
+          const { text, check } = noteTarget(this, editor);
           const { rows } = await cited(this, text);
           const entries = await noteEntries(this, text, rows, view.file?.path);
           if (!entries.length) return new Notice(word("citesNothing"));
+          check();
           editor.replaceSelection(`${entries.map((entry) => markdown(entry.runs)).join("\n\n")}\n`);
         } catch (error) {
           new Notice(error.message);

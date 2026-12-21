@@ -273,6 +273,11 @@ fn a_destination_says_what_the_app_gets_and_how() -> Result<(), serde_json::Erro
     newer["output"]["added"] = serde_json::json!(true);
     assert_eq!(serde_json::from_value::<Destination>(newer)?, word);
 
+    // The browser owns paste permission. A site identity only chooses format.
+    assert_eq!(
+        at("docs.google.com", System::Web).delivery,
+        Decision::Copy(CopyReason::NoTarget)
+    );
     let terminal = at("com.apple.Terminal", System::Windows);
     assert_eq!(terminal.delivery, Decision::Copy(CopyReason::Terminal));
 
@@ -449,7 +454,9 @@ fn linux_writing_apps_get_their_format_however_they_were_installed() {
         assert_eq!(lookup(&app).and_then(|entry| entry.output), output, "{}", app.id);
     }
     assert!(is_browser(&linux("org.mozilla.firefox")));
-    assert!(is_lyx(&linux("org.lyx.LyX")) && is_lyx(&linux("lyx")));
+    for id in ["org.lyx.LyX", "lyx"] {
+        assert_eq!(citation_host(&linux(id)), Some(CitationHost::Lyx));
+    }
     assert!(lookup(&linux("org.example.InventedEditor")).is_none());
 }
 
@@ -513,4 +520,22 @@ fn electron_apps_are_named_by_their_own_folder() {
         None,
         "the program itself is skipped"
     );
+}
+
+#[test]
+fn a_format_or_host_name_on_another_platform_grants_no_direct_write() {
+    use CitationHost::*;
+    for (app, endpoint) in [
+        (windows(r"C:\Office\WINWORD.EXE"), Some(Word)),
+        (mac("com.microsoft.Word"), Some(Word)),
+        (mac("org.libreoffice.script"), Some(Writer)),
+        (windows("soffice.exe"), Some(Writer)),
+        (windows("lyx.exe"), Some(Lyx)),
+        (mac("winword.exe"), None),
+        (windows("obsidian.exe"), None),
+        (web("docs.google.com").unwrap(), None),
+        (mac("com.apple.TextEdit"), None),
+    ] {
+        assert_eq!(citation_host(&app), endpoint, "{app:?}");
+    }
 }

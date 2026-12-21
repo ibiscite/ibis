@@ -1,4 +1,4 @@
-//! The daemon's Cite as You Write endpoint. One waiting request belongs to
+//! The engine's Cite as You Write endpoint. One waiting request belongs to
 //! one picker opening and ends with that opening or its HTTP connection.
 
 mod http;
@@ -15,6 +15,7 @@ use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::time::Instant;
 
 #[derive(Clone)]
 pub(super) struct Request {
@@ -27,6 +28,7 @@ pub(super) struct Request {
 struct Pending {
     request: Request,
     claimed: bool,
+    until: Instant,
     answer: Option<mpsc::SyncSender<http::Answer>>,
 }
 
@@ -34,7 +36,7 @@ struct Pending {
 struct State {
     shells: Vec<Weak<Subscription>>,
     generation: u64,
-    listener: Option<(EditorEndpoint, http::Listener)>,
+    listener: Option<(EditorEndpoint, http::Listener, std::fs::File)>,
     pending: Option<Pending>,
     // Never advertise or reopen an address that another process might have
     // learned, even if saving the change that turns it off failed.
@@ -87,11 +89,11 @@ impl Editors {
         if state
             .listener
             .as_ref()
-            .is_some_and(|(endpoint, _)| Some(endpoint) == wanted.as_ref())
+            .is_some_and(|(endpoint, ..)| Some(endpoint) == wanted.as_ref())
         {
             return;
         }
-        if let Some((_, listener)) = state.listener.take() {
+        if let Some(listener) = state.listener.take() {
             let pending = state.pending.take();
             self.notify(&mut state);
             drop(state);
@@ -116,9 +118,18 @@ impl Editors {
             state.note = Some("citations-editor-bad-setting");
             return;
         }
+        // A private picker and a warm daemon can share this profile. Only
+        // the lock holder can treat a bind failure as an unrelated listener.
+        let Ok(lock) = ibis_os::atomic_file::open_private(&self.owner.path().with_file_name("editor.lock")) else {
+            state.note = Some("citations-editor-unavailable");
+            return;
+        };
+        if lock.try_lock().is_err() {
+            return;
+        }
         match http::Listener::bind(&wanted, Arc::downgrade(self)) {
             Ok(listener) => {
-                state.listener = Some((wanted, listener));
+                state.listener = Some((wanted, listener, lock));
                 state.refused = None;
                 state.note = None;
             }
@@ -157,7 +168,7 @@ impl Editors {
         let state = self.state.recover_lock();
         let saved = self.configured();
         let on = saved.is_some() && saved != state.refused;
-        let address = state.listener.as_ref().and_then(|(endpoint, _)| {
+        let address = state.listener.as_ref().and_then(|(endpoint, ..)| {
             (saved.as_ref() == Some(endpoint))
                 .then(|| format!("http://127.0.0.1:{}/{}/{}", endpoint.port, endpoint.token, cayw::PATH))
         });
@@ -175,7 +186,7 @@ impl Editors {
             return None;
         }
         let pending = state.pending.as_mut()?;
-        if pending.request.id != id || (pending.claimed && !continuing) {
+        if pending.request.id != id || pending.claimed != continuing || Instant::now() >= pending.until {
             return None;
         }
         pending.claimed = true;
@@ -184,29 +195,28 @@ impl Editors {
 
     pub(super) fn waiting(&self, id: &str) -> bool {
         let state = self.state.recover_lock();
-        self.enabled(&state) && state.pending.as_ref().is_some_and(|pending| pending.request.id == id)
+        self.enabled(&state)
+            && state
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.claimed && pending.request.id == id && Instant::now() < pending.until)
     }
 
-    pub(super) fn answer(&self, id: &str, text: String) -> bool {
+    pub(super) fn answer(&self, id: &str, text: String, until: Instant) -> bool {
         let (written, result) = mpsc::sync_channel(1);
-        {
+        let until = {
             let mut state = self.state.recover_lock();
-            if !self.enabled(&state) {
-                return false;
-            }
-            let Some(sender) = state
-                .pending
-                .as_mut()
-                .filter(|pending| pending.request.id == id)
-                .and_then(|pending| pending.answer.take())
-            else {
+            let Some(pending) = state.pending.as_mut().filter(|p| p.claimed && p.request.id == id) else {
                 return false;
             };
-            let _ = sender.try_send(http::Answer { text, written });
-        }
-        let sent = result.recv_timeout(http::WRITE_DEADLINE).unwrap_or(false);
-        self.cancel(id);
-        sent
+            let until = until.min(pending.until);
+            let Some(sender) = pending.answer.take() else {
+                return false;
+            };
+            let _ = sender.try_send(http::Answer { text, written, until });
+            until
+        };
+        result.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true)
     }
 
     pub(super) fn cancel(&self, id: &str) {
@@ -224,10 +234,12 @@ impl Editors {
     }
 
     fn enabled(&self, state: &State) -> bool {
-        state
-            .listener
-            .as_ref()
-            .is_some_and(|(endpoint, _)| self.configured().as_ref() == Some(endpoint))
+        // An external edit can precede its watch notification.
+        state.listener.as_ref().is_some_and(|(endpoint, ..)| {
+            settings::load(self.owner.path())
+                .cites()
+                .is_ok_and(|saved| saved.device.editor_endpoint.as_ref() == Some(endpoint))
+        })
     }
 
     fn ready(&self) -> bool {
@@ -240,7 +252,12 @@ impl Editors {
                 .is_ok_and(|saved| saved.portable.library.is_some())
     }
 
-    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
+    fn begin(
+        &self,
+        pick: CaywPick,
+        stopped: &AtomicBool,
+        until: Instant,
+    ) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
         let loaded = self.owner.view();
         let saved = loaded.cites().map_err(|_| Refusal::Unavailable)?;
         let format = pick_format(&pick, saved)?;
@@ -262,6 +279,7 @@ impl Editors {
                 copy: pick.clipboard,
             },
             claimed: false,
+            until,
             answer: Some(answer),
         });
         self.notify(&mut state);

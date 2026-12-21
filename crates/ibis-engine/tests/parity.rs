@@ -153,8 +153,10 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    // Every app and plugin a person reads: the three apps, the Word pane, the
-    // Obsidian plugin and the LibreOffice macro.
+    // Only files shipped in the sidebar, excluding the connectivity spike.
+    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
+        files.push(root.join("plugins/google-docs").join(file));
+    }
     for dir in [
         "native/macos/Sources",
         "native/windows/IbisPicker",

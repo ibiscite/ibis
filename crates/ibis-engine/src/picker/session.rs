@@ -771,15 +771,21 @@ impl PickerSession {
     }
 
     pub(super) fn end_editor(&mut self, scope: PickerFormatScope) {
+        // Only a successful acknowledgement closes the delivery. If the
+        // editor went away, leave the draft available with a new ticket.
         self.opening.editor_form = None;
-        self.scope = Some(scope);
-        self.delivered();
+        self.replace_scope(scope);
     }
 
     /// A remembered format changed: the one used once gives way to it. The
     /// change withdraws the shown ticket, so the citation is drawn again even
     /// when it reads the same.
     pub fn set_scope(&mut self, engine: &Engine, scope: PickerFormatScope) -> PickerState {
+        self.replace_scope(scope);
+        self.refresh(engine)
+    }
+
+    fn replace_scope(&mut self, scope: PickerFormatScope) {
         self.held_return = None;
         self.scope = Some(scope);
         self.held = None;
@@ -787,7 +793,6 @@ impl PickerSession {
         self.entries.clear();
         self.redo = None;
         self.retain_supported_forms();
-        self.refresh(engine)
     }
 
     pub(super) fn screen_text(&mut self, lines: &[String]) -> Result<Option<PickerIntent>, EngineError> {

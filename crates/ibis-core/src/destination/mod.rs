@@ -193,33 +193,21 @@ pub fn lookup(app: &AppId) -> Option<&'static App> {
     APPS.iter().find(|entry| entry.system == app.system && entry.id == id)
 }
 
-/// Desktop Word, whose documents can hold live citation fields.
+/// Direct desktop writes are only available on declared host identities.
+/// A website or clipboard format never grants editor access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CitationHost {
+    Word,
+    Writer,
+    Lyx,
+}
+
+pub fn citation_host(app: &AppId) -> Option<CitationHost> {
+    lookup(app)?.citation_host
+}
+
 pub fn takes_word_fields(app: &AppId) -> bool {
-    matches!(
-        (app.system, app.normalized().as_str()),
-        (System::Macos, "com.microsoft.word") | (System::Windows, "winword.exe")
-    )
-}
-
-/// LibreOffice, whose Writer documents take live citations through the Ibis add-on.
-pub fn is_libreoffice(app: &AppId) -> bool {
-    matches!(
-        (app.system, app.normalized().as_str()),
-        (System::Macos, "org.libreoffice.script")
-            | (System::Windows, "soffice.bin" | "soffice.exe")
-            | (
-                System::Linux,
-                "org.libreoffice.libreoffice" | "libreoffice-writer" | "soffice.bin" | "soffice" | "libreoffice"
-            )
-    )
-}
-
-/// LyX, which takes citations through its server pipe.
-pub fn is_lyx(app: &AppId) -> bool {
-    matches!(
-        (app.system, app.normalized().as_str()),
-        (System::Macos, "org.lyx.lyx") | (System::Windows, "lyx.exe") | (System::Linux, "lyx" | "org.lyx.lyx")
-    )
+    citation_host(app) == Some(CitationHost::Word)
 }
 
 /// Why an app known to be unsafe to paste into only gets a copy: a
@@ -335,7 +323,7 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
         CopyReason::PasteOff
     } else if target.system == System::Linux {
         CopyReason::UnsupportedSystem
-    } else if target.app.as_ref().is_none_or(|app| app.system != target.system) {
+    } else if target.system == System::Web || target.app.as_ref().is_none_or(|app| app.system != target.system) {
         CopyReason::NoTarget
     } else if target.secure_field {
         CopyReason::SecureField

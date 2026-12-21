@@ -344,9 +344,9 @@ export function checkUnchanged(now, snapshot) {
 
 // An answer covers the whole document as read, so it is written only into
 // that document: a change anywhere meanwhile leaves everything as it is.
-async function store(doc, snapshot, answer) {
+async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
-  return doc.apply(snapshot, answer);
+  return doc.apply(snapshot, answer, beginWrite);
 }
 
 // Compose revisions against the engine's proposed writes, then check and
@@ -414,7 +414,6 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     // A new bibliography goes under a heading of its own, as the style names its list.
     const heading = command === "bibliography" ? first.bibliography_heading : null;
     const code = command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY;
-    if (!target) beginWrite();
     const id = await doc.placeholder(code, notes, heading, target, snapshot, beginWrite);
     try {
       const next = await doc.read();
@@ -430,7 +429,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       }
       snapshot = next;
       set = { [id]: citation };
-      return await store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)));
+      return await store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)), beginWrite);
     } catch (failure) {
       // Live clients remove their own empty placeholder; file clients discard
       // their unsaved edits when they close the document.

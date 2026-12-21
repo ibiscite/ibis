@@ -21,6 +21,7 @@ const element = (tag, text) => {
 let token, session, state, busy = false, currentStyle;
 
 function failed(error) {
+  if (error.unconfirmed) return tell(picker.unconfirmed);
   const key = error.message?.replace(/^.*Error: /, "");
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   tell(words["refusal" + reason] || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
@@ -41,13 +42,20 @@ function post(path, body, signal) {
     method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
   });
 }
+async function disconnect(expired) {
+  if (expired !== token) return;
+  token = null;
+  session?.close();
+  main.hidden = true;
+  get("connect").hidden = false;
+  if (expired) await script("clearPairing", expired);
+}
 async function rpc(method, params, budget) {
+  const sent = token;
   const { response, answer } = await engineCall(method, params,
     signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
   if (response.status === 401) {
-    main.hidden = true;
-    get("connect").hidden = false;
-    token = null;
+    await disconnect(sent);
     throw Error("connect");
   }
   if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
@@ -80,7 +88,8 @@ function render(next) {
     }
   }
   query.setAttribute("aria-expanded", String(list.childElementCount > 0));
-  query.ariaActiveDescendantElement = active;
+  if (active) query.setAttribute("aria-activedescendant", active.id);
+  else query.removeAttribute("aria-activedescendant");
   active?.scrollIntoView({ block: "nearest" });
   get("empty").textContent = [screen.empty?.title, screen.empty?.detail].filter(Boolean).join(" ");
   get("basket").replaceChildren(...state.citation.filter(e => e.added).map(({ row, occurrence }) => {
@@ -129,8 +138,8 @@ async function listDocument(result) {
   } else if (!result.written) tell(words.noUpdates);
 }
 
-function write(name, options = {}) {
-  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(), p => rpc("fields", p));
+function write(name, options = {}, beginWrite) {
+  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(), p => rpc("fields", p), beginWrite);
 }
 const command = (name, options) => write(name, options).then(listDocument);
 
@@ -144,9 +153,9 @@ async function insert(clicked = null) {
     ticket: preview.ticket, content_hash: preview.content_hash,
     intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
     delivery: crypto.randomUUID().replaceAll("-", ""),
-  }, async ({ word }) => {
+  }, async ({ word }, beginWrite) => {
     if (!word) throw Error("refusalCitation");
-    result = await write("insert", citationValues(word));
+    result = await write("insert", citationValues(word), beginWrite);
   });
   // The receipt covers the document write. Reading the sidebar back can fail independently.
   query.value = "";
@@ -160,7 +169,7 @@ async function add() {
 }
 query.oninput = () => session.type(query.value).then(render, failed);
 query.onkeydown = event => {
-  if (busy || event.isComposing || event.keyCode === 229) return;
+  if (busy || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
   const edit = pickerEdit(event, state?.screen, query.value);
   const down = event.key === "ArrowDown";
   let work;
@@ -204,7 +213,11 @@ async function openSidebar() {
     suggestions: false,
     follow: (session, signal) => post("/rpc", { method: "changes", params: { session } }, signal),
   });
-  session.onLibraryChange(render, failed);
+  const paired = token;
+  session.onLibraryChange(render, error => {
+    failed(error);
+    void disconnect(paired).catch(failed);
+  });
   render(await session.open());
   await act({ intent: "use-format", id: styles.value });
   main.hidden = false;

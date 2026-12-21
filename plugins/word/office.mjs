@@ -696,8 +696,15 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
   }));
   const put = (value, coercionType) => call(nowhere,
     office.context.document.setSelectedDataAsync.bind(office.context.document), value, { coercionType });
+  async function type(text, beginWrite = () => {}) {
+    const at = await around();
+    beginWrite();
+    await put(`${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`, office.CoercionType.Text);
+    await at.settle?.(text);
+  }
   return {
     app: "word",
+    type,
     read,
     async placeholder(code) {
       const id = `t${stored().fields.length + pending.length + 1}`;
@@ -708,7 +715,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
       const at = pending.findIndex((field) => field.id === id);
       if (at >= 0) pending.splice(at, 1);
     },
-    async apply(snapshot, answer) {
+    async apply(snapshot, answer, beginWrite) {
       checkUnchanged(await read(), snapshot);
       const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
       const ledger = stored();
@@ -731,10 +738,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
           continue;
         }
         const text = lines.join("\n");
-        const at = await around();
-        const body = before ? `${before} ${text}` : text;
-        await put(`${at.keep}${spaceAfter(at.before) ? " " : ""}${body}`, office.CoercionType.Text);
-        await at.settle?.(body);
+        await type(before ? `${before} ${text}` : text, beginWrite);
         ledger.fields.push({ id: field.id, code: edit.code, text, note: 0 });
       }
       pending.length = 0;
@@ -743,7 +747,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
       return { written: answer.edits.length, changed: [], kept: answer.kept };
     },
     // A quotation goes in with its citation, in one piece.
-    async type(text) {
+    async quote(text) {
       before = text;
       return {
         async remove() {

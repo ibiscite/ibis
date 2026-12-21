@@ -12,7 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const HEAD_DEADLINE: Duration = Duration::from_secs(5);
-pub(super) const WRITE_DEADLINE: Duration = Duration::from_secs(5);
+const WRITE_DEADLINE: Duration = Duration::from_secs(5);
 const ANSWER_DEADLINE: Duration = Duration::from_secs(30 * 60);
 const MAX_CLIENTS: usize = 8;
 type Clients = Mutex<[Option<TcpStream>; MAX_CLIENTS]>;
@@ -25,6 +25,7 @@ pub(super) struct Listener {
 
 pub(super) struct Answer {
     pub(super) text: String,
+    pub(super) until: Instant,
     pub(super) written: mpsc::SyncSender<bool>,
 }
 
@@ -152,7 +153,8 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                 CaywRequest::Pick(pick) => {
                     let mut watched = stream.try_clone().map_err(|_| Refusal::Unavailable)?;
                     watched.set_read_timeout(None).map_err(|_| Refusal::Unavailable)?;
-                    let (id, answer) = editors.begin(pick, stopped)?;
+                    let until = Instant::now() + ANSWER_DEADLINE;
+                    let (id, answer) = editors.begin(pick, stopped, until)?;
                     let watched_id = id.clone();
                     let peer = Arc::downgrade(&editors);
                     // EOF is legal after a GET: the reader may have only shut
@@ -175,18 +177,16 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                         editors.cancel(&id);
                         return Err(Refusal::Unavailable);
                     }
-                    let text = answer.recv_timeout(ANSWER_DEADLINE).or_else(|_| {
-                        editors.cancel(&id);
-                        // A reply that won the lock at the deadline is already queued.
-                        answer.try_recv()
-                    });
-                    Ok(text.map_or_else(
-                        |_| String::new(),
-                        |answer| {
-                            written = Some(answer.written);
-                            answer.text
-                        },
-                    ))
+                    match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                        Ok(answer) => {
+                            written = Some((editors, id, answer.until, answer.written));
+                            Ok(answer.text)
+                        }
+                        Err(_) => {
+                            editors.cancel(&id);
+                            Ok(String::new())
+                        }
+                    }
                 }
             }
         });
@@ -194,12 +194,118 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
         Ok(text) => cayw::response((200, "OK"), &text),
         Err(error) => cayw::response(error.status(), error.message()),
     };
-    let sent = !stopped.load(Ordering::Acquire)
-        && stream.set_write_timeout(Some(WRITE_DEADLINE)).is_ok()
-        && stream.write_all(&bytes).is_ok()
-        && stream.take_error().is_ok_and(|error| error.is_none());
+    // Queueing is not a send. Recheck the live request at the socket and
+    // spend one budget across all short writes, including the HTTP header.
+    let until = written
+        .as_ref()
+        .map_or_else(|| Instant::now() + WRITE_DEADLINE, |(_, _, until, _)| *until);
+    let sent = write_by(
+        &bytes,
+        until,
+        || !stopped.load(Ordering::Acquire) && written.as_ref().is_none_or(|(editors, id, ..)| editors.waiting(id)),
+        |rest, left| {
+            stream.set_write_timeout(Some(left))?;
+            stream.write(rest)
+        },
+    ) && stream.take_error().is_ok_and(|error| error.is_none());
     let _ = stream.shutdown(Shutdown::Both);
-    if let Some(written) = written {
+    if let Some((_, _, _, written)) = written {
         let _ = written.send(sent);
+    }
+}
+
+fn write_by(
+    mut bytes: &[u8],
+    until: Instant,
+    live: impl Fn() -> bool,
+    mut write: impl FnMut(&[u8], Duration) -> io::Result<usize>,
+) -> bool {
+    while !bytes.is_empty() && live() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match write(bytes, left) {
+            Ok(0) | Err(_) => return false,
+            Ok(n) => bytes = &bytes[n..],
+        }
+    }
+    bytes.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use super::*;
+
+    #[test]
+    fn an_outside_revocation_blocks_an_answer_before_the_settings_watch_fires() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let port = 43210;
+        let saved = serde_json::json!({"schema_version":2, "editor_endpoint":{"port":port,"token":"a".repeat(32)}});
+        std::fs::write(&path, saved.to_string()).unwrap();
+        let owner = Arc::new(Owner::open(path.clone()));
+        let editors = Editors::new(owner);
+        let endpoint = editors.configured().unwrap();
+        let listener = Listener {
+            stopped: Arc::default(),
+            clients: Arc::default(),
+            accepting: None,
+        };
+        editors.state.recover_lock().listener = Some((endpoint, listener, tempfile::tempfile().unwrap()));
+        let pick = CaywPick {
+            output: CaywOutput::Style,
+            form: CitationForm::Normal,
+            clipboard: false,
+            document: None,
+            bibliography: None,
+            csl: None,
+        };
+        let stopped = AtomicBool::new(false);
+        let (expired, _) = editors.begin(pick.clone(), &stopped, Instant::now()).unwrap();
+        assert!(editors.claim(&expired, false).is_none());
+        editors.cancel(&expired);
+        let (id, answers) = editors
+            .begin(pick, &stopped, Instant::now() + std::time::Duration::from_secs(30))
+            .unwrap();
+        assert!(!editors.waiting(&id));
+        assert!(editors.claim(&id, false).is_some());
+        assert!(editors.claim(&id, false).is_none());
+        assert!(editors.claim(&id, true).is_some());
+        let until = Instant::now() + WRITE_DEADLINE;
+        thread::scope(|scope| {
+            let sending = scope.spawn(|| editors.answer(&id, "invented".to_owned(), until));
+            let answer = answers.recv_timeout(WRITE_DEADLINE).unwrap();
+            std::fs::write(path, r#"{"schema_version":2}"#).unwrap();
+            let sent = write_by(
+                answer.text.as_bytes(),
+                answer.until,
+                || editors.waiting(&id),
+                |_, _| panic!("revoked"),
+            );
+            answer.written.send(sent).unwrap();
+            assert!(!sending.join().unwrap());
+        });
+    }
+
+    #[test]
+    fn no_late_or_repeated_editor_bytes_after_expiry_or_disconnect() {
+        let mut written = Vec::new();
+        assert!(!write_by(b"text", Instant::now(), || true, |_, _| panic!("expired")));
+        assert!(!write_by(
+            b"text",
+            Instant::now() + WRITE_DEADLINE,
+            || true,
+            |bytes, _| {
+                if written.is_empty() {
+                    written.push(bytes[0]);
+                    Ok(1)
+                } else {
+                    Err(io::ErrorKind::ConnectionReset.into())
+                }
+            }
+        ));
+        assert_eq!(written, b"t");
     }
 }

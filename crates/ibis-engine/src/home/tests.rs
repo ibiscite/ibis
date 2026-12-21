@@ -470,8 +470,13 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         library_changed: Arc::new(|_| {}),
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
-    let turn = |connection: &mut Connection, method, params| match connection
-        .answer(method, &params, |_| unreachable!())
+    let turn = |connection: &mut Connection, method: ShellMethod, params| match connection
+        .answer(
+            method,
+            &params,
+            Instant::now() + method.deadline().duration(),
+            |_| unreachable!(),
+        )
         .unwrap()
     {
         Turned::Reply(reply) => reply.unwrap(),
@@ -576,9 +581,15 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
     turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    let cancel = ShellMethod::HomeCancel;
     assert!(matches!(
         connection
-            .answer(ShellMethod::HomeCancel, &json!({"id":2}), |_| unreachable!())
+            .answer(
+                cancel,
+                &json!({"id":2}),
+                Instant::now() + cancel.deadline().duration(),
+                |_| unreachable!(),
+            )
             .unwrap(),
         Turned::Reply(Err(_))
     ));
