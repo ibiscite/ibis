@@ -282,15 +282,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     use shell_methods::*;
     let language = Language::English;
     let model = s.request::<HomeModel>(json!({"language":language})).unwrap();
-    snapshot(
-        &model,
-        json!({"sections":[
-            {"section":"this-document","title":"This Document"},
-            {"section":"cited","title":"Cited"},
-            {"section":"added-by-ai","title":"Added by AI"},
-            {"section":"share","title":"Share"}
-        ]}),
-    );
+    snapshot(&model["words"], json!({"open_upload":"Open on service"}));
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);
