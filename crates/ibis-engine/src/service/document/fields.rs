@@ -116,8 +116,10 @@ pub enum FieldSet {
         item: Option<ItemSelector>,
         locator: Option<Locator>,
     },
+    /// Lock the existing result without rewriting its runs.
+    Keep,
     /// Restore the formatted text using the references carried by the citation.
-    Fix,
+    Restore,
 }
 
 /// One reference in a citation, from a library or an online lookup.
@@ -483,7 +485,12 @@ fn refresh(
                 let runs = &formatted.citations[cluster];
                 let plain: String = runs.iter().map(|run| run.text.as_str()).collect();
                 let old = json.get("properties").cloned().unwrap_or_else(|| json!({}));
-                let new = field.set.is_some();
+                // A locator or replacement changes the embedded references.
+                // Only an explicit restore may discard the person's result.
+                let new = matches!(
+                    field.set,
+                    Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
+                );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
                 let kept_as = if new {
                     None
@@ -675,13 +682,25 @@ fn revise(
             }
             new
         }
-        FieldSet::Fix | FieldSet::Bibliography => Vec::new(),
-    };
-    if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
-        for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
-            properties.remove(key);
+        FieldSet::Keep => {
+            let properties = json
+                .entry("properties")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .ok_or(Ok(error(ErrorCode::BadInput)))?;
+            properties.insert("dontUpdate".into(), Value::Bool(true));
+            Vec::new()
         }
-    }
+        FieldSet::Restore => {
+            if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
+                for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
+                    properties.remove(key);
+                }
+            }
+            Vec::new()
+        }
+        FieldSet::Bibliography => Vec::new(),
+    };
     Ok(new
         .into_iter()
         .filter_map(|item| Some((first_uri(&item)?, item.get("itemData")?.clone())))

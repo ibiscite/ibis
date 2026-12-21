@@ -712,3 +712,37 @@ fn google_docs_refuses_note_styles_before_insertion() {
     };
     assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
 }
+
+#[test]
+fn word_manual_text_survives_revision_until_explicit_restore() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.fields.truncate(1);
+    request.fields[0].text = "As Quill observed".into();
+    for set in [
+        json!({"revise":{"index":0,"locator":{"term":"page","value":"32"}}}),
+        json!("keep"),
+        json!("restore"),
+    ] {
+        request.fields[0].set = Some(serde_json::from_value(set.clone()).unwrap());
+        let result = answer(&engine, &request);
+        let [edit] = result.edits.as_slice() else {
+            panic!("missing edit for {set}")
+        };
+        assert_eq!(edit.code_only, set != "restore", "{set}");
+        apply(&mut request, &result);
+        let field = &request.fields[0];
+        let code = code_json(&field.code);
+        assert_eq!(code["citationItems"][0]["locator"], "32");
+        if set == "restore" {
+            assert_eq!(field.text, "(Quill, 2019, p. 32)");
+            assert!(code["properties"].get("dontUpdate").is_none());
+        } else {
+            assert_eq!(field.text, "As Quill observed");
+            if set == "keep" {
+                assert_eq!(code["properties"]["dontUpdate"], true);
+            }
+        }
+        assert!(answer(&engine, &request).edits.is_empty());
+    }
+}

@@ -365,7 +365,7 @@ export function mountPane(page, office, word, host, platform) {
     }
   }).catch(() => {
     // The field still accepts a style ID when the catalogue is unavailable.
-  }).finally(() => listCitations().catch(() => {
+  }).finally(() => !closeEditor && listCitations(activeTab?.id === "tab-document").catch(() => {
     // Word may not be ready yet; the next list of citations reads it.
   }));
 
@@ -1230,7 +1230,7 @@ export function mountPane(page, office, word, host, platform) {
       closeEditor?.();
       toggle.focus({ preventScroll: true });
     });
-    const save = element("fluent-button", null, words.save);
+    const save = element("fluent-button", null, words.updateCitation);
     save.setAttribute("appearance", "primary");
     save.type = "submit";
     actions.append(cancel, save);
@@ -1279,8 +1279,11 @@ export function mountPane(page, office, word, host, platform) {
     else bibliographyButton.setAttribute("appearance", "primary");
   }
 
-  async function listCitations() {
-    const { citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
+  let listingRevision = 0;
+  async function listCitations(atCaret = false) {
+    const revision = ++listingRevision;
+    const { caret, citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
+    if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
     const otherNotes = Object.entries(others ?? {}).map(([app, count]) => fill("otherCitations", { app, count }));
@@ -1294,6 +1297,7 @@ export function mountPane(page, office, word, host, platform) {
     await readLanguage();
     await readDocumentOptions();
     await settled();
+    if (revision !== listingRevision || (atCaret && closeEditor)) return;
     unlinkArea.hidden = !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
@@ -1326,12 +1330,20 @@ export function mountPane(page, office, word, host, platform) {
       if (issues.length) {
         const caution = element("div", "caution");
         const note = statusNote(issues.join(" · "));
-        const fix = button("subtle", words.fix, () => void perform(fix,
-          () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("document-more")));
-        fix.setAttribute("size", "small");
-        caution.append(note, fix);
+        caution.append(note);
+        const offer = (command, label) => {
+          const choice = button("subtle", label, () => void perform(choice,
+            () => write(command, { field: citation.id, original: citation }), () => get(toggle.id) ?? get("document-more")));
+          choice.setAttribute("size", "small");
+          caution.append(choice);
+        };
+        if (!citation.missing) {
+          if (!citation.locked) offer("keep", words.keep);
+          offer("restore", words.restore);
+        }
         row.append(caution);
       }
+      if (atCaret && citation.id === caret && citation.items.length) editCitation(citation, row, toggle);
       return row;
     });
     const groups = [];
@@ -1349,6 +1361,7 @@ export function mountPane(page, office, word, host, platform) {
       return [section];
     }));
     get("document-empty").hidden = Boolean(rows.length);
+    if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }
 
   // A rewrite of every citation under Track Changes leaves a tracked change
@@ -1478,7 +1491,7 @@ export function mountPane(page, office, word, host, platform) {
     following = setTimeout(() => {
       // Not under someone working in the pane, such as editing a citation.
       if (busy || closeEditor || page.hasFocus() || activeTab?.id !== "tab-document" || page.hidden) return;
-      void listCitations().catch(() => {});
+      void listCitations(true).catch(() => {});
     }, 2000);
   }
   office.context.document?.addHandlerAsync?.(office.EventType.DocumentSelectionChanged, follow);
@@ -1619,7 +1632,7 @@ export function mountPane(page, office, word, host, platform) {
     rememberView(page, tab.id);
     // A note on what just happened belongs to the tab it happened on; a warning stays.
     if (status.getAttribute("intent") === "info") tell("");
-    if (tab.id === "tab-document") void perform(moreActions, listCitations, () => tab);
+    if (tab.id === "tab-document") void perform(moreActions, () => listCitations(true), () => tab);
   }
 
   tablist.addEventListener("change", (event) => open(event.detail));

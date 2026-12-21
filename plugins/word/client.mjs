@@ -103,19 +103,21 @@ function desktopEdit(edit, oldText) {
 /** Ask `ibis call fields` with the given library options. */
 export async function fields(command, options, params) {
   // The Office task pane loads this module in a browser.
-  const { execFileSync } = await import("node:child_process");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
   let out;
   try {
-    out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
-      input: JSON.stringify(params),
+    const request = promisify(execFile)(command, ["call", "fields", "--stdin", "--json", ...options], {
       encoding: "utf8",
       maxBuffer: 64 << 20,
       timeout: deadlineMs.fields,
       killSignal: "SIGKILL",
-      stdio: ["pipe", "pipe", "pipe"],
     });
+    request.child.stdin.on("error", () => {}); // Early exit is reported by execFile.
+    request.child.stdin.end(JSON.stringify(params));
+    out = (await request).stdout;
   } catch (failure) {
-    if (failure.code === "ETIMEDOUT") throw new TimedOut(english.actionEngineUnavailable);
+    if (failure.killed) throw new TimedOut(english.actionEngineUnavailable);
     if (!failure.stdout) throw new WordActionError("actionEngineUnavailable");
     out = failure.stdout;
   }
@@ -230,9 +232,9 @@ export async function documentStyle(doc) {
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { fields, others } = await doc.read();
+  const { fields, others, caret } = await doc.read({ selection: true });
   const bibliography = fields.find(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL"));
-  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+  return { caret, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
 }
 
 export async function citations(doc) {
@@ -449,8 +451,8 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     set = { [values.field]: { citation: cite(values) } };
   } else if (command === "revise") {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
-  } else if (command === "fix") {
-    set = { [values.field]: "fix" };
+  } else if (command === "keep" || command === "restore") {
+    set = { [values.field]: command };
   } else if (command === "language") {
     // Zotero keeps the citation language in the document's preferences.
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;

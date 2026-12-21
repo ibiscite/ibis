@@ -285,8 +285,8 @@ kbd {
   border-color: var(--colorNeutralStroke2);
   border-radius: var(--borderRadiusMedium);
 }
-.caution { display: flex; align-items: center; gap: 8px; padding: 0 12px 4px; }
-.caution fluent-button { margin-inline-start: auto; }
+.caution { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 4px; }
+.caution .status-note { margin-inline-end: auto; }
 .status-note { display: flex; align-items: start; gap: 4px; }
 .editor {
   display: grid;

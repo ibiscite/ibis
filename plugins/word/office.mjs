@@ -49,7 +49,7 @@ const follows = (place) => place.value === "After" || place.value === "AdjacentA
 const order = (a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3];
 
 /** Every field with its Word object, in document order; a note's at its reference. */
-async function locate(context) {
+async function locate(context, selection) {
   const { body, properties } = context.document;
   const props = properties.customProperties;
   props.load("items/key,items/value");
@@ -85,9 +85,14 @@ async function locate(context) {
       found.push({ id: `${kind}${note + 1}.${index + 1}`, story: body, key: [count(noteBefore[at]), 1, 2 * index + 1, 0], note: note + 1, field, result: texts(field) });
     });
   });
+  // Compare the result, including in notes, without moving Word's selection.
+  const places = selection && found.map(({ result }) => result.compareLocationWith(selection));
   await context.sync();
+  const caret = places?.findIndex(({ value }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(value));
+  const selected = found[caret]?.id ?? null;
   found.sort(order);
   return {
+    caret: selected,
     prefs: joinPrefs(props.items.map((item) => [item.key, item.value])),
     properties: props,
     fields: found.filter(({ field }) => isZotero(field)),
@@ -573,7 +578,11 @@ export function document(context, placement) {
   const placed = new Map();
   return {
     app: "word",
-    read: () => read(context),
+    read: async ({ selection } = {}) => {
+      if (!selection) return read(context);
+      const found = await locate(context, context.document.getSelection());
+      return { ...snapshot(found), caret: found.caret };
+    },
     captureInsertion: (bibliography) => captureInsertion(context, bibliography),
     insertCitation: (...args) => insertCitation(context, placement, ...args),
     async apply(original, answer) {
