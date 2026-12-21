@@ -659,6 +659,9 @@ impl Engine {
             _ => Err(error(ErrorCode::NotFound)),
         }
     }
+    pub(crate) fn search_index(&self) -> Result<Arc<SnapshotIndex>, EngineError> {
+        Ok(self.state()?.index.clone())
+    }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }

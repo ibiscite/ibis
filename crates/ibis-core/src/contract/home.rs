@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeSection {
+    Library,
     ThisDocument,
     Cited,
     AddedByAi,
@@ -110,6 +111,12 @@ pub struct HomeWords {
     pub add_reference: String,
     /// The history list's filter: everything, or what was cited since Ibis opened.
     pub history: String,
+    pub search_references: String,
+    pub year: String,
+    pub all_references: String,
+    pub previous: String,
+    pub next: String,
+    pub peek: String,
     pub history_all: String,
     pub history_since_opening: String,
     pub references_filename: String,
@@ -336,21 +343,50 @@ pub enum HomeResult {
     },
 }
 
-/// Asks for the Library page the window starts on with no document. A quick
-/// read, not a job, so it never holds up what the person does next.
+/// Read one page of the selected library and its available tools.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
+    pub browse: Option<HomeLibraryQuery>,
 }
 
-/// The library the window works on, for its start page: the source, how many
-/// references it holds, when Check Library last ran, and whether its file can
-/// be tidied.
+/// Send the returned query back unchanged to refresh. Paging supplies a
+/// new offset without a selection. Item identity takes priority over offset.
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryQuery {
+    pub text: String,
+    pub year: Option<String>,
+    pub offset: usize,
+    pub selected: Option<ItemRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryPage {
+    pub query: HomeLibraryQuery,
+    pub years: Vec<String>,
+    pub matches: String,
+    pub previous: Option<usize>,
+    pub next: Option<usize>,
+    pub rows: Vec<HomeLibraryRow>,
+    pub peek: Option<String>,
+    pub actions: Vec<HomeAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryRow {
+    pub item: ItemRef,
+    pub title: String,
+    pub byline: String,
+}
+
+/// A source problem leaves the overview visible without actionable rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryOverview {
+    pub page: Option<HomeLibraryPage>,
     /// The name people know it by, such as “Zotero” or a file's name.
     pub name: String,
     /// What kind of source it is, such as “Zotero library”.
@@ -457,6 +493,12 @@ pub struct HomeAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum HomeTarget {
+    CopyCitation {
+        item: ItemRef,
+    },
+    OpenReference {
+        item: ItemRef,
+    },
     CheckDocument {
         path: String,
     },

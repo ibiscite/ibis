@@ -19,7 +19,7 @@ mod enter;
 mod notice;
 mod online;
 pub(crate) mod palette;
-mod peek;
+pub(crate) mod peek;
 mod row_menu;
 mod suggestion;
 pub(super) mod surface;

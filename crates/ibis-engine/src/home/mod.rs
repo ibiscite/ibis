@@ -21,6 +21,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     use HomeSection::*;
     HomeModel {
         sections: [
+            (Library, "picker-library-region"),
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
@@ -81,6 +82,12 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             reference_input: words.get("home-reference-input"),
             add_reference: words.get("home-add-reference"),
             history: words.get("home-history"),
+            search_references: words.get("picker-search-label"),
+            year: words.get("peek-year"),
+            all_references: words.get("obsidian-base-all"),
+            previous: words.get("ai-add-review-previous"),
+            next: words.get("ai-add-review-next"),
+            peek: words.get("settings-welcome-tip-peek"),
             history_all: words.get("home-history-all"),
             history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
@@ -118,7 +125,7 @@ fn library_source(
     }
 }
 
-/// The Library page the window starts on with no document (`home/overview`).
+/// The Library destination (`home/overview`).
 pub fn overview(
     request: HomeOverviewRequest,
     engine: Engine,
@@ -138,7 +145,7 @@ pub fn overview(
         cancel: Cancellation::default(),
         progress: Progress::default(),
     };
-    Ok(work.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()))
+    Ok(work.library_overview(source.as_ref(), saved, request.browse.unwrap_or_default()))
 }
 
 #[derive(Default)]

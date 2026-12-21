@@ -285,6 +285,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     snapshot(
         &model,
         json!({"sections":[
+            {"section":"library","title":"Library"},
             {"section":"this-document","title":"This Document"},
             {"section":"cited","title":"Cited"},
             {"section":"added-by-ai","title":"Added by AI"},
@@ -307,6 +308,21 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             .collect::<Vec<_>>(),
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
+    let item = &before["page"]["rows"][0]["item"];
+    assert_eq!(before["page"]["rows"][0]["title"], "Invented Lantern");
+    let mut query = json!({"text":"lantern","year":"2026","offset":0,"selected":item});
+    let browse = |query: &Value| json!({"language":language,"browse":query});
+    let page = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
+    assert_eq!(page["query"]["selected"], *item);
+    assert!(page["peek"].as_str().unwrap().contains("Lantern"));
+    for (index, command) in ["copy-citation", "open-reference"].into_iter().enumerate() {
+        assert_eq!(page["actions"][index]["target"], json!({"command":command,"item":item}));
+    }
+    query["year"] = json!("2024");
+    let empty = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
+    assert_eq!(empty["rows"], json!([]));
+    assert!(empty["query"]["selected"].is_null() && empty["peek"].is_null());
+    assert_eq!(empty["actions"], json!([]));
     s.case::<HomeStart>();
     let history = job(s, file, json!({"action":"cited"}));
     let opening = job(s, file, json!({"action":"cited-since-opening"}));

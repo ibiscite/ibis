@@ -414,6 +414,45 @@ fn starts_an_empty_bibliography() {
 }
 
 #[test]
+fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_items() {
+    let fixture = Fixture::new();
+    let read = |browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: Some(fixture.library.to_str().unwrap().into()),
+                browse,
+            },
+            Fixture::engine().unwrap(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+        .page
+        .unwrap()
+    };
+    let first = read(None);
+    let selected = first.rows[0].item.clone();
+    let others = (0..38)
+        .map(|n| format!("@book{{k{n},title={{A Beacon {n:02}}},year={{2025}}}}\n"))
+        .collect::<String>();
+    fs::write(&fixture.library, format!("{others}{LIBRARY}")).unwrap();
+    let moved = read(Some(HomeLibraryQuery {
+        selected: Some(selected.clone()),
+        ..first.query
+    }));
+    assert_eq!(moved.query.selected.as_ref(), Some(&selected));
+    assert!(moved.rows.iter().any(|row| row.item == selected));
+    let previous = read(Some(HomeLibraryQuery {
+        offset: moved.previous.unwrap(),
+        ..Default::default()
+    }));
+    assert_eq!(previous.next, Some(moved.query.offset));
+    fs::write(&fixture.library, others).unwrap();
+    let removed = read(Some(moved.query));
+    assert!(removed.query.selected.is_none() && removed.peek.is_none() && removed.actions.is_empty());
+}
+
+#[test]
 fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
     let mut fixture = Fixture::new();
     fs::write(
