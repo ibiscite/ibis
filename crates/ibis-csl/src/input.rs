@@ -26,132 +26,93 @@ pub(crate) struct StyleTraits {
     pub short_journals: bool,
 }
 
-// Read only trusted embedded CSL tags, preserving quoted attributes and skipping
-// comments. This is a capability scan, not a validator or an external XML loader.
-pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
+// Scan CSL tags for rendering capabilities.
+pub(crate) fn style_traits(xml: &str) -> StyleTraits {
+    use quick_xml::{Reader, XmlVersion, events::Event};
+
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().expand_empty_elements = true;
     let mut traits = StyleTraits::default();
-    let mut stack = Vec::<(&str, Option<&str>)>::new();
-    let mut dependencies = BTreeMap::<&str, Vec<&str>>::new();
+    let mut stack = Vec::<(&str, Option<Arc<str>>)>::new();
+    let mut dependencies = BTreeMap::<Arc<str>, Vec<Arc<str>>>::new();
     let mut issued = Vec::new();
     let mut numbers = Vec::new();
-    while let Some(start) = xml.find('<') {
-        xml = &xml[start + 1..];
-        if let Some(comment) = xml.strip_prefix("!--") {
-            xml = comment.split_once("-->").map_or("", |(_, rest)| rest);
-            continue;
-        }
-        let mut quote = None;
-        let Some(end) = xml.find(|ch| {
-            if quote == Some(ch) {
-                quote = None;
-            } else if quote.is_none() && matches!(ch, '\'' | '"') {
-                quote = Some(ch);
+    while let Ok(event) = reader.read_event() {
+        let tag = match event {
+            Event::Start(tag) => tag,
+            Event::End(_) => {
+                stack.pop();
+                continue;
             }
-            ch == '>' && quote.is_none()
-        }) else {
-            break;
+            Event::Eof => break,
+            _ => continue,
         };
-        let tag = xml[..end].trim();
-        xml = &xml[end + 1..];
-        if tag.starts_with(['?', '!']) {
-            continue;
-        }
-        if tag.starts_with('/') {
-            stack.pop();
-            continue;
-        }
-        let self_closing = tag.ends_with('/');
-        let tag = tag.trim_end_matches('/').trim_end();
-        let name_end = tag.find(char::is_whitespace).unwrap_or(tag.len());
-        let (name, attrs) = tag.split_at(name_end);
-        let parent = stack.last().copied();
-        let mut scope = parent.and_then(|(_, scope)| scope);
-        if name == "category" && parent.is_some_and(|(name, _)| name == "info") {
+        let name = tag.name().into_inner();
+        let attr = |key: &str| {
+            tag.try_get_attribute(key)
+                .ok()??
+                .normalized_value(XmlVersion::Implicit1_0)
+                .ok()
+        };
+        let parent = stack.last();
+        let mut scope = parent.and_then(|(_, scope)| scope.clone());
+        if name == "category" && parent.is_some_and(|(name, _)| *name == "info") {
             // Labels need not be document citation numbers; only numeric falls back.
-            traits.numeric |= trait_attribute(attrs, "citation-format").as_deref() == Some("numeric");
+            traits.numeric |= attr("citation-format").as_deref() == Some("numeric");
         }
         if name == "style" {
-            traits.note = trait_attribute(attrs, "class").as_deref() == Some("note");
+            traits.note = attr("class").as_deref() == Some("note");
         }
         if name == "citation" {
-            traits.year_suffix = trait_attribute(attrs, "disambiguate-add-year-suffix").as_deref() == Some("true");
+            traits.year_suffix = attr("disambiguate-add-year-suffix").as_deref() == Some("true");
         }
         if name == "bibliography" {
             traits.bibliography = true;
-            traits.hanging_indent = trait_attribute(attrs, "hanging-indent").as_deref() == Some("true");
+            traits.hanging_indent = attr("hanging-indent").as_deref() == Some("true");
         }
         if name == "macro" {
-            scope = attribute(attrs, "name");
-        } else if name == "layout" && parent.is_some_and(|(name, _)| name == "citation") {
-            scope = Some(""); // Citation layout, excluding its sort keys.
+            scope = attr("name").map(|name| Arc::<str>::from(name.as_ref()));
+        } else if name == "layout" && parent.is_some_and(|(name, _)| *name == "citation") {
+            scope = Some(Arc::from("")); // Citation layout, excluding its sort keys.
         }
+        let variable = attr("variable");
+        let variable = variable.as_deref().unwrap_or("");
         if name == "text" {
-            let variable = trait_attribute(attrs, "variable");
-            let variable = variable.as_deref().unwrap_or("");
             traits.short_journals |= variable.split_whitespace().any(|name| name == "container-title-short")
                 || (variable.split_whitespace().any(|name| name == "container-title")
-                    && trait_attribute(attrs, "form").as_deref() == Some("short"));
+                    && attr("form").as_deref() == Some("short"));
         }
-        if let Some(scope) = scope {
-            let variable = trait_attribute(attrs, "variable");
-            if matches!(name, "date" | "text") && variable.as_deref() == Some("issued") {
-                issued.push(scope);
+        if let Some(scope) = &scope {
+            if matches!(name, "date" | "text") && variable == "issued" {
+                issued.push(scope.clone());
             }
-            if name == "text" && variable.as_deref() == Some("citation-number") {
-                numbers.push(scope);
+            if name == "text" && variable == "citation-number" {
+                numbers.push(scope.clone());
             }
-            if let Some(called) = attribute(attrs, "macro") {
-                dependencies.entry(scope).or_default().push(called);
+            if let Some(called) = attr("macro") {
+                dependencies
+                    .entry(scope.clone())
+                    .or_default()
+                    .push(Arc::from(called.as_ref()));
             }
         }
-        if !self_closing {
-            stack.push((name, scope));
-        }
+        let parent_name: &str = match name {
+            "info" => "info",
+            "citation" => "citation",
+            _ => "",
+        };
+        stack.push((parent_name, scope));
     }
-    let mut pending = vec![""];
+    let mut pending: Vec<Arc<str>> = vec![Arc::from("")];
     let mut seen = std::collections::BTreeSet::new();
     while let Some(scope) = pending.pop() {
-        if seen.insert(scope) {
+        if seen.insert(scope.clone()) {
             traits.citation_has_issued |= issued.contains(&scope);
             traits.numeric |= numbers.contains(&scope);
-            pending.extend(dependencies.get(scope).into_iter().flatten().copied());
+            pending.extend(dependencies.get(&scope).into_iter().flatten().cloned());
         }
     }
     traits
-}
-
-fn attribute<'a>(mut attrs: &'a str, key: &str) -> Option<&'a str> {
-    while let Some((name, rest)) = attrs.trim_start().split_once('=') {
-        let rest = rest.trim_start();
-        let quote = rest.chars().next()?;
-        if !matches!(quote, '\'' | '"') {
-            return None;
-        }
-        let (value, rest) = rest[1..].split_once(quote)?;
-        if name.trim_end() == key {
-            return Some(value);
-        }
-        attrs = rest;
-    }
-    None
-}
-
-// These ASCII trait values cannot contain named XML entities, but may use
-// decimal or hexadecimal character references. Decode those exactly once.
-fn trait_attribute(attrs: &str, key: &str) -> Option<String> {
-    let mut value = attribute(attrs, key)?;
-    let mut decoded = String::new();
-    while let Some(start) = value.find("&#") {
-        decoded.push_str(&value[..start]);
-        let (entity, rest) = value[start + 2..].split_once(';')?;
-        let code = entity
-            .strip_prefix('x')
-            .map_or_else(|| entity.parse(), |hex| u32::from_str_radix(hex, 16));
-        decoded.push(code.ok().and_then(char::from_u32)?);
-        value = rest;
-    }
-    decoded.push_str(value);
-    Some(decoded)
 }
 
 /// Which representations the caller uses. A reading list uses checked text
@@ -949,6 +910,33 @@ fn placeholder(index: usize, kind: &str, runs: &[TextRun]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn style_traits_follow_citation_layout_macros_and_decode_attributes() {
+        let xml = r#"
+            <style class='n&#111;te' xmlns="http://purl.org/net/xbiblio/csl">
+                <!-- <category citation-format="numeric"/> -->
+                <macro name="called"><text macro="date"/></macro>
+                <macro name="date"><date variable="&#x69;ssued"/></macro>
+                <macro name="sort"><text variable="citation-number"/></macro>
+                <citation disambiguate-add-year-suffix="true">
+                    <sort><key macro="sort"/></sort>
+                    <layout prefix=">"><text macro="called"/></layout>
+                </citation>
+                <bibliography hanging-indent="true">
+                    <layout><text variable="container-title" form="short"/></layout>
+                </bibliography>
+            </style>
+        "#;
+        let traits = style_traits(xml);
+        assert!(!traits.numeric);
+        assert!(traits.citation_has_issued);
+        assert!(traits.note);
+        assert!(traits.bibliography);
+        assert!(traits.hanging_indent);
+        assert!(traits.year_suffix);
+        assert!(traits.short_journals);
+    }
 
     #[test]
     fn processor_fields_exclude_private_data_before_normalizing_printed_text() {
