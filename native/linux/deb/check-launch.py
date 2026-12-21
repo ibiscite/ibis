@@ -1,6 +1,7 @@
 """Check the dpkg-installed GTK picker through its desktop entry on X11."""
 from contextlib import suppress
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import tempfile
 import time
 
 import pyatspi
-from gi.repository import Gio
+from gi.repository import Gio, GLib
 
 spec = importlib.util.spec_from_file_location("ibis_picker_check", Path(__file__).resolve().parents[1] / "check-picker.py")
 check = importlib.util.module_from_spec(spec)
@@ -206,6 +207,37 @@ def recover_missing_library(desktop, title, selection):
     print("The picker recovered from the missing saved library.", flush=True)
 
 
+def desktop_search(desktop, title):
+    # The provider and picker must agree on the saved file even on a cold open.
+    config = Path(os.environ["IBIS_CONFIG_DIR"]) / "com.ibiscite.ibis.nightly/settings.json"
+    config.parent.mkdir(mode=0o700, exist_ok=True)
+    result = json.loads(check.output(engine, "search", "--file", fixture, "--json", "--", "vale2024lanterns"))
+    library = result["data"]["hits"][0]["item"]["object"]["data"]["id"]["library"]
+    config.write_text(json.dumps({"library": {"bibtex": fixture}, "spotlight_libraries": [library]}))
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    name = entry.removesuffix(".desktop")
+    path = "/" + name.replace(".", "/") + "/search"
+
+    def call(interface, method, signature, *args):
+        return bus.call_sync(name, path, interface, method, GLib.Variant(signature, args), None,
+                             Gio.DBusCallFlags.NONE, 15000).unpack()
+
+    gnome = "org.gnome.Shell.SearchProvider2"
+    kde = "org.kde.krunner1"
+    ids, = call(gnome, "GetInitialResultSet", "(as)", ["vale2024lanterns"])
+    assert len(ids) == 1 and not windows_named(title)
+    check.output("gapplication", "action", name, "quit")
+    check.wait(lambda: not installed_processes(), "search service did not quit", 65)
+    call(gnome, "ActivateResult", "(sasu)", ids[0], [], 0)
+    _, pid, frame = frame_for_installed_app(desktop, title)
+    check.wait(lambda: check.selected(frame, "Lantern gardens and the rhythm of imaginary cities"),
+               "cold GNOME activation lost the selection")
+    matches, = call(kde, "Match", "(s)", "fen2023clouds")
+    call(kde, "Run", "(ss)", matches[0][0], "")
+    check.wait(lambda: check.selected(frame, "Clockwork clouds"), "warm KRunner activation lost the selection")
+    quit_picker(pid)
+
+
 def prove():
     assert shutil.which("ibis") is None, "a CLI is available on PATH"
     launcher = Gio.DesktopAppInfo.new(entry)
@@ -230,6 +262,9 @@ def prove():
             cite_from_picker(desktop, title)
             if fresh_nightly:
                 recover_missing_library(desktop, title, selection)
+
+            if not saved_preferences:
+                desktop_search(desktop, title)
 
             # Allow five seconds beyond the daemon’s 60-second idle timeout.
             print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",
