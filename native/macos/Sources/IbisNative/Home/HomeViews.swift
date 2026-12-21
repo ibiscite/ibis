@@ -155,6 +155,9 @@ private struct HomeLibraryView: View {
         Form {
             HomeStatusRows(store: store, words: words)
             Section(words.library) {
+                if store.syncPending, let review = store.reviewSync {
+                    Button(PickerWords.text(.syncAlertTitle), action: review)
+                }
                 if let overview = store.overview {
                     LabeledContent {
                         if let references = overview.references { Text(references) }

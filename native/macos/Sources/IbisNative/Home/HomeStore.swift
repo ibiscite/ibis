@@ -50,6 +50,8 @@ final class HomeStore: ObservableObject {
     @Published private(set) var receipt: ChangeReceipt?
     @Published private(set) var recentDocuments: [URL] = []
     weak var aiAdditions: AiAdditions?
+    @Published var syncPending = false
+    var reviewSync: (() -> Void)?
     @Published private(set) var chosen: [HomeReference] = []
     @Published var shareSource: ShareSource = .references {
         didSet { if shareSource != oldValue { clearShareReport() } }

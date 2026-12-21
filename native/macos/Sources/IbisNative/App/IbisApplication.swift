@@ -4,6 +4,7 @@ import Carbon
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 @main
 struct IbisApplication {
@@ -32,7 +33,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -288,6 +289,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().delegate = self
+        }
         ibis_native_watch_own_copies()
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
@@ -310,7 +314,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            editorRequests.start { [weak self] state in
+            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }) { [weak self] state in
                 self?.statusUpdates?.cancel()
                 self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
                 self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
@@ -381,7 +385,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start(engine: engine) { [weak self] in self?.showSettings() }
+            updates.start(engine: engine)
             IntegrationPane.start(engine: engine.separateConnection())
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
@@ -832,6 +836,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.activateAppWindow()
                 self?.settings.show(.libraries)
             })
+            home.syncPending = syncPending
+            home.reviewSync = { [weak self] in self?.showSyncReview() }
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
             home.openPreview = { [weak self] item in
                 self?.showPreview(PreviewOpenRequest(target: .item(item)))
@@ -878,6 +884,49 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         Task { [engine] in
             Diagnostics.copy(await engine.diagnostics(facts))
             NoticeHUD.shared.show(PickerWords.text(.diagnosticsCopied), kind: .copy)
+        }
+    }
+
+    private func showSyncReview() {
+        activateAppWindow()
+        settings.show(.libraries, detail: .librarySync(folder: nil))
+    }
+
+    private var syncPending = false
+    private static let syncAlert = "ibis.sync"
+
+    private func syncChanged(_ needed: Bool) {
+        homeWindow?.store.syncPending = needed
+        settingsWindow?.refreshSync()
+        guard needed != syncPending, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        syncPending = needed
+        let center = UNUserNotificationCenter.current()
+        guard needed else {
+            center.removePendingNotificationRequests(withIdentifiers: [Self.syncAlert])
+            center.removeDeliveredNotifications(withIdentifiers: [Self.syncAlert])
+            return
+        }
+        guard !NSApp.isActive else { return }
+        Task {
+            guard (try? await center.requestAuthorization(options: [.alert])) == true,
+                  syncPending, !NSApp.isActive else { return }
+            let content = UNMutableNotificationContent()
+            content.title = PickerWords.text(.syncAlertTitle)
+            content.body = PickerWords.text(.syncAlertBody)
+            try? await center.add(UNNotificationRequest(identifier: Self.syncAlert, content: content, trigger: nil))
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let identifier = response.notification.request.identifier
+        await MainActor.run {
+            switch identifier {
+            case Self.syncAlert: showSyncReview()
+            case AppUpdates.notificationID: showSettings()
+            default: break
+            }
         }
     }
 

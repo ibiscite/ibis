@@ -72,6 +72,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.cancelKeyRecording()
     }
 
+    func refreshSync() {
+        if case .librarySync? = model.details.last { model.refreshDetails() }
+    }
+
     func show(_ pane: SettingsPane) {
         model.choose(pane)
         model.discoverLibrary()

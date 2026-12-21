@@ -15,7 +15,7 @@ final class EditorRequests {
         self.ended = ended
     }
 
-    func start(additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in }) {
+    func start(sync: @escaping @MainActor (Bool) -> Void, additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in }) {
         guard task == nil else { return }
         task = Task { [engine, open, ended] in
             var shown: String?
@@ -31,6 +31,7 @@ final class EditorRequests {
                             }
                             if let request, shown == nil, open(request) { shown = request }
                         case let .aiAdditions(state): additions(state)
+                        case let .syncAttention(needed): sync(needed)
                         default: break
                         }
                     }

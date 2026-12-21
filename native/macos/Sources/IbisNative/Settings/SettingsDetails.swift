@@ -183,10 +183,12 @@ struct SettingsDetailContents: View {
         switch control {
         case let .button(action, title, main):
             // Only the page's main action takes the accent, as System Settings marks it.
+            let button = Button(title) { perform(action) }
+                .accessibilityLabel(Text(verbatim: "\(title) · \(label)"))
             if main {
-                Button(title) { perform(action) }.buttonStyle(.borderedProminent)
+                button.buttonStyle(.borderedProminent)
             } else {
-                Button(title) { perform(action) }
+                button
             }
         case let .toggle(action, on):
             Toggle(label, isOn: Binding(get: { on }, set: { _ in

@@ -235,7 +235,9 @@ final class EngineClient: @unchecked Sendable {
             self.changeCursor = EngineChangeCursor(snapshot)
             let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
             self.desktop = continuation
-            for change in snapshot.changes { continuation.yield(change.event) }
+            for change in snapshot.changes where self.changeCursor?.contains(change) == true {
+                continuation.yield(change.event)
+            }
             return stream
         }
     }
@@ -298,7 +300,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
-        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(resume: resume), on: link)
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: nil, resume: resume), on: link)
         let cursor = EngineChangeCursor(snapshot)
         changeCursor = cursor
         for change in snapshot.changes where cursor.contains(change) {
