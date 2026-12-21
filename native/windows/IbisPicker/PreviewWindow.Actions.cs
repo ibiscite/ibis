@@ -772,7 +772,9 @@ public sealed partial class PreviewWindow
                 case PreviewWireEffectPrint print:
                     try { await PrintAsync(print.Path); }
                     catch (OperationCanceledException) { }
-                    catch (Exception error) when (error is Win32Exception or COMException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+                    catch (Win32Exception error) when (error.NativeErrorCode == 1223) { }
+                    catch (Exception error) when (error is ExternalException or System.Drawing.Printing.InvalidPrinterException
+                        or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
                     {
                         SetNotice(Word("preview-error-print"));
                     }
