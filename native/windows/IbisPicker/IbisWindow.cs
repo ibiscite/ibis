@@ -663,6 +663,8 @@ public sealed partial class IbisWindow : Window
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         DocumentActions.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        LocalLibrary.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LocalLibrary.IsHitTestVisible = !busy;
         LibraryRefresh.IsEnabled = !busy;
         foreach (var control in LibraryActions.Children.OfType<Button>())
             control.IsEnabled = !busy;

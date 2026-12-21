@@ -142,6 +142,7 @@
             <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
                 <StackPanel Spacing="{StaticResource GapGroup}">
+                    <StackPanel x:Name="LocalLibrary" Spacing="{StaticResource GapRelated}" />
                     <StackPanel x:Name="LibrarySource" Spacing="{StaticResource GapRelated}" Visibility="Collapsed"
                                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"

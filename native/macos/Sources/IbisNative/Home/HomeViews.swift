@@ -158,6 +158,47 @@ private struct HomeLibraryView: View {
     var body: some View {
         Form {
             HomeStatusRows(store: store, words: words)
+            if let page = store.libraryPage {
+                Section(page.heading) {
+                    if let message = page.message {
+                        Text(message).foregroundStyle(.secondary)
+                    }
+                    ForEach(page.fields.indices, id: \.self) { index in
+                        let field = page.fields[index]
+                        if field.choices.isEmpty {
+                            TextField(field.label, text: $store.libraryValues[index])
+                        } else {
+                            Picker(field.label, selection: $store.libraryValues[index]) {
+                                ForEach(field.choices, id: \.self) { choice in
+                                    Text(choice).tag(choice)
+                                }
+                            }
+                        }
+                    }
+                    ForEach(page.buttons.indices, id: \.self) { index in
+                        let button = page.buttons[index]
+                        Button(button.label) { store.runLibrary(button.command) }
+                    }
+                    ForEach(page.rows, id: \.id) { row in
+                        Toggle(isOn: Binding(
+                            get: { store.librarySelection.contains(row.id) },
+                            set: { checked in
+                                if checked { store.librarySelection.insert(row.id) }
+                                else { store.librarySelection.remove(row.id) }
+                            }
+                        )) {
+                            VStack(alignment: .leading) {
+                                Text(row.title)
+                                if !row.detail.isEmpty {
+                                    Text(row.detail).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+                .disabled(store.libraryBusy)
+            }
             Section(words.library) {
                 if let overview = store.overview {
                     LabeledContent {
