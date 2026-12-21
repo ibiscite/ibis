@@ -651,7 +651,7 @@ impl PickerApplication {
                         &app,
                         Vec::new(),
                         Some(if add {
-                            HomeSection::ThisDocument
+                            HomeSection::Library
                         } else {
                             HomeSection::Cited
                         }),

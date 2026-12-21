@@ -1,4 +1,4 @@
-//! The Ibis window, for jobs that take minutes: This Document, Cited, Added by AI and Share in an
+//! The Ibis window, for jobs that take minutes: Library, This Document, Cited and Added by AI in an
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
 //! and every job. This window draws updates from its session on the shared relay.
 //! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
@@ -10,8 +10,9 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeModel, HomePackSource,
-    HomeReference, HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeLibraryPage,
+    HomeLibraryQuery, HomeModel, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords,
+    HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
@@ -67,15 +68,17 @@ enum ShareSource {
     Chosen,
 }
 
-const SECTIONS: [HomeSection; 4] =
-    [HomeSection::ThisDocument, HomeSection::Cited, HomeSection::AddedByAi, HomeSection::Share];
-
 fn slot(section: HomeSection) -> usize {
-    SECTIONS.iter().position(|known| *known == section).unwrap_or(0)
+    section as usize
+}
+
+fn destinations(model: &HomeModel) -> impl Iterator<Item = &ibis_core::contract::home::HomeSectionRow> {
+    model.sections.iter().filter(|row| row.section != HomeSection::Share)
 }
 
 fn icon(section: HomeSection) -> &'static str {
     match section {
+        HomeSection::Library => "accessories-dictionary-symbolic",
         HomeSection::ThisDocument => "x-office-document-symbolic",
         HomeSection::Cited => "document-open-recent-symbolic",
         HomeSection::AddedByAi => "applications-science-symbolic",
@@ -110,12 +113,11 @@ struct Home {
     focus_input: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
-    reports: RefCell<[Option<HomeReport>; 4]>,
-    /// The Library page's account of the library, shown while no document is open.
+    reports: RefCell<[Option<HomeReport>; 5]>,
     overview: RefCell<Option<HomeLibraryOverview>>,
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
-    messages: RefCell<[Option<String>; 4]>,
+    messages: RefCell<[Option<String>; 5]>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
@@ -249,7 +251,7 @@ impl IbisWindow {
             input: editor(),
             hooks,
             model: RefCell::default(),
-            section: Cell::new(HomeSection::ThisDocument),
+            section: Cell::new(HomeSection::Library),
             document: RefCell::default(),
             groups: RefCell::default(),
             cited_bibliography: RefCell::default(),
@@ -323,7 +325,7 @@ impl IbisWindow {
         let home = &self.0;
         home.paste_open.set(true);
         home.focus_input.set(true);
-        home.select(HomeSection::ThisDocument);
+        home.select(HomeSection::Library);
         home.render();
     }
 
@@ -360,6 +362,12 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
+        let share = gtk::Button::from_icon_name(icon(HomeSection::Share));
+        let title = word("home-share-action");
+        share.set_tooltip_text(Some(&title));
+        share.update_property(&[gtk::accessible::Property::Label(&title)]);
+        self.on_click(&share, |home| home.select(HomeSection::Share));
+        header.pack_end(&share);
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -397,11 +405,18 @@ impl Home {
         self.window.set_content(Some(&split));
 
         let home = Rc::downgrade(self);
+        let content = split.downgrade();
+        self.sidebar.connect_row_activated(move |_, _| {
+            if let Some(split) = content.upgrade() {
+                split.set_show_content(true);
+            }
+        });
         self.sidebar.connect_row_selected(move |_, row| {
             if let (Some(home), Some(row)) = (home.upgrade(), row)
-                && let Some(section) = SECTIONS.get(row.index() as usize)
+                && let Some(model) = home.model.borrow().as_ref()
+                && let Some(item) = destinations(model).nth(row.index() as usize)
             {
-                home.select(*section);
+                home.select(item.section);
             }
         });
         let home = Rc::downgrade(self);
@@ -451,22 +466,6 @@ impl Home {
             glib::Propagation::Proceed
         });
 
-        // Ctrl+1 to 4 pick a section.
-        let keys = gtk::ShortcutController::new();
-        keys.set_scope(gtk::ShortcutScope::Managed);
-        for (index, section) in SECTIONS.into_iter().enumerate() {
-            let home = Rc::downgrade(self);
-            keys.add_shortcut(gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                Some(gtk::CallbackAction::new(move |_, _| {
-                    if let Some(home) = home.upgrade() {
-                        home.select(section);
-                    }
-                    glib::Propagation::Stop
-                })),
-            ));
-        }
-        self.window.add_controller(keys);
         // A document dropped anywhere on the window opens This Document.
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         let home = Rc::downgrade(self);
@@ -529,7 +528,20 @@ impl Home {
             match home.call(|stream| stream.home_model()).await {
                 Ok(model) => {
                     home.sidebar.remove_all();
-                    for row in &model.sections {
+                    let keys = gtk::ShortcutController::new();
+                    keys.set_scope(gtk::ShortcutScope::Managed);
+                    for (index, row) in destinations(&model).enumerate() {
+                        let window = Rc::downgrade(&home);
+                        let section = row.section;
+                        keys.add_shortcut(gtk::Shortcut::new(
+                            gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
+                            Some(gtk::CallbackAction::new(move |_, _| {
+                                if let Some(home) = window.upgrade() {
+                                    home.select(section);
+                                }
+                                glib::Propagation::Stop
+                            })),
+                        ));
                         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                         line.append(&gtk::Image::from_icon_name(icon(row.section)));
                         line.append(&gtk::Label::builder().label(&row.title).xalign(0.0).build());
@@ -537,6 +549,7 @@ impl Home {
                         item.update_property(&[gtk::accessible::Property::Label(&row.title)]);
                         home.sidebar.append(&item);
                     }
+                    home.window.add_controller(keys);
                     home.choose.set_tooltip_text(Some(&model.words.choose_document));
                     home.choose.update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
                     home.refresh.set_tooltip_text(Some(&model.words.refresh));
@@ -544,7 +557,7 @@ impl Home {
                     home.cancel.set_label(&model.words.cancel);
                     home.model.replace(Some(model));
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
-                    home.sidebar.select_row(home.sidebar.row_at_index(slot(home.section.get()) as i32).as_ref());
+                    home.select_sidebar(home.section.get());
                     if !home.busy.get() {
                         if let Some(path) = home.pending_document.take() {
                             home.open(path);
@@ -577,14 +590,23 @@ impl Home {
         }
     }
 
+    fn select_sidebar(&self, section: HomeSection) {
+        let index = self
+            .model
+            .borrow()
+            .as_ref()
+            .and_then(|model| destinations(model).position(|row| row.section == section));
+        let row = index.and_then(|index| self.sidebar.row_at_index(index as i32));
+        if self.sidebar.selected_row() != row {
+            self.sidebar.select_row(row.as_ref());
+        }
+    }
+
     fn select(self: &Rc<Self>, section: HomeSection) {
         if self.model.borrow().is_none() {
             return;
         }
-        let row = self.sidebar.row_at_index(slot(section) as i32);
-        if self.sidebar.selected_row() != row {
-            self.sidebar.select_row(row.as_ref());
-        }
+        self.select_sidebar(section);
         if self.section.get() == section {
             return;
         }
@@ -601,27 +623,47 @@ impl Home {
             HomeSection::Cited if self.since_opening.get() => self.run(HomeWork::CitedSinceOpening {}),
             HomeSection::Cited => self.run(HomeWork::Cited {}),
             HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
-            HomeSection::ThisDocument if self.document.borrow().is_none() => self.read_overview(),
+            HomeSection::Library => self.read_overview(None),
             HomeSection::ThisDocument | HomeSection::Share => {}
         }
     }
 
     /// The Library page: a quick read, not a window job.
-    fn read_overview(self: &Rc<Self>) {
+    fn library_query(&self) -> Option<HomeLibraryQuery> {
+        Some(self.overview.borrow().as_ref()?.page.as_ref()?.query.clone())
+    }
+
+    fn read_overview(self: &Rc<Self>, browse: Option<HomeLibraryQuery>) {
         if self.busy.replace(true) {
             return;
         }
-        let destination = HomeSection::ThisDocument;
+        let destination = HomeSection::Library;
+        self.overview_stale.set(false);
+        let query = browse.or_else(|| self.library_query());
+        self.messages.borrow_mut()[slot(destination)] = None;
         self.render();
         let home = self.clone();
         let library = self.library_file.borrow().clone();
         glib::spawn_future_local(async move {
-            match home.call(move |stream| stream.home_overview(library)).await {
+            match home.call(move |stream| stream.home_overview(library, query)).await {
                 Ok(overview) => {
+                    if overview.problem.is_some()
+                        || home
+                            .overview
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|old| old.name != overview.name || old.path != overview.path)
+                    {
+                        home.reports.borrow_mut()[slot(destination)] = None;
+                    }
                     home.overview.replace(Some(overview));
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
-                Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+                Err(error) => {
+                    home.overview.take();
+                    home.reports.borrow_mut()[slot(destination)] = None;
+                    home.messages.borrow_mut()[slot(destination)] = Some(problem(&error));
+                }
             }
             home.end(destination);
         });
@@ -665,7 +707,7 @@ impl Home {
             self.pending_document.replace(Some(path));
         } else {
             self.section.set(HomeSection::ThisDocument);
-            self.sidebar.select_row(self.sidebar.row_at_index(0).as_ref());
+            self.select_sidebar(HomeSection::ThisDocument);
             self.run(HomeWork::OpenDocument { path });
         }
     }
@@ -871,7 +913,7 @@ impl Home {
         }
         self.reviewing.take();
         // A check or a new library changes what the Library page says.
-        if self.document.borrow().is_none() {
+        if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -891,7 +933,8 @@ impl Home {
             let library = home.library_file.borrow().clone();
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
                 let library = library.clone();
-                match home.call(move |stream| stream.home_overview(library)).await {
+                let query = home.library_query();
+                match home.call(move |stream| stream.home_overview(library, query)).await {
                     Ok(overview) => {
                         home.overview.replace(Some(overview));
                     }
@@ -1244,6 +1287,7 @@ impl Home {
                 return;
             }
         } else {
+            self.overview_stale.set(true);
             (self.hooks.use_library)(path.to_string_lossy().into_owned());
         }
         self.end(destination);
@@ -1286,7 +1330,7 @@ impl Home {
             self.open(path);
         } else if self.section.get() != destination
             || (destination == HomeSection::Cited && self.cited_refresh_pending.get())
-            || (self.overview_stale.take() && self.section.get() == HomeSection::ThisDocument)
+            || (self.overview_stale.take() && self.section.get() == HomeSection::Library)
         {
             self.refresh();
         }
@@ -1315,7 +1359,7 @@ impl Home {
         }
         self.show_busy();
         let section = self.section.get();
-        self.refresh.set_visible(matches!(section, HomeSection::Cited | HomeSection::AddedByAi));
+        self.refresh.set_visible(matches!(section, HomeSection::Library | HomeSection::Cited | HomeSection::AddedByAi));
         self.choose.set_visible(self.model.borrow().is_some());
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else {
@@ -1335,10 +1379,7 @@ impl Home {
             }
             return;
         };
-        if section == HomeSection::ThisDocument && self.document.borrow().is_none() {
-            // With no document, the window starts on its Library page.
-            self.title.set_title(&model.words.library);
-        } else if let Some(row) = model.sections.iter().find(|row| row.section == section) {
+        if let Some(row) = model.sections.iter().find(|row| row.section == section) {
             self.title.set_title(&row.title);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
@@ -1350,6 +1391,7 @@ impl Home {
         let actions = gio::SimpleActionGroup::new();
         self.page.insert_action_group("home", Some(&actions));
         match section {
+            HomeSection::Library => self.library_page(model),
             HomeSection::ThisDocument => self.document_section(model, &actions),
             HomeSection::Cited => self.cited_section(model, &actions),
             HomeSection::AddedByAi => self.additions_section(),
@@ -1428,8 +1470,6 @@ impl Home {
             .build()
     }
 
-    /// The page the window starts on with no document: the library and what can be done
-    /// to it, then the documents opened before, as GNOME's own apps start on their recents.
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
         let words = &model.words;
         let library = adw::PreferencesGroup::builder().title(&words.library).build();
@@ -1461,7 +1501,7 @@ impl Home {
                 library.add(&row);
             }
             if !overview.actions.is_empty() {
-                library.add(&self.library_tools(overview));
+                library.add(&self.library_tools(&overview.actions));
             }
         } else {
             library.add(&adw::ActionRow::builder().child(&gtk::Spinner::builder().spinning(true).build()).build());
@@ -1471,6 +1511,10 @@ impl Home {
             self.page.append(&review);
         }
 
+        self.reference_input(words);
+        if let Some(page) = self.overview.borrow().as_ref().and_then(|overview| overview.page.as_ref()) {
+            self.browser(words, page);
+        }
         let documents = adw::PreferencesGroup::builder()
             .title(&words.documents)
             .description(&words.drop_document)
@@ -1513,13 +1557,119 @@ impl Home {
         self.page.append(&documents);
     }
 
-    fn library_tools(self: &Rc<Self>, overview: &HomeLibraryOverview) -> adw::WrapBox {
+    fn browser(self: &Rc<Self>, words: &HomeWords, page: &HomeLibraryPage) {
+        let search = gtk::SearchEntry::builder()
+            .placeholder_text(&words.search_references)
+            .build();
+        search.set_text(&page.query.text);
+        search.update_property(&[gtk::accessible::Property::Label(&words.search_references)]);
+        let home = Rc::downgrade(self);
+        let year = page.query.year.clone();
+        search.connect_activate(move |entry| {
+            if let Some(home) = home.upgrade() {
+                home.read_overview(Some(HomeLibraryQuery {
+                    text: entry.text().into(),
+                    year: year.clone(),
+                    ..Default::default()
+                }));
+            }
+        });
+        self.page.append(&search);
+
+        let choices = std::iter::once(words.all_references.as_str())
+            .chain(page.years.iter().map(String::as_str))
+            .collect::<Vec<_>>();
+        let years = gtk::DropDown::from_strings(&choices);
+        years.update_property(&[gtk::accessible::Property::Label(&words.year)]);
+        years.set_tooltip_text(Some(&words.year));
+        if let Some(n) = page
+            .years
+            .iter()
+            .position(|year| Some(year) == page.query.year.as_ref())
+        {
+            years.set_selected(n as u32 + 1);
+        }
+        let options = page.years.clone();
+        let home = Rc::downgrade(self);
+        years.connect_selected_notify(move |choice| {
+            if let Some(home) = home.upgrade() {
+                let year = choice
+                    .selected()
+                    .checked_sub(1)
+                    .and_then(|n| options.get(n as usize))
+                    .cloned();
+                home.read_overview(Some(HomeLibraryQuery {
+                    text: search.text().into(),
+                    year,
+                    ..Default::default()
+                }));
+            }
+        });
+        let line = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .build();
+        line.append(&years);
+        line.append(&label(&page.matches));
+        for (text, offset) in [(&words.previous, page.previous), (&words.next, page.next)] {
+            let control = button(text, false);
+            if let Some(offset) = offset {
+                let query = HomeLibraryQuery {
+                    offset,
+                    selected: None,
+                    ..page.query.clone()
+                };
+                self.on_click(&control, move |home| home.read_overview(Some(query.clone())));
+            } else {
+                control.set_sensitive(false);
+            }
+            line.append(&control);
+        }
+        self.page.append(&line);
+        let results = adw::PreferencesGroup::new();
+        for entry in &page.rows {
+            let row = adw::ActionRow::builder()
+                .use_markup(false)
+                .title(&entry.title)
+                .subtitle(&entry.byline)
+                .activatable(true)
+                .tooltip_text(&words.peek)
+                .build();
+            let home = Rc::downgrade(self);
+            let item = entry.item.clone();
+            row.connect_activated(move |_| {
+                if let Some(home) = home.upgrade()
+                    && let Some(mut query) = home.library_query()
+                {
+                    query.selected = Some(item.clone());
+                    home.read_overview(Some(query));
+                }
+            });
+            results.add(&row);
+            if page.query.selected.as_ref() == Some(&entry.item)
+                && let Some(peek) = &page.peek
+            {
+                row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
+                let details = adw::ActionRow::builder()
+                    .use_markup(false)
+                    .title(&words.peek)
+                    .subtitle(peek)
+                    .subtitle_selectable(true)
+                    .build();
+                results.add(&details);
+                results.add(&self.library_tools(&page.actions));
+            }
+        }
+        self.page.append(&results);
+    }
+
+    fn library_tools(self: &Rc<Self>, actions: &[ibis_core::contract::home::HomeAction]) -> adw::WrapBox {
         let tools = adw::WrapBox::builder()
             .child_spacing(design::GAP_RELATED)
             .line_spacing(design::GAP_RELATED)
             .margin_top(design::GAP_GROUP)
             .build();
-        for action in &overview.actions {
+        for action in actions {
             tools.append(&self.home_action(action, None));
         }
         tools
@@ -1548,8 +1698,13 @@ impl Home {
             }
             self.page.append(&line);
         } else {
-            self.library_page(model);
+            let choose = button(&words.choose_document, true);
+            self.on_click(&choose, |home| home.choose_document());
+            self.page.append(&choose);
         }
+    }
+
+    fn reference_input(self: &Rc<Self>, words: &HomeWords) {
         let line = buttons();
         let start = button(&words.start_references, false);
         self.on_click(&start, |home| home.start_references());
@@ -1639,7 +1794,7 @@ impl Home {
             row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
             let group = adw::PreferencesGroup::new();
             group.add(&row);
-            group.add(&self.library_tools(overview));
+            group.add(&self.library_tools(&overview.actions));
             self.page.append(&group);
         }
         if let Some(review) = self.inline_review(model, None) {
