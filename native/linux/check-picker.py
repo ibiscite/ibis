@@ -188,9 +188,11 @@ def picker_window(app):
     return wait(visible, f"Ibis (pid {app.pid}) did not show its window within 30 seconds", seconds=30).splitlines()[0]
 
 
-def exercise(binary, fixture, drive, close_key, restart=False):
+def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         environment = isolated_environment(profile)
+        if text_scale:
+            environment["GDK_DPI_SCALE"] = str(text_scale)
         fixture = ROOT / "fixtures" / fixture
         with subprocess.Popen([binary, fixture], env=environment) as app:
             try:
@@ -324,15 +326,26 @@ def single_result(frame, citation, _reopen, _app):
     print(f"Copy button and preview matched the engine: {expected}")
 
 
+MENU_TITLES = {f"Synthetic signals {n:02}": f"Example{n:02}" for n in range(12)}
+
+
 def row_menu_keys(frame, _citation, _reopen, _app):
     # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
     type_text("Synthetic signals")
-    wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
+    def ordered_titles():
+        rows = list(result_rows(frame, MENU_TITLES))
+        return [title for title, _ in rows] if len(rows) == len(MENU_TITLES) else None
+
+    titles = wait(ordered_titles, "the long results list did not load")
+    wait(lambda: selected(frame, titles[0]), "the first result was not selected")
+    key(*(["Down"] * (len(titles) - 1)))
+    wait(lambda: selected(frame, titles[-1]), "the last row did not become selected")
+    expected_key = MENU_TITLES[titles[-1]].encode()
     app = frame.getApplication()
     search = named(frame, say("picker-search-label"))
 
     def focused_item():
-        return next((plain(node.name) for node in walk(app) if node.getRole() == pyatspi.ROLE_MENU_ITEM
+        return next((plain(node.name) for node in walk(app) if node.getRole() in (pyatspi.ROLE_MENU, pyatspi.ROLE_MENU_ITEM)
                      and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
     # Xwayland maps function keys on multiple levels. xdotool can silently add
@@ -349,15 +362,20 @@ def row_menu_keys(frame, _citation, _reopen, _app):
         wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
     key("Menu")
     current = wait(focused_item, "Menu did not focus a named action")
-    visited = set()
-    while current != say("picker-native-copy-key"):
-        assert current not in visited, "the row menu has no Copy Citation Key"
-        visited.add(current)
-        key("Down")
-        current = wait(lambda: (name := focused_item()) and name not in visited and name,
-                       "Down did not focus another named row action")
+    for destination in ("picker-native-copy", "picker-native-copy-key"):
+        visited = set()
+        while current != say(destination):
+            assert current not in visited, f"the row menu has no {say(destination)}"
+            visited.add(current)
+            key("Down")
+            current = wait(lambda: (name := focused_item()) and name not in visited and name,
+                           "Down did not focus another named row action")
+        if destination == "picker-native-copy":
+            key("Right")
+            current = wait(lambda: (name := focused_item()) and name != say(destination) and name,
+                           "Right did not enter the Copy submenu")
     key("Return")
-    wait(lambda: clipboard() == b"Example2026", "Return did not copy the citation key")
+    wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
     print("The row menu exposed named actions and returned focus to Search.")
     key("Tab")
@@ -1210,7 +1228,13 @@ if __name__ == "__main__":
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
                 exercise(build, "website/sample.bib", verify_citations, "app.quit")
                 exercise(build, "website/sample.bib", delayed_adds, "app.quit")
-                exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
+                with tempfile.TemporaryDirectory() as folder:
+                    library = Path(folder) / "menu.bib"
+                    library.write_text("".join(
+                        f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
+                        for title, citekey in MENU_TITLES.items()
+                    ))
+                    exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
                     exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")

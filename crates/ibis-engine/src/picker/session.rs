@@ -2231,6 +2231,10 @@ impl PickerSession {
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
             screen.row_menus = self.row_menus(engine, &sections);
+            for menu in &mut screen.row_menus {
+                menu.actions
+                    .retain(|id| screen.actions.iter().any(|action| action.id == *id && action.enabled));
+            }
             if sections.is_empty() {
                 screen.no_match_actions = self.no_match_actions(&screen.actions);
             }

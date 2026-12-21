@@ -707,7 +707,7 @@ public sealed partial class PickerWindow
             actionsMenu.ShowAt(ActionsButton);
     }
 
-    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null)
+    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null, ulong revision = 0)
     {
         MenuFlyoutItem item = action.Id switch
         {
@@ -720,7 +720,7 @@ public sealed partial class PickerWindow
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         RunAfterMenu(item, () =>
         {
-            if (CanRun(action.Id) && (reference is null || screen?.RowMenuTarget == reference))
+            if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
                 Run(action.Id);
         });
         return item;

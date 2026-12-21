@@ -1995,7 +1995,9 @@ final class PickerStore: ObservableObject {
     }
 
     func offersReferenceFile(_ item: ItemRef) -> Bool {
-        opening != nil && !practicing && !inPalette && rowCommands(for: item).contains { $0.id == .revealPdf }
+        opening != nil && !practicing && !inPalette && screen?.rowMenus
+            .first(where: { $0.items.contains(item) })?.groups
+            .contains(where: { $0.commands.contains(where: { $0.id == .revealPdf }) }) == true
     }
 
     /// Use the same engine-resolved local PDF that the reader and Finder action use.

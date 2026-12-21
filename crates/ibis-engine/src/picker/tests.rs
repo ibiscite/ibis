@@ -1708,8 +1708,9 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
     assert!(returned.screen.row_menus.iter().any(|menu| {
         menu.items.contains(&vale)
             && menu
-                .commands
+                .groups
                 .iter()
+                .flat_map(|group| &group.commands)
                 .any(|command| command.id == PickerRowAction::CopyKey)
     }));
     let copy = picker
@@ -3167,14 +3168,16 @@ fn references_with_the_same_commands_share_one_menu() {
     let without = menus.iter().find(|menu| menu.items.len() == 1).unwrap();
     assert!(
         with_doi
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
     assert!(
         !without
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
 }
@@ -3201,8 +3204,9 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
         assert!(screen.row_menus.iter().any(|menu| {
             menu.items.contains(&item)
                 && menu
-                    .commands
+                    .groups
                     .iter()
+                    .flat_map(|group| &group.commands)
                     .any(|command| command.id == PickerRowAction::QuickLookPdf)
         }));
     }
@@ -3249,7 +3253,18 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
-    let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
+    let wire = serde_json::to_value(menu).unwrap();
+    assert_eq!(wire["actions"], json!(["toggle", "page", "peek", "open-source"]));
+    assert_eq!(wire["groups"][0]["commands"][0]["id"], "open-link");
+    assert_eq!(wire["groups"][1]["label"], "Copy");
+    assert_eq!(wire["groups"][1]["commands"][0]["id"], "copy-citation");
+    assert!(wire["groups"][2].is_null(), "a work without files has no Files submenu");
+    let offered: Vec<_> = menu
+        .groups
+        .iter()
+        .flat_map(|group| &group.commands)
+        .map(|command| command.id)
+        .collect();
     for action in [
         PickerRowAction::CopyRis,
         PickerRowAction::CopyCslJson,

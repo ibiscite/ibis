@@ -70,28 +70,29 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         quick_look,
         bibdesk,
     } = offers;
+    let has_link = link(record).is_some();
     [
+        (OpenPreview, "preview-open", pdf),
+        (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
+        (OpenLink, "picker-row-open-link", has_link),
         (CopyCitation, crate::keys::label_id(PickerActionId::Copy), copy_citation),
+        (CopyEntry, "picker-copy-entry", true),
         (CopyKey, "picker-native-copy-key", row.citation_key.is_some()),
         (
             CopyDoi,
             "picker-row-copy-doi",
             ibis_core::identifier::record_doi(record).is_some(),
         ),
+        (CopyLink, "picker-row-copy-link", has_link),
         (CopyBibtex, "picker-row-copy-bibtex", true),
         (CopyRis, "picker-row-copy-ris", true),
         (CopyCslJson, "picker-row-copy-csl-json", true),
-        (CopyEntry, "picker-copy-entry", true),
-        (CopyLink, "picker-row-copy-link", link(record).is_some()),
-        (OpenLink, "picker-row-open-link", link(record).is_some()),
-        (OpenPreview, "preview-open", pdf),
         (OpenPdf, "picker-row-open-pdf", pdf),
         (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
-        (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
         (QuickLookPdf, "picker-row-quick-look-pdf", quick_look),
+        (SavePdfCopy, "picker-row-save-pdf-copy", pdf),
         (RevealPdf, REVEAL_PDF, pdf),
         (CopyPdfPath, "picker-row-copy-pdf-path", pdf),
-        (SavePdfCopy, "picker-row-save-pdf-copy", pdf),
         (RevealInZotero, "palette-reveal-in-zotero", zotero),
         (
             ShowInBibdesk,
@@ -101,6 +102,18 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     ]
     .into_iter()
     .filter_map(|(id, label, available)| available.then_some((id, label)))
+}
+
+fn submenu(id: PickerRowAction) -> Option<&'static str> {
+    use PickerRowAction::*;
+    match id {
+        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyBibtex | CopyRis | CopyCslJson => {
+            Some("picker-native-copy")
+        }
+        OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => Some("picker-row-files"),
+        OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
+        | OpenFlagged => None,
+    }
 }
 
 fn save_lookup(action: PickerRowAction) -> Option<PickerActionId> {
@@ -258,6 +271,7 @@ impl PickerSession {
         let online = self.offered_online(engine);
         let copy_citation = !self.is_editor() && self.format().is_some();
         let mut menus: Vec<PickerRowMenu> = Vec::new();
+
         let selected_on_shelf = self.reference_target().filter(|row| !self.visible_result(&row.id));
         let rows = sections
             .iter()
@@ -290,19 +304,32 @@ impl PickerSession {
                             bibdesk: bibdesk && lookup.is_none(),
                         },
                     ))
-                    .map(|(id, label)| PickerRowCommand {
-                        id,
-                        label: crate::catalogue::say(self.language, label, &[]),
-                    })
                     .collect::<Vec<_>>();
-                Some((row.id.clone(), commands))
+                let mut groups = Vec::new();
+                for commands in commands.chunk_by(|a, b| submenu(a.0) == submenu(b.0)) {
+                    let key = submenu(commands[0].0);
+                    groups.push(PickerRowGroup {
+                        label: key.map(|label| crate::catalogue::say(self.language, label, &[])),
+                        commands: commands
+                            .iter()
+                            .map(|&(id, label)| PickerRowCommand {
+                                id,
+                                label: crate::catalogue::say(self.language, label, &[]),
+                            })
+                            .collect(),
+                    });
+                }
+
+                Some((row.id.clone(), groups))
             });
-        for (item, commands) in rows {
-            match menus.iter_mut().find(|menu| menu.commands == commands) {
+        use PickerActionId::{OpenSource, Page, Peek, Toggle};
+        for (item, groups) in rows {
+            match menus.iter_mut().find(|menu| menu.groups == groups) {
                 Some(menu) => menu.items.push(item),
                 None => menus.push(PickerRowMenu {
                     items: vec![item],
-                    commands,
+                    actions: vec![Toggle, Page, Peek, OpenSource],
+                    groups,
                 }),
             }
         }

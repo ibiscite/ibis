@@ -10,7 +10,7 @@ namespace IbisPicker;
 // Ctrl+Shift+L.
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout rowMenu = new() { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+    private readonly MenuFlyout rowMenu = new() { Placement = FlyoutPlacementMode.Auto };
     private IbisWindow? ibisWindow;
 
     private void ConfigureRows()
@@ -139,19 +139,24 @@ public sealed partial class PickerWindow
 
     private void ShowRowMenu(ItemRef item)
     {
+        if (shownState is not { } state || state.Screen.RowMenuTarget != item ||
+            state.Screen.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item)) is not { } menu)
+            return;
         rowMenu.Items.Clear();
-        foreach (var id in new[] { PickerActionId.Toggle, PickerActionId.Page, PickerActionId.Peek })
+        foreach (var id in menu.Actions)
             if (Action(id) is { Enabled: true } action)
-                rowMenu.Items.Add(CommandItem(action, item));
-        rowMenu.Items.Add(new MenuFlyoutSeparator());
-        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item))?.Commands ?? [];
-        foreach (var command in commands)
-            rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, item))));
-        // Open PDF, Open at Page and Reveal in Zotero above belong to this specific row.
-        if (Action(PickerActionId.OpenSource) is { Enabled: true } open)
+                rowMenu.Items.Add(CommandItem(action, item, state.Revision));
+        foreach (var group in menu.Groups)
         {
-            rowMenu.Items.Add(new MenuFlyoutSeparator());
-            rowMenu.Items.Add(CommandItem(open));
+            var submenu = group.Label is { } label ? new MenuFlyoutSubItem { Text = label } : null;
+            if (submenu is not null)
+                rowMenu.Items.Add(submenu);
+            foreach (var command in group.Commands)
+                (submenu?.Items ?? rowMenu.Items).Add(MenuItem(command.Label, () =>
+                {
+                    if (CurrentRow(item, state.Revision))
+                        SubmitAct(new PickerIntentRowAction(command.Id, item));
+                }));
         }
         // A palette command can return before WinUI realizes the selected container.
         FrameworkElement anchor = Search;
@@ -161,6 +166,10 @@ public sealed partial class PickerWindow
             anchor = CitationPreviewButton;
         rowMenu.ShowAt(anchor);
     }
+
+    private bool CurrentRow(ItemRef item, ulong revision) =>
+        AppWindow.IsVisible && !InputPending && palette is null &&
+        shownState?.Revision == revision && screen?.RowMenuTarget == item;
 
     private static void CopyText(string text)
     {

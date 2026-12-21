@@ -77,7 +77,7 @@ fn assert_same_menus(left: &[PickerRowMenu], right: &[PickerRowMenu]) {
     assert_eq!(left.len(), right.len());
     for (left, right) in left.iter().zip(right) {
         assert_eq!(left.items, right.items);
-        assert!(left.commands == right.commands);
+        assert!(left.groups == right.groups && left.actions == right.actions);
     }
 }
 
@@ -85,8 +85,9 @@ fn pdf_rows(menus: &[PickerRowMenu]) -> Vec<ItemRef> {
     menus
         .iter()
         .filter(|menu| {
-            menu.commands
+            menu.groups
                 .iter()
+                .flat_map(|group| &group.commands)
                 .any(|command| command.id == PickerRowAction::OpenPdf)
         })
         .flat_map(|menu| menu.items.iter().cloned())

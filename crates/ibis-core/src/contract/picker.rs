@@ -927,6 +927,15 @@ pub struct PickerCitationToken {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerRowMenu {
     pub items: Vec<ItemRef>,
+    /// Ordered references to the screen's live actions and key bindings.
+    pub actions: Vec<PickerActionId>,
+    pub groups: Vec<PickerRowGroup>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerRowGroup {
+    /// A named group opens one native submenu. Unnamed commands stay on the root.
+    pub label: Option<String>,
     pub commands: Vec<PickerRowCommand>,
 }
 

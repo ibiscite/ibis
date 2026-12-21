@@ -4923,10 +4923,16 @@ impl Picker {
         let Some(item) = self.row_id(row) else {
             return;
         };
-        if self.highlighted.borrow().as_ref() != Some(&item) {
+        if self.row_menu_target.borrow().as_ref() != Some(&item) {
             self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         }
         self.enqueue(Input::ShowRowMenu(Some(item)));
+    }
+
+    fn current_menu_target(&self, item: &ItemRef, revision: u64) -> bool {
+        self.accept_row_input.get()
+            && self.revision.get() == revision
+            && self.row_menu_target.borrow().as_ref() == Some(item)
     }
 
     fn show_row_menu(self: &Rc<Self>, item: &ItemRef) {
@@ -4938,56 +4944,68 @@ impl Picker {
             .and_then(|index| self.results.row_at_index(index as i32))
             .map(|row| row.upcast::<gtk::Widget>())
             .unwrap_or_else(|| self.details_button.clone().upcast());
+        let menus = self.row_menus.borrow();
+        let Some(model) = menus.iter().find(|menu| menu.items.contains(item)) else {
+            return;
+        };
+        let revision = self.revision.get();
         let group = gio::SimpleActionGroup::new();
         let menu = gio::Menu::new();
         let section = gio::Menu::new();
-        let opens = gio::Menu::new();
-        for action in self.row_actions.borrow().iter() {
-            use PickerActionId::*;
-            let place = match action.id {
-                Toggle | Page | Peek => &section,
-                OpenSource => &opens,
-                _ => continue,
+        let actions = self.row_actions.borrow();
+        for &id in &model.actions {
+            let Some(action) = actions.iter().find(|action| action.id == id && action.enabled) else {
+                continue;
             };
-            let id = action.id;
             let name = format!("{id:?}").to_lowercase();
             let run = gio::SimpleAction::new(&name, None);
-            run.set_enabled(action.enabled);
+            let target = item.clone();
             run.connect_activate(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |_, _| picker.run_command(id)
+                move |_, _| {
+                    if picker.current_menu_target(&target, revision) {
+                        picker.run_command(id);
+                    }
+                }
             ));
             group.add_action(&run);
             let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("row.{name}")));
-            // The menu shows the key beside the command, as GNOME menus do.
             if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
                 entry.set_attribute_value("accel", Some(&accel.to_variant()));
             }
-            place.append_item(&entry);
+            section.append_item(&entry);
         }
         menu.append_section(None, &section);
-        let commands = gio::Menu::new();
-        for (index, command) in (self.row_menus.borrow().iter())
-            .filter(|menu| menu.items.contains(item))
-            .flat_map(|menu| &menu.commands)
-            .enumerate()
-        {
-            let run = gio::SimpleAction::new(&format!("command-{index}"), None);
-            let (item, action) = (item.clone(), command.id);
-            run.connect_activate(glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |_, _| picker.enqueue(Input::Edit(PickerIntent::RowAction {
-                    item: item.clone(),
-                    action
-                }))
-            ));
-            group.add_action(&run);
-            commands.append(Some(&command.label), Some(&format!("row.command-{index}")));
+        for (index, commands) in model.groups.iter().enumerate() {
+            let entries = gio::Menu::new();
+            for (position, command) in commands.commands.iter().enumerate() {
+                let name = format!("command-{index}-{position}");
+                let run = gio::SimpleAction::new(&name, None);
+                let (item, action) = (item.clone(), command.id);
+                run.connect_activate(glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |_, _| {
+                        if picker.current_menu_target(&item, revision) {
+                            picker.enqueue(Input::Edit(PickerIntent::RowAction {
+                                item: item.clone(),
+                                action,
+                            }));
+                        }
+                    }
+                ));
+                group.add_action(&run);
+                entries.append(Some(&command.label), Some(&format!("row.{name}")));
+            }
+            if let Some(label) = &commands.label {
+                menu.append_submenu(Some(label), &entries);
+            } else {
+                menu.append_section(None, &entries);
+            }
         }
-        menu.append_section(None, &commands);
-        menu.append_section(None, &opens);
+        drop(actions);
+        drop(menus);
         // Search holds the menu, pointing at the row: the results sit in a subtree that never takes
         // focus (search drives them), and a menu there could not take the keyboard either.
         self.search.insert_action_group("row", Some(&group));
@@ -5002,6 +5020,7 @@ impl Picker {
             )));
         }
         popover.set_has_arrow(false);
+        popover.set_position(gtk::PositionType::Top);
         popover.set_halign(gtk::Align::Start);
         popover.connect_closed(glib::clone!(
             #[weak(rename_to = picker)]

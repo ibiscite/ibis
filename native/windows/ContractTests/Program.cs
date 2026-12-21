@@ -76,6 +76,10 @@ try
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
     var found = await engine.ActAsync(new PickerIntentType("lantern"), token);
+    var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
+    if (!rowMenu.Actions.Contains(PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
+            group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))
+        throw new Exception("The reference menu lost its citation action or Copy submenu.");
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
     if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
         throw new Exception("The toggle request lost the displayed reference.");
