@@ -500,10 +500,9 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
     let word = word.unwrap();
     assert_eq!(word.style, "apa");
     assert_eq!(word.references.len(), 1);
-    let fingerprint = Fingerprint::of_bytes(&serde_json::to_vec(&item).unwrap());
     assert_eq!(
         word.references[0].identity,
-        format!("urn:ibis:{}", fingerprint.as_str())
+        format!("urn:ibis:{}", item.opaque_reference())
     );
     assert_eq!(
         word.references[0].locator,

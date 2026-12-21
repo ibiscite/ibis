@@ -479,7 +479,7 @@ impl ScreenInput<'_> {
             matches!(
                 empty.kind,
                 PickerEmptyKind::PracticeOffer | PickerEmptyKind::Missing | PickerEmptyKind::Unreadable
-            )
+            ) || empty.primary.as_ref().is_some_and(|action| action.id == OpenIbisWindow)
         }) {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {

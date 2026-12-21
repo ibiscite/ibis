@@ -2623,7 +2623,13 @@ fn shell_replies_are_captured_for_the_shells() {
         "home/overview",
         json!({"language":"en-US", "library_file":library}),
     );
-    assert_eq!(reply(&overview)["result"]["bib"], true);
+    assert!(
+        reply(&overview)["result"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["target"]["command"] == "tidy-file")
+    );
     window.extend(overview);
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
@@ -4389,20 +4395,14 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(saved_files(), before);
 
         let ordinary = engine.call("library/open", open());
-        assert_eq!(
-            ordinary["libraries"].as_array().map(Vec::len),
-            Some(usize::from(saved_library))
-        );
+        assert_eq!(ordinary["libraries"][0]["file"].is_string(), saved_library);
         let closed = engine.reply("picker/practice", json!({"action":"type","query":"shannon"}));
         assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
         engine.close();
 
         let mut reopened = PrivateEngine::start(&home);
         let opened = reopened.call("library/open", open());
-        assert_eq!(
-            opened["libraries"].as_array().map(Vec::len),
-            Some(usize::from(saved_library))
-        );
+        assert_eq!(opened["libraries"][0]["file"].is_string(), saved_library);
         if saved_library {
             let ordinary = reopened.call("picker/act", search());
             let preview = &ordinary["screen"]["preview"];
