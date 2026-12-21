@@ -24,6 +24,9 @@ pub struct HomeReadRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
+    /// The Cited menu. A manuscript supplies its own filenames after checking.
+    pub exports: Vec<HomeExport>,
+    pub styles: Vec<super::settings::SettingsCatalogueOption>,
     pub document_extensions: Vec<String>,
     pub words: HomeWords,
     /// Synced cloud folders on this computer. A pack saved in one can be
@@ -64,14 +67,7 @@ pub struct HomeWords {
     pub drop_document: String,
     pub finish_document: String,
     pub export_references: String,
-    pub export_bibtex: String,
-    pub export_ris: String,
-    pub export_csl_json: String,
-    pub export_csv: String,
-    pub export_cff: String,
     pub reading_list: String,
-    pub export_html: String,
-    pub export_markdown: String,
     pub export_text: String,
     pub export_rich_text: String,
     pub save_bibliography: String,
@@ -113,7 +109,6 @@ pub struct HomeWords {
     pub history_all: String,
     pub history_since_opening: String,
     pub references_filename: String,
-    pub finished_suffix: String,
     pub cancel: String,
     /// The sidebar's headings: the documents opened here, then the library's lists.
     pub documents: String,
@@ -172,6 +167,7 @@ pub enum HomeWork {
         path: String,
         format: HomeExportFormat,
         destination: String,
+        style: Option<String>,
     },
     FinishDocument {
         path: String,
@@ -195,6 +191,7 @@ pub enum HomeWork {
         items: Vec<ItemRef>,
         format: HomeExportFormat,
         destination: String,
+        style: Option<String>,
     },
     Share {
         source: HomePackSource,
@@ -371,11 +368,36 @@ pub struct HomeDocument {
     pub actions: Vec<HomeAction>,
     pub path: String,
     pub name: String,
-    pub finish_extension: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeSave {
+    pub basename: String,
+    pub extension: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeExport {
+    pub format: HomeExportFormat,
+    pub label: String,
+    pub file: HomeSave,
+}
+
+/// Only a successful check has these controls, including a clean check.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeDocumentTools {
+    pub path: String,
+    pub summary: String,
+    /// Bibliography in first-citation order.
+    pub items: Vec<ItemRef>,
+    pub exports: Vec<HomeExport>,
+    pub finish: Option<HomeSave>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeReport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Box<HomeDocumentTools>>,
     pub message: String,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,

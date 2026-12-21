@@ -1,0 +1,124 @@
+use super::*;
+use ibis_core::contract::LibraryObject;
+use proptest::prelude::*;
+use serde_json::json;
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn document_csv_round_trips_every_column(tail in "[a-zé船,;\"]{0,24}") {
+        let mut fixture = Fixture::new();
+        fixture.library = fixture.path("refs.csljson").into();
+        let expected = json!({
+            "type": "article-journal",
+            "title": format!("Invented atlas, \"first\"\r\nSecond {tail}end"),
+            "author": [{"family": "Vale", "given": "Ada"}, {"literal": "Fictional Institute"}],
+            "editor": [{"family": "Fen", "given": "Rowan"}],
+            "issued": {"date-parts": [[2026, 3, 14]]},
+            "container-title": "Journal of Imaginary Places",
+            "collection-title": "Field records",
+            "volume": "2",
+            "issue": "7",
+            "page": "19-27",
+            "number": "A4",
+            "edition": "3",
+            "publisher": "Dream Press",
+            "publisher-place": "Cloud City",
+            "DOI": "10.0000/invented.atlas",
+            "ISBN": "9780306406157",
+            "ISSN": "2049-3630",
+            "URL": "https://example.org/invented-atlas",
+            "accessed": {"date-parts": [[2026, 6]]},
+        });
+        let mut record = expected.clone();
+        record["id"] = json!("atlas");
+        record["citation-key"] = json!("atlas");
+        fs::write(&fixture.library, json!([record]).to_string()).unwrap();
+        let path = fixture.path("draft.md");
+        fs::write(&path, "See [@atlas].\n").unwrap();
+        let destination = fixture.path("atlas.csv");
+        let engine = Fixture::engine().unwrap();
+        let cancel = Cancellation::default();
+        engine.open_file(&fixture.library, &cancel).unwrap();
+        engine.export_document(
+            &crate::ExportRequest {
+                document: path.into(),
+                output: ibis_core::contract::OutputSpec::Key { syntax: "csv".into(), command: None },
+                destination: Some(destination.clone().into()),
+            },
+            &cancel,
+        ).unwrap();
+
+        let text = fs::read_to_string(&destination).unwrap();
+        let columns = concat!(
+            "type,title,author,editor,issued,container-title,collection-title,volume,issue,page,",
+            "number,edition,publisher,publisher-place,DOI,ISBN,ISSN,URL,accessed\r\n"
+        );
+        prop_assert!(text.starts_with(columns));
+        let read = ibis_sources::load_file(std::path::Path::new(&destination)).unwrap();
+        prop_assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+        let [entry] = read.snapshot.objects() else {
+            panic!("expected one exported record");
+        };
+        let LibraryObject::Record(record) = &entry.object else {
+            panic!("expected a reference");
+        };
+        let mut fields = record.csl.to_map();
+        fields.remove("id");
+        prop_assert_eq!(serde_json::Value::Object(fields), expected);
+    }
+}
+
+#[test]
+fn document_findings_rank_unicode_swaps_and_break_ties_by_key() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{øélanters, title={Invented sketches}}\n\
+         @book{aélantemn, title={Invented figures}}\n\
+         @book{éølantern, title={Invented diagrams}}\n\
+         @book{éølune, title={Invented maps}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@øélune].\nSee [@øélantern].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [swap, tied] = report.findings.as_slice() else {
+        panic!("expected two findings, found {}", report.findings.len());
+    };
+    assert!(matches!(
+        &swap.action.as_ref().unwrap().target,
+        HomeTarget::Rename { line: 1, from, to, .. } if from == "øélune" && to == "éølune"
+    ));
+    assert!(
+        tied.text.contains("Did you mean éølantern, øélanters, aélantemn?"),
+        "{}",
+        tied.text
+    );
+    assert!(matches!(
+        tied.action.as_ref().unwrap().target,
+        HomeTarget::OpenDocument { .. }
+    ));
+}
+
+#[test]
+fn document_findings_distinguish_a_damaged_entry_and_keep_the_recovered_one() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{broken, title={An unfinished book\n\
+         @book{recovered, title={An Invented Recovery}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@broken].\nThen [@recovered].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [damaged] = report.findings.as_slice() else {
+        panic!("expected one finding, found {}", report.findings.len());
+    };
+    assert!(matches!(damaged.kind, HomeFindingKind::Citation));
+    assert!(damaged.text.contains("The entry for broken can’t be read"));
+    assert_eq!(damaged.place.as_ref().map(|place| place.line), Some(1));
+    assert_eq!(report.citations[1].works, ["An Invented Recovery"]);
+}

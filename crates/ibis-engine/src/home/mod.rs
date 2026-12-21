@@ -31,6 +31,12 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             title: words.get(id),
         })
         .into(),
+        exports: document::exports(words, None),
+        styles: settings::native::settings_catalogue(
+            ibis_core::contract::settings::SettingsCatalogueRequest::Formats { query: None },
+        )
+        .map(|catalogue| catalogue.options)
+        .unwrap_or_default(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
         cloud_folders: cloud::folders(),
         words: HomeWords {
@@ -38,14 +44,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             drop_document: words.get("home-drop-document"),
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
-            export_bibtex: words.get("home-export-bibtex"),
-            export_ris: words.get("home-export-ris"),
-            export_csl_json: words.get("home-export-csl-json"),
-            export_csv: words.get("home-export-csv"),
-            export_cff: words.get("home-export-cff"),
             reading_list: words.get("app-share-page-title"),
-            export_html: words.get("home-export-html"),
-            export_markdown: words.get("home-export-markdown"),
             export_text: words.get("home-export-text"),
             export_rich_text: words.get("home-export-rich-text"),
             save_bibliography: words.get("home-save-bibliography"),
@@ -84,7 +83,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             history_all: words.get("home-history-all"),
             history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
-            finished_suffix: words.get("home-finished-suffix"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
             library: words.get("picker-library-region"),
@@ -157,6 +155,7 @@ struct State {
 struct DocumentActions {
     revision: u64,
     targets: Vec<HomeTarget>,
+    saves: Option<(String, bool)>,
     original: Option<Fingerprint>,
     engine: Engine,
 }
@@ -293,6 +292,11 @@ impl Session {
                 .flat_map(|doc| &doc.targets)
         };
         match work {
+            HomeWork::ExportDocument { path, .. } | HomeWork::FinishDocument { path, .. } => document
+                .and_then(|doc| doc.saves.as_ref())
+                .is_some_and(|(checked, finish)| {
+                    checked == path && (*finish || matches!(work, HomeWork::ExportDocument { .. }))
+                }),
             HomeWork::RenameKey {
                 revision,
                 path,
@@ -463,6 +467,11 @@ impl Work {
         DocumentActions {
             revision: self.revision,
             targets,
+            saves: report
+                .tools
+                .as_ref()
+                .filter(|tools| !tools.exports.is_empty())
+                .map(|tools| (tools.path.clone(), tools.finish.is_some())),
             engine: self.engine,
             original,
         }
@@ -529,7 +538,8 @@ impl Work {
                 path,
                 format,
                 destination,
-            } => self.export_document(path, format, destination, saved),
+                style,
+            } => self.export_document(path, format, destination, style, saved),
             FinishDocument {
                 path,
                 destination,
@@ -543,7 +553,8 @@ impl Work {
                 items,
                 format,
                 destination,
-            } => self.export_references(items, format, destination, saved),
+                style,
+            } => self.export_references(items, format, destination, style, saved),
             Share {
                 source,
                 pdfs,

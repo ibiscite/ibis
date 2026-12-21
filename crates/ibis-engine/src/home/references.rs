@@ -183,11 +183,12 @@ impl Work {
         items: Vec<ItemRef>,
         format: HomeExportFormat,
         destination: String,
+        selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
         self.phase("home-exporting")?;
         let count = items.len();
-        let output = export_output(format, saved);
+        let output = export_output(format, selected, saved);
         let form = if matches!(output, OutputSpec::Csl { .. }) {
             CitationForm::BibliographyOnly
         } else {
@@ -292,6 +293,7 @@ impl Work {
         }
         Ok(HomeResult::Report {
             report: HomeReport {
+                tools: None,
                 message,
                 findings: Vec::new(),
                 files: pack.files.into_iter().map(|file| file.path).collect(),
@@ -382,6 +384,7 @@ impl Work {
         }
         Ok(HomeResult::Report {
             report: HomeReport {
+                tools: None,
                 message,
                 findings: Vec::new(),
                 files: upload.files,
