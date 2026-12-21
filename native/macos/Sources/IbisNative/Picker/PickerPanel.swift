@@ -34,6 +34,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openCited: (() -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([HomeReference]) -> Void)?
+    var openHomeDraft: (([HomeReference]) -> Void)?
     var openPreview: ((PreviewOpenRequest) -> Void)?
     var checkDocument: ((URL) -> Void)?
     var checkClipboardCitations: (() -> Void)?

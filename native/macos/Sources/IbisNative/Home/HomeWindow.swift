@@ -130,10 +130,9 @@ private struct HomeRoot: View {
                         .help(words.refresh)
                         .disabled(store.busy)
                 }
-                Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
+                Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
                     .help(words.share)
-                    // The Library start page has nothing of its own to share.
-                    .disabled(store.section == .thisDocument && store.shownItems.isEmpty)
+                    .disabled(store.busy)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)

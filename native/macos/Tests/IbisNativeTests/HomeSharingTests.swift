@@ -16,14 +16,16 @@ final class HomeSharingTests: XCTestCase {
         try originalContents.write(to: original)
         let folder = HomeCloudFolder(name: "Invented Cloud", path: cloud.path, service: .other)
 
-        home.packFolder = true
+        home.preparePack()
+        try await eventually { !home.busy }
+        let staged = try XCTUnwrap(home.reviewedPack, home.packMessage ?? "")
         var shared: [URL] = []
         for suffix in [2, 3] {
             home.shareLink(in: folder) { shared.append($0) }
             try await eventually { !home.busy }
-            let file = try XCTUnwrap(shared.last, home.messages[.share] ?? "")
+            let file = try XCTUnwrap(shared.last, home.packMessage ?? "")
             XCTAssertEqual(file.path, packs.appendingPathComponent("\(words.referencesFilename) \(suffix).zip").path)
-            XCTAssertEqual(home.reports[.share]?.saved, file.path)
+            XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: URL(fileURLWithPath: staged.path)))
             XCTAssertEqual(try Data(contentsOf: file).prefix(2), Data("PK".utf8))
         }
         XCTAssertEqual(shared.count, 2)
@@ -54,20 +56,21 @@ final class HomeSharingTests: XCTestCase {
             return try await engine.startHome(request)
         }
 
+        home.preparePack()
+        try await eventually { !home.busy }
+        XCTAssertNotNil(home.reviewedPack, home.packMessage ?? "")
+        XCTAssertFalse(home.includeAttachments)
+        XCTAssertFalse(home.includeReferenceFiles)
         home.uploadToZenodo()
         XCTAssertTrue(openedSettings)
-        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(requests.count, 1)
         var entry = " \(token)\n"
         try ZenodoSettings.saveEntry(&entry, in: tokens)
         XCTAssertTrue(entry.isEmpty)
         XCTAssertTrue(tokens.containsToken())
         XCTAssertEqual(tokens.saved, token)
 
-        home.pack(save: false)
-        try await eventually { !home.busy }
-        XCTAssertNotNil(home.reports[.share], home.messages[.share] ?? "")
         XCTAssertEqual(tokens.reads, 1)
-        XCTAssertTrue(home.includeAttachments)
         XCTAssertFalse(home.includeZenodoAttachments)
         home.uploadToZenodo()
         try await eventually { !home.busy }
@@ -83,7 +86,7 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertFalse(pdfs)
         XCTAssertNil(sandbox)
         XCTAssertEqual(sent, token)
-        let report = try XCTUnwrap(home.reports[.share])
+        let report = try XCTUnwrap(home.uploadReport)
         XCTAssertEqual(report.link, draft)
         XCTAssertFalse(home.needsPackPreview, "A new preview would replace the upload link.")
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains(token))
@@ -91,6 +94,28 @@ final class HomeSharingTests: XCTestCase {
         home.includeZenodoAttachments = true
         home.sharing = false
         XCTAssertFalse(home.includeZenodoAttachments)
+    }
+
+    @MainActor
+    func testStagedPackSurvivesChangingOptionsAndClosingShare() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        home.preparePack()
+        try await eventually { !home.busy }
+        let first = try XCTUnwrap(home.reviewedPack)
+        let url = URL(fileURLWithPath: first.path)
+        let contents = try Data(contentsOf: url)
+        home.numbered = true
+        XCTAssertNil(home.handoffPack)
+        home.preparePack()
+        try await eventually { !home.busy }
+        XCTAssertNotEqual(try XCTUnwrap(home.reviewedPack).path, first.path)
+        home.sharing = false
+        XCTAssertEqual(try Data(contentsOf: url), contents)
+        home.shareShown()
+        XCTAssertFalse(home.numbered)
+        XCTAssertFalse(home.includeAttachments)
     }
 
     @MainActor
@@ -106,7 +131,7 @@ final class HomeSharingTests: XCTestCase {
         let row = try XCTUnwrap(picker.rows.first)
         let home = HomeStore(engine: engine ?? fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, openZenodoSettings: openSettings,
-                             defaults: TestDefaults(), zenodoTokens: tokens, startHome: start)
+                             zenodoTokens: tokens, startHome: start)
         await home.load()
         home.share([HomeReference(item: row.id, title: row.title)])
         return home

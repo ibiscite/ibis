@@ -86,7 +86,6 @@ struct HomeSidebar: View {
         case .thisDocument: "doc.text"
         case .cited: "clock"
         case .addedByAi: "sparkles"
-        case .share: "square.and.arrow.up"
         }
     }
 }
@@ -110,7 +109,7 @@ struct HomeContent: View {
         Group {
             if let model = store.model {
                 switch store.section {
-                case .thisDocument, .share:
+                case .thisDocument:
                     if store.document != nil { HomeDocumentView(store: store, words: model.words) }
                     else { HomeLibraryView(store: store, words: model.words) }
                 case .cited: HomeCitedView(store: store, words: model.words)
@@ -135,8 +134,8 @@ struct HomeContent: View {
             else { ProgressView().padding() }
         }
         .sheet(isPresented: $store.sharing) {
-            if let model = store.model, let title = model.sections.first(where: { $0.section == .share })?.title {
-                HomeShareSheet(store: store, words: model.words, title: title)
+            if let model = store.model {
+                HomeShareSheet(store: store, words: model.words, title: model.words.share)
             } else { ProgressView().padding() }
         }
         .sheet(item: $store.batchReview) { review in
@@ -667,23 +666,33 @@ private struct HomeShareSheet: View {
                 .padding(.top, DesignTokens.gapSection)
             Form {
                 HomeShareView(store: store, words: words)
-                if let report = store.reports[.share], report.saved != nil || report.link != nil {
-                    Section {
-                        HStack {
-                            Text(report.message).textSelection(.enabled)
-                            Spacer()
-                            if let path = report.saved {
-                                HomePackFile(url: URL(fileURLWithPath: path))
-                                HomeShareButton(label: words.sharePack, url: URL(fileURLWithPath: path))
-                                Button(words.copyFile) { store.copyFile(path) }
-                                Button(words.revealFile) { store.reveal(path) }
-                            }
-                            if let link = report.link, let url = URL(string: link),
-                               url.scheme == "https", url.host == "zenodo.org" {
-                                Link(PickerWords.text(.zenodoOpenDraft), destination: url)
+                if let pack = store.reviewedPack {
+                    Section(words.reviewPack) {
+                        LabeledContent(pack.filename, value: pack.summary)
+                        ForEach(pack.titles.indices, id: \.self) { Text(pack.titles[$0]) }
+                        ForEach(pack.files.indices, id: \.self) { Text(pack.files[$0]).textSelection(.enabled) }
+                        ForEach(pack.exclusions.indices, id: \.self) { Text(pack.exclusions[$0]) }
+                        if !pack.exclusions.isEmpty, !store.acceptedExclusions {
+                            Button(words.continueWithoutFiles) { store.acceptedExclusions = true }
+                                .disabled(store.busy)
+                        }
+                        if let ready = store.handoffPack {
+                            let url = URL(fileURLWithPath: ready.path)
+                            HStack {
+                                HomePackFile(url: url)
+                                HomeShareButton(label: words.sharePack, url: url)
+                                Button(words.revealFile) { store.reveal(ready.path) }
                             }
                         }
-                        ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
+                    }
+                }
+                if let report = store.uploadReport {
+                    Section {
+                        Text(report.message).textSelection(.enabled)
+                        if let link = report.link, let url = URL(string: link),
+                           url.scheme == "https", url.host == "zenodo.org" {
+                            Link(PickerWords.text(.zenodoOpenDraft), destination: url)
+                        }
                     }
                 }
             }
@@ -694,19 +703,19 @@ private struct HomeShareSheet: View {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
-                Button(words.savePack) { store.pack(save: true) }
-                    .disabled(store.packSummary == nil || store.busy)
+                Button(words.savePack) { store.savePack() }
+                    .disabled(store.handoffPack == nil)
                 // Return copies: the quickest way into a chat, an email or a folder.
                 Button(words.copyPack) { store.copyPack() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(store.packSummary == nil || store.busy)
+                    .disabled(store.handoffPack == nil)
             }
             .padding(DesignTokens.gapSection)
         }
         .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
-            if needed { store.pack(save: false) }
+            if needed { store.preparePack() }
         }
     }
 }
@@ -716,47 +725,37 @@ private struct HomeShareView: View {
     let words: HomeWords
 
     var body: some View {
+        let alternatives = store.alternativePackSources
         Section {
-            Picker(selection: $store.shareSource) {
-                Text(words.packReferences).tag(HomeStore.ShareSource.references)
-                Text(words.openDocument).tag(HomeStore.ShareSource.document)
-            } label: { EmptyView() }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel(words.chosenReferences)
-            if store.shareSource == .references {
-                LabeledContent(store.chosen.isEmpty ? words.currentDraft : words.chosenReferences) {
-                    if let summary = store.packSummary { Text(summary) }
-                }
-                ForEach(store.chosen, id: \.item) { Text($0.title) }
-                Button(words.chooseReferences) { store.openPicker() }
-            } else if store.shareSource == .document {
-                if let document = store.document {
-                    LabeledContent {
-                        if let summary = store.packSummary { Text(summary) }
-                    } label: { Label(document.name, systemImage: "doc") }
-                } else {
-                    Button(words.chooseDocument) { store.chooseDocument() }
+            if let title = store.packTitle { Text(title).font(.headline) }
+            if store.packSource == nil {
+                Button(words.chooseReferences, action: store.openPicker)
+            } else if !alternatives.isEmpty {
+                Menu(words.changeSelection) {
+                    ForEach(alternatives.indices, id: \.self) { index in
+                        let option = alternatives[index]
+                        Button(option.title) { store.changePackSource(option.source, title: option.title) }
+                    }
                 }
             }
-            if let message = store.messages[.share] { Text(message).foregroundStyle(.primary) }
+            if let message = store.packMessage {
+                Text(message)
+                if store.packSource != nil, store.reviewedPack == nil {
+                    Button(words.reviewPack, action: store.preparePack)
+                }
+            }
             CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
                                  defaultLabel: words.defaultStyle, selection: $store.packStyle,
                                  search: store.citationStyles)
         }
         .disabled(store.busy)
-        // What goes in: the reading list always, attachments unless turned off, and
-        // the files a reference manager imports when asked for.
         Section {
-            Toggle(PickerWords.text(.packNumbered), isOn: $store.numbered)
+            Toggle(words.packNumbered, isOn: $store.numbered)
             Toggle(words.includePdfs, isOn: $store.includeAttachments)
             Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
-            if !store.packIsText {
-                Picker(words.packFormat, selection: $store.packFolder) {
-                    Text(words.packZip).tag(false)
-                    Text(words.packFolder).tag(true)
-                }
+            Picker(words.packFormat, selection: $store.packFolder) {
+                Text(words.packZip).tag(false)
+                Text(words.packFolder).tag(true)
             }
         } footer: {
             Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
@@ -770,7 +769,7 @@ private struct HomeShareView: View {
                         Button(folder.name) { store.shareLink(in: folder) }
                     }
                 }
-                .disabled(store.packSummary == nil || store.busy)
+                .disabled(store.handoffPack == nil)
             } footer: {
                 Text(words.shareLinkHelp).foregroundStyle(.secondary)
             }
@@ -780,7 +779,7 @@ private struct HomeShareView: View {
                 .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
             HStack {
                 Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
-                    .disabled(store.packSummary == nil)
+                    .disabled(store.handoffPack == nil)
                 Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
             }
         } footer: {
