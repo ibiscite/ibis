@@ -32,7 +32,7 @@ public sealed partial class PickerWindow
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
     private string[]? pendingScreenLines;
-    private bool offerCopiedScreenshot;
+    private string? screenFailure;
     private readonly Button copiedScreenshotAction = new();
     private CancellationTokenSource? screenReading;
     private nint targetWindow;
@@ -172,7 +172,7 @@ public sealed partial class PickerWindow
     private async void SearchFromScreen(nint previous)
     {
         if (settingsWindow is not null || welcomeWindow is not null || choosingLibraryFile || summonPending ||
-            closing.IsCancellationRequested || ScreenSnip.IsSnippingWindow(previous))
+            closing.IsCancellationRequested || screenSearch is not null)
             return;
         CancelScreenSearch();
 
@@ -188,47 +188,46 @@ public sealed partial class PickerWindow
 
         using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         screenSearch = request;
+        string[]? lines = null;
+        string? failure = null;
         try
         {
-            string[]? lines = await ScreenSnip.ReadAsync(Handle, request.Token);
-            if (request.IsCancellationRequested)
-                return;
-
-            screenSearch = null;
-            if (lines is null)
-            {
-                NativePaste.Hidden();
-                return;
-            }
-
-            capture = captured;
-            captureSuperseded = fromPicker && captureSuperseded;
-            PresentPopup(sourceWindow, lines);
-            ActivateScreenResult(sourceWindow);
-            if (!opening)
-                FocusPicker();
+            lines = await ScreenSnip.ReadAsync(Handle, request.Token);
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        catch (Exception) when (request.IsCancellationRequested)
         {
+            return;
         }
-        catch (ScreenSnip.UnavailableException)
+        catch (ScreenSnip.UnavailableException error)
         {
-            // Without the overlay, offer the screenshot the person copies themselves.
-            screenSearch = null;
-            capture = captured;
-            captureSuperseded = fromPicker && captureSuperseded;
-            offerCopiedScreenshot = true;
-            PresentPopup(sourceWindow);
-            ActivateScreenResult(sourceWindow);
-            if (!opening)
-                FocusPicker();
+            failure = error.Word;
         }
+        if (request.IsCancellationRequested)
+            return;
+        screenSearch = null;
+        if (!fromPicker && lines is null && failure is null)
+        {
+            NativePaste.Hidden();
+            return;
+        }
+
+        // Reuse the live draft on return, including on Escape and missing capabilities.
+        capture = captured;
+        captureSuperseded = fromPicker && captureSuperseded;
+        screenFailure = failure;
+        PresentPopup(sourceWindow, lines, openLibrary: !fromPicker);
+        if (fromPicker)
+            ApplyScreenText();
+        ActivateScreenResult(sourceWindow);
+        if (!opening)
+            FocusPicker();
     }
 
-    private void OfferCopiedScreenshot()
+    private void ScreenFailure(string word)
     {
         copiedScreenshotAction.Content = SettingsDeclaration.Text("useCopiedScreenshot");
-        SetNoticeBar(SettingsDeclaration.Text("snipUnavailable"), InfoBarSeverity.Informational, copiedScreenshotAction);
+        SetNoticeBar(SettingsDeclaration.Text(word), InfoBarSeverity.Informational,
+            word == "snipUnavailable" ? copiedScreenshotAction : null);
     }
 
     /// <summary>Reads the clipboard's screenshot only now that the person picked it. Escape cancels.</summary>
@@ -242,16 +241,22 @@ public sealed partial class PickerWindow
         SetStatus(SettingsDeclaration.Text("readingScreenText"));
         try
         {
-            string[]? lines = await ScreenSnip.ReadCopiedAsync(reading.Token);
-            if (reading.IsCancellationRequested)
+            long input = inputRevision;
+            var lines = await ScreenSnip.ReadCopiedAsync(reading.Token);
+            if (reading.IsCancellationRequested || input != inputRevision)
                 return;
             screenReading = null;
             // No screenshot reads as no text, which the engine reports.
-            pendingScreenLines = lines ?? [];
+            pendingScreenLines = lines;
             ApplyScreenText();
         }
-        catch (OperationCanceledException) when (reading.IsCancellationRequested)
+        catch (Exception) when (reading.IsCancellationRequested)
         {
+        }
+        catch (ScreenSnip.UnavailableException error)
+        {
+            SetStatus(shownState?.CountLabel ?? "");
+            ScreenFailure(error.Word);
         }
         finally
         {
@@ -295,6 +300,7 @@ public sealed partial class PickerWindow
 
     private void CancelScreenSearch()
     {
+        CancelScreenReading();
         if (screenSearch is not { } request)
             return;
         screenSearch = null;
@@ -438,6 +444,9 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
+        CancelScreenReading();
+        screenFailure = null;
+        pendingScreenLines = null;
         pointerOnNotice = false;
         SetNoticePaused(null);
         noticeTimer?.Stop();

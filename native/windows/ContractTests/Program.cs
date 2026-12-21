@@ -2,6 +2,21 @@ using System.Text.Json;
 using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
+// Only the matching system result can authorize token redemption.
+var snip = new Dictionary<string, object> {
+    ["code"] = 200, ["x-request-correlation-id"] = "current", ["file-access-token"] = "image"
+};
+if (SnipResult.Token(snip, "current") != "image")
+    throw new Exception("Matching snip rejected.");
+foreach (var (id, code, tokenValue) in new[] { ("late", 200, "image"), ("current", 200, ""), ("current", 408, "image") })
+{
+    try { SnipResult.Token(new Dictionary<string, object>(snip) { ["code"] = code, ["file-access-token"] = tokenValue }, id); }
+    catch (InvalidDataException) { continue; }
+    throw new Exception("Invalid snip accepted.");
+}
+snip["code"] = 499;
+if (SnipResult.Token(snip, "current") is not null)
+    throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
 await CheckReaderShare();
 if (args is ["--reader-share"])

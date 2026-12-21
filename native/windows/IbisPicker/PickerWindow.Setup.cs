@@ -23,8 +23,7 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false, bool forceForeground = false)
     {
-        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
-            (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
+        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
             return;
         CancelScreenSearch();
         forceForeground |= fromShortcut;
