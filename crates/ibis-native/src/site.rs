@@ -1,4 +1,4 @@
-//! The website in front in a browser, kept only as its site name, so a
+//! The website in front in a browser, reduced to its site name so a
 //! format can be remembered for Overleaf apart from Google Docs (decision
 //! 0031).
 //!
@@ -7,7 +7,7 @@
 //! what Ibis can already read: on macOS the Accessibility grant, checked
 //! without asking; on Windows UI Automation, which needs none. It never asks
 //! for a permission, sends Apple Events or turns a browser setting on, and
-//! it uses no network. The address is reduced to its site name inside
+//! it uses no network. Only the site and a recognized public identifier leave
 //! [`read_with`]; no path, query or full address is kept, logged or returned.
 //! When anything is missing or slow, there is no site and the browser's own
 //! format applies, as for any app.
@@ -27,7 +27,12 @@ pub enum Front {
     Ibis,
     /// Another app and its process, with the website in front when it is a
     /// browser whose front tab could be read.
-    App { app: AppId, pid: i32, site: Option<AppId> },
+    App {
+        app: AppId,
+        pid: i32,
+        site: Option<AppId>,
+        identifier: Option<String>,
+    },
 }
 
 /// The exact window retained by paste capture, never a fresh focus query.
@@ -68,12 +73,25 @@ pub fn read_with<S: Source, T>(
     }
     let (captured, window) = capture();
     let deadline = Instant::now() + LIMIT;
-    let site = (is_browser(&app) && source.allowed())
+    let address = (is_browser(&app) && source.allowed())
         .then(|| window.and_then(|window| source.address(window, pid, deadline)))
         .flatten()
-        .filter(|_| Instant::now() < deadline)
-        .and_then(|address| site(&address));
-    (Some(Front::App { app, pid, site }), captured)
+        .filter(|_| Instant::now() < deadline);
+    let site = address.as_deref().and_then(site);
+    let identifier = address
+        .as_deref()
+        .filter(|url| url.len() <= 2048)
+        .and_then(ibis_core::identifier::parse_lookup)
+        .and_then(|id| id.public_link());
+    (
+        Some(Front::App {
+            app,
+            pid,
+            site,
+            identifier,
+        }),
+        captured,
+    )
 }
 
 /// [`read_with`] on this system.
@@ -237,6 +255,24 @@ mod tests {
     }
 
     #[test]
+    fn browser_clue_drops_private_query_and_requires_access() {
+        let mut fake = Fake::new(
+            System::Windows,
+            "msedge.exe",
+            Some("https://doi.org/10.1234/lantern?token=invented"),
+        );
+        let Some(Front::App {
+            identifier: Some(link), ..
+        }) = read(&fake, 7)
+        else {
+            panic!()
+        };
+        assert_eq!(link, "https://doi.org/10.1234/lantern");
+        fake.allowed = false;
+        assert!(matches!(read(&fake, 7), Some(Front::App { identifier: None, .. })));
+    }
+
+    #[test]
     fn other_apps_are_never_read() {
         // Electron apps hold web pages too; only listed browsers are asked.
         for id in [
@@ -254,7 +290,8 @@ mod tests {
                         id: id.into()
                     },
                     pid: 42,
-                    site: None
+                    site: None,
+                    identifier: None
                 })
             );
             assert_eq!(fake.asked.get(), 0, "{id}");
