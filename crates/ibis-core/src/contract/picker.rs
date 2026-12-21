@@ -739,6 +739,8 @@ pub enum DeliveryEffect {
 pub struct DeliveryReceipt {
     pub effect: DeliveryEffect,
     pub text: String,
+    /// Routine confirmations stay in the app or use an accessibility announcement.
+    pub needs_attention: bool,
     /// Whether the shell should present the receipt.
     pub show: bool,
     /// The citation preview, when the receipt can include copied text.

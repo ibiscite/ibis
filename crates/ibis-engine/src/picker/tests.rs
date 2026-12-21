@@ -2576,6 +2576,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     (show_copy_receipt && show_copied_text).then_some(citation)
                 );
                 assert!(copied.counts_for_login);
+                assert!(!copied.needs_attention);
             }
 
             let denied = decide(
@@ -2588,6 +2589,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
             assert!(denied.show);
             assert!(denied.copied_text.is_none());
             assert!(!denied.counts_for_login);
+            assert!(denied.needs_attention);
 
             for (effect, attempted_paste) in [
                 (
@@ -2607,6 +2609,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
             ] {
                 let result = decide(effect, attempted_paste);
                 assert!(result.show, "{effect:?}");
+                assert_eq!(result.needs_attention, !matches!(effect, DeliveryEffect::PasteSent {}));
                 assert!(result.copied_text.is_none(), "{effect:?}");
             }
         }
