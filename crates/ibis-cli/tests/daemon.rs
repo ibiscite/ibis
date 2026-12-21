@@ -2605,7 +2605,14 @@ fn shell_replies_are_captured_for_the_shells() {
         "home/overview",
         json!({"language":"en-US", "library_file":library}),
     );
-    assert_eq!(reply(&overview)["result"]["bib"], true);
+    let result = reply(&overview);
+    let actions = result["result"]["actions"].as_array().expect("Home overview actions");
+    assert!(
+        actions
+            .iter()
+            .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
+        "{result}"
+    );
     window.extend(overview);
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
@@ -3408,14 +3415,18 @@ fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
     // Cancel a live long read, not just an idle connection.
     let wait = |after: Value| {
         json!({"channel":2,"frame":{
-            "jsonrpc":"2.0","id":3,"method":"picker/editor-wait","params":{"after":after}
+            "jsonrpc":"2.0","id":3,"method":"library/watch","params":{"after":after}
         }})
     };
     write_frame(&mut app.input, &wait(json!(0))).unwrap();
-    let editor = read(&mut app);
-    assert_eq!(editor["channel"], 2, "{editor}");
-    let generation = editor["frame"]["result"]["generation"].clone();
-    assert!(generation.is_number(), "{editor}");
+    let libraries = read(&mut app);
+    assert_eq!(libraries["channel"], 2, "{libraries}");
+    let generation = libraries["frame"]["result"]["generation"].clone();
+    assert!(
+        generation.as_u64().is_some_and(|generation| generation > 0),
+        "{libraries}"
+    );
+    assert!(libraries["frame"]["result"]["snapshot"].is_object(), "{libraries}");
     write_frame(&mut app.input, &wait(generation)).unwrap();
     write_frame(&mut app.input, &json!({"channel":2})).unwrap();
     assert_eq!(read(&mut app), json!({"channel":2}));
