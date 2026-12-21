@@ -19,7 +19,7 @@ final class PickerStore: ObservableObject {
         case referenceRow(ItemRef), noticeAction(PickerCommand), trailingRowAction
         case citationQuote, citationText, citationDisclosure, referenceTitle(ItemRef), referenceActions(ItemRef)
         case recoveryAction(String)
-        case addedMark(ItemRef), systemSelection, sidebarIcon(String), welcomeSelection, welcomeAppIcon
+        case addedMark(ItemRef), systemSelection, sidebarIcon(String)
         /// A part the review shots measure against the picker's columns.
         case measure(String)
     }
@@ -399,7 +399,7 @@ final class PickerStore: ObservableObject {
     func copyText(_ text: String, receipt: String = PickerWords.text(.copiedPaste)) -> Bool {
         guard withUtf8(text, { ibis_native_copy_text($0) }) else { return false }
         if showCopyReceipt {
-            didReceiveDelivery?(receipt, .copied(reason: nil), showCopiedText ? text : nil)
+            NoticeHUD.announce(showCopiedText ? receipt + " " + text : receipt)
         }
         return true
     }
@@ -1834,13 +1834,9 @@ final class PickerStore: ObservableObject {
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
                     if result.show {
                         let text = [result.text, projectDeliveryNotice].compactMap { $0 }.joined(separator: " ")
-                        if case .copied = result.effect, willReopen {
-                            copyReceiptSpoken = true
-                            if projectDeliveryNotice != nil || result.fix != nil {
-                                didReceiveDelivery?(text, result.effect, nil)
-                            } else {
-                                NoticeHUD.announce([text, result.copiedText].compactMap { $0 }.joined(separator: " "))
-                            }
+                        if case .copied = result.effect, willReopen { copyReceiptSpoken = true }
+                        if !result.needsAttention && projectDeliveryNotice == nil {
+                            NoticeHUD.announce([text, result.copiedText].compactMap { $0 }.joined(separator: " "))
                         } else {
                             didReceiveDelivery?(text, result.effect, projectDeliveryNotice == nil ? result.copiedText : nil)
                         }

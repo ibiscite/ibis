@@ -333,14 +333,9 @@ final class DemoTests: XCTestCase {
         try await eventually {
             store.settled && store.rows.contains { $0.title.localizedCaseInsensitiveContains("Prospect Theory") }
         }
-        var receipt: (DeliveryEffect, String)?
-        store.didReceiveDelivery = { text, effect, _ in receipt = (effect, text) }
         XCTAssertEqual(store.screen?.deliveryPlan.action, .paste)
         store.deliver()
         try await eventually { !store.isDelivering && !session.pickerIsOpen }
-        let delivery = try XCTUnwrap(receipt)
-        XCTAssertEqual(delivery.0, .wordInserted, delivery.1)
-        guard delivery.0 == .wordInserted else { return }
         let after = try await liveWord(document, """
             if (count of fields of d) is not 1 then error number -1728
             set f to field 1 of d

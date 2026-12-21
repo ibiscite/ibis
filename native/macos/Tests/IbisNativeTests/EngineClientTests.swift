@@ -410,7 +410,7 @@ final class EngineClientTests: XCTestCase {
         """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var applied = 0
-        let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _ in applied += 1 }
+        let preferences = SettingsModel(engine: fixture.client(binary: helper)) { _ in applied += 1 }
         preferences.read()
         try await eventually { !preferences.busy }
         XCTAssertEqual(preferences.saved?.preferences.textSize, .default)
@@ -440,7 +440,7 @@ final class EngineClientTests: XCTestCase {
         _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         var opened: [URL] = []
         var applied: [SettingsResult] = []
-        let preferences = SettingsModel(engine: engine, defaults: TestDefaults(), openFile: { opened.append($0) }) {
+        let preferences = SettingsModel(engine: engine, openFile: { opened.append($0) }) {
             applied.append($0)
         }
 

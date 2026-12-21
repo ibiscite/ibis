@@ -24,7 +24,7 @@ struct IntegrationRow: View {
         .help(SettingsDeclaration.text(row.help))
         .onAppear { pane.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if pane === IntegrationPane.libreOffice { pane.refresh() }
+            pane.refresh()
         }
         ForEach(pane.result?.vaults ?? [], id: \.path) { vault in
             LabeledContent {

@@ -33,7 +33,6 @@ enum ReviewState: String, CaseIterable {
     case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
     case reloading
-    case permissionGuide = "permission-guide"
     case settingsSearch = "settings-search"
     case settingsUpdates = "settings-updates"
     case settingsUpdatesReady = "settings-updates-ready"
@@ -42,10 +41,6 @@ enum ReviewState: String, CaseIterable {
     case welcomePractice = "welcome-practice"
     case welcomeLanded = "welcome-landed"
     case welcomeRecording = "welcome-recording"
-    case welcomeOffice = "welcome-office"
-    case welcomeMoves = "welcome-moves"
-    case welcomeSettings = "welcome-settings"
-    case welcomeReady = "welcome-ready"
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
@@ -98,7 +93,6 @@ enum ReviewState: String, CaseIterable {
     case chosenReduceTransparency = "chosen-reduce-transparency"
     case opening
     case settingsObsidian = "settings-obsidian"
-    case welcomeObsidian = "welcome-obsidian"
     case settingsShortcutConflict = "settings-shortcut-conflict"
 
     private struct ScenarioList: Decodable {
@@ -173,14 +167,14 @@ enum ReviewState: String, CaseIterable {
         case .home, .homeAdd, .homeShare, .homeShareDraft, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
         case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .demo
-        case .choose, .practice, .permission, .permissionGuide: return .firstRun
+        case .choose, .practice, .permission: return .firstRun
         default: return showsWelcome ? .firstRun : .picker
         }
     }
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting: true
         default: false
         }
     }
@@ -190,8 +184,8 @@ enum ReviewState: String, CaseIterable {
             return scenario.library == "ready" ? .library : Fixture(rawValue: scenario.library) ?? .none
         }
         switch self {
-        case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady,
+        case .choose, .practice, .permission,
+             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -250,7 +244,8 @@ enum ReviewState: String, CaseIterable {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch, .settingsShortcutConflict: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .general
-        case .settingsCiting, .settingsObsidian: .citing
+        case .settingsCiting: .citing
+        case .settingsObsidian: .editors
         case .settingsShortcuts: .shortcuts
         case .settingsAi: .ai
         case .settingsLibrary, .settingsLibraryLarger: .libraries
@@ -329,13 +324,7 @@ enum ReviewState: String, CaseIterable {
 
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
-        guard self == .welcomeOffice || self == .welcomeObsidian || self == .settingsObsidian else { return }
-        let setup = IntegrationButton(action: .setUpWord, before: .stopServer,
-                                      label: PickerWords.text(.settingsWordSetUp), progress: nil)
-        IntegrationPane.word.showForReview(IntegrationResult(
-            button: setup, copies: nil, problem: nil, status: PickerWords.text(.settingsWordNeeded),
-            vaults: [], wordServer: nil))
-        guard self != .welcomeOffice else { return }
+        guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVaults, before: nil,
                                        label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
@@ -527,15 +516,6 @@ enum ReviewState: String, CaseIterable {
             report("\(window.windowNumber)")
             return
         }
-        if self == .permissionGuide {
-            Self.guide = PermissionGuide()
-            let guide = Self.guide!.showForReview()
-            backdrop(behind: guide)
-            await waitFor("the guide on screen") { guide.isVisible && guide.occlusionState.contains(.visible) }
-            try? await Task.sleep(for: .milliseconds(400))
-            if let area = area(of: [guide]) { report(area) }
-            return
-        }
         if self == .permission {
             let alert = PermissionHelper.shared.showForReview()
             backdrop(behind: alert)
@@ -564,36 +544,31 @@ enum ReviewState: String, CaseIterable {
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
-            if self == .welcomeLibrary { welcome.selectSampleForReview() }
-            if self == .welcomePractice || self == .welcomeRecording { welcome.showStepForReview(.practice) }
-            if self == .welcomeLanded { welcome.showLandedForReview() }
-            if self == .welcomeWriting || self == .welcomeOffice || self == .welcomeObsidian {
-                welcome.chooseWritingForReview(integrations: self != .welcomeWriting)
+            if self == .welcomePractice || self == .welcomeLanded {
+                welcome.showStepForReview(.practice)
             }
-            if self == .welcomeMoves { welcome.showStepForReview(.moves) }
-            if self == .welcomeSettings { welcome.showStepForReview(.settings) }
-            if self == .welcomeReady { welcome.showStepForReview(.ready) }
+            if self == .welcomeWriting || self == .welcomeRecording {
+                welcome.showStepForReview(.writing)
+            }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
             await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
-            if self == .welcomeLibrary || self == .welcomeWriting {
-                await waitFor("the chosen rows to lay out") { welcome.reviewAnchors[.welcomeSelection] != nil }
+            if self == .welcomeLanded {
+                panel.summonPractice()
+                await waitFor("the sample picker to load") { panel.store.settled && panel.store.practicing }
+                panel.store.type("shannon")
+                await waitFor("the sample citation preview") { panel.store.settled && panel.store.practiceResult?.preview != nil }
+                panel.store.deliver()
+                await waitFor("the sample citation to land") { panel.store.practiceResult?.completed != nil }
+                await waitFor("the sample picker to close") { !panel.pickerIsOpen }
             }
             await readyKeyWindow(window)
             if self == .welcomeRecording { welcome.recordShortcut() }
             if let button = welcome.reviewAnchors[.systemButton] {
                 reportContrastRegion("default-button", button, in: window, capture: window.frame)
-            }
-            if let check = welcome.reviewAnchors[.welcomeSelection] {
-                reportContrastRegion("symbol", check.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight), in: window, capture: window.frame)
-            }
-            // An app's own icon is a picture, not words, whatever letters it draws.
-            if let icon = welcome.reviewAnchors[.welcomeAppIcon] {
-                reportContrastRegion("symbol", icon.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight),
-                                     in: window, capture: window.frame)
             }
             reportFieldRegions(in: window, capture: window.frame)
             report("\(window.windowNumber)")
@@ -1020,7 +995,6 @@ enum ReviewState: String, CaseIterable {
     }
     /// The margin a rect shot keeps around what it shows.
     private static let capturePadding = DesignTokens.gapPage
-    private static var guide: PermissionGuide?
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
     private func area(of windows: [NSWindow]) -> String? {

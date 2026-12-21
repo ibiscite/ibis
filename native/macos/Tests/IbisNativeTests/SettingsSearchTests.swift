@@ -8,7 +8,7 @@ final class SettingsSearchTests: XCTestCase {
     func testLatestEngineSearchLeadsToItsSetting() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
+        let model = SettingsModel(engine: fixture.client()) { _ in }
         model.query = "paste"
         model.query = try XCTUnwrap(SettingsDeclaration.density.settingsKey)
         try await eventually { !model.searching }
@@ -25,7 +25,7 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+        let model = SettingsModel(engine: engine) { _ in }
         for on in [false, true] {
             model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
             try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
@@ -52,7 +52,7 @@ final class SettingsSearchTests: XCTestCase {
         for size in sizes {
             _ = try await engine.setPreference(.giveBackClipboard, .boolean(false))
             let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                                pasteAccess: { true }, defaults: TestDefaults()) { _ in }
+                                                pasteAccess: { true }) { _ in }
             let window = try XCTUnwrap(settings.window)
             window.setContentSize(size)
             settings.showWindow(nil)
@@ -93,13 +93,6 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
-    func testRemembersThePaneInItsStore() {
-        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let defaults = TestDefaults()
-        SettingsModel(engine: engine, defaults: defaults) { _ in }.choose(.libraries)
-        XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _ in }.pane, .libraries)
-    }
-
     func testImportUsesTheExistingUndoBarAndPreservesTheLatestSettings() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -108,7 +101,7 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await client.setPreference(.density, .string("compact"))
         _ = try await client.backupSettings(file, importing: false)
         _ = try await client.setPreference(.density, .string("comfortable"))
-        let model = SettingsModel(engine: client, defaults: TestDefaults()) { _ in }
+        let model = SettingsModel(engine: client) { _ in }
 
         model.backup(file, importing: true)
         try await eventually { !model.busy && model.resetUndo != nil }

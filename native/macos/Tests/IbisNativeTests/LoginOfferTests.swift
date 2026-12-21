@@ -11,11 +11,11 @@ final class LoginOfferTests: XCTestCase {
         let offer = LoginOffer(loginItem: item, defaults: defaults)
 
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: true, effect: .pasteSent,
-                                                      fix: nil, show: true, text: "Paste sent."))
+                                                      fix: nil, needsAttention: false, show: true, text: "Paste sent."))
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: true, effect: .copied(reason: nil),
-                                                      fix: nil, show: false, text: "Copied."))
+                                                      fix: nil, needsAttention: false, show: false, text: "Copied."))
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed,
-                                                      fix: nil, show: true, text: "Try again."))
+                                                      fix: nil, needsAttention: true, show: true, text: "Try again."))
         XCTAssertEqual(LoginOffer(loginItem: item, defaults: defaults).completedDeliveries, 2)
     }
 
