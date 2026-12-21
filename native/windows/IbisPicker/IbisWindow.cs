@@ -22,6 +22,8 @@ public sealed partial class IbisWindow : Window
     internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
     private bool pendingCited;
     private HomeDocument? document;
+    private HomeDocumentTools? tools;
+    private ItemRef[] citedItems = [];
     private StackPanel? inlinePreview;
     private FindingRow? previewRow;
     private abstract record ChangeUndo;
@@ -68,13 +70,20 @@ public sealed partial class IbisWindow : Window
         LibraryItem.Content = LibraryTitle.Text = words.Library;
         LibraryRefresh.Content = words.Refresh;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
+        foreach (var combo in new[] { DocumentStyle, CitedStyle })
+        {
+            AutomationProperties.SetName(combo, words.CitationStyle);
+            combo.DisplayMemberPath = nameof(SettingsCatalogueOption.Label);
+            combo.ItemsSource = loaded.Styles.Prepend(new SettingsCatalogueOption("", words.DefaultStyle)).ToArray();
+            combo.SelectedIndex = 0;
+            combo.SelectionChanged += StyleChanged;
+        }
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
         CitedSinceOpening.Content = words.HistorySinceOpening;
         CitedHistory.SelectedItem = pendingCited ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
         UndoChange.Content = words.Undo;
-        CitedBibliographyHeading.Text = words.Bibliography;
         if (!pendingCited)
         {
             Navigation.SelectedItem = LibraryItem;
@@ -113,6 +122,7 @@ public sealed partial class IbisWindow : Window
     private async void NavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         ClearPreview();
+        SaveReceipt.IsOpen = false;
         RefreshControls();
         if (model is null || busy)
             return;
@@ -133,29 +143,58 @@ public sealed partial class IbisWindow : Window
 
     private Task ReadCitedAsync() => RunAsync(async client =>
     {
+        citedItems = [];
+        CitedStyle.Visibility = Visibility.Collapsed;
         CitedList.ItemsSource = null;
         CitedMessage.Visibility = Visibility.Collapsed;
         CitedBibliography.Visibility = Visibility.Collapsed;
-        CitedBibliographyText.Text = "";
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
         if (await JobAsync(client, work) is HomeResultCited cited && model is not null)
         {
             var words = model.Words;
             CitedList.ItemsSource = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
-                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy, SettingsDeclaration.Text("reader-show")))
+                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy, SettingsDeclaration.Text("reader-show"), SettingsDeclaration.Text("palette-actions-title")))
                 .ToArray(), words)).ToArray();
             CitedMessage.Text = cited.Message;
             CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
-            if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+            citedItems = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
+            if (citedItems.Length > 0)
             {
-                CitedBibliographyText.Text = bibliography.Text;
-                CitedBibliography.Visibility = Visibility.Visible;
+                CitedStyle.Visibility = Visibility.Visible;
+                await BibliographyAsync(client, CitedStyle);
             }
         }
-        await ReadOverviewAsync(client);
     });
+
+    private static string? StyleId(ComboBox combo) =>
+        combo.SelectedItem is SettingsCatalogueOption { Id.Length: > 0 } option ? option.Id : null;
+
+    private async void StyleChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!busy && sender is ComboBox combo)
+            await RunAsync(client => BibliographyAsync(client, combo));
+    }
+
+    private async Task BibliographyAsync(PickerEngine client, ComboBox combo)
+    {
+        bool cited = combo == CitedStyle;
+        var items = cited ? citedItems : tools?.Items;
+        var panel = cited ? CitedBibliography : DocumentBibliography;
+        panel.Visibility = Visibility.Collapsed;
+        if (items is not { Length: > 0 } || model is null ||
+            await JobAsync(client, new HomeWorkReviewBibliography(items, StyleId(combo))) is not HomeResultBibliography bibliography)
+            return;
+        panel.Children.Clear();
+        var heading = ReviewText(model.Words.Bibliography);
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        panel.Children.Add(heading);
+        panel.Children.Add(ReviewText(bibliography.Text));
+        var copy = new Button { Content = model.Words.CopyBibliography };
+        copy.Click += (_, _) => CopyText(bibliography.Text, bibliography.Html, bibliography.Rtf);
+        panel.Children.Add(copy);
+        panel.Visibility = Visibility.Visible;
+    }
 
     private void CitedPreviewClicked(object sender, RoutedEventArgs args)
     {
@@ -307,8 +346,6 @@ public sealed partial class IbisWindow : Window
 
     private async Task RecheckAsync(PickerEngine client, string path)
     {
-        // If the recheck fails, the old report must not offer the same write again.
-        ClearFindings();
         DrawReport(await JobAsync(client, new HomeWorkCheckDocument(path)));
     }
 
@@ -368,51 +405,104 @@ public sealed partial class IbisWindow : Window
             if (await JobAsync(client, new HomeWorkCopyCitation([reference.Item], reference.App)) is not HomeResultCopied copied)
                 return;
 
-            try
-            {
-                var data = new DataPackage();
-                data.SetText(copied.Text);
-                if (copied.Html is { } html)
-                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                if (copied.Rtf is { } rtf)
-                    data.SetRtf(rtf);
-                Clipboard.SetContent(data);
-                Clipboard.Flush();
+            if (CopyText(copied.Text, copied.Html, copied.Rtf))
                 CitedStatus.Text = copied.Message;
-            }
-            catch (COMException)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-            }
         });
     }
 
-    private void CitedExportBibtexClicked(object sender, RoutedEventArgs args) =>
-        QueueCitedExport(sender, HomeExportFormat.Bibtex, "bib");
-
-    private void CitedExportCslJsonClicked(object sender, RoutedEventArgs args) =>
-        QueueCitedExport(sender, HomeExportFormat.CslJson, "json");
-
-    private void QueueCitedExport(object sender, HomeExportFormat format, string extension)
+    private bool CopyText(string text, string? html, string? rtf)
     {
-        if (sender is MenuFlyoutItem { CommandParameter: ItemRef[] { Length: > 0 } items, Text: var label })
-            DispatcherQueue.TryEnqueue(async () => await ExportCitedAsync(items, format, extension, label));
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(text);
+            if (html is not null)
+                data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+            if (rtf is not null)
+                data.SetRtf(rtf);
+            Clipboard.SetContent(data);
+            Clipboard.Flush();
+            return true;
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return false;
+        }
     }
 
-    private async Task ExportCitedAsync(ItemRef[] items, HomeExportFormat format, string extension, string label)
+    private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
+    {
+        if (await JobAsync(client, new HomeWorkOpenReference(item)) is HomeResultOpen reference)
+            await OpenLinkAsync(reference.Uri);
+    });
+
+    private void ExportLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not DropDownButton button || model is null) return;
+        var menu = new MenuFlyout();
+        button.Flyout = menu;
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            if (button.DataContext is CitedReference reference)
+            {
+                var open = new MenuFlyoutItem { Text = model.Words.OpenReference };
+                open.Click += async (_, _) => await OpenReferenceAsync(reference.Item);
+                menu.Items.Add(open);
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddExports(menu, model.Exports, [reference.Item]);
+            }
+            else if (button.DataContext is CitedGroup group)
+                AddExports(menu, model.Exports, group.Items);
+        };
+    }
+
+    private void AddExports(MenuFlyout menu, HomeExport[] choices, ItemRef[]? items)
+    {
+        foreach (var choice in choices)
+        {
+            var item = new MenuFlyoutItem { Text = choice.Label };
+            item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
+                await SaveAsync(choice.File, choice.Label, path => items is null
+                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle))
+                    : new HomeWorkExportReferences(path, choice.Format, items, StyleId(CitedStyle))));
+            menu.Items.Add(item);
+        }
+    }
+
+    private async Task SaveAsync(HomeSave file, string label, Func<string, HomeWork> request)
     {
         if (model is not { Words: var words } || busy || closing.IsCancellationRequested)
             return;
         try
         {
-            if (LibraryFilePicker.SaveNew(this, extension, words.ExportReferences, words.ReferencesFilename, label) is { } path)
+            if (LibraryFilePicker.SaveNew(this, file.Extension, label, file.Basename, label) is not { } path)
+                return;
+            await RunAsync(async client =>
             {
-                await RunAsync(async client =>
+                if (await JobAsync(client, request(path)) is not HomeResultReport result)
+                    return;
+                var report = result.Report;
+                SaveReceipt.Title = report.Message;
+                SaveReceipt.Message = string.Join("\n", report.Findings.Select(row => row.Text));
+                SaveReceipt.Severity = report.Saved is null ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+                SaveReceipt.ActionButton = null;
+                if (report.Saved is { } saved)
                 {
-                    if (await JobAsync(client, new HomeWorkExportReferences(path, format, items)) is HomeResultReport exported)
-                        CitedStatus.Text = exported.Report.Message;
-                });
-            }
+                    var actions = new DropDownButton { Content = Path.GetFileName(saved) };
+                    var menu = new MenuFlyout();
+                    var open = new MenuFlyoutItem { Text = words.OpenDocument };
+                    open.Click += async (_, _) => await OpenDocumentAsync(saved);
+                    var reveal = new MenuFlyoutItem { Text = words.RevealFile };
+                    reveal.Click += (_, _) => Reveal(saved);
+                    menu.Items.Add(open);
+                    menu.Items.Add(reveal);
+                    actions.Flyout = menu;
+                    SaveReceipt.ActionButton = actions;
+                }
+                SaveReceipt.IsOpen = true;
+            });
         }
         catch (COMException)
         {
@@ -471,6 +561,10 @@ public sealed partial class IbisWindow : Window
     {
         ClearPreview();
         Findings.ItemsSource = null;
+        tools = null;
+        DocumentStyle.Visibility = DocumentBibliography.Visibility = Visibility.Collapsed;
+        DocumentActions.SecondaryCommands.Clear();
+        SaveReceipt.IsOpen = false;
         ReviewAdditions.Tag = null;
         Additions.Visibility = Visibility.Collapsed;
     }
@@ -483,6 +577,7 @@ public sealed partial class IbisWindow : Window
             receipt = null;
             ChangeReceipt.IsOpen = false;
         }
+        if (document?.Path != opened.Path) DocumentStyle.SelectedIndex = 0;
         document = opened;
         DocumentActions.PrimaryCommands.Clear();
         foreach (var action in opened.Actions)
@@ -500,7 +595,6 @@ public sealed partial class IbisWindow : Window
         HomeDocumentName.Text = opened.Name;
         DocumentItem.Content = opened.Name;
         DocumentItem.Visibility = Visibility.Visible;
-        LibraryFilePicker.RememberDocument(opened.Path);
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Navigation.SelectedItem = DocumentItem;
         RefreshControls();
@@ -568,6 +662,8 @@ public sealed partial class IbisWindow : Window
         var token = closing.Token;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRenameKey or HomeWorkUndoRename)
+            ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
         {
@@ -588,6 +684,13 @@ public sealed partial class IbisWindow : Window
             ShowProblem(job.Status);
         if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
             DidAppendProject?.Invoke(append);
+        if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
+        {
+            tools = checkedTools;
+            if (work is HomeWorkOpenDocument) LibraryFilePicker.RememberDocument(tools.Path);
+            if (tools.Items.Length > 0)
+                await BibliographyAsync(client, DocumentStyle);
+        }
         return job.Result;
     }
 
@@ -603,7 +706,21 @@ public sealed partial class IbisWindow : Window
             return;
         ClearPreview();
         var report = checkedDocument.Report;
-        ReportMessage.Text = report.Message;
+        if (report.Tools is { } controls && controls.Exports.Length > 0)
+        {
+            DocumentStyle.Visibility = Visibility.Visible;
+            var menu = new MenuFlyout();
+            AddExports(menu, controls.Exports, null);
+            DocumentActions.SecondaryCommands.Add(new AppBarButton { Label = words.ExportReferences, Flyout = menu });
+            if (controls.Finish is { } file)
+            {
+                var finish = new AppBarButton { Label = words.FinishDocument };
+                finish.Click += async (_, _) => await SaveAsync(file, words.FinishDocument,
+                    path => new HomeWorkFinishDocument(path, controls.Path, StyleId(DocumentStyle)));
+                DocumentActions.SecondaryCommands.Add(finish);
+            }
+        }
+        ReportMessage.Text = report.Tools is { } checkedTools ? $"{report.Message} · {checkedTools.Summary}" : report.Message;
         ReportNote.Text = report.Note ?? "";
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
@@ -618,6 +735,23 @@ public sealed partial class IbisWindow : Window
                 var row = ReviewText(string.Join("\n", new[] { citation.Text }.Concat(citation.Works ?? []).Append(citation.Place)));
                 AutomationProperties.SetAutomationId(row, "HomeCitation");
                 Citations.Children.Add(row);
+                if (citation.Items is [var single])
+                {
+                    var open = new Button { Content = words.OpenReference };
+                    open.Click += async (_, _) => await OpenReferenceAsync(single);
+                    Citations.Children.Add(open);
+                }
+                else if (citation.Items.Length > 1)
+                {
+                    var menu = new MenuFlyout();
+                    foreach (var (item, index) in citation.Items.Select((item, index) => (item, index)))
+                    {
+                        var open = new MenuFlyoutItem { Text = citation.Works?.ElementAtOrDefault(index) ?? item.Key };
+                        open.Click += async (_, _) => await OpenReferenceAsync(item);
+                        menu.Items.Add(open);
+                    }
+                    Citations.Children.Add(new DropDownButton { Content = words.OpenReference, Flyout = menu });
+                }
             }
         }
         ReviewAdditions.Tag = report.Batch;
@@ -662,7 +796,7 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
-        DocumentActions.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        DocumentActions.IsEnabled = CitedStyle.IsEnabled = CitedContent.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
         LibraryRefresh.IsEnabled = !busy;
         foreach (var control in LibraryActions.Children.OfType<Button>())
             control.IsEnabled = !busy;
@@ -696,4 +830,4 @@ public sealed record CitedGroup(string Title, CitedReference[] References, HomeW
     public ItemRef[] Items { get; } = References.Select(reference => reference.Item).ToArray();
 }
 
-public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel, string PreviewLabel);
+public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel, string PreviewLabel, string ActionsLabel);

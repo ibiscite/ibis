@@ -33,7 +33,11 @@
             <StackPanel x:Name="DocumentHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="HomeDocumentName" Style="{ThemeResource TitleTextBlockStyle}"
                            TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
-                <CommandBar x:Name="DocumentActions" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" />
+                <CommandBar x:Name="DocumentActions" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent">
+                    <CommandBar.Content>
+                        <ComboBox x:Name="DocumentStyle" Visibility="Collapsed" MaxWidth="220" />
+                    </CommandBar.Content>
+                </CommandBar>
             </StackPanel>
             <StackPanel x:Name="CitedHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
@@ -49,12 +53,14 @@
                         <ComboBoxItem x:Name="CitedSinceOpening" />
                     </ComboBox>
                     <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
-                    <TextBlock x:Name="CitedStatus" Grid.Column="2" VerticalAlignment="Center"
+                    <ComboBox x:Name="CitedStyle" Grid.Column="2" MaxWidth="240" VerticalAlignment="Bottom" Visibility="Collapsed" />
+                </Grid>
+                <TextBlock x:Name="CitedStatus" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}">
+                <InfoBar x:Name="SaveReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ShareReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
@@ -111,7 +117,10 @@
                     </StackPanel>
                 </ListView.Header>
                 <ListView.Footer>
-                    <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
+                    <StackPanel Spacing="{StaticResource GapRelated}">
+                        <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
+                        <StackPanel x:Name="DocumentBibliography" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
+                    </StackPanel>
                 </ListView.Footer>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:FindingRow">
@@ -213,16 +222,7 @@
                                                        TextWrapping="Wrap" VerticalAlignment="Center"
                                                        AutomationProperties.HeadingLevel="Level2" />
                                             <DropDownButton Grid.Column="1" Content="{x:Bind Words.ExportReferences}"
-                                                            AutomationProperties.HelpText="{x:Bind Title}">
-                                                <DropDownButton.Flyout>
-                                                    <MenuFlyout>
-                                                        <MenuFlyoutItem Text="{x:Bind Words.ExportBibtex}" CommandParameter="{x:Bind Items}"
-                                                                        Click="CitedExportBibtexClicked" />
-                                                        <MenuFlyoutItem Text="{x:Bind Words.ExportCslJson}" CommandParameter="{x:Bind Items}"
-                                                                        Click="CitedExportCslJsonClicked" />
-                                                    </MenuFlyout>
-                                                </DropDownButton.Flyout>
-                                            </DropDownButton>
+                                                            Loaded="ExportLoaded" AutomationProperties.HelpText="{x:Bind Title}" />
                                         </Grid>
                                         <ItemsControl ItemsSource="{x:Bind References}" TabFocusNavigation="Local">
                                             <ItemsControl.ItemTemplate>
@@ -232,6 +232,7 @@
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                                    VerticalAlignment="Center" />
@@ -239,6 +240,8 @@
                                                                 AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
                                                         <Button Grid.Column="2" Content="{x:Bind PreviewLabel}" VerticalAlignment="Center"
                                                                 AutomationProperties.HelpText="{x:Bind Title}" Click="CitedPreviewClicked" />
+                                                        <DropDownButton Grid.Column="3" Loaded="ExportLoaded"
+                                                                        Content="{x:Bind ActionsLabel}" AutomationProperties.HelpText="{x:Bind Title}" />
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -247,11 +250,7 @@
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>
-                        <StackPanel x:Name="CitedBibliography" Margin="{StaticResource CitedBibliographyInset}" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                            <TextBlock x:Name="CitedBibliographyHeading" Style="{ThemeResource SubtitleTextBlockStyle}"
-                                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="CitedBibliographyText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                        </StackPanel>
+                        <StackPanel x:Name="CitedBibliography" Margin="{StaticResource CitedBibliographyInset}" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

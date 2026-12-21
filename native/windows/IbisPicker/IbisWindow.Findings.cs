@@ -46,8 +46,7 @@ public sealed partial class IbisWindow
                 await OpenDocumentAsync(open.Path);
                 break;
             case HomeTargetReveal reveal:
-                if (!PickerWindow.Reveal(new Uri(reveal.Path).AbsoluteUri))
-                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                Reveal(reveal.Path);
                 break;
             case HomeTargetOpenLink link:
                 await OpenLinkAsync(link.Url);
@@ -78,6 +77,12 @@ public sealed partial class IbisWindow
                 break;
         }
     });
+
+    private void Reveal(string path)
+    {
+        if (!PickerWindow.Reveal(new Uri(path).AbsoluteUri))
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+    }
 
     private async Task OpenLinkAsync(string url)
     {

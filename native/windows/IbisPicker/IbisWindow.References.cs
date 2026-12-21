@@ -58,7 +58,8 @@ public sealed partial class IbisWindow
             // Only create and select a library when the person chooses Start References.
             try
             {
-                var path = LibraryFilePicker.SaveNew(this, "bib", words.StartReferences, words.ReferencesFilename, words.ExportBibtex);
+                var bib = model!.Exports.Single(option => option.Format == HomeExportFormat.Bibtex);
+                var path = LibraryFilePicker.SaveNew(this, bib.File.Extension, words.StartReferences, bib.File.Basename, bib.Label);
                 if (path is null)
                     continue;
                 if (await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)

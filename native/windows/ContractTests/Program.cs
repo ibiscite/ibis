@@ -104,6 +104,23 @@ try
     if (!events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Word callbacks ran out of order.");
 
+    var model = await engine.ReadHomeAsync(token);
+    string manuscript = Path.Combine(home.FullName, "draft.md");
+    File.WriteAllText(manuscript, "[@lantern]");
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
+        || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
+        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument }, { Target: HomeTargetReveal }])
+        throw new Exception("Missing document controls.");
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+        is not HomeResultOpen { Uri: "https://example.net/invented" })
+        throw new Exception("Wrong document reference.");
+    var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
+    string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+        is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
+        throw new Exception("Missing reading list.");
+
     // Pass the engine's nested fix straight back through the generated Bib request.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");
