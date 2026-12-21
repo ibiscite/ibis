@@ -389,6 +389,15 @@ fn lost_writer_and_locked_store_require_readback_or_explicit_quarantine() {
 
 #[test]
 fn an_interrupted_upload_resumes_only_the_approved_child_after_restart() {
+    interrupted_upload(false);
+}
+
+#[test]
+fn a_lost_writer_with_a_locked_store_cannot_hand_off_a_partial_upload_without_review() {
+    interrupted_upload(true);
+}
+
+fn interrupted_upload(lost: bool) {
     let home = TestHome::new().unwrap();
     let open = || LocalLibrary::open_in(&home.config_dir()).unwrap();
     let mut db = open();
@@ -415,7 +424,7 @@ fn an_interrupted_upload_resumes_only_the_approved_child_after_restart() {
     let hash = Fingerprint::of_bytes(&bytes);
     let parent = job.key.clone();
     let mut child = String::new();
-    let (client, worker) = zotero::tests::script(route(Local), 7, move |step, r, _| {
+    let (client, worker) = zotero::tests::script(route(Local), if lost { 4 } else { 7 }, move |step, r, _| {
         let items = "/api/users/0/items";
         match step {
             0 | 4 => (format!("GET {items}?format=versions&limit=1"), "200 OK", 32, json!({})),
@@ -453,7 +462,7 @@ fn an_interrupted_upload_resumes_only_the_approved_child_after_restart() {
     };
     assert!(upload(&db).is_err());
     drop(db);
-    let db = open();
+    let mut db = open();
     let partial = db.state_for(&job).unwrap();
     assert!(matches!(&partial,State::Linked{key,upload:Some(u)} if key==&job.key && u.result==UploadResult::Pending));
     assert_eq!(send(&db, &job, &token, &client).unwrap(), partial);
@@ -467,6 +476,21 @@ fn an_interrupted_upload_resumes_only_the_approved_child_after_restart() {
         .is_err()
     );
     assert_eq!(db.state_for(&job).unwrap(), partial);
+    if lost {
+        let next = random_id().unwrap();
+        db.stop_zotero(PERSONAL, &device, true).unwrap();
+        assert_eq!(
+            db.assign_zotero(PERSONAL, &next, None).unwrap_err().kind(),
+            WriteProblem::Changed
+        );
+        db.review_unresolved(&job).unwrap();
+        db.assign_zotero(PERSONAL, &next, None).unwrap();
+        db.receive_zotero(&job).unwrap();
+        assert!(matches!(db.state_for(&job).unwrap(),
+            State::Linked { key, upload: Some(u) } if key == job.key && u.result == UploadResult::Unresolved));
+        worker();
+        return;
+    }
     assert!(
         matches!(upload(&db).unwrap(),State::Linked{key,upload:Some(u)} if key==job.key && u.result==UploadResult::Saved(33))
     );
@@ -565,12 +589,34 @@ fn a_lost_peer_cannot_leave_an_apparently_waiting_job_ready_to_resend() {
     );
     db.receive_zotero(&intent).unwrap();
     assert_eq!(db.state_for(&intent).unwrap(), State::Uncertain);
-    db.receive_zotero_link(&peer, &intent, &intent.key).unwrap();
+    assert!(db.receive_zotero_link(&peer, &intent, &intent.key).is_err());
+    assert_eq!(db.state_for(&intent).unwrap(), State::Uncertain);
+    let key = intent.key.clone();
+    let (read, done) = zotero::tests::script(route(Web), 2, move |step, _, _| {
+        if step == 0 {
+            (
+                format!("GET /api/users/475/items/{key}"),
+                "200 OK",
+                27,
+                remote(&key, DOI),
+            )
+        } else {
+            (
+                "GET /api/users/475/items/top?q=10.1234%2Ftides&qmode=everything&limit=100&start=0".into(),
+                "200 OK",
+                27,
+                json!([remote(&key, DOI)]),
+            )
+        }
+    });
+    let linked = db.read_back(&intent, read).unwrap();
+    done();
+    assert!(matches!(&linked, State::Linked { key, .. } if key == &intent.key));
     let token = assign(&db, PERSONAL, &local, Some(route(Web)));
     let state = db
         .run(&intent, None, |_| Ok(Some(token)), |_| panic!("no repeat POST"))
         .unwrap();
-    assert!(matches!(state,State::Linked{key,..} if key==intent.key));
+    assert_eq!(state, linked);
 }
 
 #[test]
@@ -605,4 +651,21 @@ fn an_unbound_profile_cannot_claim_the_personal_web_scope() {
     });
     assert!(client.verify_scope(PERSONAL).is_err());
     done();
+}
+
+#[test]
+fn a_proposal_delivered_after_retirement_may_already_have_been_sent() {
+    let home = TestHome::new().unwrap();
+    let mut db = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let old = random_id().unwrap();
+    db.assign_zotero(PERSONAL, &old, None).unwrap();
+    let saved = db.add_for_zotero(paper("Tides"), None, None, PERSONAL).unwrap();
+    saved.published.unwrap();
+    let intent = db.queue_zotero(&saved.item, PERSONAL).unwrap();
+    // Simulate a peer that had the paper but had not seen its proposal.
+    db.db.execute("DELETE FROM zotero_jobs", []).unwrap();
+    db.stop_zotero(PERSONAL, &old, true).unwrap();
+    assign(&db, PERSONAL, &db.zotero_device().unwrap(), Some(route(Web)));
+    db.receive_zotero(&intent).unwrap();
+    assert_eq!(db.state_for(&intent).unwrap(), State::Uncertain);
 }

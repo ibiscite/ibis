@@ -28,6 +28,9 @@ type Result<T> = std::result::Result<T, WriteError>;
 #[serde(deny_unknown_fields)]
 pub struct Intent {
     pub operation: String,
+    /// The writer when queued, used only to detect delayed delivery.
+    /// No device can obtain authority from this field.
+    pub writer: String,
     pub target: WebLibrary,
     pub item: ItemRef,
     pub revision: Fingerprint,
@@ -91,7 +94,20 @@ fn projected(db: &rusqlite::Connection, item: &ItemRef) -> Result<bool> {
     .map_err(storage)
 }
 
-fn insert(db: &rusqlite::Connection, intent: &Intent) -> Result<usize> {
+fn assignment(db: &rusqlite::Connection, target: WebLibrary) -> Result<Option<Assignment>> {
+    let data: Option<String> = db
+        .query_row(
+            "SELECT data FROM zotero_writers WHERE target=?",
+            [target.to_string()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(storage)?;
+    data.map(|text| serde_json::from_str(&text).map_err(storage))
+        .transpose()
+}
+
+fn insert(db: &rusqlite::Connection, intent: &Intent, initial: State) -> Result<usize> {
     db.execute(
         "INSERT INTO zotero_jobs(operation,target,item,intent,state) VALUES (?,?,?,?,?)
             ON CONFLICT DO NOTHING",
@@ -100,7 +116,7 @@ fn insert(db: &rusqlite::Connection, intent: &Intent) -> Result<usize> {
             intent.target.to_string(),
             intent.item.key,
             encode(intent)?,
-            encode(&State::Waiting)?
+            encode(&initial)?
         ],
     )
     .map_err(storage)
@@ -112,24 +128,16 @@ pub(crate) fn enqueue(
     revision: &Fingerprint,
     target: WebLibrary,
 ) -> Result<Intent> {
-    let chosen: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM zotero_writers WHERE target=?)",
-            [target.to_string()],
-            |r| r.get(0),
-        )
-        .map_err(storage)?;
-    if !chosen {
-        return Err(WriteProblem::NoTarget.into());
-    }
+    let owner = assignment(db, target)?.ok_or(WriteProblem::NoTarget)?;
     let intent = Intent {
+        writer: owner.device,
         operation: random_id().map_err(storage)?,
         target,
         item: item.clone(),
         revision: revision.clone(),
         key: zotero::key()?,
     };
-    if insert(db, &intent)? != 1 {
+    if insert(db, &intent, State::Waiting)? != 1 {
         return Err(WriteProblem::Changed.into());
     }
     Ok(intent)
@@ -198,7 +206,7 @@ impl LocalLibrary {
             }
         };
         let lock = local.writer_lock(target)?;
-        if local.assignment(target)?.is_some()
+        if assignment(&local.db, target)?.is_some()
             && (local.authority(target, native_read)? != client.route
                 || local
                     .zotero_jobs(target)?
@@ -208,20 +216,6 @@ impl LocalLibrary {
             return Err(WriteProblem::Changed.into());
         }
         Ok(Some(lock))
-    }
-
-    fn assignment(&self, target: WebLibrary) -> Result<Option<Assignment>> {
-        let data: Option<String> = self
-            .db
-            .query_row(
-                "SELECT data FROM zotero_writers WHERE target=?",
-                [target.to_string()],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(storage)?;
-        data.map(|text| serde_json::from_str(&text).map_err(storage))
-            .transpose()
     }
 
     fn save_writer(&self, target: WebLibrary, value: &Assignment) -> Result<()> {
@@ -259,7 +253,7 @@ impl LocalLibrary {
         {
             return Err(WriteProblem::Invalid.into());
         }
-        if self.assignment(target)?.is_some_and(|old| !old.stopped)
+        if assignment(&self.db, target)?.is_some_and(|old| !old.stopped)
             || self.zotero_jobs(target)?.iter().any(|(_, s)| {
                 matches!(
                     s,
@@ -299,8 +293,7 @@ impl LocalLibrary {
     /// proposal on this peer may already have reached the old writer.
     pub fn stop_zotero(&mut self, target: WebLibrary, previous: &str, lost: bool) -> Result<()> {
         let _lock = self.writer_lock(target)?;
-        let mut owner = self
-            .assignment(target)?
+        let mut owner = assignment(&self.db, target)?
             .filter(|a| a.device == previous && !a.stopped)
             .ok_or(WriteProblem::Changed)?;
         if lost || previous != self.zotero_device()? {
@@ -357,11 +350,17 @@ impl LocalLibrary {
             || !valid(&intent.item.key)
             || !valid(&intent.operation)
             || !zotero::valid_key(&intent.key)
-            || self.assignment(intent.target)?.is_none()
+            || !valid(&intent.writer)
         {
             return Err(WriteProblem::Invalid.into());
         }
-        insert(&self.db, intent)?;
+        let owner = assignment(&self.db, intent.target)?.ok_or(WriteProblem::NoTarget)?;
+        let initial = if owner.stopped || owner.device != intent.writer {
+            State::Uncertain
+        } else {
+            State::Waiting
+        };
+        insert(&self.db, intent, initial)?;
         self.state_for(intent).map(|_| ())
     }
 
@@ -419,15 +418,16 @@ impl LocalLibrary {
     pub fn receive_zotero_link(&self, writer: &str, intent: &Intent, key: &str) -> Result<()> {
         let _lock = self.writer_lock(intent.target)?;
         if !zotero::valid_key(key)
-            || !self.assignment(intent.target)?.is_some_and(|a| a.device == writer)
+            || !assignment(&self.db, intent.target)?.is_some_and(|a| a.device == writer)
             || self.zotero_device()? == writer
         {
             return Err(WriteProblem::Invalid.into());
         }
         match self.state_for(intent)? {
             State::Linked { key: old, .. } if old == key => Ok(()),
-            State::Linked { .. } => Err(WriteProblem::Changed.into()),
-            _ => self.record(
+            // A delayed peer message cannot resolve a lost create.
+            State::Linked { .. } | State::Uncertain | State::Unresolved => Err(WriteProblem::Changed.into()),
+            State::Waiting => self.record(
                 intent,
                 &State::Linked {
                     key: key.into(),
@@ -460,8 +460,7 @@ impl LocalLibrary {
         read: impl FnOnce(&str) -> std::result::Result<Option<String>, secrets::SecretError>,
     ) -> Result<Route> {
         let device = self.zotero_device()?;
-        let owner = self
-            .assignment(target)?
+        let owner = assignment(&self.db, target)?
             .filter(|a| !a.stopped && a.device == device)
             .ok_or(WriteProblem::NotOpen)?;
         let route = owner.route.ok_or(WriteProblem::NotOpen)?;
@@ -638,8 +637,12 @@ impl LocalLibrary {
     /// even when the original installation's store cannot be unlocked.
     pub fn reconcile_zotero(&self, engine: &Engine, settings: &Path, intent: &Intent, route: &Route) -> Result<State> {
         let _lock = self.writer_lock(intent.target)?;
+        self.read_back(intent, ZOTERO.writer(engine, settings, route, intent.target)?)
+    }
+
+    fn read_back(&self, intent: &Intent, client: Client) -> Result<State> {
+        let route = &client.route;
         let state = self.state_for(intent)?;
-        let client = ZOTERO.writer(engine, settings, route, intent.target)?;
         self.remember_route(route, intent.target)?;
         if !matches!(state, State::Uncertain | State::Unresolved) {
             return Ok(state);
