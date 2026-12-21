@@ -343,7 +343,7 @@ impl Settings {
                                 header.set_activatable_widget(Some(&press));
                             } else {
                                 let inline = detail.inline(target.clone());
-                                // The grant switch already carries the title and explanation.
+                                // The access row already carries the title and explanation.
                                 let anchor: gtk::Widget = if matches!(target, SettingsDetailTarget::PauseAi {}) {
                                     inline.clone().upcast()
                                 } else {

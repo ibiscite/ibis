@@ -3080,7 +3080,7 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                         help: "settings-pause-ai-line",
                         ..detail(
                             R::PauseAi,
-                            "settings-pause-ai",
+                            "settings-ai-access",
                             "settings-permission-ai-line",
                             None,
                             Detail::PauseAi {},
@@ -3165,6 +3165,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-export-button",
         "settings-licence-no-text",
         "settings-copy-key",
+        "settings-pause-ai",
         "settings-resume-ai",
         "app-tray-help",
         "settings-pause-paste",
