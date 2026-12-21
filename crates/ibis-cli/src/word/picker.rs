@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ibis_core::contract::picker::DeliveryAck;
 use ibis_engine::{ShellMethod, protocol::PipeClient};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Panes open at once; the one quiet longest makes way for a new one.
 pub(super) const MOST: usize = 8;
@@ -154,38 +154,29 @@ impl Shells {
         }
     }
 
-    /// `{"session", "frame"}`: a picker request, answered with its reply.
-    /// `{"session", "acknowledge"}`: ends the grant turn. Held keeps the
-    /// restart fence for the later Word receipt. A grant with an `editor`
-    /// then answers whether the editor took it.
-    /// `None` when the pane's session cannot go on; the pane opens again.
+    /// A pane only operates its own picker and holds a grant for Office.
+    /// The engine rechecks the highlighted item and offered row command.
     pub(crate) fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
-        let (mut frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
-            (Some(frame), None) if frame.is_object() => (frame.clone(), true),
-            (None, Some(ack)) => {
-                serde_json::from_value::<DeliveryAck>(ack.clone()).ok()?;
-                (ack.clone(), params.get("editor") == Some(&Value::Bool(true)))
-            }
+        let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
+            (Some(frame), None) if allowed(frame) => (frame.clone(), true),
+            (None, Some(ack)) if *ack == json!(DeliveryAck::Held) => (ack.clone(), false),
             _ => return None,
         };
-        // Only an opening starts an engine: a turn for one that ended, or let
-        // go while idle, is refused so the pane opens again.
-        let opening = frame.get("method").and_then(Value::as_str) == Some("library/open");
-        if opening && let Some(params) = frame["params"].as_object_mut() {
-            let presentation = params.entry("presentation").or_insert(Value::Null);
-            if presentation.is_null() {
-                *presentation = serde_json::json!({"word_pane": true});
-            } else if let Some(presentation) = presentation.as_object_mut() {
-                presentation.insert("word_pane".into(), Value::Bool(true));
-            }
-        }
-        if frame["method"] == "changes/subscribe" {
-            return None;
-        }
+        let opening = frame["method"] == "library/open";
+        let open_pdf = frame["params"]["intent"] == "row-action" && frame["params"]["action"] == "open-pdf";
         let shell = self.shell(session, opening)?;
         let started = crate::mcp::operation_start();
-        let reply = shell.lock().ok()?.turn(frame, answered);
+        let mut reply = shell.lock().ok()?.turn(frame, answered);
+        // The webview never supplies a path or receives a file URI. Launch
+        // only the local PDF returned by this session for this explicit turn.
+        if open_pdf
+            && let Some(effect) = reply.as_mut().and_then(|reply| reply.pointer_mut("/result/effect"))
+            && effect["effect"] == "open"
+        {
+            let opened = effect["uri"].as_str().and_then(pdf_path).is_some_and(launch_pdf);
+            *effect = if opened { json!({"effect":"open"}) } else { Value::Null };
+        }
         crate::mcp::operation_status(
             started,
             "picker",
@@ -244,6 +235,82 @@ impl Shells {
     }
 }
 
+// The daemon also serves desktop settings, native file writes and editors.
+// A pane cannot opt into those, change its presentation, or supply a library.
+fn allowed(frame: &Value) -> bool {
+    let p = &frame["params"];
+    match frame["method"].as_str().and_then(ShellMethod::parse) {
+        Some(ShellMethod::Open) => {
+            p["presentation"] == json!({"word_pane":true})
+                && ["file", "editor", "site", "identity", "history_document", "app_run"]
+                    .iter()
+                    .all(|key| p[*key].is_null())
+        }
+        Some(ShellMethod::Act) => match p["intent"].as_str() {
+            Some("presentation") => p["presentation"] == json!({"word_pane":true}),
+            Some("enter") => p["run_action"] == false,
+            Some(
+                "type"
+                | "move"
+                | "highlight"
+                | "clear-search"
+                | "start-over"
+                | "preview"
+                | "add"
+                | "remove"
+                | "toggle-highlighted"
+                | "details"
+                | "use-format"
+                | "row-action"
+                | "cite-suggestion"
+                | "online"
+                | "confirm-lookup"
+                | "cancel-lookup-preview",
+            ) => true,
+            _ => false,
+        },
+        Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
+        Some(ShellMethod::DeliveryReceipt) => p["attempted_paste"] == false,
+        _ => false,
+    }
+}
+
+fn pdf_path(uri: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(uri).ok()?;
+    if url.scheme() != "file" || url.host().is_some() || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let path = url.to_file_path().ok()?;
+    path.extension()?.eq_ignore_ascii_case("pdf").then_some(path)
+}
+
+#[cfg(windows)]
+fn launch_pdf(path: PathBuf) -> bool {
+    use windows::{Storage::StorageFile, System::Launcher, core::HSTRING};
+    StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
+        .and_then(|load| load.join())
+        .and_then(|file| Launcher::LaunchFileAsync(&file))
+        .and_then(|launch| launch.join())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn launch_pdf(path: PathBuf) -> bool {
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("/usr/bin/open");
+    #[cfg(not(target_os = "macos"))]
+    let mut command = {
+        let mut gio = Command::new("gio");
+        gio.arg("open");
+        gio
+    };
+    command
+        .arg(path)
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// A pane's own random id: letters, digits and dashes, 16 to 64 of them.
 fn valid(id: &str) -> bool {
     (16..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
@@ -252,7 +319,6 @@ fn valid(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     /// The `ibis` binary this test run built beside the library.
     fn program() -> PathBuf {
@@ -263,6 +329,22 @@ mod tests {
         target
             .join("debug")
             .join(format!("ibis{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    #[test]
+    fn only_local_pdf_results_can_launch() {
+        for uri in [
+            "https://example.org/a.pdf",
+            "file://remote/a.pdf",
+            "file:///a.exe",
+            "file:///a.pdf?x",
+        ] {
+            assert!(pdf_path(uri).is_none());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("An invented + atlas.PDF");
+        let uri = url::Url::from_file_path(&path).unwrap();
+        assert_eq!(pdf_path(uri.as_str()), Some(path));
     }
 
     #[test]
@@ -277,14 +359,26 @@ mod tests {
         )
         .unwrap();
         let mut shells = Shells::new(program);
-        shells.config = Some(home.path().join("config"));
+        let config = home.path().join("config");
+        let profile = config.join(ibis_engine::settings::PROFILE);
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(
+            profile.join("settings.json"),
+            json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
+        )
+        .unwrap();
+        shells.config = Some(config);
         let session = "invented-pane-0001";
         let call = |id: u64, method: &str, params: Value| {
             shells
                 .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
                 .unwrap()
         };
-        let opened = call(1, "library/open", json!({"app":null,"file":library,"language":"en-US"}));
+        let opened = call(
+            1,
+            "library/open",
+            json!({"app":null,"language":"en-US","presentation":{"word_pane":true}}),
+        );
         assert!(opened["result"]["state"].is_object(), "{opened}");
         let changes = shells.follow(&json!({"session":session})).ok().unwrap();
         assert!(shells.follow(&json!({"session":session})).is_err());
@@ -305,8 +399,39 @@ mod tests {
                 .is_none()
         );
         assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
-        assert_eq!(shells.lock().len(), 1);
-        shells.release_idle();
-        assert_eq!(shells.lock().len(), 1);
+        for frame in [
+            json!({"method":"library/open","params":{"file":library,"language":"en-US","presentation":{"word_pane":true}}}),
+            json!({"method":"settings/read","params":{}}),
+            json!({"method":"picker/act","params":{"intent":"presentation","presentation":{}}}),
+            json!({"method":"picker/act","params":{"intent":"undo"}}),
+            json!({"method":"picker/act","params":{"intent":"save-pdf-copy"}}),
+        ] {
+            assert!(
+                shells
+                    .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":3,
+                "method":frame["method"],"params":frame["params"]}}))
+                    .is_none(),
+                "{frame}"
+            );
+        }
+        let added = call(4, "picker/act", json!({"intent":"add"}));
+        assert_eq!(added["result"]["citation"][0]["added"], true);
+        let other = "invented-pane-0002";
+        let opened = shells
+            .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":1,
+            "method":"library/open","params":{"language":"en-US","resume":true,"presentation":{"word_pane":true}}}}))
+            .unwrap();
+        let changes = shells.follow(&json!({"session":other})).ok().unwrap();
+        let state = if opened["result"]["libraries"][0]["condition"] == "loading" {
+            changes.recv_timeout(Duration::from_secs(10)).unwrap()["event"]["opening"]["state"].clone()
+        } else {
+            opened["result"]["state"].clone()
+        };
+        assert_eq!(state["citation"], json!([]));
+        assert_eq!(
+            call(5, "picker/act", json!({"intent":"preview"}))["result"]["citation"][0]["added"],
+            true
+        );
+        assert!(!profile.join("picker-draft.json").exists());
     }
 }

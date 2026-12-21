@@ -389,20 +389,26 @@ fn the_pane_is_served_every_word_it_reads() {
 }
 
 #[test]
-fn a_pane_from_an_earlier_server_is_told_to_reload() {
+fn rpc_and_subscriptions_require_the_pane_origin_and_current_server() {
     let engine = Engine::new().unwrap().without_file_watches();
     let libraries = Libraries::local(&engine);
-    let body = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
-    let call = |server: &str| {
+    let fields = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    let changes = r#"{"method":"changes","params":{"session":"invented-pane-0001"}}"#;
+    let origin = format!("https://localhost:{PORT}");
+    let call = |server: &str, origin: &str, body: &str| {
         let request = format!(
-            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: {origin}\r\n\
             Content-Type: application/json\r\nX-Ibis-Server: {server}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
         response(&mut request.as_bytes(), PORT, &libraries, &mut None).map(|_| ())
     };
-    assert!(call(server_id()).is_ok());
-    assert!(call("1-1").is_err_and(|refused| refused.kind == "restarted" && refused.status == "409 Conflict"));
+    for body in [fields, changes] {
+        assert!(call(server_id(), "https://example.test", body).is_err_and(|e| e.kind == "origin"));
+        assert!(call("1-1", &origin, body).is_err_and(|e| e.kind == "restarted" && e.status == "409 Conflict"));
+    }
+    assert!(call(server_id(), &origin, fields).is_ok());
+    assert!(call(server_id(), &origin, changes).is_err_and(|e| e.kind == "picker"));
 }
 
 #[test]

@@ -1137,6 +1137,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-segmentation",
+ "url",
  "windows",
  "windows-sys 0.61.2",
  "zip",

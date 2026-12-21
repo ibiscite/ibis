@@ -3398,3 +3398,63 @@ fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }
+
+#[test]
+fn word_rows_only_act_on_the_current_result_without_changing_the_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invented.bib");
+    std::fs::write(dir.path().join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
+    std::fs::write(
+        &path,
+        r#"@book{vale,title={Invented Atlas},author={Vale, Ada},year={2025},file={atlas.pdf}}
+        @book{fen,title={Invented Bridges},author={Fen, Rowan},year={2026}}"#,
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "apa");
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"presentation","presentation":{"word_pane":true}}),
+    );
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let vale = state.highlight.unwrap();
+    assert!(
+        state.screen.row_menus[0]
+            .commands
+            .iter()
+            .map(|cmd| cmd.id)
+            .eq([PickerRowAction::CopyCitation, PickerRowAction::OpenPdf])
+    );
+    let open = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"row-action","item":vale,"action":"open-pdf"}),
+    );
+    assert!(matches!(open.effect, Some(PickerEffect::Open {uri, page:None}) if uri.ends_with("/atlas.pdf")));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let fen = state.highlight.unwrap();
+    let menu = state
+        .screen
+        .row_menus
+        .iter()
+        .find(|menu| menu.items.contains(&fen))
+        .unwrap();
+    assert!(
+        menu.commands
+            .iter()
+            .map(|cmd| cmd.id)
+            .eq([PickerRowAction::CopyCitation])
+    );
+    let mut run = |item, action| picker.act(&engine, PickerIntent::RowAction { item, action });
+    assert!(run(vale.clone(), PickerRowAction::CopyCitation).is_err());
+    assert!(run(fen.clone(), PickerRowAction::CopyKey).is_err());
+    assert!(run(fen.clone(), PickerRowAction::OpenPdf).is_err());
+    let copied = run(fen, PickerRowAction::CopyCitation).unwrap();
+    assert!(
+        matches!(copied.effect, Some(PickerEffect::CopyCitation {content}) if content.text.contains("Fen") && !content.text.contains("Vale"))
+    );
+    assert!(copied.citation.iter().any(|entry| entry.added && entry.row.id == vale));
+}
