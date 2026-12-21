@@ -4240,6 +4240,7 @@ public sealed partial record PickerPracticePreview(
 [JsonDerivedType(typeof(PickerPracticeRequestType), "type")]
 [JsonDerivedType(typeof(PickerPracticeRequestMove), "move")]
 [JsonDerivedType(typeof(PickerPracticeRequestHighlight), "highlight")]
+[JsonDerivedType(typeof(PickerPracticeRequestAdd), "add")]
 [JsonDerivedType(typeof(PickerPracticeRequestComplete), "complete")]
 public abstract partial record PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestType(
@@ -4248,6 +4249,7 @@ public sealed partial record PickerPracticeRequestMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerPracticeRequest;
+public sealed partial record PickerPracticeRequestAdd : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestComplete : PickerPracticeRequest;
 
 public sealed partial record PickerPracticeResult(

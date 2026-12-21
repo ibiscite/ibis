@@ -4161,6 +4161,7 @@ enum PickerPracticeRequest: Encodable, Hashable, Sendable {
     case type(query: String)
     case move(step: Int64)
     case highlight(item: ItemRef)
+    case add
     case complete
 
     private enum CodingKeys: String, CodingKey {
@@ -4182,6 +4183,8 @@ enum PickerPracticeRequest: Encodable, Hashable, Sendable {
         case let .highlight(item):
             try container.encode("highlight", forKey: .action)
             try container.encode(item, forKey: .item)
+        case .add:
+            try container.encode("add", forKey: .action)
         case .complete:
             try container.encode("complete", forKey: .action)
         }
