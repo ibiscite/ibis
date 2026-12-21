@@ -260,7 +260,7 @@ const BILL: &str = "Invented Harbors Bill, H.R. 42, 118th Cong. (2023)";
 fn legal_citations_are_local_and_the_catalogue_formats_the_printed_fields() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
-    let engine = server.engine(folder.path(), true);
+    let engine = server.engine(folder.path(), false);
     for (reference, kind, key, value, printed, legal_style) in [
         (
             CASE,

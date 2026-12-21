@@ -55,15 +55,6 @@ fn search_text(text: &str) -> bool {
         })
 }
 
-/// Whether the lookup reads only what it was given: a pasted reference or a
-/// local CITATION.cff file. Everything else may go online.
-pub(super) fn local(request: &LookupRequest) -> bool {
-    let text = request.identifier.trim_start_matches('\u{feff}').trim();
-    request.pdf.is_none()
-        && text.len() <= MAX_INPUT
-        && (pasted_format(text).is_some() || matches!(software::parse(text), Some(software::Source::Cff(_))))
-}
-
 pub(super) fn record(
     engine: &Engine,
     request: &LookupRequest,
@@ -74,6 +65,7 @@ pub(super) fn record(
         if !text.is_empty() {
             return Err(input());
         }
+        engine.check_online_actions(cancel)?;
         return from_pdf(engine, pdf, cancel).map(|record| (record, None));
     }
     if text.len() > MAX_INPUT {

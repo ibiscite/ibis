@@ -280,10 +280,7 @@ fn answer<T: Serialize>(data: T, text: String, findings: bool) -> Answer<T> {
 }
 
 pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellation) -> Answer<LookupResult> {
-    // A pasted reference or a CITATION.cff file is read here, with no request.
-    if !lookup_input::local(&request) {
-        engine.check_online_actions(cancel)?;
-    }
+    cancel.check()?;
     let (record, open_pdf) = lookup_input::record(engine, &request, cancel)?;
     let result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
     let text = result.citation.clone();
