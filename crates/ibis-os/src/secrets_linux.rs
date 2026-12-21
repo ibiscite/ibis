@@ -35,19 +35,6 @@ enum Action<'a> {
     Delete,
 }
 
-impl Action<'_> {
-    // An ambiguous match can only be cleared by explicit sign-out.
-    fn proceed(&self, count: usize, locked: bool) -> Result<bool, SecretError> {
-        match self {
-            Self::Delete => Ok(count != 0),
-            _ if count > 1 => Err(SecretError::Ambiguous),
-            Self::Read if locked => Err(SecretError::Locked),
-            Self::Read => Ok(count != 0),
-            Self::Save(_) => Ok(true),
-        }
-    }
-}
-
 fn run(account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
     // A single deadline includes connecting, unlocking, prompting and committing.
     // Dropping the operation closes its private connection and signal stream.
@@ -57,7 +44,7 @@ fn run(account: Account, action: Action<'_>) -> Result<Option<String>, SecretErr
             async_io::Timer::after(Duration::from_secs(seconds)).await;
             Err(SecretError::Unavailable)
         },
-        operate(account, action),
+        async { operate(&Connection::session().await?, account, action).await },
     ))
 }
 
@@ -73,34 +60,38 @@ async fn prompt(bus: &Connection, path: &Path) -> Result<(), SecretError> {
     if dismissed { Err(SecretError::Denied) } else { Ok(()) }
 }
 
-async fn operate(account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
-    let bus = Connection::session().await?;
-    let service = Proxy::new(&bus, BUS, ROOT, "org.freedesktop.Secret.Service").await?;
+async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
+    let service = Proxy::new(bus, BUS, ROOT, "org.freedesktop.Secret.Service").await?;
     let attrs = HashMap::from([("service", account.service), ("account", account.name)]);
     let (open, locked): (Vec<Path>, Vec<Path>) = service.call("SearchItems", &(&attrs,)).await?;
     let mut items = open;
     let mut unlock = locked.clone();
     items.extend(locked);
-    if !action.proceed(items.len(), !unlock.is_empty())? {
-        return Ok(None);
+    match action {
+        Action::Delete if items.is_empty() => return Ok(None),
+        Action::Delete => {} // Explicit sign-out removes all matching entries.
+        _ if items.len() > 1 => return Err(SecretError::Ambiguous),
+        Action::Read if !unlock.is_empty() => return Err(SecretError::Locked),
+        Action::Read if items.is_empty() => return Ok(None),
+        _ => {}
     }
     if items.is_empty() {
         unlock.push(Path::try_from(DEFAULT).map_err(|_| SecretError::Failed)?);
     }
     if !unlock.is_empty() {
         let (_, path): (Vec<Path>, Path) = service.call("Unlock", &(unlock,)).await?;
-        prompt(&bus, &path).await?;
+        prompt(bus, &path).await?;
     }
     if matches!(action, Action::Delete) {
         for item in items {
-            let proxy = Proxy::new(&bus, BUS, item.as_ref(), ITEM).await?;
-            prompt(&bus, &proxy.call("Delete", &()).await?).await?;
+            let proxy = Proxy::new(bus, BUS, item.as_ref(), ITEM).await?;
+            prompt(bus, &proxy.call("Delete", &()).await?).await?;
         }
         return Ok(None);
     }
     let (_, session): (OwnedValue, Path) = service.call("OpenSession", &("plain", Value::from(""))).await?;
     if let Some(item) = items.first() {
-        let proxy = Proxy::new(&bus, BUS, item.as_ref(), ITEM).await?;
+        let proxy = Proxy::new(bus, BUS, item.as_ref(), ITEM).await?;
         if let Action::Save(value) = action {
             let secret = (session, Vec::<u8>::new(), value.as_bytes(), "text/plain");
             proxy.call::<_, _, ()>("SetSecret", &(secret,)).await?;
@@ -109,7 +100,7 @@ async fn operate(account: Account, action: Action<'_>) -> Result<Option<String>,
             return String::from_utf8(bytes).map(Some).map_err(|_| SecretError::Failed);
         }
     } else if let Action::Save(value) = action {
-        let collection = Proxy::new(&bus, BUS, DEFAULT, "org.freedesktop.Secret.Collection").await?;
+        let collection = Proxy::new(bus, BUS, DEFAULT, "org.freedesktop.Secret.Collection").await?;
         let props = HashMap::from([
             (
                 "org.freedesktop.Secret.Item.Label",
@@ -119,7 +110,7 @@ async fn operate(account: Account, action: Action<'_>) -> Result<Option<String>,
         ]);
         let secret = (session, Vec::<u8>::new(), value.as_bytes(), "text/plain");
         let (_, path): (Path, Path) = collection.call("CreateItem", &(props, secret, true)).await?;
-        prompt(&bus, &path).await?;
+        prompt(bus, &path).await?;
     }
     Ok(None)
 }
@@ -137,27 +128,86 @@ pub fn delete(account: Account) -> Result<(), SecretError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use std::os::unix::net::UnixStream;
+    use zbus::connection::Builder;
+
+    struct Store;
+    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
+    impl Store {
+        fn search_items(&self, attrs: HashMap<String, String>) -> zbus::fdo::Result<(Vec<Path>, Vec<Path>)> {
+            assert_eq!(attrs["service"], "invented.service");
+            let path = Path::try_from("/item").unwrap();
+            Ok(match attrs["account"].as_str() {
+                "locked" => (vec![], vec![path]),
+                "absent" => (vec![], vec![]),
+                "two" => (vec![path.clone()], vec![path]),
+                "denied" => return Err(zbus::fdo::Error::AccessDenied("blocked".into())),
+                _ => (vec![path], vec![]),
+            })
+        }
+
+        fn open_session(&self, algorithm: &str, _input: Value<'_>) -> (Value<'static>, Path) {
+            assert_eq!(algorithm, "plain");
+            (Value::from(""), Path::try_from("/session").unwrap())
+        }
+    }
+
+    struct Item(Option<Vec<u8>>);
+    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
+    impl Item {
+        fn get_secret(&self, session: Path) -> Secret {
+            (session, vec![], self.0.clone().unwrap(), "text/plain".into())
+        }
+        fn set_secret(&mut self, secret: Secret) {
+            self.0 = Some(secret.2);
+        }
+        fn delete(&mut self) -> Path {
+            self.0 = None;
+            Path::try_from("/").unwrap()
+        }
+    }
 
     #[test]
-    fn passive_reads_and_explicit_store_changes() {
-        let save = Action::Save("invented");
-        for (count, locked, read, write, delete) in [
-            (0, false, Ok(false), Ok(true), Ok(false)),
-            (1, false, Ok(true), Ok(true), Ok(true)),
-            (1, true, Err(SecretError::Locked), Ok(true), Ok(true)),
-            (
-                2,
-                true,
-                Err(SecretError::Ambiguous),
-                Err(SecretError::Ambiguous),
-                Ok(true),
-            ),
-        ] {
-            assert_eq!(Action::Read.proceed(count, locked), read);
-            assert_eq!(save.proceed(count, locked), write);
-            assert_eq!(Action::Delete.proceed(count, locked), delete);
-        }
+    fn isolated_peer_checks_identity_passive_reads_denial_and_replacement() {
+        async_io::block_on(async {
+            let (service, client) = UnixStream::pair().unwrap();
+            let server = Builder::async_io_unix_stream(service)
+                .server(zbus::Guid::generate())
+                .unwrap()
+                .p2p()
+                .serve_at(ROOT, Store)
+                .unwrap()
+                .serve_at("/item", Item(Some(b"test".to_vec())))
+                .unwrap();
+            let client = Builder::async_io_unix_stream(client)
+                .p2p()
+                .method_timeout(Duration::from_secs(2));
+            let (store, bus) = future::try_zip(server.build(), client.build()).await.unwrap();
+            let run = |name, action| {
+                operate(
+                    &bus,
+                    Account {
+                        service: "invented.service",
+                        name,
+                    },
+                    action,
+                )
+            };
+            assert_eq!(run("locked", Action::Read).await, Err(SecretError::Locked));
+            assert_eq!(run("two", Action::Read).await, Err(SecretError::Ambiguous));
+            assert_eq!(run("two", Action::Save("new")).await, Err(SecretError::Ambiguous));
+            assert_eq!(run("absent", Action::Delete).await, Ok(None));
+            assert_eq!(run("absent", Action::Read).await, Ok(None));
+            assert_eq!(run("denied", Action::Read).await, Err(SecretError::Denied));
+            assert_eq!(run("one", Action::Read).await, Ok(Some("test".into())));
+            assert_eq!(run("one", Action::Save("next")).await, Ok(None));
+            assert_eq!(run("one", Action::Read).await, Ok(Some("next".into())));
+            assert_eq!(run("one", Action::Delete).await, Ok(None));
+            let item = store.object_server().interface::<_, Item>("/item").await.unwrap();
+            assert!(item.get().await.0.is_none());
+        })
     }
 }
