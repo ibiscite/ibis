@@ -2880,6 +2880,10 @@ picker-native-density = Densidad de las filas
 picker-native-search-from-screen = Buscar texto de la pantalla
 picker-native-snip-no-text = No se encontró texto en esa área.
 # Windows: the snipping overlay would not open.
+picker-native-ocr-identity = Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.
+picker-native-ocr-language = Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.
+picker-native-ocr-unavailable = Windows no pudo leer esta imagen. Escribe tu búsqueda.
+picker-native-suggest-clipboard = Buscar una referencia en el portapapeles
 picker-native-snip-unavailable = Windows no pudo abrir Recortes. Copia una captura con Impr Pant y elige «Usar captura de pantalla copiada».
 picker-native-screen-recording-required = Para delimitar un área, autoriza a Ibis en «Grabación de pantalla y del audio del sistema» en Ajustes del Sistema. También puedes copiar una captura con Control+Mayúsculas+Comando+4, volver a elegir «Buscar texto de la pantalla» y seleccionar «Usar captura de pantalla copiada».
 picker-allow-screen-recording = Abrir ajustes de grabación de pantalla

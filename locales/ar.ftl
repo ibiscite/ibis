@@ -885,6 +885,10 @@ picker-native-density = كثافة الصفوف
 picker-native-search-from-screen = ابحث من الشاشة
 picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
 # Windows: the snipping overlay would not open.
+picker-native-ocr-identity = يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.
+picker-native-ocr-language = ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.
+picker-native-ocr-unavailable = تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.
+picker-native-suggest-clipboard = البحث عن مرجع من الحافظة
 picker-native-snip-unavailable = تعذّر على Windows فتح أداة القصاصة. انسخ لقطة شاشة بزر Print Screen، ثم اختر «استخدم لقطة الشاشة المنسوخة».
 picker-native-screen-recording-required = لرسم مربع، اسمح بتسجيل الشاشة لـ Ibis في إعدادات النظام. يمكنك أيضًا نسخ لقطة شاشة بـ Control-Shift-Command-4، ثم اختيار «ابحث من الشاشة» مجددًا وتحديد «استخدم لقطة الشاشة المنسوخة».
 picker-allow-screen-recording = افتح إعدادات تسجيل الشاشة

@@ -3768,6 +3768,8 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentClosePalette), "close-palette")]
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
+[JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
+[JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentZoteroRows), "zotero-rows")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
@@ -3821,6 +3823,10 @@ public sealed partial record PickerIntentRemoveFilter(
     [property: JsonPropertyName("start"), JsonRequired] ulong Start) : PickerIntent;
 public sealed partial record PickerIntentSort(
     [property: JsonPropertyName("sort"), JsonRequired] PickerSort Sort) : PickerIntent;
+public sealed partial record PickerIntentSuggest(
+    [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentDismissSuggestion : PickerIntent;
 public sealed partial record PickerIntentScreenText(
     [property: JsonPropertyName("lines"), JsonRequired] string[] Lines) : PickerIntent;
 public sealed partial record PickerIntentZoteroRows(
@@ -4732,12 +4738,15 @@ public sealed partial record PickerSuggestion(
     [property: JsonPropertyName("page")] string? Page = null);
 
 [JsonConverter(typeof(PickerSuggestionKindConverter))]
-public enum PickerSuggestionKind { ZoteroHighlight, ZoteroSelection }
+public enum PickerSuggestionKind { Clipboard, Pdf, Browser, ZoteroHighlight, ZoteroSelection }
 
 internal sealed class PickerSuggestionKindConverter : JsonConverter<PickerSuggestionKind>
 {
     internal static PickerSuggestionKind? Parse(string? wire) => wire switch
     {
+        "clipboard" => PickerSuggestionKind.Clipboard,
+        "pdf" => PickerSuggestionKind.Pdf,
+        "browser" => PickerSuggestionKind.Browser,
         "zotero-highlight" => PickerSuggestionKind.ZoteroHighlight,
         "zotero-selection" => PickerSuggestionKind.ZoteroSelection,
         _ => null,
@@ -4745,6 +4754,9 @@ internal sealed class PickerSuggestionKindConverter : JsonConverter<PickerSugges
 
     internal static string Wire(PickerSuggestionKind value) => value switch
     {
+        PickerSuggestionKind.Clipboard => "clipboard",
+        PickerSuggestionKind.Pdf => "pdf",
+        PickerSuggestionKind.Browser => "browser",
         PickerSuggestionKind.ZoteroHighlight => "zotero-highlight",
         PickerSuggestionKind.ZoteroSelection => "zotero-selection",
         _ => throw new JsonException($"Unknown PickerSuggestionKind {value}"),

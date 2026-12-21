@@ -3398,3 +3398,50 @@ fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }
+
+#[test]
+fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale","citation-key":"vale2024","title":"Imaginary lanterns","type":"book","DOI":"10.1234/lantern"}),
+        json!({"id":"fen","citation-key":"fen2023","title":"Invented bridges","type":"book"}),
+        json!({"id":"fan","citation-key":"fan2023","title":"Invented bridges","type":"book"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let suggest = |source: &str, text: &str| json!({"intent":"suggest","source":source,"text":text});
+    for (source, text) in [
+        ("clipboard", "@vale2024"),
+        ("browser", "https://doi.org/10.1234/lantern?private=discard"),
+        ("pdf", "Imaginary lanterns.pdf"),
+    ] {
+        let state = act(&mut picker, &engine, suggest(source, text));
+        let card = state.suggestion.unwrap();
+        assert_eq!(card.title, "Imaginary lanterns");
+        assert!(!card.excerpt.contains("private"));
+        assert!(
+            act(&mut picker, &engine, json!({"intent":"dismiss-suggestion"}))
+                .suggestion
+                .is_none()
+        );
+        assert!(
+            picker
+                .act(&engine, PickerIntent::CiteSuggestion)
+                .unwrap()
+                .citation
+                .is_empty()
+        );
+    }
+    for text in ["Invented bridges", "https://example.invalid/unknown", ""] {
+        assert!(
+            act(&mut picker, &engine, suggest("clipboard", text))
+                .suggestion
+                .is_none()
+        );
+    }
+    act(&mut picker, &engine, suggest("clipboard", "fen2023"));
+    picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    act(&mut picker, &engine, suggest("clipboard", "vale2024"));
+    let state = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    assert_eq!(state.citation.iter().filter(|row| row.added).count(), 2);
+    assert!(state.suggestion.is_none());
+    assert!(!state.deliver);
+}

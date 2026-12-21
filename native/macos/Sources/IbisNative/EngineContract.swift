@@ -3567,6 +3567,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case closePalette
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
+    case suggest(source: PickerSuggestionKind, text: String)
+    case dismissSuggestion
     case screenText(lines: [String])
     case zoteroRows(titles: [String])
     case highlight(item: ItemRef)
@@ -3616,6 +3618,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case query = "query"
         case start = "start"
         case sort = "sort"
+        case source = "source"
+        case text = "text"
         case lines = "lines"
         case titles = "titles"
         case item = "item"
@@ -3632,7 +3636,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case id = "id"
         case command = "command"
         case path = "path"
-        case text = "text"
         case confirm = "confirm"
         case paused = "paused"
         case completedDeliveries = "completed_deliveries"
@@ -3656,6 +3659,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "close-palette": self = .closePalette
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
+        case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
+        case "dismiss-suggestion": self = .dismissSuggestion
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
         case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
         case "highlight": self = .highlight(item: try container.decode(ItemRef.self, forKey: .item))
@@ -3720,6 +3725,12 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .sort(sort):
             try container.encode("sort", forKey: .intent)
             try container.encode(sort, forKey: .sort)
+        case let .suggest(source, text):
+            try container.encode("suggest", forKey: .intent)
+            try container.encode(source, forKey: .source)
+            try container.encode(text, forKey: .text)
+        case .dismissSuggestion:
+            try container.encode("dismiss-suggestion", forKey: .intent)
         case let .screenText(lines):
             try container.encode("screen-text", forKey: .intent)
             try container.encode(lines, forKey: .lines)
@@ -4575,6 +4586,9 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
 }
 
 enum PickerSuggestionKind: String, Codable, Hashable, Sendable {
+    case clipboard = "clipboard"
+    case pdf = "pdf"
+    case browser = "browser"
     case zoteroHighlight = "zotero-highlight"
     case zoteroSelection = "zotero-selection"
 }

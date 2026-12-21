@@ -2807,6 +2807,10 @@ picker-native-density = 行の間隔
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。
 # Windows: the snipping overlay would not open.
+picker-native-ocr-identity = 画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。
+picker-native-ocr-language = Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。
+picker-native-ocr-unavailable = Windows で画像を読み取れませんでした。検索語を入力してください。
+picker-native-suggest-clipboard = クリップボードから文献を探す
 picker-native-snip-unavailable = Windowsの Snipping Toolを開けませんでした。Print Screenキーでスクリーンショットをコピーし、「コピーしたスクリーンショットを使用」を選んでください。
 picker-native-screen-recording-required = 範囲を指定するには、「システム設定」＞「プライバシーとセキュリティ」＞「画面収録とシステムオーディオ録音」でIbisを許可してください。または、Control＋Shift＋Command＋4キーでスクリーンショットをコピーし、「画面から検索」をもう一度選んで「コピーしたスクリーンショットを使用」を選択してください。
 picker-allow-screen-recording = 「画面収録とシステムオーディオ録音」設定を開く

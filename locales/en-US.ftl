@@ -3811,6 +3811,10 @@ picker-native-screen-reader-missing = To read text on the screen, install Tesser
 # Shown over the screenshot while the person picks the text to read.
 picker-native-screen-area = Drag over the text to read. Press Escape to cancel.
 # Windows: the snipping overlay would not open.
+picker-native-ocr-identity = Windows needs the packaged version of Ibis to read images. Type your search instead.
+picker-native-ocr-language = Install text recognition for your language in Windows Settings, or type your search.
+picker-native-ocr-unavailable = Windows couldn’t read this image. Type your search instead.
+picker-native-suggest-clipboard = Find a reference from the clipboard
 picker-native-snip-unavailable = Windows couldn’t open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
 picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
 picker-allow-screen-recording = Open Screen Recording Settings

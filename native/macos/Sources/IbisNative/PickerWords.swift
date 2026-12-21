@@ -88,6 +88,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case dismissSuggestion
     case done
     case dragFile
     case editCopy
@@ -136,6 +137,9 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
+    case ocrIdentity
+    case ocrLanguage
+    case ocrUnavailable
     case open
     case openIbisWindow
     case openLibrary
@@ -254,6 +258,7 @@ enum PickerWord {
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
+    case suggestClipboard
     case system
     case timedOut
     case tipTitle
@@ -1142,6 +1147,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
             .editCopy: "نسخ",
@@ -1190,6 +1196,9 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "لم تُختر مكتبة",
             .noticeRestartAction: "أعد التشغيل للتحديث",
+            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
+            .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
+            .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
@@ -1308,6 +1317,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis معطّل في Windows. فعّله في الإعدادات > التطبيقات > بدء التشغيل.",
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
+            .suggestClipboard: "البحث عن مرجع من الحافظة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .tipTitle: "هل تعلم؟",
@@ -2128,6 +2138,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
             .editCopy: "Copy",
@@ -2176,6 +2187,9 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
             .noticeRestartAction: "Restart to Update",
+            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
+            .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
+            .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
@@ -2294,6 +2308,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
+            .suggestClipboard: "Find a reference from the clipboard",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
@@ -3114,6 +3129,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
             .editCopy: "Copiar",
@@ -3162,6 +3178,9 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Ninguna biblioteca elegida",
             .noticeRestartAction: "Reiniciar para actualizar",
+            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
+            .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
+            .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
@@ -3280,6 +3299,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis está desactivado en Windows. Actívalo en Configuración > Aplicaciones > Inicio.",
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
+            .suggestClipboard: "Buscar una referencia en el portapapeles",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .tipTitle: "¿Sabías que…?",
@@ -4100,6 +4120,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
             .editCopy: "コピー",
@@ -4148,6 +4169,9 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "ライブラリ未選択",
             .noticeRestartAction: "再起動してアップデート",
+            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
+            .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
+            .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
@@ -4266,6 +4290,7 @@ enum PickerWords {
             .startupDisabledByUser: "WindowsでIbisが無効になっています。［設定］＞［アプリ］＞［スタートアップ］でオンにしてください。",
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
+            .suggestClipboard: "クリップボードから文献を探す",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .tipTitle: "ヒント",
@@ -5086,6 +5111,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
             .editCopy: "拷贝",
@@ -5134,6 +5160,9 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "未选择文献库",
             .noticeRestartAction: "重新启动以更新",
+            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
+            .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
+            .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
@@ -5252,6 +5281,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis 已在 Windows 中关闭。请在“设置”>“应用”>“启动”中将其打开。",
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
+            .suggestClipboard: "从剪贴板查找文献",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .tipTitle: "你知道吗？",
