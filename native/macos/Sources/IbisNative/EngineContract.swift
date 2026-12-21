@@ -138,6 +138,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case appFeedback = "app/feedback"
     case homeModel = "home/model"
     case homeOverview = "home/overview"
+    case homeLibrary = "home/library"
     case homeStart = "home/start"
 }
 
@@ -641,7 +642,16 @@ enum HomeOverviewMethod: ReconnectableRPC {
     typealias Reply = HomeLibraryOverview
 }
 
-/// The number of proposals waiting for approval. Start a window job on this connection.
+/// Browse and review changes to the local library.
+enum HomeLibraryMethod: PickerRPC {
+    static let action = ActionId.homeLibrary
+    static let name = action.rawValue
+    static let deadlineMs = 20000
+    typealias Parameters = HomeLibraryRequest
+    typealias Reply = HomeLibraryPage
+}
+
+/// Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
     static let action = ActionId.homeStart
     static let name = action.rawValue
@@ -717,6 +727,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     AppFeedbackMethod.self,
     HomeModelMethod.self,
     HomeOverviewMethod.self,
+    HomeLibraryMethod.self,
     HomeStartMethod.self,
     HomeCancelMethod.self,
 ]
@@ -1945,6 +1956,24 @@ struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let references: String?
 }
 
+struct HomeLibraryPage: Codable, Hashable, Sendable {
+    let buttons: [LibraryButton]
+    let copy: String?
+    let fields: [LibraryInput]
+    let heading: String
+    let message: String?
+    let revision: UInt64
+    let rows: [LibraryRow]
+}
+
+struct HomeLibraryRequest: Codable, Hashable, Sendable {
+    let command: LibraryCommand?
+    let language: Language
+    let revision: UInt64
+    let selected: [String]
+    let values: [String]
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
@@ -2742,7 +2771,37 @@ enum Language: String, Codable, Hashable, Sendable {
     case ja = "ja"
 }
 
+struct LibraryButton: Codable, Hashable, Sendable {
+    let command: LibraryCommand
+    let label: String
+}
+
+enum LibraryCommand: String, Codable, Hashable, Sendable {
+    case search = "search"
+    case new = "new"
+    case edit = "edit"
+    case save = "save"
+    case trash = "trash"
+    case restore = "restore"
+    case copyCitation = "copy-citation"
+    case cancel = "cancel"
+    case saveSearch = "save-search"
+    case openSearch = "open-search"
+    case batch = "batch"
+    case preview = "preview"
+    case apply = "apply"
+    case undo = "undo"
+    case `import` = "import"
+    case merge = "merge"
+}
+
 typealias LibraryId = String
+
+struct LibraryInput: Codable, Hashable, Sendable {
+    let choices: [String]
+    let label: String
+    let value: String
+}
 
 enum LibraryKind: String, Codable, Hashable, Sendable {
     case zotero = "zotero"
@@ -2752,6 +2811,13 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case adapter = "adapter"
     case folder = "folder"
     case zoteroWeb = "zotero-web"
+}
+
+struct LibraryRow: Codable, Hashable, Sendable {
+    let detail: String
+    let id: String
+    let selected: Bool
+    let title: String
 }
 
 struct LibraryWatchResult: Codable, Hashable, Sendable {
@@ -3351,7 +3417,6 @@ struct PickerEmpty: Codable, Hashable, Sendable {
 enum PickerEmptyKind: String, Codable, Hashable, Sendable {
     case newLibrary = "new-library"
     case noMatches = "no-matches"
-    case choose = "choose"
     case practiceOffer = "practice-offer"
     case practiceSearch = "practice-search"
     case loading = "loading"
@@ -6378,7 +6443,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
-    let sampleSelected: Bool
     let shortcut: String?
     let trayLibrary: TrayLibrary
     let trayPaste: TrayPaste
@@ -6425,7 +6489,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
-        case sampleSelected = "sample_selected"
         case shortcut = "shortcut"
         case trayLibrary = "tray_library"
         case trayPaste = "tray_paste"
