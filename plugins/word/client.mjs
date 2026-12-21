@@ -53,9 +53,15 @@ export const PREF_PIECE = 255;
 /** Preferences stored in pieces, as Zotero stores them: `[[name, value], …]`. */
 export function prefPieces(prefs) {
   const pieces = [];
-  for (let at = 0; at < prefs.length; at += PREF_PIECE) {
-    pieces.push([`${PREF}${pieces.length + 1}`, prefs.slice(at, at + PREF_PIECE)]);
+  let piece = "";
+  for (const character of prefs) {
+    if (piece.length + character.length > PREF_PIECE) {
+      pieces.push([`${PREF}${pieces.length + 1}`, piece]);
+      piece = "";
+    }
+    piece += character;
   }
+  if (piece) pieces.push([`${PREF}${pieces.length + 1}`, piece]);
   return pieces;
 }
 

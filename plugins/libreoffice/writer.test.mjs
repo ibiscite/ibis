@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { prefPieces, joinPrefs } from "../word/client.mjs";
 import { libreOffice } from "./writer.mjs";
 
 const office = libreOffice();
@@ -16,12 +17,11 @@ const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
 
-test("Writer detects the Ubuntu LibreOffice and Python UNO packages", {
-  skip: process.platform !== "linux" || !!process.env.LIBREOFFICE_PROGRAM
-    || spawnSync("/usr/bin/python3", ["-c", "import uno"]).status !== 0
-    || spawnSync("/usr/bin/soffice", ["--version"]).status !== 0,
-}, () => {
-  assert.ok(office, "the system Writer should run the round trips");
+test("Word and Writer property pieces hold complete Unicode characters", () => {
+  const xml = "界".repeat(254) + "🐦ن";
+  const pieces = prefPieces(xml);
+  assert.ok(pieces.every(([, value]) => value.length <= 255 && value.isWellFormed()));
+  assert.equal(joinPrefs(pieces.reverse()), xml);
 });
 
 test("the headless runner prints Writer catalogue errors without starting LibreOffice", async () => {

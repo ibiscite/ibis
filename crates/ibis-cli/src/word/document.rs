@@ -137,14 +137,22 @@ fn flags(run: &DisplayRun) -> String {
     .collect()
 }
 
-/// Preferences stored in 255-character pieces, as Zotero stores them.
+/// Preferences stored in pieces of at most 255 UTF-16 units, as Zotero stores them.
 pub(crate) fn pref_pieces(prefs: &str) -> Vec<(String, String)> {
-    let characters: Vec<char> = prefs.chars().collect();
-    characters
-        .chunks(PREF_PIECE)
-        .enumerate()
-        .map(|(index, piece)| (format!("{PREF}{}", index + 1), piece.iter().collect()))
-        .collect()
+    let mut pieces = Vec::new();
+    let (mut start, mut units) = (0, 0);
+    for (at, ch) in prefs.char_indices() {
+        if units + ch.len_utf16() > PREF_PIECE {
+            pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..at].to_owned()));
+            start = at;
+            units = 0;
+        }
+        units += ch.len_utf16();
+    }
+    if start < prefs.len() {
+        pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..].to_owned()));
+    }
+    pieces
 }
 
 /// Why a Word command stopped. The words never quote the document.
