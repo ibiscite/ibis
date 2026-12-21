@@ -40,6 +40,7 @@ mod share_outputs;
 mod word;
 mod writings;
 mod zotero;
+mod zotero_quick_copy;
 
 mod corpus;
 mod maintenance_home;
