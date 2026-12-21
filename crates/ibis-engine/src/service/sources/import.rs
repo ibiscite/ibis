@@ -397,8 +397,7 @@ impl Engine {
             })
             .map_err(unavailable)?;
         let imported = local.apply(&provider, None, &Cancellation::default())?;
-        let mut rows = children(&provider, &imported.refs);
-        rows.extend(imported.snapshot.objects().iter().map(|row| row.object.clone()));
+        let children = Snapshot::new(children(&provider, &imported.refs)).map_err(unavailable)?;
         let mut next = (*state).clone();
         let mut manager = imported.refs;
         manager.extend(
@@ -416,7 +415,7 @@ impl Engine {
         );
         info.objects = imported.snapshot.objects().len();
         next.libraries.insert(local.id, info);
-        let snapshot = Arc::new(Snapshot::new(rows).map_err(unavailable)?);
+        let snapshot = Arc::new(imported.snapshot.merged(&children, |_| true).map_err(unavailable)?);
         next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()

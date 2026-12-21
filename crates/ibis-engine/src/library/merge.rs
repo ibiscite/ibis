@@ -503,7 +503,9 @@ pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Resu
             r.aliases.retain(|k| !disputed.contains(&k.to_ascii_lowercase()));
         }
     }
-    Snapshot::new(objects).map_err(unavailable)
+    Ok(Snapshot::new(objects)
+        .map_err(unavailable)?
+        .with_redirects(review.redirects))
 }
 
 fn inspect(db: &Connection, id: &LibraryId) -> Result<Review> {

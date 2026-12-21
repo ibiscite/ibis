@@ -408,6 +408,10 @@ pub struct Snapshot {
     #[serde(skip)]
     #[schemars(skip)]
     opaque_refs: Arc<HashMap<String, usize>>,
+    // Reviewed redirects are local lookup evidence, never supplied by a document.
+    #[serde(skip)]
+    #[schemars(skip)]
+    retired: Arc<HashMap<String, ItemRef>>,
     // A key shared by several records has no unique owner.
     #[serde(skip)]
     #[schemars(skip)]
@@ -543,7 +547,41 @@ impl Snapshot {
         {
             return Err(ModelError::DuplicateItem);
         }
-        Self::from_sorted(objects)
+        let mut snapshot = Self::from_sorted(objects)?;
+        let retired = Arc::make_mut(&mut snapshot.retired);
+        retired.extend(
+            self.retired
+                .iter()
+                .filter(|(_, target)| keep(&target.library))
+                .map(|(key, target)| (key.clone(), target.clone())),
+        );
+        for other in others {
+            retired.extend(other.retired.iter().map(|(key, target)| (key.clone(), target.clone())));
+        }
+        Ok(snapshot)
+    }
+
+    pub fn with_redirects(mut self, redirects: impl IntoIterator<Item = (ItemRef, ItemRef)>) -> Self {
+        self.retired = Arc::new(
+            redirects
+                .into_iter()
+                .filter(|(from, to)| from.library == to.library && self.get(from).is_none() && self.get(to).is_some())
+                .map(|(from, to)| (from.opaque_reference(), to))
+                .collect(),
+        );
+        self
+    }
+
+    pub fn same_redirects(&self, other: &Self) -> bool {
+        self.retired == other.retired
+    }
+
+    /// Resolve a manuscript identity against this publication only. Missing,
+    /// disputed and trashed records leave the embedded snapshot in charge.
+    pub fn cited_record(&self, uri: &str) -> Option<&Record> {
+        let key = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
+        let id = self.resolve_opaque(&key).or_else(|| self.retired.get(&key))?;
+        self.get(id)?.object.as_record()
     }
 
     fn from_sorted(objects: Vec<Arc<SnapshotObject>>) -> Result<Self, ModelError> {
@@ -588,6 +626,7 @@ impl Snapshot {
             objects: objects.into(),
             fingerprints,
             opaque_refs: Arc::new(opaque_refs),
+            retired: Arc::default(),
             key_owners: Arc::new(key_owners),
         })
     }
