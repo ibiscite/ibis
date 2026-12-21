@@ -174,9 +174,8 @@
                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                               Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
                                               AutomationProperties.Name="{x:Bind AddedLabel}" />
-                                    <!-- Add or Remove, shown while the pointer is over the row or it has focus. -->
                                     <Button x:Name="RowToggle" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
+                                            VerticalAlignment="Center" IsTabStop="False"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"
                                             ToolTipService.ToolTip="{x:Bind ToggleLabel, Mode=OneWay}"
@@ -185,7 +184,7 @@
                                     </Button>
                                     <!-- Peek, beside Add, as the Mac's eye: details and the PDF beside the picker. -->
                                     <Button Grid.Column="2" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
+                                            VerticalAlignment="Center" IsTabStop="False"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind PeekLabel}"
                                             ToolTipService.ToolTip="{x:Bind PeekLabel}"

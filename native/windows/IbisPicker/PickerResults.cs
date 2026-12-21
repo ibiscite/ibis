@@ -1,10 +1,8 @@
 using System.ComponentModel;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace IbisPicker;
@@ -36,16 +34,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
-    private bool active;
     /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
     internal bool Toggles { get; } = commands is null;
-    private bool hovered;
-    /// <summary>Add or Remove shows on the active row, and on a row under the pointer or with focus.</summary>
-    public double ToggleOpacity => Toggles && (hovered || active) ? 1 : 0;
-    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
-    /// <summary>The Peek button's name and key, as the Mac's eye button says it; set from the engine's Peek action.</summary>
-    internal static string PeekWord { get; set; } = "";
-    public string PeekLabel => PeekWord;
+    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "removeNamed" : "addNamed", Row.Title);
+    public string PeekLabel => SettingsDeclaration.Text("peekNamed", Row.Title);
     public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -58,14 +50,6 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Changed(nameof(AddedVisibility), nameof(ToggleLabel), nameof(ToggleGlyph));
     }
 
-    internal void MarkActive(bool active)
-    {
-        if (this.active == active)
-            return;
-        this.active = active;
-        Changed(nameof(ToggleOpacity));
-    }
-
     /// <summary>The Alt+number keycap laid over the row buttons while Alt is held, or none.</summary>
     public string NumberKey { get; private set; } = "";
     public Visibility NumberVisibility => NumberKey.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -76,14 +60,6 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             return;
         NumberKey = key ?? "";
         Changed(nameof(NumberKey), nameof(NumberVisibility));
-    }
-
-    internal void MarkHovered(bool value)
-    {
-        if (hovered == value)
-            return;
-        hovered = value;
-        Changed(nameof(ToggleOpacity));
     }
 
     private void Changed(params string[] names)
@@ -106,7 +82,11 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
-    internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
+    internal bool Matches(PickerRow next, string? nextNote, PickerAction[]? commands) =>
+        Row.Command == next.Command && (next.Command is not { } id ||
+            (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
+             Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
+        Row.Id == next.Id && Row.Title == next.Title &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }
@@ -140,10 +120,10 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
     /// <summary>What UI Automation reads for the group's heading, rather than the type name.</summary>
     public override string ToString() => Label;
 
-    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
+    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes, PickerAction[]? commands) => Kind == next.Kind && Title == next.Title &&
         Heading == (next.Heading == true) &&
         Count == next.Rows.Length &&
-        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
+        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id), commands)).All(matches => matches);
 }
 
 public sealed partial class PickerWindow
@@ -162,13 +142,11 @@ public sealed partial class PickerWindow
     {
         // Keep the native containers, focus and scroll position while the engine moves the highlight.
         var commands = state.Palette is null ? null : state.Screen.Actions;
-        if (state.Screen.Actions.FirstOrDefault(action => action.Id == PickerActionId.Peek) is { } peek)
-            PickerResult.PeekWord = peek.Keys.FirstOrDefault() is { } key ? $"{peek.Label} ({PickerKeys.Shown(key)})" : peek.Label;
         var notes = state.Citation.Where(entry => entry.Note is not null)
             .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
         bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
             shownItemType != showItemType ||
-            resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes)).Any();
+            resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes, commands)).Any();
         if (changed)
         {
             showingCommands = commands is not null;
@@ -183,7 +161,6 @@ public sealed partial class PickerWindow
         foreach (var row in resultGroups.SelectMany(group => group))
         {
             row.MarkAdded(added.Contains(row.Row.Id));
-            row.MarkActive(row.Row.Id == state.Highlight);
             if (row.Row.Id == state.Highlight)
                 selected = row;
         }
@@ -312,38 +289,6 @@ public sealed partial class PickerWindow
         Search.Focus(FocusState.Programmatic);
     }
 
-    private readonly Dictionary<ListViewItem, Action> hoverRows = [];
-    private bool touchInput;
-
-    /// <summary>
-    /// The target shows while the pointer is over the row or the row has focus, as well as on the active row.
-    /// Touch and pen have no hover, so after a tap every row shows its target until the mouse is back.
-    /// </summary>
-    private void TrackRowHover(ListViewItem container)
-    {
-        if (hoverRows.ContainsKey(container))
-            return;
-        TrackRowMenu(container);
-        bool over = false;
-        void Show() => (container.Content as PickerResult)?.MarkHovered(over || touchInput || container.FocusState != FocusState.Unfocused);
-        hoverRows[container] = Show;
-        container.PointerEntered += (_, args) => { over = true; NoteInput(args); Show(); };
-        container.PointerPressed += (_, args) => NoteInput(args);
-        container.PointerExited += (_, _) => { over = false; Show(); };
-        container.PointerCanceled += (_, _) => { over = false; Show(); };
-        container.GotFocus += (_, _) => Show();
-        container.LostFocus += (_, _) => Show();
-    }
-
-    private void NoteInput(PointerRoutedEventArgs args)
-    {
-        bool touch = args.Pointer.PointerDeviceType is PointerDeviceType.Touch or PointerDeviceType.Pen;
-        if (touch == touchInput)
-            return;
-        touchInput = touch;
-        foreach (var show in hoverRows.Values)
-            show();
-    }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
         if (HighlightSuggestion(shownState) is null || !Search.IsEnabled)

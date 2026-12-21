@@ -369,6 +369,7 @@ public sealed partial class PickerWindow
     }
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
+    private void RefreshRowNumbers(object? sender, object args) => ShowRowNumbers(true);
 
     /// <summary>
     /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the row buttons, as the Mac shows
@@ -379,6 +380,7 @@ public sealed partial class PickerWindow
         numbersTimer?.Stop();
         if (!held)
         {
+            Results.LayoutUpdated -= RefreshRowNumbers;
             ShowRowNumbers(false);
             return;
         }
@@ -387,7 +389,11 @@ public sealed partial class PickerWindow
             numbersTimer = dispatcher.CreateTimer();
             numbersTimer.Interval = TimeSpan.FromMilliseconds(500);
             numbersTimer.IsRepeating = false;
-            numbersTimer.Tick += (_, _) => ShowRowNumbers(true);
+            numbersTimer.Tick += (_, _) =>
+            {
+                Results.LayoutUpdated += RefreshRowNumbers;
+                ShowRowNumbers(true);
+            };
         }
         numbersTimer.Start();
     }

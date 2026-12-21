@@ -286,8 +286,8 @@ def single_result(frame, citation, _reopen, _app):
     _, row = next(result_rows(frame, ("Synthetic signals",)))
     assert not any(node.getRole() == pyatspi.ROLE_LABEL for node in walk(row)), \
         "the list item repeats its name in child labels"
-    wait(lambda: named(row, say("key-add-to-citation"), pyatspi.ROLE_PUSH_BUTTON)
-         and named(row, say("palette-peek"), pyatspi.ROLE_PUSH_BUTTON),
+    wait(lambda: named(row, say("picker-add-named", name="Synthetic signals"), pyatspi.ROLE_PUSH_BUTTON)
+         and named(row, say("picker-peek-named", name="Synthetic signals"), pyatspi.ROLE_PUSH_BUTTON),
          "the selected row did not expose Add and Peek")
     wait(lambda: named(frame, expected), "the engine citation preview was not visible")
     # The first results arrive after typing; they must not select the query, or the next key replaces it.
@@ -315,7 +315,7 @@ def single_result(frame, citation, _reopen, _app):
         and button,
         "Copy Citation did not become available",
     )
-    click(frame, say("palette-peek"))
+    click(frame, say("picker-peek-named", name="Synthetic signals"))
     wait(lambda: named(frame, say("picker-peek-entry")), "Peek did not render inside the picker")
     assert focused(search_label), "Peek took focus from Search"
     assert copy.getState().contains(pyatspi.STATE_SENSITIVE), "Peek disabled Copy Citation"
@@ -722,7 +722,7 @@ def details_and_headings(frame, _citation, _reopen, _app):
     wait(lambda: search.queryText().getText(0, -1) == "lantern"
          and search.queryText().getNSelections() and tuple(search.queryText().getSelection(0)) == (0, len("lantern")),
          "Shift+Return did not select the retained search")
-    wait(lambda: named(frame, say("key-remove-from-citation"), pyatspi.ROLE_PUSH_BUTTON),
+    wait(lambda: named(frame, say("picker-remove-named", name=title), pyatspi.ROLE_PUSH_BUTTON),
          "Shift+Return did not mark the highlighted result as added")
     shelf_button = wait(lambda: next((node for node in walk(frame)
                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "Vale" in plain(node.name)), None),

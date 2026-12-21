@@ -1,46 +1,25 @@
 import CoreGraphics
 
-/// Scroll and number the rows the window actually laid out. The rectangles
-/// use the scroll content's coordinates and retain the engine's row order.
+/// Only fully visible, realized list rows have a Command-number shortcut.
 struct PickerResultsLayout {
     let viewport: CGRect
     let maximumOffset: CGFloat
     let offset: CGFloat
     let visibleRows: [ItemRef]
-    let numberedRows: [ItemRef]
-    private let rows: [ItemRef: CGRect]
-    private let first: ItemRef?
+    var numberedRows: ArraySlice<ItemRef> { visibleRows.prefix(9) }
 
-    init(order: [ItemRef], rows: [ItemRef: CGRect], contentHeight: CGFloat, viewport: CGRect, offset: CGFloat) {
-        self.rows = rows
-        first = order.first
+    init(order: [ItemRef], rows: [ItemRef: CGRect], viewport: CGRect, geometry: CGRect) {
         self.viewport = viewport
-        let height = viewport.height
-        maximumOffset = max(0, contentHeight - height)
-        self.offset = min(max(0, offset), maximumOffset)
-        let clipTop = self.offset
-        let clipBottom = clipTop + height
+        maximumOffset = max(0, geometry.height - viewport.height)
+        offset = min(max(0, geometry.minY), maximumOffset)
         visibleRows = order.filter { item in
-            guard let row = rows[item] else { return false }
-            return row.minY >= clipTop - Self.rounding && row.maxY <= clipBottom + Self.rounding
+            guard let row = rows[item], row.height > 0 else { return false }
+            return row.minY >= -0.5 && row.maxY <= viewport.height + 0.5
         }
-        numberedRows = Array(visibleRows.prefix(9))
     }
-
-    private static let rounding: CGFloat = 0.5
 
     func number(for item: ItemRef) -> Int? {
         numberedRows.firstIndex(of: item).map { $0 + 1 }
-    }
-
-    /// The shortest scroll that shows the entire selected row.
-    func revealOffset(for item: ItemRef) -> CGFloat? {
-        guard viewport.height > 0, let band = rows[item] else { return nil }
-        // When the first row and its heading fit, reveal both even if only the heading is clipped.
-        if item == first, band.maxY <= viewport.height + Self.rounding, offset > Self.rounding { return 0 }
-        guard !visibleRows.contains(item) else { return nil }
-        let target = band.minY < offset ? band.minY : band.maxY - viewport.height
-        return min(max(0, target), maximumOffset)
     }
 }
 

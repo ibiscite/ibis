@@ -568,7 +568,7 @@ impl PickerApplication {
             move |_, _| {
                 if let Some(window) = state.window.borrow().as_ref()
                     && window.picker.search.is_mapped()
-                    && let Some(item) = window.picker.highlighted.borrow().clone()
+                    && let Some(item) = window.picker.selected_item()
                 {
                     window.picker.open_preview(&item, None, None);
                 }
@@ -1513,14 +1513,13 @@ struct Picker {
     returning: Cell<Option<ReturnTarget>>,
     input_revision: Cell<u64>,
     closed: Cell<bool>,
-    /// The row the engine last highlighted.
-    highlighted: RefCell<Option<ItemRef>>,
     /// A lost connection was started again and has not opened yet.
     restarted: Cell<bool>,
     /// The frame's step: 232 when fresh and empty, 432 once results or a draft show.
     tall: Cell<bool>,
     /// Alt held alone for a moment: the visible rows show the Alt+number that delivers them.
     numbers: RefCell<Option<glib::SourceId>>,
+    numbering: Cell<bool>,
     picker_size: Cell<PickerSize>,
     double_click_sends: Cell<bool>,
     /// The next opening is the first on a new engine connection.
@@ -2042,7 +2041,6 @@ impl Picker {
             returning: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
-            highlighted: RefCell::default(),
             row_actions: RefCell::default(),
             row_menu_target: RefCell::default(),
             row_menus: RefCell::default(),
@@ -2051,6 +2049,7 @@ impl Picker {
             restarted: Cell::new(false),
             tall: Cell::new(false),
             numbers: RefCell::default(),
+            numbering: Cell::default(),
             picker_size: Cell::new(PickerSize::default()),
             double_click_sends: Cell::new(true),
             new_connection: Cell::new(false),
@@ -2424,6 +2423,18 @@ impl Picker {
             self,
             move |_| picker.submit(None, false)
         ));
+        if let Some(view) = self.results.adjustment() {
+            view.connect_value_changed(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.refresh_numbers()
+            ));
+            view.connect_changed(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.refresh_numbers()
+            ));
+        }
         self.results.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -2488,7 +2499,7 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |gesture, _, _, _| {
-                if picker.highlighted.borrow().is_none() && picker.row_menu_target.borrow().is_some() {
+                if picker.results.selected_row().is_none() && picker.row_menu_target.borrow().is_some() {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
                     picker.run_command(PickerActionId::RowMenu);
                 }
@@ -2990,6 +3001,7 @@ impl Picker {
         self.close_details();
         self.close_peek();
         self.receipt.line.set_reveal_child(false);
+        self.numbering.set(false);
         if let Some(timer) = self.numbers.take() {
             timer.remove();
         }
@@ -3139,6 +3151,7 @@ impl Picker {
             timer.remove();
         }
         if !held {
+            self.numbering.set(false);
             show_row_numbers(&self.results, &[]);
             return;
         }
@@ -3151,10 +3164,21 @@ impl Picker {
                 if picker.practice.get() || picker.palette.borrow().is_some() {
                     return;
                 }
-                let rows = picker.visible_rows();
-                show_row_numbers(&picker.results, &rows[..rows.len().min(9)]);
+                picker.numbering.set(true);
+                picker.refresh_numbers();
             },
         )));
+    }
+
+    fn refresh_numbers(&self) {
+        if self.numbering.get() {
+            let rows = self.visible_rows();
+            show_row_numbers(&self.results, &rows[..rows.len().min(9)]);
+        }
+    }
+
+    fn selected_item(&self) -> Option<ItemRef> {
+        self.results.selected_row().and_then(|row| self.row_id(&row))
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -3303,12 +3327,7 @@ impl Picker {
         {
             return;
         }
-        let seen = row.or_else(|| {
-            self.accept_row_input
-                .get()
-                .then(|| self.highlighted.borrow().clone())
-                .flatten()
-        });
+        let seen = row.or_else(|| self.selected_item());
         self.enqueue(Input::Submit {
             seen,
             activated_row,
@@ -3596,7 +3615,7 @@ impl Picker {
                         continue;
                     }
                     // A summon's reply can replace the rows a double-click chose from.
-                    let seen_now = seen.is_some() && *self.highlighted.borrow() == seen;
+                    let seen_now = seen.is_some() && self.selected_item() == seen;
                     if activated_row && !seen_now {
                         continue;
                     }
@@ -4582,8 +4601,6 @@ impl Picker {
         self.show_notice_controls(notice.as_ref());
         self.schedule_notice_refresh(notice.as_ref());
         let notice = notice.map(|notice| notice.text);
-        let highlight_changed = *self.highlighted.borrow() != state.highlight;
-        self.highlighted.replace(state.highlight.clone());
         let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections));
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -4630,7 +4647,7 @@ impl Picker {
             self.show_peek();
         }
         self.accept_row_input.set(true);
-        if !self.format.is_open() && (results_changed || highlight_changed) {
+        if !self.format.is_open() {
             if let Some(row) = &row {
                 self.search
                     .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
@@ -4821,10 +4838,11 @@ impl Picker {
         }
         trailing.append(&check);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
+        let named = |key| word_with(key, &[("name", &row.title)]);
         let toggle = if mark.is_some() {
-            row_action("list-remove-symbolic", &word("key-remove-from-citation"))
+            row_action("list-remove-symbolic", &named("picker-remove-named"))
         } else {
-            row_action("list-add-symbolic", &word("key-add-to-citation"))
+            row_action("list-add-symbolic", &named("picker-add-named"))
         };
         toggle.set_focusable(false);
         let item = row.id.clone();
@@ -4833,7 +4851,7 @@ impl Picker {
             self,
             move |_| picker.enqueue(Input::Edit(PickerIntent::Toggle { item: item.clone() }))
         ));
-        let peek = row_action("view-reveal-symbolic", &word("palette-peek"));
+        let peek = row_action("view-reveal-symbolic", &named("picker-peek-named"));
         peek.set_focusable(false);
         peek.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -4851,7 +4869,7 @@ impl Picker {
         ));
         actions.append(&toggle);
         actions.append(&peek);
-        trailing.append(&reveal_row_actions(&view, &actions));
+        trailing.append(&actions);
         view
     }
 
@@ -5078,7 +5096,7 @@ impl Picker {
         use PickerActionId::*;
         match action {
             Copy | Deliver => self.pending.borrow_mut().push_front(Input::Submit {
-                seen: self.highlighted.borrow().clone(),
+                seen: self.selected_item(),
                 activated_row: false,
                 copy_only: action == Copy,
                 shown: self.delivery_shown.get(),
@@ -6435,34 +6453,6 @@ fn row_action(icon: &str, label: &str) -> gtk::Button {
         .build();
     button.update_property(&[gtk::accessible::Property::Label(label)]);
     button
-}
-
-/// Reserve the buttons' width so the byline stays in place when the actions are revealed.
-fn reveal_row_actions(row: &gtk::ListBoxRow, actions: &gtk::Box) -> gtk::Stack {
-    let stack = gtk::Stack::new();
-    stack.add_named(&gtk::Box::new(gtk::Orientation::Horizontal, 0), Some("space"));
-    stack.add_named(actions, Some("actions"));
-    let hover = gtk::EventControllerMotion::new();
-    let update = glib::clone!(
-        #[weak]
-        row,
-        #[weak]
-        stack,
-        #[weak]
-        hover,
-        move || {
-            stack.set_visible_child_name(if row.is_selected() || hover.contains_pointer() {
-                "actions"
-            } else {
-                "space"
-            });
-        }
-    );
-    let hover_update = update.clone();
-    hover.connect_contains_pointer_notify(move |_| hover_update());
-    row.connect_state_flags_changed(move |_, _| update());
-    row.add_controller(hover);
-    stack
 }
 
 /// Shows Alt+1 to 9 on `numbered`, in order, and hides every other row's keycap.

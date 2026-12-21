@@ -15,7 +15,7 @@ final class PickerStore: ObservableObject {
     /// row's icon and title let review shots check the grid.
     enum Anchor: Hashable {
         case format, formatDisclosure, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status
-        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, resultsContent, flagMark
+        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, flagMark
         case referenceRow(ItemRef), noticeAction(PickerCommand), trailingRowAction
         case citationQuote, citationText, citationDisclosure, referenceTitle(ItemRef), referenceActions(ItemRef)
         case recoveryAction(String)
@@ -98,13 +98,11 @@ final class PickerStore: ObservableObject {
     private var peekRequest: PickerPeekRequest?
     private var peekTask: Task<Void, Never>?
     @Published private(set) var numbers = false
-    @Published private var resultsOffset: CGFloat = 0
+    @Published private var resultsGeometry = CGRect.zero
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
     @Published private(set) var pasteDecision: IbisDelivery?
-    /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
-    @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
     @Published var doubleClickSends = true
@@ -152,19 +150,17 @@ final class PickerStore: ObservableObject {
 
     func measure(_ frames: [Anchor: CGRect]) {
         anchors = frames
-        let content = frames[.resultsContent] ?? .zero
+        let list = frames[.results] ?? .zero
         let next = PickerMeasurements(
             chromeHeight: (frames[.searchChrome]?.height ?? 0) + (frames[.footerChrome]?.height ?? 0),
-            bodyHeight: frames[.emptyBody]?.height ?? content.height,
-            list: frames[.results] ?? .zero,
+            bodyHeight: frames[.emptyBody]?.height ?? resultsGeometry.height,
+            list: list,
             rows: Dictionary(uniqueKeysWithValues: frames.compactMap { anchor, rect in
                 guard case let .referenceRow(item) = anchor else { return nil }
-                return (item, rect.offsetBy(dx: -content.minX, dy: -content.minY))
+                return (item, rect.offsetBy(dx: -list.minX, dy: -list.minY))
             })
         )
-        let geometryChanged = next.list.size != measurements.list.size || next.rows != measurements.rows
         if measurements != next { measurements = next }
-        if geometryChanged, settled { revealHighlight() }
     }
     var choosingLibrary = false
     var file: URL?
@@ -568,24 +564,16 @@ final class PickerStore: ObservableObject {
     }
 
     var resultsHeight: CGFloat {
-        // The enclosing scroll view can reveal the footer below the first result.
-        let first = rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1
-        return min(max(1, measurements.bodyHeight), max(first, heightLimit - measurements.chromeHeight))
+        let room = max(1, heightLimit - measurements.chromeHeight)
+        return resultsGeometry.height > 0 ? min(resultsGeometry.height, room) : room
     }
 
     var contentHeight: CGFloat {
-        min(heightLimit, max(1, measurements.chromeHeight + measurements.bodyHeight))
+        min(heightLimit, max(1, measurements.chromeHeight + (showsList ? resultsHeight : measurements.bodyHeight)))
     }
 
-    var resultsLayout: PickerResultsLayout { currentLayout() }
-
-    /// A second arrow can arrive before SwiftUI draws the preceding reveal.
-    var navigationLayout: PickerResultsLayout { currentLayout(offset: revealRequest) }
-
-    private func currentLayout(offset: CGFloat? = nil) -> PickerResultsLayout {
-        PickerResultsLayout(order: rows.map(\.id), rows: measurements.rows,
-                            contentHeight: measurements.bodyHeight, viewport: measurements.list,
-                            offset: offset ?? resultsOffset)
+    var resultsLayout: PickerResultsLayout {
+        PickerResultsLayout(order: rows.map(\.id), rows: measurements.rows, viewport: measurements.list, geometry: resultsGeometry)
     }
 
     // MARK: Opening and closing
@@ -758,7 +746,6 @@ final class PickerStore: ObservableObject {
                 if context.copy != updated.copy { send(.presentation(presentation: updated)) }
                 shownPrompt = nil
                 updateNoticeContext()
-                if resumed { revealHighlight() }
                 let pending = pendingReturn.take()
                 if let intent = pendingLookup.take() {
                     send(intent)
@@ -776,7 +763,6 @@ final class PickerStore: ObservableObject {
                     libraryLoading = false
                     catalog = completed
                     if completed.state.revision > (state?.revision ?? 0) { apply(completed.state) }
-                    if completed.state.resumed != nil { revealHighlight() }
                     updateNoticeContext()
                     finishHeldReturn()
                 }
@@ -1333,7 +1319,6 @@ final class PickerStore: ObservableObject {
                         default: performEffect(effect)
                         }
                     }
-                    if case .move = intent { revealHighlight() }
                     if let delivery, !composingText, !outbox.contains(where: { !$0.intent.isPassive }) {
                         if let press = next.heldReturn {
                             heldReturn = (press, delivery)
@@ -1955,24 +1940,16 @@ final class PickerStore: ObservableObject {
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
 
     private func resetResultsScroll() {
-        if resultsOffset != 0 { resultsOffset = 0 }
-        if revealRequest != nil { revealRequest = nil }
+        resultsGeometry = .zero
     }
 
-    func updateResultsOffset(_ offset: CGFloat, byUser: Bool = false) {
-        guard showsList else { return }
-        if resultsOffset != offset { resultsOffset = offset }
-        if revealRequest != nil, byUser || abs(navigationLayout.offset - offset) <= 0.5 { revealRequest = nil }
-    }
-
-    private func revealHighlight() {
-        guard let highlight, let target = navigationLayout.revealOffset(for: highlight) else { return }
-        revealRequest = target
+    func updateResultsGeometry(_ geometry: CGRect) {
+        if showsList, resultsGeometry != geometry { resultsGeometry = geometry }
     }
 
     func selectNumber(_ number: Int, deliverNow: Bool = false) -> Bool {
         guard !inPalette else { return false }
-        let numbered = navigationLayout.numberedRows
+        let numbered = resultsLayout.numberedRows
         guard numbered.indices.contains(number - 1) else { return false }
         let item = numbered[number - 1]
         if deliverNow { deliverRow(item) } else { highlight(item) }
