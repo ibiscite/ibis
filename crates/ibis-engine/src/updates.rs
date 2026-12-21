@@ -554,7 +554,7 @@ impl Scheduler {
                         }
                     };
                     if result.restart {
-                        delay = Duration::from_secs(u64::from(result.interval_seconds));
+                        delay = Duration::from_secs(result.interval_seconds);
                     }
                     let result = Arc::new(result);
                     for changes in owner.updates.listeners.recover_lock().iter().filter_map(Weak::upgrade) {
