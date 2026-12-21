@@ -95,6 +95,11 @@ try
             await daemon.WaitForExitAsync();
         }
     }
+    var sync = await engine.SettingsDetailAsync(new(new SettingsDetailTargetLibrarySync(home.FullName)), token);
+    if (!sync.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+            .OfType<SettingsDetailControlButton>().Any(button =>
+                button.Action is SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }))
+        throw new Exception("The sync review must request its own folder picker.");
     var snapshot = await engine.SubscribeAsync(null, token);
     if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
         throw new Exception("Expected the initial picker settings.");

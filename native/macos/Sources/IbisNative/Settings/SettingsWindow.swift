@@ -16,7 +16,6 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          defaults: PreferenceStore = UserDefaults.standard,
-         chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          reloadLibrary: @escaping () -> Void = {},
          aiAdditions: AiAdditions? = nil,
          updates: UpdateStatus? = nil,
@@ -38,18 +37,9 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         let host = NSHostingController(rootView: SettingsRoot(
             model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries, aiAdditions: aiAdditions,
-            fixLibrary: { [weak self, weak model] fix in
-                guard let window = self?.window else { return }
-                switch fix {
-                case .reloadLibrary:
-                    // The engine checks the source again, as the picker's own Reload does.
-                    reloadLibrary()
-                    model?.read()
-                case .locateLibrary: chooseLibrary(window, libraries.missingFile)
-                case .openZotero:
-                    if let url = URL(string: "zotero://select/library") { NSWorkspace.shared.open(url) }
-                default: chooseLibrary(window, nil)
-                }
+            reloadLibrary: { [weak model] in
+                reloadLibrary()
+                model?.read()
             }))
         host.sceneBridgingOptions = [.title, .toolbars]
         window.contentViewController = host
@@ -452,6 +442,11 @@ final class SettingsModel: ObservableObject {
         switch purpose {
         case .importPreflight:
             panel.allowedContentTypes = ["bib", "bibtex", "biblatex", "ris", "xml"].compactMap { UTType(filenameExtension: $0) }
+        case .installDirectory, .backupFolder, .syncFolder:
+            guard let open = panel as? NSOpenPanel else { return }
+            open.canChooseFiles = false
+            open.canChooseDirectories = true
+            open.canCreateDirectories = purpose != .installDirectory
         case .importStyle: panel.allowedContentTypes = [styleType]
         case .keptBib:
             panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
@@ -461,11 +456,6 @@ final class SettingsModel: ObservableObject {
         if purpose == .exportSettings {
             let date = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
             panel.nameFieldStringValue = "ibis-settings-\(date).json"
-        } else if purpose == .installDirectory || purpose == .backupFolder, let open = panel as? NSOpenPanel {
-            open.canChooseFiles = false
-            open.canChooseDirectories = true
-            // A backup folder is often a new one inside iCloud Drive or Dropbox.
-            open.canCreateDirectories = purpose == .backupFolder
         }
         choosingFile = true
         panel.beginSheetModal(for: hostWindow) { [weak self] response in
@@ -480,6 +470,9 @@ final class SettingsModel: ObservableObject {
             case .importStyle: apply(.importStyle(file: file.path))
             case .keptBib: apply(.keepBib(file: file.path))
             case .installDirectory: apply(.installCli(directory: file.path))
+            case .syncFolder:
+                guard case .librarySync? = details.last else { return }
+                details[details.count - 1] = .librarySync(folder: file.path)
             case .backupFolder: apply(.setBackupFolder(folder: file.path))
             default: backup(file, importing: purpose == .importSettings)
             }

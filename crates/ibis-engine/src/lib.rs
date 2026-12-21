@@ -85,6 +85,9 @@ mod integrations;
 pub mod keys;
 
 pub mod settings;
+mod sync {
+    pub(crate) mod health;
+}
 pub mod settings_backup;
 mod system_actions;
 pub use system_actions::{WordReport, WordState, WordStatus};

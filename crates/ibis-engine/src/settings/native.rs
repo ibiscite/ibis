@@ -1217,6 +1217,7 @@ fn row_states(
                     };
                     return SettingsRowState { row, text };
                 }
+                SettingsRowId::LibrarySync => "settings-state-off",
                 SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
                 SettingsRowId::AiPermission => "settings-state-on",
                 SettingsRowId::OnlinePermission => word(preferences.online_actions),

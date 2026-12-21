@@ -5742,7 +5742,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
     case copyDiagnostics
     case reveal(path: String)
     case openLink(url: String)
-    case library(file: String?, fix: PickerFix)
     case pickFile(purpose: SettingsFilePurpose)
     case installUserPath(directory: String)
 
@@ -5755,8 +5754,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case text = "text"
         case path = "path"
         case url = "url"
-        case file = "file"
-        case fix = "fix"
         case purpose = "purpose"
         case directory = "directory"
     }
@@ -5773,7 +5770,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case "copy-diagnostics": self = .copyDiagnostics
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
-        case "library": self = .library(file: try container.decodeIfPresent(String.self, forKey: .file), fix: try container.decode(PickerFix.self, forKey: .fix))
         case "pick-file": self = .pickFile(purpose: try container.decode(SettingsFilePurpose.self, forKey: .purpose))
         case "install-user-path": self = .installUserPath(directory: try container.decode(String.self, forKey: .directory))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailAction")
@@ -5809,10 +5805,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case let .openLink(url):
             try container.encode("open-link", forKey: .kind)
             try container.encode(url, forKey: .url)
-        case let .library(file, fix):
-            try container.encode("library", forKey: .kind)
-            try container.encodeIfPresent(file, forKey: .file)
-            try container.encode(fix, forKey: .fix)
         case let .pickFile(purpose):
             try container.encode("pick-file", forKey: .kind)
             try container.encode(purpose, forKey: .purpose)
@@ -5930,6 +5922,7 @@ struct SettingsDetailRow: Codable, Hashable, Sendable {
 }
 
 enum SettingsDetailTarget: Codable, Hashable, Sendable {
+    case librarySync(folder: String?)
     case library
     case zoteroProfile
     case zoteroGroups
@@ -5968,6 +5961,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
+        case folder = "folder"
         case app = "app"
         case id = "id"
         case file = "file"
@@ -5976,6 +5970,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
+        case "library-sync": self = .librarySync(folder: try container.decodeIfPresent(String.self, forKey: .folder))
         case "library": self = .library
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
@@ -6018,6 +6013,9 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .librarySync(folder):
+            try container.encode("library-sync", forKey: .kind)
+            try container.encodeIfPresent(folder, forKey: .folder)
         case .library:
             try container.encode("library", forKey: .kind)
         case .zoteroProfile:
@@ -6113,6 +6111,7 @@ struct SettingsFile: Codable, Hashable, Sendable {
 }
 
 enum SettingsFilePurpose: String, Codable, Hashable, Sendable {
+    case syncFolder = "sync-folder"
     case importSettings = "import-settings"
     case exportSettings = "export-settings"
     case importStyle = "import-style"
@@ -6513,6 +6512,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case aboutDiagnostics = "about-diagnostics"
     case reloadLibrary = "reload-library"
     case libraryDetails = "library-details"
+    case librarySync = "library-sync"
     case importPreflight = "import-preflight"
     case keptBib = "kept-bib"
     case zoteroProfile = "zotero-profile"

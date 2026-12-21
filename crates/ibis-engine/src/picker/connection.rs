@@ -588,7 +588,11 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        let mut pending = self
+            .changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
             if settings && let Some(editors) = self.editors() {

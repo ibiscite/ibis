@@ -126,12 +126,6 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionOpenLink open:
                         await Launcher.LaunchUriAsync(new Uri(open.Url));
                         return;
-                    case SettingsDetailActionLibrary library:
-                        if (library.Fix == PickerFix.OpenZotero)
-                            await Launcher.LaunchUriAsync(new Uri("zotero://select/library"));
-                        else
-                            repairLibrary(library.Fix);
-                        return;
                     case SettingsDetailActionRefresh: await Load(); return;
                     case SettingsDetailActionChange { Request: SettingsChangeRequestClearHistory history }:
                         // A private engine keeps its own last citation. Clear it on the picker's connection.
@@ -160,6 +154,14 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionAgent agent:
                         var reply = await engine.AiSettingsAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
+                        break;
+                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }:
+                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } syncFolder && view.IsLoaded)
+                        {
+                            if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
+                                detailPath.Pop();
+                            ShowDetail(new SettingsDetailTargetLibrarySync(syncFolder));
+                        }
                         break;
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
                         if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)

@@ -145,7 +145,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = NativeSettingsWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
             reloadLibrary: { [weak self] in self?.reloadLibrary() },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,

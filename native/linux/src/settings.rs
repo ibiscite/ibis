@@ -14,7 +14,7 @@ use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::picker::{PickerActionId, PickerFix};
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
     SettingsLibrarySources, SettingsResult,
@@ -241,7 +241,6 @@ impl Settings {
             navigation: navigation.downgrade(),
             pages: pages.downgrade(),
             declaration: declaration.clone(),
-            select: select.clone(),
             settings_act: settings_act.clone(),
         };
         let mut targets = Vec::new();
@@ -299,7 +298,7 @@ impl Settings {
                             rendered
                         }
                         Control::Library => {
-                            let view = LibraryRow::new(row, &declaration.words, &window, {
+                            let view = LibraryRow::new(row, &declaration.words, {
                                 let select = Rc::clone(&select);
                                 move |path| select(path)
                             });
@@ -902,13 +901,8 @@ impl PasteAccess {
 
 pub struct LibraryRow {
     row: adw::ActionRow,
-    choose: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
-    /// The engine's Choose Library choices, from the last discovery read.
-    sources: Rc<RefCell<Option<SettingsLibrarySources>>>,
-    /// The button finds a moved library file rather than offering the choices.
-    locate: Rc<Cell<bool>>,
     /// Libraries other reference managers have open, each one click away.
     pub found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
@@ -971,125 +965,19 @@ impl LibraryChoices {
 }
 
 impl LibraryRow {
-    fn new(
-        row: &Row,
-        words: &BTreeMap<&'static str, String>,
-        window: &adw::Window,
-        select: impl Fn(LibraryChoice) + 'static,
-    ) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: impl Fn(LibraryChoice) + 'static) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
-        let label = word("picker-choose-library-menu");
-        let choose = gtk::Button::builder()
-            .label(&label)
-            .valign(gtk::Align::Center)
-            .sensitive(false)
-            .build();
-        row.add_suffix(&choose);
-        row.set_activatable_widget(Some(&choose));
-        choose.reset_relation(gtk::AccessibleRelation::LabelledBy);
-        choose.update_property(&[gtk::accessible::Property::Label(&label)]);
-        let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
-        let files = Rc::new(RefCell::new(FileOptions::default()));
-        let sources: Rc<RefCell<Option<SettingsLibrarySources>>> = Rc::default();
-        let locate = Rc::new(Cell::new(false));
-        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
-        let kept = Rc::clone(&select);
-        choose.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            #[weak]
-            problem,
-            #[strong]
-            files,
-            #[strong]
-            sources,
-            #[strong]
-            locate,
-            move |choose| {
-                problem.set_visible(false);
-                let open_file = glib::clone!(
-                    #[weak]
-                    window,
-                    #[weak]
-                    choose,
-                    #[weak]
-                    problem,
-                    #[strong]
-                    files,
-                    #[strong]
-                    select,
-                    move || {
-                        let files = files.borrow();
-                        choose_file(
-                            &window,
-                            &files.extensions,
-                            files.folder.as_ref(),
-                            glib::clone!(
-                                #[weak]
-                                choose,
-                                #[weak]
-                                problem,
-                                #[strong]
-                                select,
-                                move |choice| match choice {
-                                    FileChoice::Selected(path) => {
-                                        choose.set_sensitive(false);
-                                        select(LibraryChoice::File(path));
-                                    }
-                                    FileChoice::Dismissed => {
-                                        choose.grab_focus();
-                                    }
-                                    FileChoice::Unavailable => {
-                                        show_problem(&problem, "settings-choice-failed");
-                                        choose.grab_focus();
-                                    }
-                                }
-                            ),
-                        );
-                    }
-                );
-                let offered = sources.borrow().clone().filter(|_| !locate.get());
-                match offered {
-                    None => open_file(),
-                    Some(sheet) => offer_sources(
-                        &window,
-                        &sheet,
-                        glib::clone!(
-                            #[weak]
-                            choose,
-                            #[strong]
-                            select,
-                            move |source| match source {
-                                SettingsLibrarySourceId::File => open_file(),
-                                SettingsLibrarySourceId::ZoteroWeb => select(LibraryChoice::ZoteroWeb),
-                                SettingsLibrarySourceId::Zotero => {
-                                    choose.set_sensitive(false);
-                                    select(LibraryChoice::Zotero);
-                                }
-                                SettingsLibrarySourceId::PreviousZotero => {
-                                    choose.set_sensitive(false);
-                                    select(LibraryChoice::PreviousZotero);
-                                }
-                            }
-                        ),
-                    ),
-                }
-            }
-        ));
         Self {
             row,
-            choose,
-            problem,
-            files,
-            sources,
-            locate,
+            problem: adw::ActionRow::builder().use_markup(false).visible(false).build(),
+            files: Rc::default(),
             found: adw::PreferencesGroup::builder()
                 .title(word("settings-found-title"))
                 .visible(false)
                 .build(),
             found_rows: RefCell::default(),
-            select: kept,
+            select: Rc::new(select),
             choices: RefCell::default(),
             shown: RefCell::default(),
         }
@@ -1331,8 +1219,8 @@ impl LibraryRow {
     }
 
     fn loading(&self) {
+        self.row.set_subtitle(&word("library-checking"));
         self.problem.set_visible(false);
-        self.choose.set_sensitive(false);
     }
 
     fn saved(&self, state: &SettingsResult) {
@@ -1341,33 +1229,17 @@ impl LibraryRow {
             || word("library-none-chosen"),
             |library| format!("{} · {}", library.name, library.status),
         );
-        // A library file to find takes the fix's words; otherwise the button offers the choices.
-        let locate = saved
-            .and_then(|library| library.fix.as_ref())
-            .filter(|fix| fix.id == PickerFix::LocateLibrary);
-        self.locate.set(locate.is_some());
-        let label = locate.map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
-        self.choose.set_label(&label);
         let file = saved.and_then(|library| library.file.as_deref());
         self.files.replace(FileOptions {
             extensions: state.library_extensions.clone(),
             folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
         });
-        if let Some(sheet) = &state.library_sources {
-            self.sources.replace(Some(sheet.clone()));
-        } else if saved.is_some()
-            && let Some(sheet) = self.sources.borrow_mut().as_mut()
-        {
-            // The previous Nightly's Zotero is offered only until a library is chosen.
-            sheet
-                .sources
-                .retain(|source| source.id != SettingsLibrarySourceId::PreviousZotero);
-        }
         self.row.set_subtitle(&name);
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
-        self.choose.set_sensitive(true);
-        self.show_found(state);
+        if self.choices.borrow().is_some() {
+            self.show_found(state);
+        }
         let shown = ChoiceState {
             sample_selected: state.sample_selected,
             // A later state that does not know yet keeps what was found before.
@@ -1390,17 +1262,13 @@ impl LibraryRow {
     pub fn reject(&self, text: &str) {
         self.problem.set_title(text);
         self.problem.set_visible(true);
-        self.choose.set_sensitive(true);
         if let Some(choices) = self.choices.borrow().as_ref() {
             choices.show(&self.shown.borrow());
-        } else {
-            self.choose.grab_focus();
         }
     }
 
     fn unavailable(&self) {
         show_problem(&self.problem, "settings-read-failed");
-        self.choose.set_sensitive(false);
     }
 }
 
@@ -2259,14 +2127,6 @@ mod tests {
             gtk::AccessibleProperty::Label
         ));
         assert_eq!(search.key_capture_widget().as_ref(), Some(settings.window.upcast_ref()));
-        assert!(gtk::test_accessible_has_property(
-            &settings.library.choose,
-            gtk::AccessibleProperty::Label
-        ));
-        assert!(!gtk::test_accessible_has_relation(
-            &settings.library.choose,
-            gtk::AccessibleRelation::LabelledBy
-        ));
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
         let file = settings.file.as_ref().unwrap().0.title();
         search.set_text(&file);

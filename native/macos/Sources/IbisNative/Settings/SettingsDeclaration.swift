@@ -879,15 +879,11 @@ enum SettingsDeclaration {
                             capability: .always,
                             control: .library,
                             enabledWhen: nil,
-                            help: "picker-native-settings-library-description",
-                            helpLine: "picker-native-settings-library-description",
+                            help: "settings-source-status",
+                            helpLine: "settings-source-status",
                             id: .library,
                             label: "picker-library-region",
-                            searchWords: [
-                                "picker-find-source-unnamed",
-                                "picker-native-settings-replace-library",
-                                "palette-words-choose-source"
-                            ],
+                            searchWords: [],
                             settingsKey: "library",
                             target: nil
                         ),
@@ -913,6 +909,19 @@ enum SettingsDeclaration {
                             helpLine: "settings-zotero-web-row-line",
                             id: .zoteroWeb,
                             label: "settings-zotero-web",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .detailLink,
+                            capability: .always,
+                            control: .detail(button: nil, target: .librarySync(folder: nil)),
+                            enabledWhen: nil,
+                            help: "settings-library-sync-line",
+                            helpLine: "settings-library-sync-line",
+                            id: .librarySync,
+                            label: "settings-library-sync",
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
@@ -2524,7 +2533,8 @@ enum SettingsDeclaration {
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let zoteroWeb = pages[1].groups[0].rows[2]
-    static let onlineActions = pages[1].groups[0].rows[3]
+    static let librarySync = pages[1].groups[0].rows[3]
+    static let onlineActions = pages[1].groups[0].rows[4]
     static let onlineServices = pages[1].groups[1].rows[0]
     static let unpaywallEmail = pages[1].groups[1].rows[1]
     static let keptBib = pages[1].groups[2].rows[0]
@@ -3697,6 +3707,8 @@ enum SettingsDeclaration {
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
+        "settings-library-sync": .settingsLibrarySync,
+        "settings-library-sync-line": .settingsLibrarySyncLine,
         "settings-libreoffice": .settingsLibreoffice,
         "settings-libreoffice-help": .settingsLibreofficeHelp,
         "settings-libreoffice-line": .settingsLibreofficeLine,
@@ -3822,6 +3834,7 @@ enum SettingsDeclaration {
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
+        "settings-source-status": .settingsSourceStatus,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
         "settings-surprises-words": .settingsSurprisesWords,
