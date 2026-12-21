@@ -63,9 +63,7 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                if send.send(found).is_ok()
-                    && !worker.is_cancelled()
-                {
+                if send.send(found).is_ok() && !worker.is_cancelled() {
                     if let Some(wake) = wake {
                         wake();
                     }
