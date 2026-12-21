@@ -2605,8 +2605,15 @@ fn shell_replies_are_captured_for_the_shells() {
         "home/overview",
         json!({"language":"en-US", "library_file":library}),
     );
-    assert_eq!(reply(&overview)["result"]["bib"], true);
+    let selected = reply(&overview)["result"]["page"]["rows"][0]["item"].clone();
+    assert!(selected.is_object(), "expected a selectable Library row");
     window.extend(overview);
+    window.extend(shell_turn(
+        engine,
+        "home/overview",
+        json!({"language":"en-US", "library_file":library,
+            "browse":{"text":"","offset":0,"selected":selected}}),
+    ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
     let session = reply(&subscription)["result"]["session"].clone();
