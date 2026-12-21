@@ -377,13 +377,37 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
 /// of its id in camel case, with each variable left as `{name}` for the
 /// plugin to fill in.
 pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
-    plugin_words("obsidian-", language)
+    let mut words = plugin_words("obsidian-", language);
+    words.insert(
+        "defaultStyle".into(),
+        PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
+    );
+    for (name, id) in [
+        ("moveEarlier", "picker-native-move-earlier"),
+        ("moveLater", "picker-native-move-later"),
+    ] {
+        words.insert(name.into(), PluginWord::Text(crate::catalogue::say(language, id, &[])));
+    }
+    words.insert(
+        "removeWork".into(),
+        PluginWord::Text(crate::catalogue::say(
+            language,
+            "word-pane-remove",
+            &[("title", "{title}")],
+        )),
+    );
+    words.insert("locatorTerms".into(), PluginWord::Choices(locator_terms(language)));
+    words
 }
 
 /// The sidebar shares the pane's picker, citation actions and error words.
 pub fn google_docs_words(language: Language) -> WordPaneWords {
     let mut pane = word_pane_words(language);
     pane.words.extend(plugin_words("google-docs-", language));
+    pane.words.insert(
+        "disconnect".into(),
+        PluginWord::Text(crate::catalogue::say(language, "ai-apps-disconnect", &[])),
+    );
     pane.words.insert(
         "app".into(),
         PluginWord::Text(crate::catalogue::say(language, "picker-native-app", &[])),
@@ -396,6 +420,10 @@ pub fn google_docs_words(language: Language) -> WordPaneWords {
 #[serde(untagged)]
 pub enum PluginWord {
     Text(String),
+    /// Ordered (wire value, translated label) pairs for native choices.
+    Choices(Vec<(String, String)>),
+    /// Preset, menu action and format name for the copy confirmation.
+    Exports(Vec<(String, String, String)>),
     /// A message with `$count`, as the text for each plural category of the
     /// language whose rules format it, `{count}` where the number goes. The
     /// plugin picks one with `Intl.PluralRules` for `rules`, and `other`
@@ -418,30 +446,65 @@ pub struct WordPaneWords {
     /// `ltr` or `rtl`, as HTML's `dir` takes it.
     pub direction: &'static str,
     pub words: BTreeMap<String, PluginWord>,
-    pub terms: BTreeMap<String, String>,
+    pub terms: Vec<(String, String)>,
     /// The picker's own words the pane draws its rows with: each section's
     /// heading by its kind, and `in-citation` for a chosen row.
     pub picker: BTreeMap<&'static str, String>,
 }
 
-pub fn word_pane_words(language: Language) -> WordPaneWords {
-    let terms = ibis_core::contract::LocatorTerm::ALL
+fn locator_terms(language: Language) -> Vec<(String, String)> {
+    use ibis_core::contract::LocatorTerm;
+    let mut terms = LocatorTerm::ALL;
+    terms.sort_by_key(|term| match term {
+        LocatorTerm::Page => 0,
+        LocatorTerm::Chapter => 1,
+        LocatorTerm::Section => 2,
+        LocatorTerm::Paragraph => 3,
+        _ => 4,
+    });
+    terms
         .into_iter()
         .map(|term| {
+            let id = crate::catalogue::id("locator", term);
             (
-                crate::catalogue::id("", term).trim_start_matches('-').to_owned(),
-                crate::catalogue::say(language, &crate::catalogue::id("locator", term), &[]),
+                id["locator-".len()..].to_owned(),
+                crate::catalogue::say(language, &id, &[]),
             )
         })
-        .collect();
+        .collect()
+}
+
+pub fn word_pane_words(language: Language) -> WordPaneWords {
+    let mut words = plugin_words("word-pane-", language);
+    words.insert(
+        "defaultStyle".into(),
+        PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
+    );
+    let exports = [
+        ("bibtex", "picker-row-copy-bibtex"),
+        ("ris", "picker-row-copy-ris"),
+        ("csl-json", "picker-row-copy-csl-json"),
+        (crate::outputs::READING_LIST, "word-pane-reading-list"),
+    ]
+    .into_iter()
+    .filter_map(|(id, label)| {
+        let output = crate::outputs::find(id)?;
+        Some((
+            id.into(),
+            crate::catalogue::say(language, label, &[]),
+            super::output_name(&output, language),
+        ))
+    })
+    .collect();
+    words.insert("exportFormats".into(), PluginWord::Exports(exports));
     WordPaneWords {
         language: language.tag(),
         direction: match crate::catalogue::direction_in(language) {
             ibis_core::contract::Direction::RightToLeft => "rtl",
             ibis_core::contract::Direction::LeftToRight => "ltr",
         },
-        words: plugin_words("word-pane-", language),
-        terms,
+        words,
+        terms: locator_terms(language),
         picker: [
             ("chosen", "picker-chosen-references", None),
             ("best", "picker-best-matches", None),
@@ -747,8 +810,19 @@ mod tests {
     fn the_word_pane_has_its_words_terms_and_direction() {
         let pane = word_pane_words(Language::English);
         assert_eq!((pane.language, pane.direction), ("en-US", "ltr"));
-        assert_eq!(pane.terms["sub-verbo"], "Sub verbo");
-        assert_eq!(pane.terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
+        assert_eq!(pane.terms[0].0, "page");
+        let terms: BTreeMap<_, _> = pane.terms.into_iter().collect();
+        assert_eq!(terms["sub-verbo"], "Sub verbo");
+        assert_eq!(terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
+        let PluginWord::Exports(exports) = &pane.words["exportFormats"] else {
+            panic!()
+        };
+        assert_eq!(exports.len(), 4);
+        assert!(
+            exports
+                .iter()
+                .all(|(id, label, name)| !label.is_empty() && !name.is_empty() && crate::outputs::find(id).is_some())
+        );
         assert_eq!(
             pane.words["citeAgain"],
             PluginWord::Text("Search for \u{2068}{title}\u{2069}".to_owned())
