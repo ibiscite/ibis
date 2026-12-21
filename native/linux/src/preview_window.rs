@@ -2047,6 +2047,10 @@ mod tests {
         let hits = [hit(1, 4), hit(2, 7), hit(2, 12)];
         let selection = Selection {
             id: 1,
+            text: String::new(),
+            from: None,
+            to: None,
+            unknown_page: None,
             rects_by_page: vec![SelectionPage {
                 page: 1,
                 rects: vec![rect(2)],
