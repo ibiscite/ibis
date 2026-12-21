@@ -169,6 +169,29 @@ fn concurrent_processes_and_interrupted_publication_recover_exactly_the_committe
     );
 }
 
+#[test]
+fn a_stale_snapshot_cannot_read_a_detached_pdf() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let bytes = read::invented_pdf(&["Tides"], None);
+    local
+        .add(fields("Tides"), None, Some(&bytes))
+        .unwrap()
+        .published
+        .unwrap();
+    let snapshot = local.engine().snapshot().unwrap();
+    let file = snapshot
+        .objects()
+        .iter()
+        .find(|o| matches!(o.object, LibraryObject::Attachment(_)))
+        .unwrap()
+        .object
+        .id();
+    let other = Connection::open(local.root.join("library.sqlite")).unwrap();
+    assert_eq!(other.execute("DELETE FROM objects WHERE id=?", [&file.key]).unwrap(), 1);
+    assert!(local.pdf(file).is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn private_storage_refuses_links_and_replaced_bytes() {

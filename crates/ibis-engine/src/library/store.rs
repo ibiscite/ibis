@@ -193,11 +193,22 @@ impl LocalLibrary {
     /// Resolve only a committed attachment in this library. A hash alone
     /// does not grant access to bytes.
     pub fn pdf(&self, attachment: &ItemRef) -> Result<Vec<u8>> {
-        let snapshot = self.engine.snapshot()?;
-        let Some(LibraryObject::Attachment(file)) = snapshot.get(attachment).map(|o| &o.object) else {
+        // A second writer can detach the file before our next resnapshot.
+        if attachment.library != self.id {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let data: String = self
+            .db
+            .query_row("SELECT data FROM objects WHERE id=?", [&attachment.key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(unavailable)?
+            .ok_or(ErrorCode::NotFound)?;
+        let LibraryObject::Attachment(file) = serde_json::from_str(&data).map_err(unavailable)? else {
             return Err(ErrorCode::NotFound.into());
         };
-        if attachment.library != self.id {
+        if file.id != *attachment {
             return Err(ErrorCode::NotFound.into());
         }
         read_pdf(&self.root, file.content_hash.as_ref().ok_or(ErrorCode::NotFound)?)
