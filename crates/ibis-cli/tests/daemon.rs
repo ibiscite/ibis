@@ -1329,11 +1329,8 @@ fn an_empty_service_selection_survives_cli_writes_and_restart() {
     let mut picker = PrivateEngine::start(&home);
     let saved = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(saved["online_services"], json!([]));
-    let applied = picker.call("settings/change", json!({"operation":"use-recommended","on":true}));
-    let lookups = json!(ibis_core::contract::settings::OnlineService::LOOKUP);
-    assert_eq!(applied["online_services"], lookups);
     picker.close();
-    assert_eq!(cli(&["get", "online_services"]), lookups.to_string());
+    assert_eq!(cli(&["get", "online_services"]), "[]");
 }
 
 #[test]

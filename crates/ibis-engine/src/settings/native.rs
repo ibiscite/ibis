@@ -157,7 +157,6 @@ pub fn change_settings(
         request,
         SettingsChangeRequest::SetZoteroLibrary { .. }
             | SettingsChangeRequest::SetZoteroWebLibrary { .. }
-            | SettingsChangeRequest::CreateFile { .. }
             | SettingsChangeRequest::ChooseFile { .. }
             | SettingsChangeRequest::ChooseZotero {}
             | SettingsChangeRequest::RestoreNightly {}
@@ -296,22 +295,6 @@ pub fn change_settings(
                     services.insert(service);
                 } else {
                     services.remove(&service);
-                }
-                Ok(())
-            });
-        }
-        SettingsChangeRequest::UseRecommended { on } => {
-            return change(owner, opened, |portable| {
-                for key in declaration::RECOMMENDED_ON {
-                    let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
-                }
-                // A choice made here stays the person's, as on the switch itself.
-                portable.set_online_actions(on);
-                if on {
-                    for key in declaration::RECOMMENDED_OFF {
-                        let _ = set_preference(portable, key, &PreferenceValue::Switch(false));
-                    }
-                    portable.online_services = Some(OnlineService::LOOKUP.into_iter().collect());
                 }
                 Ok(())
             });
@@ -696,21 +679,6 @@ pub fn change_settings(
                 portable.shortcut.set_here(binding);
                 Ok(())
             });
-        }
-        SettingsChangeRequest::CreateFile { file } => {
-            let path = PathBuf::from(file);
-            if !path.is_absolute() || path.extension().and_then(|ext| ext.to_str()) != Some("bib") {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let _file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .map_err(|error| match error.kind() {
-                    std::io::ErrorKind::AlreadyExists => ErrorCode::BadInput,
-                    _ => ErrorCode::SourceUnavailable,
-                })?;
-            LibrarySetting::Bibtex(path)
         }
         SettingsChangeRequest::ChooseFile { file } => {
             let path = PathBuf::from(file);
@@ -1170,30 +1138,6 @@ pub fn settings_backup(
     })
 }
 
-/// Whether the recommended settings hold as the bundle sets them.
-fn recommended(portable: &Portable, preferences: &Preferences) -> SettingsRecommendedState {
-    let switch = |key| preferences.value(key) == PreferenceValue::Switch(true);
-    let lookups: std::collections::BTreeSet<_> = OnlineService::LOOKUP.into_iter().collect();
-    let on = declaration::RECOMMENDED_ON.into_iter().all(switch)
-        && !declaration::RECOMMENDED_OFF.into_iter().any(switch)
-        && portable.online_services() == lookups;
-    let off = !declaration::RECOMMENDED_ON.into_iter().any(switch);
-    SettingsRecommendedState {
-        login_on: if on {
-            RecommendedState::On
-        } else {
-            RecommendedState::Customised
-        },
-        login_off: if off {
-            RecommendedState::Off
-        } else {
-            RecommendedState::Customised
-        },
-        login_unconfirmed: RecommendedState::Customised,
-        customised_text: crate::catalogue::say(None, "settings-state-customised", &[]),
-    }
-}
-
 /// The state words of the rows that open a page of their own.
 fn row_states(
     preferences: &Preferences,
@@ -1229,6 +1173,26 @@ fn row_states(
             }
         })
         .collect()
+}
+
+fn appearance_sample(portable: &Portable) -> ibis_core::contract::picker::PickerRow {
+    use ibis_core::contract::{LibraryObject, SnapshotObject};
+    static SAMPLE: std::sync::LazyLock<SnapshotObject> = std::sync::LazyLock::new(|| {
+        let record = serde_json::from_value(serde_json::json!({
+            "id": {"library":"sample", "key":"shore"},
+            "citation_keys": [{"value":"okafor2019", "source":"bibtex"}],
+            "csl": {
+                "type":"article-journal", "title":"Shorelines in Motion",
+                "author":[{"family":"Okafor"}, {"family":"Lin"}],
+                "issued":{"date-parts":[[2019]]}, "container-title":"Coastal Studies",
+                "DOI":"10.0000/shore", "keyword":"Tides"
+            }
+        }))
+        .expect("valid Settings sample");
+        SnapshotObject::new(LibraryObject::Record(record)).expect("valid Settings record")
+    });
+    crate::picker::row(&SAMPLE, catalogue::language(), portable.picker_choices().details)
+        .expect("Settings sample is a reference")
 }
 
 fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> SettingsResult {
@@ -1280,6 +1244,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
     let source = libraries.first();
     let language = catalogue::language();
     SettingsResult {
+        appearance_sample: appearance_sample(portable),
         tray_library: declaration::tray_library(
             language,
             source.map(|library| library.name.as_str()),
@@ -1354,8 +1319,6 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             settings.device.pause_ai,
             backup_folder.as_ref(),
         ),
-        recommended: recommended(portable, &preferences),
-        sample_selected: portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1981,11 +1944,21 @@ mod tests {
         };
         assert_eq!(choose(&[WritingPlace::Word, WritingPlace::Anywhere]), (None, None));
         assert!(!owner.read().settings.portable.row_citekey());
+        assert!(
+            !appearance_sample(&owner.read().settings.portable)
+                .full_byline
+                .contains("okafor2019")
+        );
         assert_eq!(
             choose(&[WritingPlace::Word, WritingPlace::Latex, WritingPlace::Markdown]),
             (Some("cite".into()), None)
         );
         assert!(owner.read().settings.portable.row_citekey());
+        assert!(
+            appearance_sample(&owner.read().settings.portable)
+                .full_byline
+                .contains("okafor2019")
+        );
         assert_eq!(choose(&[WritingPlace::Markdown]), (Some("pandoc".into()), None));
         // Choosing again with no key place keeps the format already set.
         assert_eq!(choose(&[WritingPlace::GoogleDocs]), (Some("pandoc".into()), None));
@@ -2298,41 +2271,6 @@ mod tests {
     }
 
     #[test]
-    fn the_recommended_settings_apply_clear_and_say_when_customised() {
-        let directory = tempfile::tempdir().unwrap();
-        let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_, _| Ok(0)).unwrap();
-        let state = |result: SettingsResult| result.recommended.login_on;
-        // A new profile starts with the bundle as it is recommended.
-        assert_eq!(
-            state(change(SettingsChangeRequest::Set {
-                key: Preference::RowYear,
-                value: PreferenceValue::Switch(true),
-            })),
-            RecommendedState::On
-        );
-        let extra = change(SettingsChangeRequest::Set {
-            key: Preference::RowDoi,
-            value: PreferenceValue::Switch(true),
-        });
-        assert_eq!(state(extra), RecommendedState::Customised);
-        let cleared = change(SettingsChangeRequest::UseRecommended { on: false });
-        assert!(!cleared.preferences.online_actions && !cleared.preferences.learn_search);
-        assert_eq!(cleared.recommended.login_off, RecommendedState::Off);
-        assert_eq!(cleared.recommended.login_on, RecommendedState::Customised);
-        assert_eq!(cleared.recommended.login_unconfirmed, RecommendedState::Customised);
-        let applied = change(SettingsChangeRequest::UseRecommended { on: true });
-        assert!(applied.preferences.online_actions && !applied.preferences.row_doi);
-        assert_eq!(applied.online_services, Vec::from(OnlineService::LOOKUP));
-        assert_eq!(applied.recommended.login_on, RecommendedState::On);
-        assert_eq!(applied.recommended.login_off, RecommendedState::Customised);
-        assert_eq!(applied.recommended.login_unconfirmed, RecommendedState::Customised);
-        assert!(applied.sample_selected);
-        // The person's own choice stays theirs if the default ever changes.
-        assert_eq!(owner.read().settings.portable.online_actions, Some(true));
-    }
-
-    #[test]
     fn older_empty_service_selections_stay_empty_when_toggling_online_actions() {
         let directory = tempfile::tempdir().unwrap();
         for (file, initial) in [
@@ -2505,7 +2443,6 @@ mod tests {
                 | SettingsChangeRequest::SetProjectAppend { .. }
                 | SettingsChangeRequest::SetAiQueryLog { .. }
                 | SettingsChangeRequest::SetOnlineService { .. }
-                | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetUnpaywallEmail { .. }
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }
@@ -2533,9 +2470,7 @@ mod tests {
                 SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
                     crate::settings::WebLibraries::new(vec![crate::settings::WebLibrary::User(475)]).unwrap(),
                 )),
-                SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {
-                    Some(LibrarySetting::Bibtex(file.clone()))
-                }
+                SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} | SettingsChangeRequest::SetZoteroLibrary { .. } => {
                     Some(LibrarySetting::Zotero(ZoteroLibrary::User.into()))
                 }
