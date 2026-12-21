@@ -26,7 +26,7 @@ impl Proposals {
         zotero_root: &str,
     ) -> Result<Vec<Proposal>, WriteError> {
         for proposal in &mut entries {
-            if proposal.status == Status::Pending && proposal.unverified.is_none() {
+            if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
                 self.save(proposal)?;
                 continue;
@@ -74,7 +74,7 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
-        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.unverified.is_none()
+        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
         store.recover(
@@ -114,7 +114,9 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
         .find_map(|proposal| {
             let source = proposal.source.as_ref()?;
             permission(saved, &source.app).ok()?;
-            let reason = proposal.unverified?.message(language);
+            let reason = proposal
+                .unverified
+                .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
             let title = clean_label(proposal.title());
             Some(AiAdditionConfirmation {
                 id: proposal.id.clone(),
@@ -187,7 +189,7 @@ impl Engine {
         match decision {
             Add { id } => {
                 let mut proposal = store.get(&id)?;
-                if proposal.status != Status::Pending || proposal.unverified.is_none() {
+                if proposal.status != Status::Pending || proposal.source.is_none() {
                     return Err(WriteProblem::Decided.into());
                 }
                 let result = (|| {

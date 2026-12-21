@@ -470,7 +470,7 @@ impl Engine {
                 && other.target.same_library(&proposal.target)
                 && identity.matches(&Identity::new(&other.fields))
         }) {
-            if same.status == Status::Pending && same.source == proposal.source && proposal.unverified.is_some() {
+            if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
                 return Ok(AddOutcome::Added {
                     proposal: Box::new(same.clone()),
                     record: None,
@@ -491,7 +491,7 @@ impl Engine {
         }
         let record = plan.record(&proposal.target);
         let mut proposal = store.create(proposal, working)?;
-        let attachment_saved = if proposal.unverified.is_none() {
+        let attachment_saved = if proposal.source.is_none() {
             self.commit_add(settings_path, &store, &mut proposal, plan, cancel)?
         } else {
             None
@@ -503,8 +503,8 @@ impl Engine {
         })
     }
 
-    /// An addition an AI app or a verified citation asks for: made at once,
-    /// and refused when the work is already there.
+    /// Only a person's verified citation commits here. Agent proposals wait
+    /// for review even when the catalogue supplied all the fields.
     fn submit_add(
         &self,
         settings_path: &Path,
@@ -740,7 +740,7 @@ impl Engine {
 
 /// Whether an addition is shown before it is made.
 pub(crate) enum Review {
-    /// Made at once: an AI app's or a verified citation's addition.
+    /// No inline preview. Agent requests use the journal's review instead.
     None,
     /// Shown first, and made only when this names the preview shown.
     Confirm(Option<Fingerprint>),

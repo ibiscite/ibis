@@ -1119,7 +1119,7 @@ fn a_pubmed_exporter_failure_can_use_the_same_pmid_with_ncbi_summary() {
 }
 
 #[test]
-fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
+fn verified_ai_additions_wait_for_explicit_review_before_becoming_citable() {
     use crate::write::{AddReference, Proposals, Status, WriteProblem, review_state};
     use ibis_core::contract::Language;
     use ibis_core::contract::system_actions::AiAdditionDecision;
@@ -1145,7 +1145,21 @@ fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
         )
     };
     for id in ["10.5555/lanterns", "arxiv:2601.00001", "9780000000422", "pmid:1234567"] {
-        let receipt = add(id, serde_json::Map::new()).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+        let before = std::fs::read(&path).unwrap();
+        let pending = add(id, serde_json::Map::new()).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+        assert_eq!(pending.status, Status::Pending);
+        assert!(pending.unverified.is_none() && pending.receipt.is_none());
+        let confirmation = review_state(&settings, Language::English, 0)
+            .unwrap()
+            .confirmation
+            .unwrap();
+        assert_eq!(confirmation.id, pending.id);
+        assert!(confirmation.explanation.contains(pending.title()));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        engine
+            .review_ai_addition(&settings, AiAdditionDecision::Add { id: confirmation.id }, &cancel)
+            .unwrap();
+        let receipt = Proposals::beside(&settings).get(&pending.id).unwrap();
         assert_eq!(receipt.status, Status::Applied);
         assert!(
             engine

@@ -2956,6 +2956,10 @@ mcp-strict-help = Refuse losses, refusals or source problems.
 mcp-citation-hidden = This citation contains hidden characters and can’t be returned unchanged. Ask the user to fix the source or choose another output.
 mcp-citation-source-failed = A source couldn’t be refreshed; this citation uses its last good copy. The receipt records its last successful read.
 mcp-citation-source-warnings = A cited source has warnings; its receipt records the warning count.
+mcp-add-instructions = Use add_reference to propose a new reference. Every addition needs the user's confirmation in Ibis.
+mcp-add-description = Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalogue match waits for confirmation in Ibis. Existing references never change.
+mcp-append-description = Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.
+mcp-duplicate-id = Duplicate request id
 mcp-cite-description = Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.
 
 # The desktop's bundled command. Never execute another program to check its version.
@@ -4078,7 +4082,8 @@ ai-apps-reveal-config = Reveal Config
 ai-apps-search-and-cite = Search and cite
 settings-project-append = Allow additions to this project’s bibliography
 ai-add-setting = Add references
-ai-add-setting-line = Verified references are added automatically. Ibis asks before adding other references.
+ai-add-setting-line = Ibis asks you to confirm each reference before adding it.
+ai-add-verified = The catalogue matched this identifier.
 ai-add-manual = Add references from manually configured apps
 ai-add-review = Added by AI
 ai-add-review-count =

@@ -173,15 +173,45 @@ fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
 }
 
 #[test]
-fn a_retried_request_from_two_connections_has_only_one_confirmation() {
+fn verified_agent_retries_share_one_review_and_commit_only_once() {
     let fixture = Fixture::new();
+    // Start with an already resolved catalogue record, without a network lookup.
+    let mut proposal = Proposal::by_person(
+        fixture.engine.add_destination(&fixture.settings, None).unwrap(),
+        json!({"type":"book","title":"Verified signals","DOI":"10.5555/signals"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    proposal.source = Some(Source {
+        app: "codex".into(),
+        name: "Codex".into(),
+    });
+    let submit = || {
+        fixture
+            .engine
+            .submit_add(&fixture.settings, proposal.clone(), &Cancellation::default())
+            .unwrap()
+    };
     let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| fixture.add("codex", "Quiet signals").unwrap());
-        let b = fixture.add("codex", "Quiet signals").unwrap();
+        let a = scope.spawn(submit);
+        let b = submit();
         (a.join().unwrap(), b)
     });
     assert_eq!(a.id, b.id);
-    assert_eq!(Proposals::beside(&fixture.settings).list().unwrap().len(), 1);
+    assert_eq!(a.status, Status::Pending);
+    assert_eq!(fixture.state().confirmation.unwrap().id, a.id);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    let confirm = || fixture.decide(AiAdditionDecision::Add { id: a.id.clone() });
+    confirm().unwrap();
+    assert_eq!(confirm().unwrap_err().kind, WriteProblem::Decided);
+    assert_eq!(
+        fs::read_to_string(&fixture.bib)
+            .unwrap()
+            .matches("Verified signals")
+            .count(),
+        1
+    );
 }
 
 #[test]
