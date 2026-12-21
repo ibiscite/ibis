@@ -29,8 +29,24 @@ fn libreoffice() {
 fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_missing() {
     let home = TestHome::new().unwrap();
     let profile = home.path().join("office/4/user");
-    let addon = profile.join("uno_packages/cache/uno_packages/fixture/ibis.oxt");
-    std::fs::create_dir_all(&addon).unwrap();
+    let cache = profile.join("uno_packages/cache");
+    let addon = cache.join("uno_packages/fixture/ibis.oxt");
+    for name in [
+        "python/ibis.py",
+        "python/pythonpath/ibis_writer.py",
+        "python/pythonpath/ibis_build.py",
+    ] {
+        let path = addon.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "invented").unwrap();
+    }
+    let registry = cache.join("registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
+    std::fs::create_dir_all(&registry).unwrap();
+    std::fs::write(
+        registry.join("backenddb.xml"),
+        r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/fixture/ibis.oxt"/></extension-backend-db>"#,
+    )
+    .unwrap();
     let description = addon.join("description.xml");
     let run = |args: &[&str]| {
         let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
@@ -53,13 +69,13 @@ fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_
     };
     std::fs::write(
         &description,
-        r#"<identifier value="other.extension"/><version value="1"/>"#,
+        r#"<description><identifier value="other.extension"/><version value="1"/></description>"#,
     )
     .unwrap();
     assert_eq!(run(&["--dry-run"]), (true, None));
     std::fs::write(
         &description,
-        r#"<identifier value="org.ibiscite.ibis"/><version value="1"/>"#,
+        r#"<description><identifier value="org.ibiscite.ibis"/><version value="1"/></description>"#,
     )
     .unwrap();
     let (ok, step) = run(&["--dry-run"]);
