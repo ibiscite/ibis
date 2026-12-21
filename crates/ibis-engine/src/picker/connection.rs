@@ -83,6 +83,7 @@ const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120
 struct Selection {
     source: settings::LibrarySetting,
     zotero: Option<LocalChoice>,
+    import: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -99,7 +100,11 @@ impl Selection {
                 .and_then(|saved| saved.device.zotero_better_bibtex)
                 .unwrap_or(true),
         });
-        Self { source, zotero }
+        Self {
+            source,
+            zotero,
+            import: false,
+        }
     }
 
     fn profile(&self) -> Option<&str> {
@@ -588,7 +593,11 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        let mut pending = self
+            .changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
             if settings && let Some(editors) = self.editors() {
@@ -749,6 +758,9 @@ impl<'a> Connection<'a> {
     /// prepared reads also check the exact publication they started from.
     fn take_found(&mut self, whole: bool) -> bool {
         let web_changed = self.engine.accept_web().unwrap_or(false);
+        if web_changed && let Err(failure) = self.engine.accept_manager(&self.settings) {
+            self.retained_failure = Some(failure);
+        }
         let found = {
             let mut slot = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if !whole && matches!(&*slot, Some(Found::Zotero(check, _)) if check.full && check.healthy) {
@@ -768,8 +780,14 @@ impl<'a> Connection<'a> {
                     if self.engine.accept_zotero_reload(read).is_err() {
                         return false;
                     }
-                    if check.healthy && check.observed {
-                        self.services.checks.zotero.remember(&self.engine, at);
+                    if check.healthy {
+                        if check.observed {
+                            self.services.checks.zotero.remember(&self.engine, at);
+                        }
+                        if let Err(failure) = self.engine.accept_manager(&self.settings) {
+                            self.retained_failure = Some(failure);
+                            return true;
+                        }
                     }
                     true
                 } else {
@@ -1511,7 +1529,12 @@ impl<'a> Connection<'a> {
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
-        let selection = super::open_library_setting(&request, choice)?.map(|source| Selection::new(source, choice));
+        let selection = super::open_library_setting(&request, choice)?.map(|source| {
+            let mut selection = Selection::new(source, choice);
+            selection.import =
+                request.file.is_none() && matches!(selection.source, settings::LibrarySetting::Bibtex(_));
+            selection
+        });
         let join = self
             .loading
             .as_ref()
@@ -1648,7 +1671,7 @@ impl<'a> Connection<'a> {
         Ok(result)
     }
 
-    /// Only a matching selection can supply rows.
+    /// Explicit file openings stay scoped to the named file.
     fn read_library(
         &mut self,
         selection: Option<&Selection>,
@@ -1677,6 +1700,7 @@ impl<'a> Connection<'a> {
                     selection.profile(),
                 )
             {
+                self.engine.accept_manager(&self.settings)?;
                 self.selection = Some(selection.clone());
             }
         }
@@ -1686,6 +1710,8 @@ impl<'a> Connection<'a> {
             }
             self.take_found(whole);
             self.start_check(&selection.source, whole);
+        } else {
+            self.engine.open_committed(&self.settings)?;
         }
         Ok(Library::Read {
             error: None,
@@ -1767,7 +1793,15 @@ impl<'a> Connection<'a> {
         } = self.loading.take()?;
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
-        let library = self.take_up(selection, completion.read, whole);
+        let read = completion.read.and_then(|loaded| {
+            if selection.import {
+                loaded.engine.accept_import(&self.settings)?;
+            } else if !matches!(selection.source, settings::LibrarySetting::Bibtex(_)) {
+                loaded.engine.accept_manager(&self.settings)?;
+            }
+            Ok(loaded)
+        });
+        let library = self.take_up(selection, read, whole);
         let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
         if let Some(changes) = &self.changes {
             changes.opened(result);
@@ -1789,6 +1823,22 @@ impl<'a> Connection<'a> {
                 self.selection = Some(selection);
                 Library::Read {
                     error: None,
+                    degraded: None,
+                }
+            }
+            Err(failure) if selection.import => {
+                if self.engine.open_committed(&self.settings).is_ok()
+                    && self.engine.snapshot().is_ok_and(|s| !s.objects().is_empty())
+                {
+                    self.retained_failure = Some(failure);
+                    return Library::Read {
+                        error: None,
+                        degraded: Some(failure),
+                    };
+                }
+                self.selection = None;
+                Library::Read {
+                    error: Some(failure),
                     degraded: None,
                 }
             }
