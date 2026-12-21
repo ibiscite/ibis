@@ -23,7 +23,7 @@ CONFIG = {
     "IBIS_WINDOWS_SIGNING_PROFILE": "invented-profile",
     "IBIS_WINDOWS_PUBLISHER": "CN=Invented Publisher",
 }
-BINARIES = {"IbisPicker.exe", "IbisPicker.dll", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll"}
+BINARIES = {"IbisPicker.exe", "IbisPicker.dll", "IbisPalette.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll"}
 
 
 class Signing(unittest.TestCase):
