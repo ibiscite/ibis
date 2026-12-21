@@ -144,6 +144,35 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
+        if read.complete && !read.cites_everything && read.citations > 0 {
+            use ibis_core::contract::diagnostics::ZoteroRead;
+            let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
+            for info in libraries.libraries {
+                let web = info.zotero_web.is_some();
+                let target = info
+                    .zotero
+                    .filter(|_| info.zotero_read == Some(ZoteroRead::Live))
+                    .or_else(|| {
+                        info.zotero_web
+                            .filter(|_| self.engine.online_actions_enabled())
+                            .map(crate::write::zotero::library)
+                    });
+                if info.refresh_error.is_none()
+                    && let Some(target) = target
+                {
+                    let name = crate::write::zotero::collection_library(target, web, self.words.0);
+                    report.actions.push(self.words.action(
+                        self.revision,
+                        HomeTarget::ZoteroCollection {
+                            path: document.path.clone(),
+                            library: info.id,
+                            name,
+                            confirm: None,
+                        },
+                    ));
+                }
+            }
+        }
         report.citations = citations;
         report.note = caveat;
         if let Some((file, entries)) = additions
@@ -158,6 +187,37 @@ impl Work {
                 },
             )));
         }
+        Ok(HomeResult::Report { report })
+    }
+
+    pub(super) fn collection(
+        &self,
+        path: String,
+        library: ibis_core::contract::LibraryId,
+        confirm: Option<ibis_core::contract::Fingerprint>,
+    ) -> Result<HomeResult, String> {
+        let _language = crate::catalogue::speak(self.words.0);
+        let result = self
+            .engine
+            .manuscript_collection(Path::new(&path), &library, confirm.as_ref(), &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let HomeResult::Report { mut report } = report(result.summary(self.words.0), vec![], None) else {
+            unreachable!()
+        };
+        if result.confirm.is_some() {
+            report.actions.push(self.words.action(
+                self.revision,
+                HomeTarget::ZoteroCollection {
+                    path: path.clone(),
+                    library,
+                    name: result.library,
+                    confirm: result.confirm,
+                },
+            ));
+        }
+        report
+            .actions
+            .push(self.words.action(self.revision, HomeTarget::CheckDocument { path }));
         Ok(HomeResult::Report { report })
     }
 
@@ -561,6 +621,7 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
     HomeResult::Report {
         report: HomeReport {
+            actions: Vec::new(),
             message,
             findings,
             saved,

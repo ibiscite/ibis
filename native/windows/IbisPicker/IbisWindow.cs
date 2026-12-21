@@ -608,6 +608,12 @@ public sealed partial class IbisWindow : Window
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
         Citations.Children.Clear();
+        foreach (var action in report.Actions ?? [])
+        {
+            var button = new Button { Content = action.Label };
+            BindAction(button, action);
+            Citations.Children.Add(button);
+        }
         if (report.Citations is { Length: > 0 } citations)
         {
             var title = ReviewText(words.Citations);

@@ -273,7 +273,7 @@ private struct HomeDocumentView: View {
     private var report: HomeReport? { store.reports[.thisDocument] }
 
     var body: some View {
-        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
@@ -287,6 +287,14 @@ private struct HomeDocumentView: View {
             Form {
                 HomeStatusRows(store: store, words: words)
                 if let report {
+                    if let actions = report.actions, !actions.isEmpty {
+                        Section {
+                            Text(report.message).textSelection(.enabled)
+                            ForEach(actions.indices, id: \.self) { index in
+                                HomeActionButton(store: store, action: actions[index])
+                            }
+                        }
+                    }
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
                             if let action = report.batch, case let .add(entries, file, _) = action.target {

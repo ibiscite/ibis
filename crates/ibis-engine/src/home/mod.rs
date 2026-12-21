@@ -231,7 +231,7 @@ impl Progress {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
-                _ if !state.cancellable => state.status = job.words.get("home-cancelled"),
+                _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
                     if actions.is_some() {
                         *document = actions;
@@ -312,6 +312,16 @@ impl Session {
                 };
                 path == document && line == row && from == old && to == new
             }),
+            HomeWork::ZoteroCollection {
+                revision,
+                path,
+                library,
+                confirm,
+            } => targets(*revision).any(|target| {
+                matches!(target, HomeTarget::ZoteroCollection {
+                    path: document, library: offered, confirm: token, ..
+                } if path == document && library == offered && confirm == token)
+            }),
             HomeWork::ArchiveLink { revision, url } => targets(*revision)
                 .any(|target| matches!(target, HomeTarget::Archive { url: offered } if url == offered)),
             _ => true,
@@ -333,7 +343,11 @@ impl Session {
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. });
-        let checks_document = read || matches!(request.work, RenameKey { .. } | UndoRename { .. });
+        let checks_document = read
+            || matches!(
+                request.work,
+                RenameKey { .. } | UndoRename { .. } | ZoteroCollection { .. }
+            );
         let mut state = self.state.recover_lock();
         if state
             .last
@@ -346,7 +360,10 @@ impl Session {
         let words = Words(request.language);
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
-        let job = Job::new(id, words, changes, replaceable);
+        let mut job = Job::new(id, words, changes, replaceable);
+        if matches!(request.work, ZoteroCollection { confirm: Some(_), .. }) {
+            Arc::make_mut(&mut job.state).cancellable = false;
+        }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
@@ -447,10 +464,14 @@ impl Work {
             .iter()
             .filter_map(|finding| finding.action.as_ref())
             .chain(report.batch.as_deref())
+            .chain(&report.actions)
             .filter(|action| {
                 matches!(
                     action.target,
-                    HomeTarget::Add { .. } | HomeTarget::Archive { .. } | HomeTarget::Rename { .. }
+                    HomeTarget::ZoteroCollection { .. }
+                        | HomeTarget::Add { .. }
+                        | HomeTarget::Archive { .. }
+                        | HomeTarget::Rename { .. }
                 )
             })
             .map(|action| action.target.clone())
@@ -513,6 +534,9 @@ impl Work {
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
+            ZoteroCollection {
+                path, library, confirm, ..
+            } => self.collection(path, library, confirm),
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
             RenameKey {

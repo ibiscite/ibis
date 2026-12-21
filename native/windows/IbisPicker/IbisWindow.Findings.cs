@@ -52,6 +52,10 @@ public sealed partial class IbisWindow
             case HomeTargetOpenLink link:
                 await OpenLinkAsync(link.Url);
                 break;
+            case HomeTargetZoteroCollection collection:
+                DrawReport(await JobAsync(client, new HomeWorkZoteroCollection(
+                    Library: collection.Library, Path: collection.Path, Revision: action.Revision, Confirm: collection.Confirm)));
+                break;
             case HomeTargetArchive archive:
                 if (await JobAsync(client, new HomeWorkArchiveLink(action.Revision, archive.Url)) is HomeResultOpen snapshot)
                     await OpenLinkAsync(snapshot.Uri);

@@ -41,7 +41,7 @@ let publicDeadlines: [String: Int] = [
     "quote": 10000,
     "read": 10000,
     "records": 10000,
-    "reference-set": 10000,
+    "reference-set": 20000,
     "retraction-check": 10000,
     "schema": 10000,
     "search": 10000,
@@ -2015,6 +2015,7 @@ struct HomeReference: Codable, Hashable, Sendable {
 }
 
 struct HomeReport: Codable, Hashable, Sendable {
+    let actions: [HomeAction]?
     let batch: HomeAction?
     let citations: [HomeCitation]?
     let files: [String]
@@ -2029,6 +2030,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let undo: HomeUndo?
 
     enum CodingKeys: String, CodingKey {
+        case actions = "actions"
         case batch = "batch"
         case citations = "citations"
         case files = "files"
@@ -2144,6 +2146,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case reveal(path: String)
     case openLink(url: String)
+    case zoteroCollection(confirm: Fingerprint?, library: LibraryId, name: String, path: String)
     case archive(url: String)
     case add(entries: [HomeAddition], file: String, path: String)
     case rename(after: String, before: String, from: String, line: UInt64, path: String, to: String)
@@ -2156,6 +2159,9 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case command = "command"
         case path = "path"
         case url = "url"
+        case confirm = "confirm"
+        case library = "library"
+        case name = "name"
         case entries = "entries"
         case file = "file"
         case after = "after"
@@ -2172,6 +2178,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
+        case "zotero-collection": self = .zoteroCollection(confirm: try container.decodeIfPresent(Fingerprint.self, forKey: .confirm), library: try container.decode(LibraryId.self, forKey: .library), name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
         case "archive": self = .archive(url: try container.decode(String.self, forKey: .url))
         case "add": self = .add(entries: try container.decode([HomeAddition].self, forKey: .entries), file: try container.decode(String.self, forKey: .file), path: try container.decode(String.self, forKey: .path))
         case "rename": self = .rename(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before), from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), to: try container.decode(String.self, forKey: .to))
@@ -2198,6 +2205,12 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case let .openLink(url):
             try container.encode("open-link", forKey: .command)
             try container.encode(url, forKey: .url)
+        case let .zoteroCollection(confirm, library, name, path):
+            try container.encode("zotero-collection", forKey: .command)
+            try container.encodeIfPresent(confirm, forKey: .confirm)
+            try container.encode(library, forKey: .library)
+            try container.encode(name, forKey: .name)
+            try container.encode(path, forKey: .path)
         case let .archive(url):
             try container.encode("archive", forKey: .command)
             try container.encode(url, forKey: .url)
@@ -2425,6 +2438,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef])
     case share(destination: String?, folder: Bool?, numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case upload(numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?, title: String?, to: HomeUploadService)
+    case zoteroCollection(confirm: Fingerprint?, library: LibraryId, path: String, revision: UInt64)
     case archiveLink(revision: UInt64, url: String)
     case startReferences(destination: String)
     case checkLibrary
@@ -2447,6 +2461,8 @@ enum HomeWork: Codable, Hashable, Sendable {
         case source = "source"
         case title = "title"
         case to = "to"
+        case confirm = "confirm"
+        case library = "library"
         case revision = "revision"
         case url = "url"
         case from = "from"
@@ -2471,6 +2487,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items))
         case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "upload": self = .upload(numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style), title: try container.decodeIfPresent(String.self, forKey: .title), to: try container.decode(HomeUploadService.self, forKey: .to))
+        case "zotero-collection": self = .zoteroCollection(confirm: try container.decodeIfPresent(Fingerprint.self, forKey: .confirm), library: try container.decode(LibraryId.self, forKey: .library), path: try container.decode(String.self, forKey: .path), revision: try container.decode(UInt64.self, forKey: .revision))
         case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         case "check-library": self = .checkLibrary
@@ -2543,6 +2560,12 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encodeIfPresent(style, forKey: .style)
             try container.encodeIfPresent(title, forKey: .title)
             try container.encode(to, forKey: .to)
+        case let .zoteroCollection(confirm, library, path, revision):
+            try container.encode("zotero-collection", forKey: .action)
+            try container.encodeIfPresent(confirm, forKey: .confirm)
+            try container.encode(library, forKey: .library)
+            try container.encode(path, forKey: .path)
+            try container.encode(revision, forKey: .revision)
         case let .archiveLink(revision, url):
             try container.encode("archive-link", forKey: .action)
             try container.encode(revision, forKey: .revision)

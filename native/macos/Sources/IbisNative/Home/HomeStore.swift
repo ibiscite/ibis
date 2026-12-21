@@ -459,6 +459,8 @@ final class HomeStore: ObservableObject {
             }
         case let .rename(_, _, from, line, path, to):
             run(.renameKey(from: from, line: line, path: path, revision: action.revision, to: to))
+        case let .zoteroCollection(confirm, library, _, path):
+            run(.zoteroCollection(confirm: confirm, library: library, path: path, revision: action.revision))
         case let .archive(url):
             run(.archiveLink(revision: action.revision, url: url))
         case let .openDocument(path):

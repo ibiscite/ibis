@@ -2254,6 +2254,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("actions")] HomeAction[]? Actions = null,
     [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
@@ -2339,6 +2340,7 @@ public sealed partial record HomeStartRequest(
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
+[JsonDerivedType(typeof(HomeTargetZoteroCollection), "zotero-collection")]
 [JsonDerivedType(typeof(HomeTargetArchive), "archive")]
 [JsonDerivedType(typeof(HomeTargetAdd), "add")]
 [JsonDerivedType(typeof(HomeTargetRename), "rename")]
@@ -2355,6 +2357,11 @@ public sealed partial record HomeTargetReveal(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetOpenLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
+public sealed partial record HomeTargetZoteroCollection(
+    [property: JsonPropertyName("library"), JsonRequired] string Library,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeTarget;
 public sealed partial record HomeTargetArchive(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
 public sealed partial record HomeTargetAdd(
@@ -2476,6 +2483,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkExportReferences), "export-references")]
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
+[JsonDerivedType(typeof(HomeWorkZoteroCollection), "zotero-collection")]
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
@@ -2528,6 +2536,11 @@ public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
     [property: JsonPropertyName("style")] string? Style = null,
     [property: JsonPropertyName("title")] string? Title = null) : HomeWork;
+public sealed partial record HomeWorkZoteroCollection(
+    [property: JsonPropertyName("library"), JsonRequired] string Library,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
