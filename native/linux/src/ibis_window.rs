@@ -841,10 +841,17 @@ impl Home {
         {
             self.receipt.take();
         }
-        self.document.replace(Some(document));
         let index = slot(HomeSection::ThisDocument);
+        if self
+            .document
+            .borrow()
+            .as_ref()
+            .is_none_or(|open| open.path != document.path)
+        {
+            self.styles.borrow_mut()[index] = None;
+        }
+        self.document.replace(Some(document));
         self.clear_document_report();
-        self.styles.borrow_mut()[index] = None;
         self.messages.borrow_mut()[index] = None;
         self.clear_share_report();
     }
@@ -991,7 +998,9 @@ impl Home {
             HomeResult::Report { report }
                 if matches!(
                     work,
-                    HomeWork::ExportDocument { .. } | HomeWork::ExportReferences { .. } | HomeWork::FinishDocument { .. }
+                    HomeWork::ExportDocument { .. }
+                        | HomeWork::ExportReferences { .. }
+                        | HomeWork::FinishDocument { .. }
                 ) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
