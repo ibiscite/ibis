@@ -211,13 +211,14 @@ async function openSidebar() {
     language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
   }), rpc, words.unavailable, {
     suggestions: false,
-    follow: (session, signal) => post("/rpc", { method: "changes", params: { session } }, signal),
+    follow: async (session, signal) => {
+      const paired = token;
+      const response = await post("/rpc", { method: "changes", params: { session } }, signal);
+      if (response.status === 401 && !signal.aborted) await disconnect(paired).catch(failed);
+      return response;
+    },
   });
-  const paired = token;
-  session.onLibraryChange(render, error => {
-    failed(error);
-    void disconnect(paired).catch(failed);
-  });
+  session.onLibraryChange(render, failed);
   render(await session.open());
   await act({ intent: "use-format", id: styles.value });
   main.hidden = false;
