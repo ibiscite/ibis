@@ -20,7 +20,7 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
-    private readonly Windows.UI.ViewManagement.AccessibilitySettings? accessibility = new();
+    private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
     private (double Display, double Text, double Preference) limitsScale;
@@ -80,12 +80,7 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        try { accessibility.HighContrastChanged += ContrastChanged; }
-        catch (COMException error) when (error.HResult == unchecked((int)0x80070490))
-        {
-            // Without the contrast change service, leave accent colors to Windows.
-            accessibility = null;
-        }
+        appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -103,8 +98,7 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
-            if (accessibility is not null)
-                accessibility.HighContrastChanged -= ContrastChanged;
+            appearance.ColorValuesChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();
@@ -126,7 +120,7 @@ public sealed partial class PickerWindow : Window
 
     private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
 
-    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+    private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
             if (!closing.IsCancellationRequested)
