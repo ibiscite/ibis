@@ -144,12 +144,7 @@
               <fluent-menu-list>
                 <fluent-menu-item id="export">
                   <span data-word="exportCited"></span>
-                  <fluent-menu-list slot="submenu" id="export-menu">
-                    <fluent-menu-item data-format="bibtex">BibTeX</fluent-menu-item>
-                    <fluent-menu-item data-format="ris">RIS</fluent-menu-item>
-                    <fluent-menu-item data-format="csl-json">CSL-JSON</fluent-menu-item>
-                    <fluent-menu-item data-format="reading-list" data-word="readingList"></fluent-menu-item>
-                  </fluent-menu-list>
+                  <fluent-menu-list slot="submenu" id="export-menu"></fluent-menu-list>
                 </fluent-menu-item>
                 <fluent-menu-item id="refresh" data-word="refresh"></fluent-menu-item>
               </fluent-menu-list>
@@ -172,9 +167,8 @@
                     <svg class="icon" aria-hidden="true"><use href="#icon-text-font"/></svg>
                     <span data-word="styleForNew"></span>
                   </label>
-                  <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small" value="APA">
+                  <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small">
                     <fluent-listbox id="style-options">
-                      <fluent-option value="apa" selected>APA</fluent-option>
                       <fluent-option freeform hidden></fluent-option>
                     </fluent-listbox>
                   </fluent-dropdown>

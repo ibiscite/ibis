@@ -19,7 +19,7 @@ export class TimedOut extends Error {
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : method === "placement" ? "fields" : method;
+    : ["placement", "field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -266,13 +266,10 @@ function listCitations(fields) {
         uri: Array.isArray(item?.uris) && typeof item.uris[0] === "string" ? item.uris[0] : undefined,
         csl: item?.itemData && typeof item.itemData === "object" && !Array.isArray(item.itemData) ? item.itemData : undefined,
         locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
-        label: typeof item?.label === "string" ? item.label : "page",
+        label: typeof item?.label === "string" ? item.label.trim().replaceAll(" ", "-") : "page",
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
       }));
-      const { plainCitation, custom, dontUpdate } = data?.properties ?? {};
-      const edited = (typeof plainCitation === "string" && plainCitation !== field.text) || Boolean(custom);
-      const missing = !items.length || items.some((item) => item.missing);
-      return { ...field, items, edited, missing, locked: dontUpdate === true };
+      return { ...field, items };
     });
 }
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
-import { copyText, resultKey, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
+import { copyText, resultKey, watchQuery, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
 
 test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
   const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
@@ -205,11 +205,26 @@ test("result navigation leaves composition, native Copy and Office Undo alone", 
     [{ key: "ArrowDown" }, { intent: "move", step: 1 }],
     [{ key: "ArrowUp" }, { intent: "move", step: -1 }],
     [{ key: "ArrowUp", shiftKey: true }, null],
-    [{ key: "Enter" }, "choose"], [{ key: "F10", shiftKey: true }, "commands"],
+    [{ key: "Enter" }, "choose"], [{ key: "Enter", repeat: true }, null],
+    [{ key: "Enter", altKey: true }, null], [{ key: "F10", shiftKey: true, isComposing: true }, null],
+    [{ key: "Escape", keyCode: 229 }, null], [{ key: "F10", shiftKey: true }, "commands"],
     [{ key: "Enter", isComposing: true }, null], [{ key: "ArrowUp", keyCode: 229 }, null],
     [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
     [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
   ]) assert.deepEqual(resultKey(event), action);
+});
+
+test("search only receives the committed IME text in either WebView event order", () => {
+  const input = { value: "か" }, sent = [];
+  watchQuery(input, () => sent.push(input.value));
+  input.oninput({ isComposing: true });
+  input.value = "海";
+  input.oncompositionend();
+  input.oninput({ isComposing: false });
+  input.value = "海岸";
+  input.oninput({ isComposing: true });
+  input.oncompositionend();
+  assert.deepEqual(sent, ["海", "海岸"]);
 });
 
 test("only an explicit Copy writes, with the engine reply for the shown revision", async (t) => {

@@ -457,14 +457,11 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
     assert.equal(caret, ["Contains", "Equal"].includes(value) ? original.id : null);
   }
   delete field.result.compareLocationWith;
-  assert.equal(original.edited, false);
-  assert.equal(original.missing, false);
   const embeddedOnly = (params) => fields(executable, [], params);
   await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
   const [edited] = await citations(doc);
-  assert.equal(edited.edited, true);
   const runs = field.result.runs;
   await run("keep", { field: edited.id, original: edited }, doc, embeddedOnly);
   assert.equal(field.result.runs, runs);
@@ -472,7 +469,6 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   const [kept] = await citations(doc);
   await run("restore", { field: kept.id, original: kept }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
-  assert.equal((await citations(doc))[0].edited, false);
 
   // Word undoes the batch. The pane rereads that state and never replays it.
   const restored = (await citations(doc))[0];
@@ -480,7 +476,7 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   field.result.runs = runs;
   const [undone] = (await survey(doc)).citations;
   assert.equal(undone.text, edited.text);
-  assert.equal(undone.locked, true);
+  assert.equal(undone.code, kept.code);
   field.code = restored.code;
   field.result.insertText(restored.text, "Replace");
   const marker = field.code.indexOf("{");
@@ -488,13 +484,11 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   delete data.citationItems[0].itemData;
   field.code = field.code.slice(0, marker) + JSON.stringify(data);
   const [missing] = await citations(doc);
-  assert.equal(missing.missing, true);
   assert.equal(missing.items[0].missing, true);
   const { clues } = await lookup({ clues: ["Fen invented hills"] });
   const replacement = clues[0].references[0].candidates[0].item;
   await run("revise", { field: missing.id, original: missing, index: 0, item: replacement, page: "2" }, doc, ibis);
   assert.match(word.texts()[0], /Fen.*2/);
-  assert.equal((await citations(doc))[0].missing, false);
 });
 
 test("Update Citation applies every edited page together and leaves them alone when a swap is refused", async () => {

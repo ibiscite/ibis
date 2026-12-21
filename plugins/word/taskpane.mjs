@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, copyText, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -24,12 +24,6 @@ function parts(name, nodes) {
   return served[name].split(/\{(\w+)\}/).map((part, index) => (index % 2 ? nodes[part] : part)).filter((part) => part !== "");
 }
 
-// CSL's locator terms, in the order people reach for them.
-const TERM_ORDER = [
-  "page", "chapter", "section", "paragraph", "figure", "table", "line", "note", "volume", "issue", "part",
-  "book", "column", "folio", "verse", "act", "scene", "appendix", "equation", "supplement", "rule",
-  "canon", "opus", "article-locator", "title-locator", "sub-verbo", "version", "timestamp", "elocation",
-];
 // A placeholder as the engine reads it, so its syntax stays as it is in every language.
 const CLUE_EXAMPLE = "[cite: Rivera, marsh maps, p. 42]";
 
@@ -40,12 +34,12 @@ const words = {
   printedPage: (page) => fill("printedPage", { page }),
   citeAgain: (title) => fill("citeAgain", { title }),
   locatorFor: (title) => fill("locatorFor", { title }),
-  terms: Object.fromEntries(TERM_ORDER.map((name) => [name, servedTerms[name] ?? name])),
+  terms: Object.fromEntries(servedTerms),
   picker: pickerWords,
   restyled: (title) => fill("restyled", { title }),
   addTip: (key) => fill("addTip", { key }),
   remove: (title) => fill("remove", { title }),
-  clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(servedTerms[term] ?? term).toLowerCase()} ${value}`,
+  clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
   include: (clue) => fill("include", { clue }),
   invalidClue: {
     "empty-reference": served.invalidClueEmptyReference,
@@ -276,7 +270,7 @@ export function mountPane(page, office, word, host, platform) {
   const style = get("style");
   const newStyle = () => {
     const typed = (style.control?.value ?? "").trim();
-    return (typed === style.displayValue ? style.value : typed) || "apa";
+    return (typed === style.displayValue ? style.value : typed) || words.defaultStyle;
   };
   // Fluent matches the displayed title on blur. Commit a typed CSL ID too,
   // including IDs that are prefixes of a suggested title.
@@ -293,7 +287,7 @@ export function mountPane(page, office, word, host, platform) {
     }
   }, { capture: true });
   style.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") event.preventDefault();
+    if (resultKey(event) === "choose") event.preventDefault();
   });
   const tablist = get("tabs");
   const views = get("views");
@@ -357,10 +351,10 @@ export function mountPane(page, office, word, host, platform) {
       languages.append(option);
     }
     const list = get("style-options");
-    for (const { id, title, curated } of styles) {
-      if (!curated || id === "apa") continue;
+    for (const { id, title } of styles) {
       const option = element("fluent-option", null, title);
       option.setAttribute("value", id);
+      option.selected = id === (shownStyle ?? words.defaultStyle);
       list.append(option);
     }
   }).catch(() => {
@@ -511,7 +505,7 @@ export function mountPane(page, office, word, host, platform) {
     actions.hidden = true;
     list.before(actions);
     actions.addEventListener("keydown", event => {
-      if (event.key === "Escape") {
+      if (resultKey(event) === "clear") {
         event.preventDefault();
         input.focus();
       }
@@ -629,13 +623,17 @@ export function mountPane(page, office, word, host, platform) {
       return act({ intent: "clear-search" });
     }
     clear.addEventListener("click", () => void clearQuery().catch(failed));
-    input.addEventListener("input", () => {
+    watchQuery(input, () => {
       clear.hidden = !input.value;
       if (status.getAttribute("intent") === "error") tell("");
       void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
       if (busy) return;
+      if (event.key === "Enter" && event.repeat && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        return;
+      }
       const key = resultKey(event);
       const edit = add && pickerEdit(event, state?.screen, input.value);
       if (edit) {
@@ -653,7 +651,6 @@ export function mountPane(page, office, word, host, platform) {
       } else if (key === "choose") {
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat) return;
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) {
           if (upToDate() && highlighted()) choose(highlighted());
@@ -863,8 +860,7 @@ export function mountPane(page, office, word, host, platform) {
     const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
-    insert.disabled = !state.citation.length;
-    addButton.disabled = !highlighted && !state.screen.typed_add;
+    showPickerActions(state.screen, insert, addButton);
     offerPdf(highlighted);
     showSuggestion(state);
     reviewAddition(state);
@@ -899,24 +895,9 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
-  // The picker rule: the card takes the highlight and Return only when it was
-  // there as the pane opened or came back into focus, with nothing chosen yet.
-  // A card that arrives later never steals the highlight; typing or moving ends its lead.
-  let freshLook = true;
-  let suggestionLeads = false;
-  function leadSuggestion(leads) {
-    suggestionLeads = leads;
-    suggestion.classList.toggle("leading", leads);
-    results.classList.toggle("suggestion-leads", leads);
-  }
   function showSuggestion(state) {
     const card = state.query ? null : state.suggestion;
     suggestion.hidden = !card;
-    // The highlighted row is in the citation unadded; only a reference the person added keeps the card back.
-    if (freshLook) leadSuggestion(Boolean(card) && !state.citation.some((entry) => entry.added));
-    else if (!card) leadSuggestion(false);
-    // Zotero's highlight often arrives a moment after the first state, so the look stays fresh until it does.
-    if (!state.suggestion_pending) freshLook = false;
     if (card) {
       get("suggestion-title").textContent = card.title || words.untitled;
       const excerpt = get("suggestion-excerpt");
@@ -926,19 +907,7 @@ export function mountPane(page, office, word, host, platform) {
       citeSuggestion.textContent = card.action_label;
     }
   }
-  query.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      freshLook = false;
-      leadSuggestion(false);
-    }
-  });
   citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
-  // Return on a leading card cites it straight into the document.
-  async function insertSuggestion() {
-    leadSuggestion(false);
-    await library.act({ intent: "cite-suggestion" });
-    await insertCitation(null, null, false);
-  }
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,
@@ -952,9 +921,7 @@ export function mountPane(page, office, word, host, platform) {
   });
   const cite = pickerSession(opening);
   const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => (suggestionLeads && !clicked && !query.value && !library.state()?.citation.some((entry) => entry.added)
-      ? insertSuggestion()
-      : insertCitation(null, clicked))),
+    enter: (clicked) => void perform(insert, () => insertCitation(null, clicked)),
     add: () => addToCitation(),
     shown: showCitation,
   });
@@ -987,9 +954,9 @@ export function mountPane(page, office, word, host, platform) {
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
   // says the write ended. Text before it, such as a quotation, goes in first.
-  async function insertCitation(before, clicked = null, withHighlight = true) {
-    if (withHighlight && chosenDetails()) await addHighlighted();
-    const seen = withHighlight ? clicked ?? library.seen() : null;
+  async function insertCitation(before, clicked = null) {
+    if (chosenDetails()) await addHighlighted();
+    const seen = clicked ?? library.seen();
     const state = await library.act({ intent: "enter", seen, clicked, page: null, run_action: false });
     // A guess the person has not seen stays up to choose from.
     if (!state.deliver || !state.screen.preview) return;
@@ -1020,7 +987,7 @@ export function mountPane(page, office, word, host, platform) {
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
   get("insert-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (library.state()?.citation.length) void perform(insert, () => insertCitation(), () => query.control);
+    if (!insert.disabled) void perform(insert, () => insertCitation(), () => query.control);
   });
 
   // A reference's PDF, searched for words to cite or quote with their page,
@@ -1065,7 +1032,7 @@ export function mountPane(page, office, word, host, platform) {
   });
   get("pdf-back").addEventListener("click", closePdf);
   pdfPanel.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+    if (resultKey(event) === "clear") {
       event.preventDefault();
       closePdf();
     }
@@ -1214,7 +1181,7 @@ export function mountPane(page, office, word, host, platform) {
     let closeSwap;
     for (const [index, original] of citation.items.entries()) {
       const initial = original.locator
-        ? { term: original.label.trim().replaceAll(" ", "-"), value: String(original.locator) }
+        ? { term: original.label, value: String(original.locator) }
         : null;
       const reference = element("div", "reference");
       const title = element("span", "row-title", original.title || (original.missing ? words.missing : words.untitled));
@@ -1331,6 +1298,7 @@ export function mountPane(page, office, word, host, platform) {
   async function listCitations(atCaret = false) {
     const revision = ++listingRevision;
     const { caret, citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
+    const review = await reviewCitations(listed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
@@ -1374,20 +1342,16 @@ export function mountPane(page, office, word, host, platform) {
       if (titles.length) copy.append(element("span", "row-meta", titles.join(" · ")));
       toggle.append(copy);
       row.append(toggle);
-      const issues = [citation.edited && words.manual, citation.missing && words.missing, citation.locked && words.locked].filter(Boolean);
+      const { issues, actions } = review[index];
       if (issues.length) {
         const caution = element("div", "caution");
-        const note = statusNote(issues.join(" · "));
+        const note = statusNote(issues.map(id => words[id]).join(" · "));
         caution.append(note);
-        const offer = (command, label) => {
-          const choice = button("subtle", label, () => void perform(choice,
+        for (const command of actions) {
+          const choice = button("subtle", words[command], () => void perform(choice,
             () => write(command, { field: citation.id, original: citation }), () => get(toggle.id) ?? get("document-more")));
           choice.setAttribute("size", "small");
           caution.append(choice);
-        };
-        if (!citation.missing) {
-          if (!citation.locked) offer("keep", words.keep);
-          offer("restore", words.restore);
         }
         row.append(caution);
       }
@@ -1488,15 +1452,16 @@ export function mountPane(page, office, word, host, platform) {
   });
 
   const moreActions = get("document-more");
-  for (const choice of get("export-menu").querySelectorAll("fluent-menu-item")) {
+  for (const [name, label, format] of words.exportFormats) {
+    const choice = element("fluent-menu-item", null, label);
+    get("export-menu").append(choice);
     choice.addEventListener("click", () => {
-      const format = choice.textContent.trim();
       let count = 0;
       const text = withWord(citations).then(async (listed) => {
         const records = citedRecords(listed);
         count = records.length;
         if (!count) throw new Error(words.nothingCited);
-        const answer = await rpc("records", { records, output: { kind: "preset", name: choice.dataset.format } });
+        const answer = await rpc("records", { records, output: { kind: "preset", name } });
         return answer.text;
       });
       void perform(moreActions, async () => {
@@ -1688,7 +1653,6 @@ export function mountPane(page, office, word, host, platform) {
   page.defaultView.addEventListener("focus", () => {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
-    freshLook = true;
     void cite.reopen().then(async (state) => {
       await settled();
       library.render(state);

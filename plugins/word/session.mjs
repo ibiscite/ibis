@@ -16,12 +16,38 @@ export function paneRequest(server, method, params, signal) {
 export function resultKey(event) {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
-  if (event.key === "Enter") return "choose";
+  if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
   if (event.key === "Escape") return "clear";
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
   if (event.key === "ArrowDown") return { intent: "move", step: 1 };
   if (event.key === "ArrowUp") return { intent: "move", step: -1 };
   return null;
+}
+
+// WebViews disagree on whether the last input precedes or follows compositionend.
+export function watchQuery(input, search) {
+  let committed;
+  input.oncompositionend = () => {
+    committed = input.value;
+    return search();
+  };
+  input.oninput = event => {
+    if (event?.isComposing) return;
+    const duplicate = committed === input.value;
+    committed = undefined;
+    if (!duplicate) return search();
+  };
+}
+
+// Buttons reflect the same actions as Return and the picker editing keys.
+export function showPickerActions(screen, insert, add) {
+  insert.disabled = screen.enter_action !== "deliver";
+  add.disabled = !screen.typed_add && !screen.actions.some(action => action.id === "toggle" && action.enabled);
+}
+
+export async function reviewCitations(listed, rpc) {
+  if (!listed.length) return [];
+  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
 }
 
 // WebKit needs the write in the click itself. Supply its contents later,
