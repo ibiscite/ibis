@@ -131,7 +131,7 @@ def first_run(desktop, title, selection):
     invalid = selection.with_name("invalid-library.csv")
     invalid.write_text("title\nInvented reference\n", encoding="utf-8")
     window, _, welcome = launch(desktop, check.say("onboarding-title"))
-    choose = "picker-choose-library-menu"
+    choose = "settings-welcome-file"
     choose_library(desktop, welcome, choose, invalid)
     # The engine appends repair advice to the catalogue sentence.
     check.wait(lambda: shows_text(welcome, check.say("reason-csv-template")),
@@ -139,8 +139,8 @@ def first_run(desktop, title, selection):
     choose_library(desktop, welcome, choose, selection)
     check.wait(lambda: shows_text(welcome, f"{selection.name} · "), "Welcome did not accept the valid library")
     check.output("import", "-window", window, str(Path(evidence) / "installed-welcome.png"))
-    check.click(welcome, check.say("picker-native-open"))
-    _, pid, _ = frame_for_installed_app(desktop, title)
+    check.click(welcome, check.say("onboarding-card-close"))
+    _, pid, _ = launch(desktop, title)
     quit_picker(pid)
     print("Welcome refused the invalid library and saved the valid one.", flush=True)
 

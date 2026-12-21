@@ -123,16 +123,21 @@ def picture(window, out, appearance, state):
     print(f"{appearance}/{state}.png")
 
 
-def capture_welcome(desktop, window, out, appearance):
-    """Welcome page by page: the first as `welcome`, then each as `welcome-N`."""
-    welcome = check.wait(lambda: check.named(desktop, check.say("onboarding-title"), pyatspi.ROLE_FRAME),
+def capture_welcome(desktop, pid, out, appearance):
+    """Capture the three steps of the optional Welcome guide."""
+    title = check.say("onboarding-title")
+    welcome = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
-    for page in range(1, 8):
+    window = check.wait(
+        lambda: check.output("xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{title}$"),
+        "the Welcome X11 window did not map").splitlines()[0]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    for page, next_step in enumerate(("settings-welcome-try-citation", "settings-welcome-skip-practice", "settings-welcome-finish"), 1):
+        progress = check.say("onboarding-progress", value=str(page), count="3")
+        check.wait(lambda: check.named(welcome, progress), f"Welcome did not reach step {page}")
         picture(window, out, appearance, "welcome" if page == 1 else f"welcome-{page}")
-        if check.named(welcome, check.say("settings-welcome-finish")):
-            return
-        check.click(welcome, check.say("settings-welcome-get-started" if page == 1 else "onboarding-next"))
-    raise AssertionError("Welcome did not reach Start Citing")
+        if page < 3:
+            check.click(welcome, check.say(next_step))
 
 
 def open_format_chooser(frame, query, citation):
@@ -415,21 +420,10 @@ def check_appearance(settings, window, out, appearance):
     ibis_accent = check.say("settings-accent-ibis")
 
     def toggle():
-        # The choice's word is a label inside its toggle, beside its swatch.
-        for node in check.walk(settings):
-            if (check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL
-                    and node.getState().contains(pyatspi.STATE_SHOWING)):
-                for _ in range(3):
-                    node = node.parent
-                    if node is None:
-                        return None
-                    try:
-                        if node.queryAction().nActions:
-                            return node
-                    except NotImplementedError:
-                        pass
-                return None
-        return None
+        return next((node for node in check.walk(settings)
+                     if check.plain(node.name) == ibis_accent
+                     and node.getRole() in (pyatspi.ROLE_TOGGLE_BUTTON, pyatspi.ROLE_RADIO_BUTTON, pyatspi.ROLE_PUSH_BUTTON)
+                     and node.getState().contains(pyatspi.STATE_SHOWING)), None)
 
     def chosen():
         found = toggle()
@@ -775,7 +769,7 @@ def capture(binary, scenario, appearance, out):
                         if scenario["id"] == "settings-libraries":
                             check_online_grant(settings)
                 if scenario["id"] == "welcome":
-                    capture_welcome(desktop, window, out, appearance)
+                    capture_welcome(desktop, app.pid, out, appearance)
                     return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:

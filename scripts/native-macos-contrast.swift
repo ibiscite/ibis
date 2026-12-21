@@ -239,7 +239,6 @@ for path in screenshots {
         }
         let expectedLines = switch state {
         case "copy-receipt", "copy-receipt-long": 1
-        case "permission-guide": 2
         default: 3
         }
         guard lines.count >= expectedLines, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {

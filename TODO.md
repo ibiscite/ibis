@@ -9,9 +9,9 @@ development and [Later](docs/later.md) for deferred work.
 - [ ] Run the checks on the integrated build. Publish a three-system Nightly by
   hand using the Release workflow, then use that same Nightly for device testing.
 - [ ] Run [release test sections 1–3](docs/release-test.md) from a clean profile
-  on each system. Capture all seven Welcome pages, including the page indicator,
-  the Open at Login switch, and the final page. Check that Return still works
-  when the picker offers to open at login.
+  on each system. Capture Library, Practice before and after a citation, and
+  Writing. Check Back, Skip Practice, Close and Help, launcher fallback,
+  refused access and the actual login state. Verify the picker still opens.
 - [ ] Run the rest of the release test for changes in this Nightly. Record the
   build and any failures in the per-system results.
 
@@ -70,7 +70,7 @@ development and [Later](docs/later.md) for deferred work.
   fresh install, launch at login, update, Repair Ibis and Remove Ibis using
   the release checklist.
 - [ ] Check Settings keyboard navigation, screen reader names and states, and
-  the layout of side-by-side choices, visual pickers and dependent rows.
+  the named choices, live result sample and exact search jump into folded rows.
   Check MCP setup from Settings in real AI clients with invented data.
 
 ### Mac
@@ -84,9 +84,12 @@ development and [Later](docs/later.md) for deferred work.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
 - [ ] Run the Swift tests. Check Tab adding and clearing the search, Escape
-  clearing the search and then the basket, and the Obsidian Welcome step.
+  clearing the search and then the basket, and Obsidian readiness in Welcome and Editors.
 
 ### Windows
+
+- [ ] Qualify the file and folder dialogs separately from the tray using
+  [the Windows device checks](docs/release-test.md#windows-native-checks).
 
 - [ ] In real Word, check Undo for a citation and bibliography, the heading and
   the table of authorities. On Mac and Windows, try the Writer add-on in real
