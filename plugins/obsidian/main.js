@@ -84,6 +84,7 @@ const WORDS = {
     "commandAbout": "اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.",
     "copyList": "انسخ قائمة المراجع",
     "copyNote": "انسخ الملاحظة باستشهاداتها المنسّقة",
+    "defaultStyle": "apa",
     "didYouMean": "هل تقصد \u2068{keys}\u2069؟",
     "editCitation": "عدّل الاستشهاد",
     "editCitationAtCursor": "عدّل الاستشهاد عند المؤشر",
@@ -114,6 +115,124 @@ const WORDS = {
     "libraryGone": "Ibis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
     "libraryNotFound": "Ibis: لم يُعثر على \u2068{path}\u2069، لذا استُبعد. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
     "listCopied": "Ibis: نُسخت قائمة المراجع.",
+    "locatorTerms": [
+      [
+        "page",
+        "صفحة"
+      ],
+      [
+        "chapter",
+        "فصل"
+      ],
+      [
+        "section",
+        "قسم"
+      ],
+      [
+        "paragraph",
+        "فقرة"
+      ],
+      [
+        "act",
+        "فصل مسرحي"
+      ],
+      [
+        "appendix",
+        "ملحق"
+      ],
+      [
+        "article-locator",
+        "مادة"
+      ],
+      [
+        "book",
+        "كتاب"
+      ],
+      [
+        "canon",
+        "قانون كنسي"
+      ],
+      [
+        "column",
+        "عمود"
+      ],
+      [
+        "elocation",
+        "موقع"
+      ],
+      [
+        "equation",
+        "معادلة"
+      ],
+      [
+        "figure",
+        "شكل"
+      ],
+      [
+        "folio",
+        "ورقة"
+      ],
+      [
+        "issue",
+        "عدد"
+      ],
+      [
+        "line",
+        "سطر"
+      ],
+      [
+        "note",
+        "حاشية"
+      ],
+      [
+        "opus",
+        "عمل"
+      ],
+      [
+        "part",
+        "جزء"
+      ],
+      [
+        "rule",
+        "قاعدة"
+      ],
+      [
+        "scene",
+        "مشهد"
+      ],
+      [
+        "sub-verbo",
+        "تحت مادة"
+      ],
+      [
+        "supplement",
+        "تكملة"
+      ],
+      [
+        "table",
+        "جدول"
+      ],
+      [
+        "timestamp",
+        "الوقت"
+      ],
+      [
+        "title-locator",
+        "عنوان"
+      ],
+      [
+        "verse",
+        "آية"
+      ],
+      [
+        "version",
+        "إصدار"
+      ],
+      [
+        "volume",
+        "مجلد"
+      ]
+    ],
     "lookUp": "ابحث عن \u2068{id}\u2069 عبر الإنترنت",
     "lookUpAbout": "ليس في مكتباتك. يعرض Ibis المدخل قبل إضافته.",
     "missing": "ليس في مكتباتك.",
@@ -130,6 +249,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: تنقص هذه النتيجة تفاصيل الاستشهاد. ابحث مجددًا.",
     "missingKeys": "ليس في مكتباتك: \u2068{keys}\u2069.",
+    "moveEarlier": "انقل إلى الأمام",
+    "moveLater": "انقل إلى الخلف",
     "narrative": "المؤلف في الجملة",
     "noCitation": "Ibis: لا استشهاد لهذا المرجع",
     "noKey": "لا مفتاح استشهاد",
@@ -190,6 +311,7 @@ const WORDS = {
     "referencesBaseAbout": "قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.",
     "referencesHeading": "المراجع",
     "remove": "أزل",
+    "removeWork": "أزل \u2068{title}\u2069",
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
@@ -266,6 +388,7 @@ const WORDS = {
     "commandAbout": "Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.",
     "copyList": "Copy reference list",
     "copyNote": "Copy note with formatted citations",
+    "defaultStyle": "apa",
     "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "Edit citation",
     "editCitationAtCursor": "Edit citation at cursor",
@@ -296,6 +419,124 @@ const WORDS = {
     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
     "libraryNotFound": "Ibis: \u2068{path}\u2069 wasn’t found, so it is left out. Check Library files in this plugin’s settings.",
     "listCopied": "Ibis: reference list copied.",
+    "locatorTerms": [
+      [
+        "page",
+        "Page"
+      ],
+      [
+        "chapter",
+        "Chapter"
+      ],
+      [
+        "section",
+        "Section"
+      ],
+      [
+        "paragraph",
+        "Paragraph"
+      ],
+      [
+        "act",
+        "Act"
+      ],
+      [
+        "appendix",
+        "Appendix"
+      ],
+      [
+        "article-locator",
+        "Article"
+      ],
+      [
+        "book",
+        "Book"
+      ],
+      [
+        "canon",
+        "Canon"
+      ],
+      [
+        "column",
+        "Column"
+      ],
+      [
+        "elocation",
+        "Location"
+      ],
+      [
+        "equation",
+        "Equation"
+      ],
+      [
+        "figure",
+        "Figure"
+      ],
+      [
+        "folio",
+        "Folio"
+      ],
+      [
+        "issue",
+        "Issue"
+      ],
+      [
+        "line",
+        "Line"
+      ],
+      [
+        "note",
+        "Note"
+      ],
+      [
+        "opus",
+        "Opus"
+      ],
+      [
+        "part",
+        "Part"
+      ],
+      [
+        "rule",
+        "Rule"
+      ],
+      [
+        "scene",
+        "Scene"
+      ],
+      [
+        "sub-verbo",
+        "Sub verbo"
+      ],
+      [
+        "supplement",
+        "Supplement"
+      ],
+      [
+        "table",
+        "Table"
+      ],
+      [
+        "timestamp",
+        "Time"
+      ],
+      [
+        "title-locator",
+        "Title"
+      ],
+      [
+        "verse",
+        "Verse"
+      ],
+      [
+        "version",
+        "Version"
+      ],
+      [
+        "volume",
+        "Volume"
+      ]
+    ],
     "lookUp": "Look up \u2068{id}\u2069 online",
     "lookUpAbout": "Not in your libraries. Ibis shows the entry before adding it.",
     "missing": "Not in your libraries.",
@@ -308,6 +549,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: this result is missing citation details. Search again.",
     "missingKeys": "Not in your libraries: \u2068{keys}\u2069.",
+    "moveEarlier": "Move Earlier",
+    "moveLater": "Move Later",
     "narrative": "Author in the sentence",
     "noCitation": "Ibis: no citation for this reference",
     "noKey": "no citation key",
@@ -364,6 +607,7 @@ const WORDS = {
     "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
     "referencesHeading": "References",
     "remove": "Remove",
+    "removeWork": "Remove \u2068{title}\u2069",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
@@ -440,6 +684,7 @@ const WORDS = {
     "commandAbout": "Deja el campo vacío para usar el comando que incluye la app de Ibis o para que se busque en PATH y en las ubicaciones donde lo instalan Ibis y Homebrew. El ajuste solo se guarda en este equipo.",
     "copyList": "Copiar lista de referencias",
     "copyNote": "Copiar nota con las citas formateadas",
+    "defaultStyle": "apa",
     "didYouMean": "¿Querías decir \u2068{keys}\u2069?",
     "editCitation": "Editar cita",
     "editCitationAtCursor": "Editar cita en el cursor",
@@ -470,6 +715,124 @@ const WORDS = {
     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
     "libraryNotFound": "Ibis: se ha omitido \u2068{path}\u2069 porque no se ha encontrado. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
     "listCopied": "Ibis: lista de referencias copiada.",
+    "locatorTerms": [
+      [
+        "page",
+        "Página"
+      ],
+      [
+        "chapter",
+        "Capítulo"
+      ],
+      [
+        "section",
+        "Sección"
+      ],
+      [
+        "paragraph",
+        "Párrafo"
+      ],
+      [
+        "act",
+        "Acto"
+      ],
+      [
+        "appendix",
+        "Apéndice"
+      ],
+      [
+        "article-locator",
+        "Artículo"
+      ],
+      [
+        "book",
+        "Libro"
+      ],
+      [
+        "canon",
+        "Canon"
+      ],
+      [
+        "column",
+        "Columna"
+      ],
+      [
+        "elocation",
+        "Ubicación"
+      ],
+      [
+        "equation",
+        "Ecuación"
+      ],
+      [
+        "figure",
+        "Figura"
+      ],
+      [
+        "folio",
+        "fol."
+      ],
+      [
+        "issue",
+        "Número"
+      ],
+      [
+        "line",
+        "Línea"
+      ],
+      [
+        "note",
+        "Nota"
+      ],
+      [
+        "opus",
+        "Opus"
+      ],
+      [
+        "part",
+        "Parte"
+      ],
+      [
+        "rule",
+        "Regla"
+      ],
+      [
+        "scene",
+        "Escena"
+      ],
+      [
+        "sub-verbo",
+        "Sub verbo"
+      ],
+      [
+        "supplement",
+        "Suplemento"
+      ],
+      [
+        "table",
+        "Tabla"
+      ],
+      [
+        "timestamp",
+        "Marca de tiempo"
+      ],
+      [
+        "title-locator",
+        "Título"
+      ],
+      [
+        "verse",
+        "Versículo"
+      ],
+      [
+        "version",
+        "Versión"
+      ],
+      [
+        "volume",
+        "Volumen"
+      ]
+    ],
     "lookUp": "Buscar \u2068{id}\u2069 en línea",
     "lookUpAbout": "La referencia no está en tus bibliotecas. Ibis te muestra la entrada antes de añadirla.",
     "missing": "No está en tus bibliotecas.",
@@ -482,6 +845,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis: faltan datos de la cita en este resultado. Vuelve a buscar.",
     "missingKeys": "Faltan en tus bibliotecas: \u2068{keys}\u2069.",
+    "moveEarlier": "Mover a una posición anterior",
+    "moveLater": "Mover a una posición posterior",
     "narrative": "Nombre en la frase",
     "noCitation": "Ibis: no hay cita para esta referencia",
     "noKey": "sin clave de cita",
@@ -538,6 +903,7 @@ const WORDS = {
     "referencesBaseAbout": "Se crea al abrirla por primera vez en la carpeta indicada arriba. Muestra tus notas de referencia por año y ofrece una vista agrupada por tipo.",
     "referencesHeading": "Referencias",
     "remove": "Quitar",
+    "removeWork": "Quitar \u2068{title}\u2069",
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
@@ -612,6 +978,7 @@ const WORDS = {
     "commandAbout": "空欄の場合は、Ibisアプリに付属するコマンドか、PATHまたはIbisや Homebrewのインストール先にあるコマンドを使います。この設定はこのコンピュータだけに保存されます。",
     "copyList": "文献リストをコピー",
     "copyNote": "引用を整形してノートをコピー",
+    "defaultStyle": "apa",
     "didYouMean": "\u2068{keys}\u2069 ですか？",
     "editCitation": "引用を編集",
     "editCitationAtCursor": "カーソル位置の引用を編集",
@@ -642,6 +1009,124 @@ const WORDS = {
     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
     "libraryNotFound": "Ibis：\u2068{path}\u2069 が見つからなかったため、読み込みをスキップしました。このプラグインの設定で「ライブラリファイル」を確認してください。",
     "listCopied": "Ibis：文献リストをコピーしました。",
+    "locatorTerms": [
+      [
+        "page",
+        "ページ"
+      ],
+      [
+        "chapter",
+        "章"
+      ],
+      [
+        "section",
+        "節"
+      ],
+      [
+        "paragraph",
+        "段落"
+      ],
+      [
+        "act",
+        "幕"
+      ],
+      [
+        "appendix",
+        "付録"
+      ],
+      [
+        "article-locator",
+        "条"
+      ],
+      [
+        "book",
+        "編"
+      ],
+      [
+        "canon",
+        "戒律"
+      ],
+      [
+        "column",
+        "段"
+      ],
+      [
+        "elocation",
+        "位置"
+      ],
+      [
+        "equation",
+        "式"
+      ],
+      [
+        "figure",
+        "図"
+      ],
+      [
+        "folio",
+        "葉"
+      ],
+      [
+        "issue",
+        "号"
+      ],
+      [
+        "line",
+        "行"
+      ],
+      [
+        "note",
+        "注"
+      ],
+      [
+        "opus",
+        "作品番号"
+      ],
+      [
+        "part",
+        "部"
+      ],
+      [
+        "rule",
+        "規則"
+      ],
+      [
+        "scene",
+        "場"
+      ],
+      [
+        "sub-verbo",
+        "見出し語"
+      ],
+      [
+        "supplement",
+        "補遺"
+      ],
+      [
+        "table",
+        "表"
+      ],
+      [
+        "timestamp",
+        "時刻"
+      ],
+      [
+        "title-locator",
+        "タイトル"
+      ],
+      [
+        "verse",
+        "節"
+      ],
+      [
+        "version",
+        "版"
+      ],
+      [
+        "volume",
+        "巻"
+      ]
+    ],
     "lookUp": "\u2068{id}\u2069 をオンラインで照会",
     "lookUpAbout": "ライブラリにありません。Ibisで項目を確認してから追加できます。",
     "missing": "ライブラリにありません。",
@@ -653,6 +1138,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis：この検索結果には引用に必要な情報がありません。検索し直してください。",
     "missingKeys": "ライブラリにありません：\u2068{keys}\u2069。",
+    "moveEarlier": "前に移動",
+    "moveLater": "後ろに移動",
     "narrative": "著者名を文中に表示",
     "noCitation": "Ibis：この参考文献の引用を作成できませんでした。",
     "noKey": "引用キーなし",
@@ -708,6 +1195,7 @@ const WORDS = {
     "referencesBaseAbout": "上のフォルダにあるベースです。参考文献ノートを年順に並べ、種類別のビューも用意します。初めて開いたときに作成します。",
     "referencesHeading": "参考文献",
     "remove": "削除",
+    "removeWork": "\u2068{title}\u2069 を削除",
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
@@ -782,6 +1270,7 @@ const WORDS = {
     "commandAbout": "留空则使用 Ibis 应用自带的命令，或在 PATH 中以及 Ibis 和 Homebrew 的安装位置查找。仅保存在这台电脑上。",
     "copyList": "拷贝参考文献列表",
     "copyNote": "复制笔记及格式化后的引文",
+    "defaultStyle": "apa",
     "didYouMean": "你是指 \u2068{keys}\u2069 吗？",
     "editCitation": "编辑引用",
     "editCitationAtCursor": "编辑光标处的引用",
@@ -812,6 +1301,124 @@ const WORDS = {
     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
     "libraryNotFound": "Ibis：未找到 \u2068{path}\u2069，已将其略过。请检查此插件设置中的“文献库文件”。",
     "listCopied": "Ibis：已拷贝参考文献列表。",
+    "locatorTerms": [
+      [
+        "page",
+        "页"
+      ],
+      [
+        "chapter",
+        "章"
+      ],
+      [
+        "section",
+        "节"
+      ],
+      [
+        "paragraph",
+        "段"
+      ],
+      [
+        "act",
+        "法案"
+      ],
+      [
+        "appendix",
+        "附录"
+      ],
+      [
+        "article-locator",
+        "条"
+      ],
+      [
+        "book",
+        "书"
+      ],
+      [
+        "canon",
+        "教规"
+      ],
+      [
+        "column",
+        "栏"
+      ],
+      [
+        "elocation",
+        "位置"
+      ],
+      [
+        "equation",
+        "公式"
+      ],
+      [
+        "figure",
+        "图"
+      ],
+      [
+        "folio",
+        "对开页"
+      ],
+      [
+        "issue",
+        "期"
+      ],
+      [
+        "line",
+        "行"
+      ],
+      [
+        "note",
+        "注"
+      ],
+      [
+        "opus",
+        "作品号"
+      ],
+      [
+        "part",
+        "部分"
+      ],
+      [
+        "rule",
+        "规则"
+      ],
+      [
+        "scene",
+        "场"
+      ],
+      [
+        "sub-verbo",
+        "见词条"
+      ],
+      [
+        "supplement",
+        "增刊"
+      ],
+      [
+        "table",
+        "表"
+      ],
+      [
+        "timestamp",
+        "时间"
+      ],
+      [
+        "title-locator",
+        "标题"
+      ],
+      [
+        "verse",
+        "诗节"
+      ],
+      [
+        "version",
+        "版本"
+      ],
+      [
+        "volume",
+        "卷"
+      ]
+    ],
     "lookUp": "在线查询 \u2068{id}\u2069",
     "lookUpAbout": "不在你的文献库中。Ibis 会在添加前显示该条目。",
     "missing": "不在你的文献库中。",
@@ -823,6 +1430,8 @@ const WORDS = {
     },
     "missingDetails": "Ibis：此结果缺少引用详细信息。请重新搜索。",
     "missingKeys": "不在你的文献库中：\u2068{keys}\u2069。",
+    "moveEarlier": "前移",
+    "moveLater": "后移",
     "narrative": "作者在句中",
     "noCitation": "Ibis：此参考文献没有引用",
     "noKey": "无引用键",
@@ -878,6 +1487,7 @@ const WORDS = {
     "referencesBaseAbout": "上述文件夹中的一个数据库，按年份列出你的参考文献笔记，并有一个按类型分组的视图。首次打开时创建。",
     "referencesHeading": "参考文献",
     "remove": "移除",
+    "removeWork": "移除 \u2068{title}\u2069",
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
@@ -916,6 +1526,7 @@ const WORDS = {
 
 // The plugin's words in Obsidian's language, which needs a restart to change.
 const WORDS_HERE = WORDS[LANGUAGES[require("obsidian").getLanguage?.()]] ?? WORDS["en-US"];
+const LOCATOR_LABELS = Object.fromEntries(WORDS_HERE.locatorTerms);
 
 /**
  * One of the plugin's words, with each `{name}` in it filled in. A counted
@@ -934,7 +1545,7 @@ function noteWord(name, values = {}) {
 }
 
 // The reference list's style when none is chosen.
-const DEFAULT_STYLE = "apa";
+const DEFAULT_STYLE = WORDS_HERE.defaultStyle;
 const DEFAULTS = { file: "", zotero: false, notes: "References", template: "", suggest: true, trigger: "@", style: DEFAULT_STYLE, render: true };
 // What starts @ suggestions: any @, an @ inside square brackets, or @@.
 const TRIGGERS = { "@": "@", "[@": word("triggerBrackets"), "@@": "@@" };
@@ -1301,19 +1912,10 @@ async function cite(plugin, picks) {
   return text;
 }
 
-// The places a citation can point to, as CSL names them, most used first.
-const TERMS = [
-  "page", "chapter", "section", "paragraph", "line", "figure", "table", "note", "volume", "book", "part",
-  "verse", "column", "folio", "issue", "equation", "appendix", "article-locator", "canon", "elocation",
-  "opus", "rule", "scene", "act", "sub-verbo", "supplement", "timestamp", "title-locator", "version",
-];
-// How a term reads before its value; the others read as their name.
-const SHORT = { page: "p.", chapter: "chap.", section: "sec.", paragraph: "para.", line: "l.", figure: "fig.", volume: "vol.", note: "n.", verse: "v." };
-
-/** How a locator reads to a person, as Ibis writes it for Pandoc: `p. 4`, `chap. 2`. */
+/** The locator's label and value in the citation picker. */
 function typed(locator) {
   if (!locator) return "";
-  return `${SHORT[locator.term] || locator.term.replace(/-/g, " ")} ${locator.value}`;
+  return `${LOCATOR_LABELS[locator.term]} ${locator.value}`;
 }
 
 /** How a chosen reference reads in the picker, close to how Pandoc writes it. */
@@ -1386,15 +1988,18 @@ async function picksOf(plugin, found) {
 }
 
 /** Opens the picker on the citation at the cursor, to change it in place. */
-async function editCitation(plugin, editor) {
+async function editCitation(plugin, editor, view) {
   try {
+    const file = view?.file;
     const text = editor.getValue();
     const cursor = editor.getCursor("from");
-    const found = await citationAt(plugin, text.split("\n"), cursor);
+    const lines = text.split("\n");
+    const found = await citationAt(plugin, lines, cursor);
     if (!found) return new Notice(word("putCursor"));
     const picks = await picksOf(plugin, found);
-    if (editor.getValue() !== text) return;
-    const modal = new CiteModal(plugin, editor, { from: found.from, to: found.to, text }, picks);
+    if (view?.file !== file || editor.getValue() !== text) return;
+    const original = lines[found.from.line].slice(found.from.ch, found.to.ch);
+    const modal = new CiteModal(plugin, editor, view, { from: found.from, to: found.to, text, original }, picks);
     modal.open();
   } catch (error) {
     new Notice(error.message);
@@ -1494,19 +2099,25 @@ function destination(plugin) {
   return null;
 }
 
-/** Says what was added, with Undo while the addition is as Ibis wrote it. */
-function addedNotice(plugin, key, library, undo) {
-  let link;
+function undoNotice(message, action) {
+  let button;
   const notice = new Notice(
     createFragment((el) => {
-      el.appendText(`${word("added", { key: `@${key}`, library })} `);
-      link = el.createEl("a", { text: word("undo"), href: "#" });
+      el.appendText(`${message} `);
+      button = el.createEl("button", { text: word("undo"), attr: { type: "button" } });
     }),
     6000,
   );
-  link.addEventListener("click", async (event) => {
-    event.preventDefault();
+  button.addEventListener("click", () => {
+    button.disabled = true;
     notice.hide();
+    return action();
+  });
+}
+
+/** Says what was added, with Undo while the addition is as Ibis wrote it. */
+function addedNotice(plugin, key, library, undo) {
+  undoNotice(word("added", { key: `@${key}`, library }), async () => {
     try {
       await plugin.engine.call("undo", { undo });
       new Notice(word("addUndone", { key: `@${key}` }));
@@ -1556,6 +2167,17 @@ class AddModal extends Modal {
   }
 }
 
+function compositionKey(event) {
+  return event?.isComposing || event?.keyCode === 229;
+}
+
+function iconButton(el, cls, icon, label, action) {
+  const button = el.createEl("button", { cls, attr: { type: "button", "aria-label": label, title: label } });
+  setIcon(button, icon);
+  button.addEventListener("click", action);
+  return button;
+}
+
 /**
  * The citation picker. Search by author, title, year or key, with a page and
  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
@@ -1563,10 +2185,12 @@ class AddModal extends Modal {
  * it, or how the author shows; the citation it will write is shown below them.
  */
 class CiteModal extends SuggestModal {
-  constructor(plugin, editor, target, picks = []) {
+  constructor(plugin, editor, view, target, picks = []) {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
+    this.view = view;
+    this.file = view?.file;
     // Where the citation goes: the selection when the command ran, in the note as it was then.
     this.target = target || { from: editor.getCursor("from"), to: editor.getCursor("to"), text: editor.getValue() };
     this.editing = !!target;
@@ -1574,6 +2198,7 @@ class CiteModal extends SuggestModal {
     this.newest = { asked: 0, found: [] };
     this.ticket = {};
     this.picks = picks;
+    this.originalPicks = this.editing ? JSON.stringify(picks) : null;
     this.openChip = -1;
     this.limit = 30;
     this.setPlaceholder(word(this.editing ? "editPlaceholder" : "searchPlaceholder"));
@@ -1590,9 +2215,12 @@ class CiteModal extends SuggestModal {
     this.modalEl?.addClass?.("ibis-picker");
     this.headEl = this.modalEl?.createDiv?.({ cls: "ibis-picker-head" });
     this.inputEl?.parentElement?.before?.(this.headEl);
+    this.modalEl?.addEventListener("keydown", (event) => {
+      if (compositionKey(event)) event.stopPropagation();
+    }, true);
     const key = (modifiers, name, act) =>
       this.scope?.register?.(modifiers, name, (event) => {
-        if (!this.typing()) return true;
+        if (compositionKey(event) || !this.typing()) return true;
         event.preventDefault();
         act();
         return false;
@@ -1601,8 +2229,8 @@ class CiteModal extends SuggestModal {
     key(["Mod"], "Enter", () => this.choose(this.selected(), { narrative: true }));
     key(["Alt"], "Enter", () => this.link(this.selected()));
     // Backspace in an empty search takes back the last reference chosen.
-    this.scope?.register?.([], "Backspace", () => {
-      if (!this.typing() || this.inputEl.value || !this.picks.length) return true;
+    this.scope?.register?.([], "Backspace", (event) => {
+      if (compositionKey(event) || !this.typing() || this.inputEl.value || !this.picks.length) return true;
       this.remove(this.picks.length - 1);
       return false;
     });
@@ -1634,21 +2262,31 @@ class CiteModal extends SuggestModal {
     return this.picks.some((pick) => pick.key === item.key && place(pick) === place(item));
   }
 
-  remove(index) {
+  remove(index, focusChip = false) {
     this.picks.splice(index, 1);
-    if (this.openChip >= this.picks.length) this.openChip = -1;
-    this.changed();
+    if (this.openChip === index) this.openChip = -1;
+    else if (this.openChip > index) this.openChip--;
+    this.changed(focusChip ? Math.min(index, this.picks.length - 1) : -1);
   }
 
   /** Redraws the chips and the preview, and asks again with an empty search. */
-  changed() {
+  changed(focusChip = -1) {
     this.show();
     this.inputEl.value = "";
     this.inputEl.dispatchEvent(new Event("input"));
-    this.inputEl.focus?.();
+    (this.chipButtons[focusChip] || this.inputEl).focus?.();
+  }
+
+  moveOpenChip(to) {
+    const [pick] = this.picks.splice(this.openChip, 1);
+    this.picks.splice(to, 0, pick);
+    this.openChip = to;
+    this.show();
+    this.chipButtons[to].focus();
   }
 
   show() {
+    this.chipButtons = [];
     const head = this.headEl;
     if (!head) return;
     head.empty();
@@ -1660,18 +2298,18 @@ class CiteModal extends SuggestModal {
     const chips = head.createDiv({ cls: "ibis-chips" });
     this.picks.forEach((pick, index) => {
       const chip = chips.createDiv({ cls: `ibis-chip${index === this.openChip ? " is-open" : ""}` });
-      chip.setAttr?.("aria-label", word("chip", { title: pick.title }));
-      chip.createSpan({ cls: "ibis-chip-text", text: picked(pick) });
-      const remove = chip.createEl("button", { cls: "ibis-chip-remove clickable-icon", text: "×" });
-      remove.setAttr?.("aria-label", word("remove"));
-      remove.addEventListener("click", (event) => {
-        event.stopPropagation();
-        this.remove(index);
+      const edit = chip.createEl("button", {
+        cls: "ibis-chip-text",
+        text: picked(pick),
+        attr: { type: "button", "aria-label": word("chip", { title: pick.title }), "aria-expanded": String(index === this.openChip) },
       });
-      chip.addEventListener("click", () => {
+      this.chipButtons.push(edit);
+      edit.addEventListener("click", () => {
         this.openChip = this.openChip === index ? -1 : index;
         this.show();
+        this.chipButtons[index].focus();
       });
+      iconButton(chip, "ibis-chip-remove clickable-icon", "x", word("removeWork", { title: pick.title }), () => this.remove(index, true));
     });
     if (this.openChip >= 0) this.details(head.createDiv({ cls: "ibis-chip-details" }), this.picks[this.openChip]);
     this.previewEl = head.createDiv({ cls: "ibis-preview" });
@@ -1689,7 +2327,7 @@ class CiteModal extends SuggestModal {
     };
     const where = field(word("pageOrPlace")).createDiv({ cls: "ibis-field-pair" });
     const term = where.createEl("select", { cls: "dropdown" });
-    for (const name of TERMS) term.createEl("option", { text: name.replace(/-/g, " "), value: name });
+    for (const [name, label] of WORDS_HERE.locatorTerms) term.createEl("option", { text: label, value: name });
     term.value = pick.locator?.term || "page";
     const value = where.createEl("input", { type: "text", placeholder: "12-14", value: pick.locator?.value || "" });
     const before = field(word("before")).createEl("input", { type: "text", placeholder: word("beforeExample"), value: pick.prefix || "" });
@@ -1716,11 +2354,26 @@ class CiteModal extends SuggestModal {
     };
     toggle(word("narrative"), "narrative");
     toggle(word("suppress"), "suppress");
+    if (this.picks.length > 1) {
+      const actions = el.createDiv({ cls: "ibis-chip-actions" });
+      const move = (direction, label) => {
+        const to = this.openChip + direction;
+        const button = actions.createEl("button", { text: label, attr: { type: "button" } });
+        button.disabled = to < 0 || to >= this.picks.length;
+        button.addEventListener("click", () => this.moveOpenChip(to));
+      };
+      move(-1, word("moveEarlier"));
+      move(1, word("moveLater"));
+    }
   }
 
   /** The first row's words with references chosen. */
   label() {
     return word(this.editing ? "updateRow" : "insertRow", { citation: this.picks.map(picked).join("; ") });
+  }
+
+  unchanged() {
+    return this.editing && this.originalPicks === JSON.stringify(this.picks);
   }
 
   /** Shows the citation as it will be written, in the format Ibis uses here. */
@@ -1729,6 +2382,11 @@ class CiteModal extends SuggestModal {
     window.clearTimeout(this.previewing);
     const el = this.previewEl;
     if (!el) return;
+    if (this.unchanged()) {
+      el.setText(word("updates", { citation: this.target.original }));
+      el.removeClass?.("is-error");
+      return;
+    }
     const picks = this.picks.slice();
     this.previewing = window.setTimeout(async () => {
       try {
@@ -1827,6 +2485,16 @@ class CiteModal extends SuggestModal {
     if (!item.key) el.addClass?.("is-disabled");
   }
 
+  selectSuggestion(item, event) {
+    if (compositionKey(event) || (event?.key && !this.typing())) return;
+    return super.selectSuggestion(item, event);
+  }
+
+  onClose() {
+    window.clearTimeout(this.previewing);
+    super.onClose();
+  }
+
   onChooseSuggestion(item) {
     return this.choose(item);
   }
@@ -1841,8 +2509,8 @@ class CiteModal extends SuggestModal {
     if (!picks.length) return;
     this.choosing = true;
     this.close?.();
-    await this.write(() => cite(this.plugin, picks));
-    remember(this.plugin, picks).catch(() => {});
+    if (!fresh && this.unchanged()) return;
+    if (await this.write(() => cite(this.plugin, picks))) remember(this.plugin, picks).catch(() => {});
   }
 
   /**
@@ -1896,12 +2564,17 @@ class CiteModal extends SuggestModal {
     try {
       const text = await make();
       const { from, to, text: note } = this.target;
-      if (this.editor.getValue() !== note) return new Notice(word("noteChanged"));
-      this.editor.replaceRange(text, from, to);
+      if (this.view?.file !== this.file || this.editor.getValue() !== note) {
+        new Notice(word("noteChanged"));
+        return false;
+      }
       const lines = text.split("\n");
-      this.editor.setCursor?.({ line: from.line + lines.length - 1, ch: (lines.length > 1 ? 0 : from.ch) + lines[lines.length - 1].length });
+      const caret = { line: from.line + lines.length - 1, ch: (lines.length > 1 ? 0 : from.ch) + lines.at(-1).length };
+      this.editor.transaction({ changes: [{ from, to, text }], selection: { from: caret } });
+      return true;
     } catch (error) {
       new Notice(error.message);
+      return false;
     }
   }
 }
@@ -1918,16 +2591,21 @@ function pick(plugin) {
       done = true;
       resolve(text);
     };
-    const editor = { getCursor: () => ({ line: 0, ch: 0 }), getValue: () => "", replaceRange: (text) => finish(text) };
+    const editor = { getCursor: () => ({ line: 0, ch: 0 }), getValue: () => "", transaction: ({ changes }) => finish(changes[0].text) };
     const modal = new CiteModal(plugin, editor);
     const write = modal.write.bind(modal);
     modal.write = async (make) => {
       modal.writing = true;
-      await write(make);
+      const written = await write(make);
       finish(null);
+      return written;
     };
     // Obsidian closes the picker before it writes, so wait a turn to see whether it will.
-    modal.onClose = () => window.setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
+    const close = modal.onClose.bind(modal);
+    modal.onClose = () => {
+      close();
+      window.setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
+    };
     modal.open();
   });
 }
@@ -1997,7 +2675,7 @@ class KeySuggest extends EditorSuggest {
   }
 
   onTrigger(cursor, editor) {
-    if (!this.plugin.settings.suggest) return null;
+    if (!this.plugin.settings.suggest || editor.cm?.composing) return null;
     const before = editor.getLine(cursor.line).slice(0, cursor.ch);
     const trigger = this.plugin.settings.trigger;
     const match = (trigger === "@@" ? /(^|[\s[;(-])@@([^\s@[\];,]*)$/u : /(^|[\s[;(-])@([^\s@[\];,]*)$/u).exec(before);
@@ -2044,9 +2722,9 @@ class KeySuggest extends EditorSuggest {
     el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
   }
 
-  selectSuggestion(item) {
+  selectSuggestion(item, event) {
     const context = this.context;
-    if (!context || !item.key) return;
+    if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
     const text = `@${item.key}`;
     context.editor.replaceRange(text, context.start, context.end);
     const end = { line: context.start.line, ch: context.start.ch + text.length };
@@ -2174,17 +2852,7 @@ function changeKey(editor, from, to) {
   if (!places.length) return;
   editor.transaction({ changes: places.map(({ line, from: ch, to: end }) => ({ from: { line, ch }, to: { line, ch: end }, text: to })) });
   const after = editor.getValue();
-  let undo;
-  const notice = new Notice(
-    createFragment((el) => {
-      el.appendText(`${word("keyChanged", { old: `@${from}`, new: `@${to}` })} `);
-      undo = el.createEl("a", { text: word("undo"), href: "#" });
-    }),
-    6000,
-  );
-  undo.addEventListener("click", (event) => {
-    event.preventDefault();
-    notice.hide();
+  undoNotice(word("keyChanged", { old: `@${from}`, new: `@${to}` }), () => {
     if (editor.getValue() !== after) return;
     // Each place moved by what the earlier changes on its line added.
     const shift = to.length - from.length;
@@ -2991,11 +3659,7 @@ class ReferencesView extends ItemView {
     // Obsidian's own pane header: icon buttons with tooltips, as Backlinks and Outline have.
     const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
     const buttons = head.createDiv({ cls: "nav-buttons-container" });
-    const button = (icon, label, act) => {
-      const one = buttons.createDiv({ cls: "clickable-icon nav-action-button", attr: { "aria-label": label } });
-      setIcon(one, icon);
-      one.addEventListener("click", act);
-    };
+    const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, act);
     if (entries && entries.length) {
       const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
       button("copy", word("copyList"), async () => {
@@ -3045,7 +3709,7 @@ class ReferencesView extends ItemView {
   }
 
   /**
-   * Under a missing key, the keys it likely meant, each a link that writes
+   * Under a missing key, the keys it likely meant, each a button that writes
    * it wherever the note cites the missing one, with Undo.
    */
   suggestions(item, missing, keys) {
@@ -3056,9 +3720,8 @@ class ReferencesView extends ItemView {
     el.appendText(before);
     keys.forEach((key, index) => {
       if (index) el.appendText(", ");
-      const link = el.createEl("a", { text: `@${key}`, href: "#", attr: { "aria-label": word("useKey", { key: `@${key}` }) } });
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
+      const button = el.createEl("button", { text: `@${key}`, attr: { type: "button", "aria-label": word("useKey", { key: `@${key}` }) } });
+      button.addEventListener("click", () => {
         const editor = this.plugin.note?.editor;
         if (editor) changeKey(editor, missing, key);
       });
@@ -3075,8 +3738,11 @@ class ReferencesView extends ItemView {
     const section = el.createDiv({ cls: "ibis-cited-in" });
     section.createDiv({ cls: "ibis-panel-summary", text: paths.length ? word("citedIn", { count: paths.length }) : word("citedInNone", { key: `@${key}` }) });
     for (const path of paths) {
-      const link = section.createDiv({ cls: "tree-item-self is-clickable ibis-cited-in-note" });
-      link.createDiv({ cls: "tree-item-inner", text: path.replace(/\.md$/, "") });
+      const link = section.createEl("button", {
+        cls: "tree-item-self is-clickable ibis-cited-in-note",
+        text: path.replace(/\.md$/, ""),
+        attr: { type: "button" },
+      });
       link.addEventListener("click", (event) => this.app.workspace.openLinkText(path, file.path, Keymap.isModEvent(event)));
     }
   }
@@ -3681,16 +4347,16 @@ class IbisPlugin extends Plugin {
     this.addCommand({
       id: "insert-citation",
       name: word("insertCitation"),
-      editorCallback: (editor) => new CiteModal(this, editor).open(),
+      editorCallback: (editor, view) => new CiteModal(this, editor, view).open(),
     });
     this.addCommand({
       id: "edit-citation",
       name: word("editCitationAtCursor"),
       // Offered only with the cursor in a citation.
-      editorCheckCallback: (checking, editor) => {
+      editorCheckCallback: (checking, editor, view) => {
         const cursor = editor.getCursor("from");
         if (!onCitation(editor.getLine(cursor.line), cursor.ch)) return false;
-        if (!checking) editCitation(this, editor);
+        if (!checking) editCitation(this, editor, view);
         return true;
       },
     });
@@ -3747,11 +4413,11 @@ class IbisPlugin extends Plugin {
     this.registerEditorSuggest(new KeySuggest(this));
     // Right-clicking a citation offers to edit it and to open its note.
     this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu, editor) => {
+      this.app.workspace.on("editor-menu", (menu, editor, view) => {
         const cursor = editor.getCursor("from");
         const line = editor.getLine(cursor.line);
         if (!onCitation(line, cursor.ch)) return;
-        menu.addItem((item) => item.setTitle(word("editCitation")).setIcon("quote").onClick(() => editCitation(this, editor)));
+        menu.addItem((item) => item.setTitle(word("editCitation")).setIcon("quote").onClick(() => editCitation(this, editor, view)));
         const found = keyAt(line, cursor.ch);
         if (found) menu.addItem((item) => item.setTitle(word("openNoteFor", { key: `@${found.key}` })).setIcon("file-text").onClick(() => openNoteAtCursor(this)));
       }),
