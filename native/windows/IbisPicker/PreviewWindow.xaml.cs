@@ -540,7 +540,7 @@ public sealed partial class PreviewWindow : Window
     {
         lifetime.Cancel();
         cancelPageField?.Invoke();
-        DetachShare();
+        sharePresenter.Dispose();
         CancelDrag();
         ClearSidebarImages();
         accessibility.HighContrastChanged -= ContrastChanged;

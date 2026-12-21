@@ -153,12 +153,18 @@ finally
 
 static async Task CheckReaderShare()
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
     foreach (string choice in new[] { "copy", "save", "cancel", "retry" })
     {
         var events = new List<string>();
         int launches = 0;
+        uint sequence = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
         await ReaderShare.Review(failed =>
         {
+            if (failed && OperatingSystem.IsWindows() && sequence != GetClipboardSequenceNumber())
+                throw new Exception("A failed Share changed the clipboard before the fallback choice.");
             events.Add(failed ? choice : "share");
             return Task.FromResult(!failed || choice == "retry");
         }, () =>

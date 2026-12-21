@@ -855,7 +855,7 @@ public sealed partial class PreviewWindow
                 dialog.Title = Word("requestFailed");
             choice = await ShowDialog(dialog);
             return choice == ContentDialogResult.Primary;
-        }, () => ShowShareSheet(title, populate));
+        }, () => sharePresenter.Show(this, title, populate));
         return choice;
     }
 
@@ -867,51 +867,7 @@ public sealed partial class PreviewWindow
         Clipboard.Flush();
     }
 
-    private DataTransferManager? transferManager;
-    private TypedEventHandler<DataTransferManager, DataRequestedEventArgs>? shareData;
-
-    private bool ShowShareSheet(string title, Action<DataPackage> populate)
-    {
-        try
-        {
-            DetachShare();
-            nint window = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var interop = DataTransferManager.As<IDataTransferManagerInterop>();
-            var iid = new Guid("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
-            nint pointer = interop.GetForWindow(window, ref iid);
-            try { transferManager = WinRT.MarshalInterface<DataTransferManager>.FromAbi(pointer); }
-            finally { Marshal.Release(pointer); }
-            shareData = (_, args) =>
-            {
-                args.Request.Data.Properties.Title = title;
-                populate(args.Request.Data);
-                args.Request.Data.RequestedOperation = DataPackageOperation.Copy;
-            };
-            transferManager.DataRequested += shareData;
-            interop.ShowShareUIForWindow(window);
-            return true;
-        }
-        catch (Exception error) when (error is COMException or InvalidCastException or PlatformNotSupportedException)
-        {
-            DetachShare();
-            return false;
-        }
-    }
-
-    private void DetachShare()
-    {
-        if (transferManager is not null && shareData is not null)
-            transferManager.DataRequested -= shareData;
-        transferManager = null;
-        shareData = null;
-    }
-
-    [ComImport, Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDataTransferManagerInterop
-    {
-        nint GetForWindow(nint hwnd, ref Guid iid);
-        void ShowShareUIForWindow(nint hwnd);
-    }
+    private readonly SharePresenter sharePresenter = new();
 }
 
 public sealed class PreviewNavigationRow : INotifyPropertyChanged
