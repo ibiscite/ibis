@@ -1,14 +1,17 @@
 //! The desktop and web APIs share the same checks and write protocol.
 //! Keep grants, upload destinations and version spaces strictly separate.
 
-use super::{MARKER, Receipt, WriteError, WriteProblem};
+use super::handoff::{DirectWriter, storage};
+use super::{Destination, MARKER, Receipt, WriteError, WriteProblem};
+use crate::Cancellation;
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::Fingerprint;
-use ibis_core::contract::LibraryId;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -323,7 +326,11 @@ impl Client {
         if !extra.is_empty() && template.contains_key("extra") {
             item_fields.insert("extra".into(), json!(extra.join("\n")));
         }
-        let collection = if marked { self.collection(library)? } else { None };
+        let collection = if marked {
+            self.collection(library, MARKER)?
+        } else {
+            None
+        };
         Ok(Plan {
             library,
             version,
@@ -547,7 +554,15 @@ impl Client {
     }
 
     fn create(&self, path: &str, version: u64, object: Value) -> Result<(String, u64), WriteError> {
-        let bytes = serde_json::to_vec(&[object]).map_err(|_| WriteProblem::Invalid)?;
+        let (body, version) = self.post_objects(path, version, &[object])?;
+        Ok((
+            written_key(&body, 0).ok_or(WriteProblem::ZoteroWrite)?.to_owned(),
+            version,
+        ))
+    }
+
+    fn post_objects(&self, path: &str, version: u64, objects: &[impl Serialize]) -> Result<(Value, u64), WriteError> {
+        let bytes = serde_json::to_vec(objects).map_err(|_| WriteProblem::Invalid)?;
         let response = self
             .headers(self.agent().post(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
@@ -564,29 +579,14 @@ impl Client {
         let version = header(&response, LAST_VERSION)
             .and_then(|version| version.parse().ok())
             .ok_or(WriteProblem::ZoteroWrite)?;
-        let body: Value = read_json(response)?;
-        if body.pointer("/failed/0").is_some() || body.pointer("/unchanged/0").is_some() {
-            return Err(WriteProblem::ZoteroWrite.into());
-        }
-        if let (Some(created), Some(success)) = (body.pointer("/successful/0/key"), body.pointer("/success/0"))
-            && created != success
-        {
-            return Err(WriteProblem::ZoteroWrite.into());
-        }
-        let key = body
-            .pointer("/successful/0/key")
-            .or_else(|| body.pointer("/success/0"))
-            .and_then(Value::as_str)
-            .filter(|key| valid_key(key))
-            .ok_or(WriteProblem::ZoteroWrite)?;
-        Ok((key.to_owned(), version))
+        Ok((read_json(response)?, version))
     }
 
-    fn collection(&self, library: Library) -> Result<Option<String>, WriteError> {
+    fn collection(&self, library: Library, name: &str) -> Result<Option<String>, WriteError> {
         for start in (0..10_000).step_by(100) {
             let path = format!("{}/collections/top?limit=100&start={start}", self.prefix(library));
             let page: Vec<Value> = read_json(self.get(&path)?)?;
-            if let Some(found) = page.iter().find(|entry| entry["data"]["name"] == MARKER) {
+            if let Some(found) = page.iter().find(|entry| entry["data"]["name"] == name) {
                 return found["key"]
                     .as_str()
                     .filter(|key| valid_key(key))
@@ -765,6 +765,473 @@ impl Client {
     }
 }
 
+fn written_key(body: &Value, index: usize) -> Option<&str> {
+    let i = index.to_string();
+    if body["failed"].get(&i).is_some() || body["unchanged"].get(&i).is_some() {
+        return None;
+    }
+    let created = body["successful"].get(&i).map(|item| &item["key"]);
+    let success = body["success"].get(&i);
+    if created.zip(success).is_some_and(|(a, b)| a != b) {
+        return None;
+    }
+    created.or(success)?.as_str().filter(|key| valid_key(key))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CollectionReport {
+    pub library: String,
+    pub name: String,
+    /// A top-level collection with this name already exists. Never merge into it.
+    pub existing: Option<String>,
+    pub members: Vec<String>,
+    pub duplicates: Vec<String>,
+    pub unresolved: Vec<String>,
+    pub confirm: Option<Fingerprint>,
+    pub receipt: Option<CollectionReceipt>,
+}
+
+pub(crate) fn collection_library(library: Library, web: bool, language: ibis_core::contract::Language) -> String {
+    let service = crate::catalogue::say(
+        language,
+        if web {
+            "picker-native-zotero-web"
+        } else {
+            "picker-native-zotero"
+        },
+        &[],
+    );
+    match library {
+        Library::User => service,
+        Library::Group(id) => {
+            let group = crate::catalogue::say(language, "picker-group-library", &[("id", &id.to_string())]);
+            format!("{service} · {group}")
+        }
+    }
+}
+
+impl CollectionReport {
+    pub(crate) fn has_findings(&self) -> bool {
+        self.existing.is_some()
+            || !self.unresolved.is_empty()
+            || self
+                .receipt
+                .as_ref()
+                .is_some_and(|r| r.version.is_none() || r.added != r.expected)
+    }
+
+    pub(crate) fn summary(&self, language: ibis_core::contract::Language) -> String {
+        let say = |id, args: &[(&str, &str)]| crate::catalogue::say(language, id, args);
+        let title = match &self.receipt {
+            Some(r) if r.version.is_none() => "collection-unknown",
+            Some(r) if r.added != r.expected => "collection-partial",
+            Some(_) => "collection-saved",
+            None if self.existing.is_some() => "collection-existing",
+            None if self.confirm.is_none() => "collection-empty",
+            None => "collection-review",
+        };
+        let mut lines = vec![say(title, &[("name", &self.name), ("library", &self.library)])];
+        if let Some(r) = &self.receipt {
+            lines.push(say(
+                "collection-receipt",
+                &[
+                    ("key", &r.key),
+                    ("added", &r.added.len().to_string()),
+                    ("total", &r.expected.len().to_string()),
+                ],
+            ));
+        }
+        for (id, keys) in [
+            ("collection-members", &self.members),
+            ("collection-duplicates", &self.duplicates),
+            ("collection-unresolved", &self.unresolved),
+        ] {
+            if !keys.is_empty() {
+                lines.push(say(id, &[("keys", &keys.join(", "))]));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+/// Persist the proposed key before POST. A collection and its membership
+/// updates are separate writes. Never infer success from a 200 alone.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CollectionReceipt {
+    pub key: String,
+    pub version: Option<u64>,
+    pub operation: Fingerprint,
+    pub expected: Vec<String>,
+    pub added: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Citation<'a> {
+    pub label: &'a str,
+    pub resolved: Option<(&'a ItemRef, &'a Fingerprint, &'a ItemRef)>,
+}
+
+impl DirectWriter {
+    /// Only keys witnessed by this installation can stand in for an
+    /// active provider handle. Peer acknowledgements have no write version.
+    fn collection_links(&self) -> Result<HashMap<ItemRef, String>, WriteError> {
+        let Some(target) = self.target else {
+            return Ok(HashMap::new());
+        };
+        let mut stmt = self
+            .local
+            .db
+            .prepare(
+                "SELECT item,external FROM zotero_jobs WHERE target=? AND version IS NOT NULL AND external IS NOT NULL",
+            )
+            .map_err(storage)?;
+        let links = stmt
+            .query_map([target.to_string()], |row| {
+                Ok((
+                    ItemRef {
+                        library: self.local.id.clone(),
+                        key: row.get(0)?,
+                    },
+                    row.get(1)?,
+                ))
+            })
+            .map_err(storage)?;
+        links.collect::<Result<_, _>>().map_err(storage)
+    }
+}
+
+impl crate::Engine {
+    pub(crate) fn cited_collection(
+        &self,
+        library: &LibraryId,
+        name: &str,
+        citations: &[Citation<'_>],
+        confirm: Option<&Fingerprint>,
+        cancel: &Cancellation,
+    ) -> Result<CollectionReport, WriteError> {
+        let settings = self.write_settings()?;
+        let destination = self.zotero_destination(&settings, Some(library))?;
+        let Destination::Zotero { zotero, ref route, .. } = destination else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let authorize = || connect(&settings, &self.zotero_root(), route, zotero);
+        let client = authorize()?;
+        let _journal = self.project_store()?.lock()?;
+        let writer = crate::library::store::LocalLibrary::direct_writer(&settings, &client, zotero)?;
+        let request = CollectionRequest {
+            destination: &destination,
+            name,
+            citations,
+            confirm,
+            cancel,
+        };
+        client.collect(&writer, request, authorize)
+    }
+}
+
+struct CollectionRequest<'a> {
+    destination: &'a Destination,
+    name: &'a str,
+    citations: &'a [Citation<'a>],
+    confirm: Option<&'a Fingerprint>,
+    cancel: &'a Cancellation,
+}
+
+#[derive(Serialize)]
+struct Membership {
+    key: String,
+    version: u64,
+    collections: Vec<String>,
+}
+
+impl Client {
+    // Read just the scoped identities. The manuscript and its citation keys
+    // never go to Zotero. Missing or trashed items cannot be created here.
+    fn members(
+        &self,
+        library: Library,
+        keys: &[String],
+        cancel: &Cancellation,
+    ) -> Result<HashMap<String, Membership>, WriteError> {
+        let mut items = HashMap::new();
+        for batch in keys.chunks(50) {
+            super::cancelled(cancel)?;
+            let path = format!("{}/items?itemKey={}&limit=50", self.prefix(library), batch.join(","));
+            let page: Vec<Value> = read_json(self.get(&path)?)?;
+            for item in page {
+                let key = item["key"]
+                    .as_str()
+                    .filter(|k| batch.iter().any(|s| s == k))
+                    .ok_or(WriteProblem::ZoteroWrite)?;
+                let data = &item["data"];
+                if data["deleted"] == true || data["deleted"] == 1 || data["parentItem"].is_string() {
+                    continue;
+                }
+                let collections: Vec<String> =
+                    serde_json::from_value(data["collections"].clone()).map_err(|_| WriteProblem::ZoteroWrite)?;
+                let update = Membership {
+                    key: key.to_owned(),
+                    version: item["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?,
+                    collections,
+                };
+                if !update.collections.iter().all(|key| valid_key(key))
+                    || items.insert(key.to_owned(), update).is_some()
+                {
+                    return Err(WriteProblem::ZoteroWrite.into());
+                }
+            }
+        }
+        Ok(items)
+    }
+
+    /// A receipt may outlive its reply. Reconcile by proposed key only,
+    /// without resending a create or replacing anyone's later edits.
+    fn read_collection(
+        &self,
+        library: Library,
+        name: &str,
+        receipt: &mut CollectionReceipt,
+        cancel: &Cancellation,
+    ) -> Result<bool, WriteError> {
+        if !valid_key(&receipt.key) || !receipt.expected.iter().all(|key| valid_key(key)) {
+            return Err(WriteProblem::ProposalUnreadable.into());
+        }
+        let path = format!("{}/collections/{}", self.prefix(library), receipt.key);
+        let response = self.get(&path)?;
+        if response.status().as_u16() == 404 {
+            return Ok(false);
+        }
+        let found: Value = read_json(response)?;
+        if found["key"] != receipt.key || found["data"]["name"] != name || !found["version"].is_u64() {
+            return Err(WriteProblem::Changed.into());
+        }
+        let items = self.members(library, &receipt.expected, cancel)?;
+        receipt.added = receipt
+            .expected
+            .iter()
+            .filter(|key| {
+                items
+                    .get(*key)
+                    .is_some_and(|item| item.collections.contains(&receipt.key))
+            })
+            .cloned()
+            .collect();
+        receipt.version = receipt.version.or_else(|| found["version"].as_u64());
+        Ok(true)
+    }
+
+    fn collection_members(
+        &self,
+        writer: &DirectWriter,
+        request: &CollectionRequest<'_>,
+        report: &mut CollectionReport,
+    ) -> Result<Vec<Membership>, WriteError> {
+        let Destination::Zotero { library, zotero, .. } = request.destination else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let links = writer.collection_links()?;
+        let scoped = |citation: &Citation<'_>| {
+            let (id, _, external) = citation.resolved?;
+            let active = [id, external].into_iter().find(|item| &item.library == library);
+            let linked = links.get(id);
+            if active.zip(linked).is_some_and(|(a, b)| &a.key != b) {
+                return None;
+            }
+            active
+                .map(|item| &item.key)
+                .or(linked)
+                .filter(|k| valid_key(k))
+                .cloned()
+        };
+        let mut seen = HashSet::new();
+        let keys: Vec<_> = request
+            .citations
+            .iter()
+            .filter_map(scoped)
+            .filter(|k| seen.insert(k.clone()))
+            .collect();
+        let mut items = self.members(*zotero, &keys, request.cancel)?;
+        seen.clear();
+        let mut updates = Vec::new();
+        for cite in request.citations {
+            if let Some(key) = scoped(cite) {
+                if let Some(update) = items.remove(&key) {
+                    report.members.push(cite.label.into());
+                    updates.push(update);
+                    seen.insert(key);
+                    continue;
+                } else if seen.contains(&key) {
+                    report.duplicates.push(cite.label.into());
+                    continue;
+                }
+            }
+            report.unresolved.push(cite.label.into());
+        }
+        Ok(updates)
+    }
+
+    fn collect(
+        &self,
+        writer: &DirectWriter,
+        request: CollectionRequest<'_>,
+        authorize: impl Fn() -> Result<Client, WriteError>,
+    ) -> Result<CollectionReport, WriteError> {
+        let CollectionRequest {
+            destination,
+            name,
+            citations,
+            confirm,
+            cancel,
+        } = request;
+        let Destination::Zotero {
+            library, zotero, route, ..
+        } = destination
+        else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let scope = writer
+            .target
+            .map_or_else(|| format!("local/{}", library.as_str()), |target| target.to_string());
+        let hash = Fingerprint::of_bytes(name.as_bytes());
+        let source = Fingerprint::of_bytes(&serde_json::to_vec(&(destination, name, citations)).map_err(storage)?);
+        let db = &writer.local.db;
+        let mut report = CollectionReport {
+            library: collection_library(
+                *zotero,
+                matches!(route, Route::Web { .. }),
+                crate::catalogue::language(),
+            ),
+            existing: None,
+            name: name.into(),
+            members: vec![],
+            duplicates: vec![],
+            unresolved: vec![],
+            confirm: None,
+            receipt: None,
+        };
+        let save = |receipt: &CollectionReceipt, pending: bool| {
+            db.execute(
+                "INSERT INTO zotero_collections VALUES (?,?,?,?) ON CONFLICT(target,name_hash)
+                        DO UPDATE SET receipt=excluded.receipt,pending=excluded.pending",
+                params![
+                    scope,
+                    hash.as_str(),
+                    serde_json::to_string(&(&source, receipt)).map_err(storage)?,
+                    pending
+                ],
+            )
+            .map_err(storage)?;
+            Ok::<_, WriteError>(())
+        };
+        let previous = db
+            .query_row(
+                "SELECT receipt,pending FROM zotero_collections WHERE target=? AND name_hash=?",
+                params![scope, hash.as_str()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()
+            .map_err(storage)?;
+        let prefix = self.prefix(*zotero);
+        if let Some((data, pending)) = previous {
+            let (approved, mut receipt): (Fingerprint, CollectionReceipt) =
+                serde_json::from_str(&data).map_err(storage)?;
+            if approved != source || confirm.is_some_and(|token| token != &receipt.operation) {
+                return Err(WriteProblem::Changed.into());
+            }
+            if pending && self.read_collection(*zotero, name, &mut receipt, cancel)? {
+                save(&receipt, false)?;
+            }
+            report.receipt = Some(receipt);
+            return Ok(report);
+        }
+        let version = self.library_version(*zotero)?;
+        let mut updates = self.collection_members(writer, &request, &mut report)?;
+        if updates.is_empty() {
+            return if confirm.is_some() {
+                Err(WriteProblem::Changed.into())
+            } else {
+                Ok(report)
+            };
+        }
+        if let Some(existing) = self.collection(*zotero, name)? {
+            if confirm.is_some() {
+                return Err(WriteProblem::Changed.into());
+            }
+            report.existing = Some(existing);
+            return Ok(report);
+        }
+        let token = Fingerprint::of_bytes(&serde_json::to_vec(&(&source, version, &updates)).map_err(storage)?);
+        let Some(confirm) = confirm else {
+            report.confirm = Some(token);
+            return Ok(report);
+        };
+        if confirm != &token || &self.route != route {
+            return Err(WriteProblem::Changed.into());
+        }
+        let key = key()?;
+        let path = format!("{prefix}/collections");
+        if self.get(&format!("{path}/{key}"))?.status().as_u16() != 404 {
+            return Err(WriteProblem::KeyTaken.into());
+        }
+        for update in &mut updates {
+            update.collections.push(key.clone());
+        }
+        let client = authorize()?;
+        super::cancelled(cancel)?;
+        let mut receipt = CollectionReceipt {
+            key,
+            version: None,
+            operation: token,
+            expected: updates.iter().map(|item| item.key.clone()).collect(),
+            added: vec![],
+        };
+        save(&receipt, true)?;
+        let result = client.create(
+            &path,
+            version,
+            json!({"key":receipt.key,"version":0,"name":name,"parentCollection":false}),
+        );
+        match result {
+            Ok((key, mut version)) if key == receipt.key => {
+                receipt.version = Some(version);
+                for batch in updates.chunks(50) {
+                    save(&receipt, true)?;
+                    let Ok(client) = authorize() else { break };
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let Ok((body, next)) = client.post_objects(&format!("{prefix}/items"), version, batch) else {
+                        break;
+                    };
+                    version = next;
+                    for (i, item) in batch.iter().enumerate() {
+                        if let Some(key) = written_key(&body, i).filter(|key| item.key == *key) {
+                            receipt.added.push(key.into());
+                        }
+                    }
+                }
+                save(&receipt, receipt.added.len() != receipt.expected.len())?;
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
+                ) =>
+            {
+                db.execute(
+                    "DELETE FROM zotero_collections WHERE target=? AND name_hash=?",
+                    params![scope, hash.as_str()],
+                )
+                .map_err(storage)?;
+                return Err(err);
+            }
+            _ => (),
+        }
+        report.receipt = Some(receipt);
+        Ok(report)
+    }
+}
+
 /// A write a group refuses with 403: the account may read the group but not
 /// add to it. Zotero names no such right ahead of the write.
 pub(super) fn refused(status: u16, path: &str) -> Option<WriteProblem> {
@@ -934,6 +1401,226 @@ pub(super) mod tests {
         let key = path.rsplit('/').next().unwrap().to_owned();
         assert!(valid_key(&key));
         key
+    }
+
+    #[test]
+    fn a_local_collection_preview_cannot_merge_or_create_an_empty_collection() {
+        let dir = tempfile::tempdir().unwrap();
+        let (client, done) = zotero(5, |step, _, _| {
+            let (path, body) = match step {
+                0 | 2 => ("items?format=versions&limit=1", json!({})),
+                1 => ("items?itemKey=ABCD2345&limit=50", json!([])),
+                3 => (
+                    "items?itemKey=ABCD2345&limit=50",
+                    json!([{"key":"ABCD2345","version":3,"data":{"collections":[]}}]),
+                ),
+                _ => (
+                    "collections/top?limit=100&start=0",
+                    json!([{"key":"EFGH6789","data":{"name":"Bay"}}]),
+                ),
+            };
+            (format!("GET /api/users/0/{path}"), "200 OK", 4, body)
+        });
+        let writer = crate::library::store::LocalLibrary::direct_writer(
+            &dir.path().join("settings.json"),
+            &client,
+            Library::User,
+        )
+        .unwrap();
+        let item = ItemRef {
+            library: LibraryId::new("invented").unwrap(),
+            key: "ABCD2345".into(),
+        };
+        let destination = Destination::Zotero {
+            library: item.library.clone(),
+            zotero: Library::User,
+            route: client.route.clone(),
+            name: "Invented".into(),
+        };
+        let run = || {
+            client
+                .collect(
+                    &writer,
+                    CollectionRequest {
+                        destination: &destination,
+                        name: "Bay",
+                        citations: &[Citation {
+                            label: "tide",
+                            resolved: Some((&item, &item.identity_digest(), &item)),
+                        }],
+                        confirm: None,
+                        cancel: &Cancellation::default(),
+                    },
+                    || panic!("a preview cannot write"),
+                )
+                .unwrap()
+        };
+        let empty = run();
+        assert_eq!(empty.unresolved, ["tide"]);
+        assert!(empty.confirm.is_none());
+        let existing = run();
+        assert_eq!(existing.existing.as_deref(), Some("EFGH6789"));
+        assert!(existing.confirm.is_none());
+        done();
+    }
+
+    #[test]
+    fn manuscript_collection_requires_the_reviewed_scope_and_reconciles_lost_replies() {
+        use crate::library::store::LocalLibrary;
+        for (lost, partial, steps, count) in [(false, false, 15, 2), (false, true, 17, 1), (true, false, 16, 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            let settings = dir.path().join("settings.json");
+            let library = LibraryId::new("invented").unwrap();
+            let item = |key: &str| ItemRef {
+                library: library.clone(),
+                key: key.into(),
+            };
+            let local = ItemRef {
+                library: LibraryId::new("local").unwrap(),
+                key: "stable".into(),
+            };
+            let first = item("ABCD2345");
+            let second = item("EFGH6789");
+            let other = ItemRef {
+                library: local.library.clone(),
+                key: second.key.clone(),
+            };
+            let fingerprint = Fingerprint::of_bytes(b"edition");
+            let citations = [
+                ("tides", Some((&local, &first))),
+                ("alias", Some((&local, &first))),
+                ("tides", Some((&local, &first))),
+                ("other library", Some((&other, &other))),
+                ("missing", None),
+                ("bay", Some((&second, &second))),
+            ]
+            .map(|(label, pair)| Citation {
+                label,
+                resolved: pair.map(|(id, handle)| (id, &fingerprint, handle)),
+            });
+            let mut collection = String::new();
+            let (client, done) = script(Route::Web { account: 475 }, steps, move |step, req, _| {
+                let path = "/api/groups/42";
+                let previous = json!([{"key":"EFGH6789","version":2,"data":{"collections":[]}},
+                    {"key":"ABCD2345","version":3,"data":{"collections":["JKLM2345"]}}]);
+                match step {
+                    0 | 3 | 6 | 9 => (
+                        format!("GET {path}/items?format=versions&limit=1"),
+                        "200 OK",
+                        if step == 3 { 5 } else { 4 },
+                        json!({}),
+                    ),
+                    1 | 4 | 7 | 10 => (
+                        format!("GET {path}/items?itemKey=ABCD2345,EFGH6789&limit=50"),
+                        "200 OK",
+                        4,
+                        previous,
+                    ),
+                    2 | 5 | 8 | 11 => (
+                        format!("GET {path}/collections/top?limit=100&start=0"),
+                        "200 OK",
+                        4,
+                        json!([]),
+                    ),
+                    12 => {
+                        collection = drawn_key(req);
+                        (
+                            format!("GET {path}/collections/{collection}"),
+                            "404 Not Found",
+                            4,
+                            Value::Null,
+                        )
+                    }
+                    13 => {
+                        assert_eq!(req.headers["if-unmodified-since-version"], "4");
+                        assert_eq!(
+                            req.json(),
+                            json!([{"key":collection,"name":"Bay","version":0,"parentCollection":false}])
+                        );
+                        (
+                            format!("POST {path}/collections"),
+                            if lost { "drop" } else { "200 OK" },
+                            5,
+                            json!({"successful":{"0":{"key":collection}}}),
+                        )
+                    }
+                    14 if !lost => {
+                        assert_eq!(req.headers["if-unmodified-since-version"], "5");
+                        assert_eq!(
+                            req.json(),
+                            json!([{"key":"ABCD2345","version":3,"collections":["JKLM2345",collection]},
+                                                       {"key":"EFGH6789","version":2,"collections":[collection]}])
+                        );
+                        let mut body = json!({"successful":{"0":{"key":"ABCD2345"},"1":{"key":"EFGH6789"}}});
+                        if partial {
+                            body["failed"] = json!({"1":{"code":412}});
+                        }
+                        (format!("POST {path}/items"), "200 OK", 6, body)
+                    }
+                    14 | 15 if step == 14 || !lost => (
+                        format!("GET {path}/collections/{collection}"),
+                        "200 OK",
+                        5,
+                        json!({"key":collection,"version":5,"data":{"name":"Bay"}}),
+                    ),
+                    _ => {
+                        let mut page = previous;
+                        if partial {
+                            page[1]["data"]["collections"] = json!([collection]);
+                        }
+                        (
+                            format!("GET {path}/items?itemKey=ABCD2345,EFGH6789&limit=50"),
+                            "200 OK",
+                            6,
+                            page,
+                        )
+                    }
+                }
+            });
+            let destination = Destination::Zotero {
+                library: library.clone(),
+                zotero: Library::Group(42),
+                route: client.route.clone(),
+                name: "Invented group".into(),
+            };
+            let cancel = crate::Cancellation::default();
+            let run = |confirm: Option<&Fingerprint>, cites: &[Citation]| {
+                let writer = LocalLibrary::direct_writer(&settings, &client, Library::Group(42))?;
+                client.collect(
+                    &writer,
+                    CollectionRequest {
+                        destination: &destination,
+                        name: "Bay",
+                        citations: cites,
+                        confirm,
+                        cancel: &cancel,
+                    },
+                    || Ok(client.clone()),
+                )
+            };
+            let preview = run(None, &citations).unwrap();
+            assert_eq!(preview.members, ["tides", "bay"]);
+            assert_eq!(preview.duplicates, ["alias", "tides"]);
+            assert_eq!(preview.unresolved, ["other library", "missing"]);
+            let token = preview.confirm.as_ref().unwrap();
+            assert_eq!(run(Some(token), &citations).unwrap_err().kind(), WriteProblem::Changed);
+            let mut changed = citations;
+            changed[0].label = "edited";
+            assert_eq!(run(Some(token), &changed).unwrap_err().kind(), WriteProblem::Changed);
+            changed[0].label = "tides";
+            let receipt = run(Some(token), &changed).unwrap().receipt.unwrap();
+            assert_eq!(receipt.version, (!lost).then_some(5));
+            assert_eq!(receipt.added.len(), count);
+            let recovered = run(Some(token), &changed).unwrap().receipt.unwrap();
+            assert_eq!(recovered.key, receipt.key);
+            assert_eq!(recovered.version, Some(5));
+            assert_eq!(recovered.added, receipt.added);
+            done();
+            assert!(
+                run(None, &changed[1..]).is_err(),
+                "a second manuscript must not inherit the first receipt"
+            );
+        }
     }
 
     #[test]

@@ -73,7 +73,7 @@ struct Assignment {
     stopped: bool,
 }
 
-fn storage(_: impl std::fmt::Debug) -> WriteError {
+pub(super) fn storage(_: impl std::fmt::Debug) -> WriteError {
     WriteProblem::NotSaved.into()
 }
 
@@ -154,6 +154,12 @@ fn account(device: &str, target: WebLibrary) -> String {
     format!("zotero-writer-{device}-{target}")
 }
 
+pub(super) struct DirectWriter {
+    pub local: LocalLibrary,
+    pub target: Option<WebLibrary>,
+    _lock: Option<File>,
+}
+
 impl LocalLibrary {
     pub fn zotero_device(&self) -> Result<String> {
         self.db
@@ -177,7 +183,7 @@ impl LocalLibrary {
         settings: &Path,
         client: &Client,
         library: ibis_core::zotero::Library,
-    ) -> Result<Option<File>> {
+    ) -> Result<DirectWriter> {
         use ibis_core::zotero::Library;
         let local = Self::connect(&crate::settings::library_root(settings).map_err(storage)?).map_err(storage)?;
         let target = match (library, &client.route) {
@@ -195,7 +201,13 @@ impl LocalLibrary {
                         if configured {
                             return Err(WriteProblem::ZoteroAuthorization.into());
                         }
-                        return Ok(None);
+                        drop(scopes);
+                        drop(stmt);
+                        return Ok(DirectWriter {
+                            local,
+                            target: None,
+                            _lock: None,
+                        });
                     };
                     configured = true;
                     let target = row.get::<_, String>(0).map_err(storage)?.parse().map_err(storage)?;
@@ -215,7 +227,11 @@ impl LocalLibrary {
         {
             return Err(WriteProblem::Changed.into());
         }
-        Ok(Some(lock))
+        Ok(DirectWriter {
+            local,
+            target: Some(target),
+            _lock: Some(lock),
+        })
     }
 
     fn save_writer(&self, target: WebLibrary, value: &Assignment) -> Result<()> {
@@ -254,6 +270,14 @@ impl LocalLibrary {
             return Err(WriteProblem::Invalid.into());
         }
         if assignment(&self.db, target)?.is_some_and(|old| !old.stopped)
+            || self
+                .db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM zotero_collections WHERE target=? AND pending)",
+                    [target.to_string()],
+                    |row| row.get::<_, bool>(0),
+                )
+                .map_err(storage)?
             || self.zotero_jobs(target)?.iter().any(|(_, s)| {
                 matches!(
                     s,

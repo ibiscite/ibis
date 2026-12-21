@@ -17,7 +17,7 @@ mod store;
 mod tests;
 pub(crate) mod zotero;
 pub(crate) use zotero::Pdf;
-pub use zotero::Route;
+pub use zotero::{CollectionReceipt, CollectionReport, Route};
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};

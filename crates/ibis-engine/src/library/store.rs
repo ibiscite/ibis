@@ -100,6 +100,10 @@ impl LocalLibrary {
                  intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
                  UNIQUE(target,item), UNIQUE(target,external)
              );
+             CREATE TABLE IF NOT EXISTS zotero_collections (
+                 target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
+                 PRIMARY KEY(target,name_hash)
+             );
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)

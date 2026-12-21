@@ -30,7 +30,7 @@ export const deadlineMs = {
   "quote": 10000,
   "read": 10000,
   "records": 10000,
-  "reference-set": 10000,
+  "reference-set": 20000,
   "retraction-check": 10000,
   "schema": 10000,
   "search": 10000,

@@ -19819,10 +19819,14 @@
       "contract": 1,
       "method": "reference-set",
       "needs": "nothing",
-      "network": "offline",
+      "network": "opt-in",
       "palette": [],
       "params": {
         "$defs": {
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "ItemRef": {
             "additionalProperties": false,
             "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
@@ -19891,6 +19895,34 @@
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "Here path is the manuscript. Leave confirm out to review first.",
+                "properties": {
+                  "action": {
+                    "const": "zotero-collection",
+                    "type": "string"
+                  },
+                  "confirm": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Fingerprint"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  }
+                },
+                "required": [
+                  "action",
+                  "library"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "properties": {
                   "action": {
                     "const": "mint",
@@ -19954,8 +19986,131 @@
         "type": "object"
       },
       "result": {
+        "$defs": {
+          "CollectionReceipt": {
+            "description": "Persist the proposed key before POST. A collection and its membership\nupdates are separate writes. Never infer success from a 200 alone.",
+            "properties": {
+              "added": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expected": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "key": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "version": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "operation",
+              "expected",
+              "added"
+            ],
+            "type": "object"
+          },
+          "CollectionReport": {
+            "properties": {
+              "confirm": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "duplicates": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "existing": {
+                "description": "A top-level collection with this name already exists. Never merge into it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "receipt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CollectionReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unresolved": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "library",
+              "name",
+              "members",
+              "duplicates",
+              "unresolved"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "oneOf": [
+          {
+            "properties": {
+              "outcome": {
+                "const": "zotero-collection",
+                "type": "string"
+              },
+              "report": {
+                "$ref": "#/$defs/CollectionReport"
+              }
+            },
+            "required": [
+              "outcome",
+              "report"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "keys": {
@@ -34305,6 +34460,107 @@
             ],
             "type": "object"
           },
+          "CollectionReceipt": {
+            "description": "Persist the proposed key before POST. A collection and its membership\nupdates are separate writes. Never infer success from a 200 alone.",
+            "properties": {
+              "added": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expected": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "key": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "version": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "operation",
+              "expected",
+              "added"
+            ],
+            "type": "object"
+          },
+          "CollectionReport": {
+            "properties": {
+              "confirm": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "duplicates": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "existing": {
+                "description": "A top-level collection with this name already exists. Never merge into it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "receipt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CollectionReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unresolved": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "library",
+              "name",
+              "members",
+              "duplicates",
+              "unresolved"
+            ],
+            "type": "object"
+          },
           "CopyReason": {
             "description": "Why a citation was copied instead of pasted.",
             "oneOf": [
@@ -38583,6 +38839,22 @@
           },
           "ReferenceSetResult": {
             "oneOf": [
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "zotero-collection",
+                    "type": "string"
+                  },
+                  "report": {
+                    "$ref": "#/$defs/CollectionReport"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "report"
+                ],
+                "type": "object"
+              },
               {
                 "properties": {
                   "keys": {

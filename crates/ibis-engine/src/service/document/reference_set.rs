@@ -2,7 +2,8 @@
 //! ordinary CSL-JSON. A pin reserves one key even after it is forgotten.
 use super::*;
 use crate::error;
-use crate::write::KeyStyle;
+use crate::write::{CollectionReport, KeyStyle, zotero::Citation};
+use ibis_core::contract::LibraryId;
 use ibis_core::contract::Record;
 use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::BibFile;
@@ -20,6 +21,11 @@ pub struct ReferenceSetRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReferenceSetEdit {
+    /// Here path is the manuscript. Leave confirm out to review first.
+    ZoteroCollection {
+        library: LibraryId,
+        confirm: Option<Fingerprint>,
+    },
     Mint {
         items: Vec<ItemSelector>,
         /// A project bibliography whose keys and key style are also in use.
@@ -33,6 +39,9 @@ pub enum ReferenceSetEdit {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum ReferenceSetResult {
+    ZoteroCollection {
+        report: Box<CollectionReport>,
+    },
     Saved {
         keys: Vec<String>,
     },
@@ -157,11 +166,72 @@ pub(super) fn keyed(record: &Record, key: &str) -> Value {
 }
 
 impl Engine {
+    pub(crate) fn manuscript_collection(
+        &self,
+        path: &Path,
+        library: &LibraryId,
+        confirm: Option<&Fingerprint>,
+        cancel: &Cancellation,
+    ) -> Result<CollectionReport, EngineError> {
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::trim)
+            .filter(|s| {
+                path.is_absolute()
+                    && !s.is_empty()
+                    && !s.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c))
+            })
+            .ok_or_else(|| error(ErrorCode::BadInput))?;
+        let scanned = self.scan_manuscript(path, cancel)?.map_err(|_| unavailable())?;
+        if !scanned.manuscript.complete()
+            || scanned.manuscript.cites_everything
+            || !scanned.manuscript.problems.is_empty()
+        {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::DocumentCitations,
+            ));
+        }
+        let keys: BTreeMap<_, _> = scanned
+            .keys
+            .iter()
+            .map(|(label, key)| (label, key.as_ref().ok()))
+            .collect();
+        let mut citations = Vec::new();
+        for cite in scanned.manuscript.citations.iter().flat_map(|group| &group.cites) {
+            let resolved = keys
+                .get(&cite.key)
+                .copied()
+                .flatten()
+                .map(|found| (&found.item, &found.cite, scanned.state.counterpart(&found.item)));
+            citations.push(Citation {
+                label: &cite.key,
+                resolved,
+            });
+        }
+        if citations.is_empty() {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::NoDocumentCitations,
+            ));
+        }
+        ibis_core::citation::check_item_limit(keys.len()).map_err(EngineError::citation)?;
+        self.cited_collection(library, name, &citations, confirm, cancel)
+            .map_err(Into::into)
+    }
+
     pub fn edit_reference_set(
         &self,
         request: &ReferenceSetRequest,
         cancel: &Cancellation,
     ) -> Result<ReferenceSetResult, EngineError> {
+        if let ReferenceSetEdit::ZoteroCollection { library, confirm } = &request.edit {
+            let report = self.manuscript_collection(&request.path, library, confirm.as_ref(), cancel)?;
+            return Ok(ReferenceSetResult::ZoteroCollection {
+                report: Box::new(report),
+            });
+        }
         let (path, scope) = path_and_scope(&request.path)?;
         let store = self.project_store().map_err(|_| unavailable())?;
         let _lock = store.lock().map_err(|_| unavailable())?;
@@ -180,6 +250,7 @@ impl Engine {
         let mut pins_changed = false;
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
         let answer = match &request.edit {
+            ReferenceSetEdit::ZoteroCollection { .. } => unreachable!(),
             ReferenceSetEdit::Forget { key: stale } => {
                 if let Some(pin) = pins
                     .0

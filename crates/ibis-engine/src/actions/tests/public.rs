@@ -185,6 +185,16 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert_eq!(data["keys"], json!(["lantern"]));
             let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             assert_eq!(saved[0]["title"], "Invented Lantern");
+            let draft = dir.join("Lantern.md");
+            fs::write(&draft, "[@lantern; @missing] and [@lantern]").unwrap();
+            let library = engine.libraries().unwrap().libraries[0].id.clone();
+            for confirm in [Value::Null, json!("0".repeat(64))] {
+                let err = public(
+                    json!({"path":draft,"edit":{"action":"zotero-collection","library":library,"confirm":confirm}}),
+                )
+                .unwrap_err();
+                assert_eq!(err.refusal, Some(crate::write::WriteProblem::LibraryKind));
+            }
         }
         ActionId::Entry => {
             let data = answer(public(json!({"item": item}))).data;

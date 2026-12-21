@@ -697,14 +697,14 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
-        /// Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key.
+        /// Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript.
         ReferenceSet "reference-set": ReferenceSetRequest => ReferenceSetResult {
-            action: ReferenceSet Direct,
-            deadline: Read,
+            action: ReferenceSet Review,
+            deadline: Change,
             answer: answers::reference_set,
             reply: Reply::ReferenceSet,
             needs: Nothing,
-            network: Offline,
+            network: OptIn,
             palette: [],
             facts: [],
         }
@@ -1165,6 +1165,7 @@ mod tests {
                     method,
                     Lookup
                         | AddLookup
+                        | ReferenceSet
                         | UndoLookup
                         | RetractionCheck
                         | DeadLinkCheck
