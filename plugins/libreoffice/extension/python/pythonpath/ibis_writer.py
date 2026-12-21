@@ -51,7 +51,7 @@ def set_prefs(properties, prefs):
 
 
 class UndoPreferences(unohelper.Base, XUndoAction):
-    """Writer does not record user-defined properties in its text undo."""
+    # Writer does not record user-defined properties in its text undo.
 
     Title = ""  # The enclosing undo context supplies the localized title.
 
