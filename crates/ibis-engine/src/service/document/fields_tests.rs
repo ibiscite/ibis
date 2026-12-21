@@ -256,6 +256,14 @@ fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     assert_eq!(edited.edits.len(), 1);
     assert_eq!(edited.edits[0].text, "(Vale, 2024, p. 41)");
     assert_eq!(code_json(&edited.edits[0].code)["citationID"], id);
+
+    // A whole-cluster edit at the caret must preserve a hand-edited result too.
+    request.fields[0].text = "As Vale wrote".into();
+    let changed = answer(&engine, &request);
+    assert!(changed.edits[0].code_only);
+    apply(&mut request, &changed);
+    assert_eq!(request.fields[0].text, "As Vale wrote");
+    assert_eq!(code_json(&request.fields[0].code)["citationItems"][0]["locator"], "41");
 }
 
 #[test]
@@ -719,6 +727,7 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
     let mut request = word_fixture("apa");
     request.fields.truncate(1);
     request.fields[0].text = "As Quill observed".into();
+    assert_eq!(request.fields[0].review().actions, [FieldSet::Keep, FieldSet::Restore]);
     for set in [
         json!({"revise":{"index":0,"locator":{"term":"page","value":"32"}}}),
         json!("keep"),
@@ -735,14 +744,29 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
         let code = code_json(&field.code);
         assert_eq!(code["citationItems"][0]["locator"], "32");
         if set == "restore" {
+            assert!(field.review().actions.is_empty());
             assert_eq!(field.text, "(Quill, 2019, p. 32)");
             assert!(code["properties"].get("dontUpdate").is_none());
         } else {
             assert_eq!(field.text, "As Quill observed");
             if set == "keep" {
+                assert_eq!(field.review().actions, [FieldSet::Restore]);
                 assert_eq!(code["properties"]["dontUpdate"], true);
             }
         }
         assert!(answer(&engine, &request).edits.is_empty());
     }
+}
+
+#[test]
+fn a_manual_result_with_missing_data_has_no_destructive_action() {
+    let mut field = word_fixture("apa").fields.remove(0);
+    field.text = "An author's own wording".into();
+    let mut code = code_json(&field.code);
+    code["citationItems"][0].as_object_mut().unwrap().remove("itemData");
+    field.code = format!("ADDIN {CITATION}{code}");
+    assert_eq!(
+        serde_json::to_value(field.review()).unwrap(),
+        json!({"issues":["manual","missing"],"actions":[]})
+    );
 }

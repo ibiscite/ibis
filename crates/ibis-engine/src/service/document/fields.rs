@@ -122,6 +122,61 @@ pub enum FieldSet {
     Restore,
 }
 
+/// Review uses the stored code and visible result, even without a library or a usable style.
+#[derive(Serialize)]
+pub struct FieldReview {
+    issues: Vec<&'static str>,
+    actions: Vec<FieldSet>,
+}
+
+fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
+    if properties["dontUpdate"] == true {
+        Some(KeptReason::DontUpdate)
+    } else if properties["plainCitation"].as_str().is_some_and(|plain| plain != text)
+        || properties["custom"].as_str().is_some_and(|custom| !custom.is_empty())
+    {
+        Some(KeptReason::Edited)
+    } else {
+        None
+    }
+}
+
+impl Field {
+    pub fn review(&self) -> FieldReview {
+        let mut review = FieldReview {
+            issues: Vec::new(),
+            actions: Vec::new(),
+        };
+        let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
+            review.issues.push("missing");
+            return review;
+        };
+        let missing = json.get("citationItems").and_then(Value::as_array).is_none_or(|items| {
+            items.is_empty()
+                || items
+                    .iter()
+                    .any(|item| first_uri(item).is_none() || !item["itemData"].is_object())
+        });
+        if let Some(reason) = json.get("properties").and_then(|props| kept_reason(props, &self.text)) {
+            review.issues.push(if reason == KeptReason::Edited {
+                "manual"
+            } else {
+                "locked"
+            });
+            if !missing {
+                if reason == KeptReason::Edited {
+                    review.actions.push(FieldSet::Keep);
+                }
+                review.actions.push(FieldSet::Restore);
+            }
+        }
+        if missing {
+            review.issues.push("missing");
+        }
+        review
+    }
+}
+
 /// One reference in a citation, from a library or an online lookup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -492,21 +547,7 @@ fn refresh(
                     Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
                 );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = if new {
-                    None
-                } else if old.get("dontUpdate").and_then(Value::as_bool) == Some(true) {
-                    Some(KeptReason::DontUpdate)
-                } else if old_plain.is_some_and(|old_plain| old_plain != field.text)
-                    || old
-                        .get("custom")
-                        .and_then(Value::as_str)
-                        .is_some_and(|custom| !custom.is_empty())
-                {
-                    Some(KeptReason::Edited)
-                } else {
-                    None
-                };
-                if let Some(reason) = kept_as {
+                if let Some(reason) = kept_reason(&old, &field.text) {
                     kept.push(keep(reason));
                     // The person's text stays, but a copy needs its own identity
                     // and every citation of a work carries its newest record, or
@@ -646,7 +687,8 @@ fn revise(
                 _ => unreachable!(),
             };
             json.insert("citationItems".into(), Value::Array(new.clone()));
-            json.insert("properties".into(), json!({}));
+            // Preserve unsorted, custom and dontUpdate on a whole-cluster edit.
+            // Only Restore clears the protection on a manual result.
             new
         }
         FieldSet::Revise { index, item, locator } => {
