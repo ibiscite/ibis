@@ -205,7 +205,7 @@ def verify_msix_upgrade(previous, candidate):
     print(f"Verified MSIX upgrade identity and version order: {candidate_identity[0]} {before} -> {after}")
 
 
-def copy_nuget_notices(stage):
+def copy_nuget_notices(stage, palette_runtime):
     # NuGet lists ordinary packages in project.assets.json. Self-contained .NET
     # runtime packs can instead come from the SDK's packs directory.
     roots, packages = [], {}
@@ -215,10 +215,11 @@ def copy_nuget_notices(stage):
         packages.update({Path(p["path"]): p["files"] for p in assets["libraries"].values() if p["type"] == "package"})
     sdk = Path(shutil.which("dotnet")).resolve().parent / "packs"
     is_notice = runpy.run_path(str(ROOT / "scripts/third-party-notices.py"))["is_licence_file"]
-    runtime = json.loads((stage / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))
-    for framework in runtime["runtimeOptions"].get("includedFrameworks", []):
-        pack = framework["name"] + ".Runtime.win-x64"
-        packages.setdefault(Path(pack.lower()) / framework["version"], None)
+    for config in (stage / "IbisPicker.runtimeconfig.json", palette_runtime):
+        runtime = json.loads(config.read_text(encoding="utf-8-sig"))
+        for framework in runtime["runtimeOptions"].get("includedFrameworks", []):
+            pack = framework["name"] + ".Runtime.win-x64"
+            packages.setdefault(Path(pack.lower()) / framework["version"], None)
     components = []
     for relative, files in packages.items():
         package_dir = next((root / relative for root in [*roots, sdk] if (root / relative).is_dir()), None)
@@ -260,7 +261,6 @@ def palette_manifest():
     identity = ET.parse(PALETTE / "app.manifest").find("{*}msix")
     package.find("{*}Identity").attrib.update(Name=identity.attrib["packageName"],
                                              Publisher=identity.attrib["publisher"], Version="1.0.0.0")
-    package.find("{*}Dependencies/{*}TargetDeviceFamily").set("MinVersion", "10.0.19041.0")
     props = package.find("{*}Properties")
     props.find("{*}PublisherDisplayName").text = "Ibiscite"
     props.find("{*}Logo").text = r"Assets\PickerMark.png"
@@ -307,10 +307,13 @@ def build(engine, notices, output, stage_only):
                         "--self-contained", "true", "-p:Platform=x64", "-p:DebugType=None", "-p:DebugSymbols=false",
                         f"-p:OutDir={output_dir.as_posix()}/", "-o", str(stage)],
                        check=True, env=without_azure_credentials())
-        # Bundle managed dependencies separately, sharing the picker's adjacent x64 .NET runtime.
+        # Command Palette uses its own .NET runtime alongside the WinUI picker.
         palette = scratch / "palette"
+        palette_build = scratch / "palette-build"
         subprocess.run(["dotnet", "publish", str(PALETTE), "-c", "Release", "-r", "win-x64",
-                        "--self-contained", "true", "-p:PublishSingleFile=true", "-o", str(palette)],
+                        "--self-contained", "true", "-p:PublishSingleFile=true",
+                        "-p:IncludeNativeLibrariesForSelfExtract=true",
+                        f"-p:OutDir={palette_build.as_posix()}/", "-o", str(palette)],
                        check=True, env=without_azure_credentials())
         shutil.copyfile(palette / "IbisPalette.exe", stage / "IbisPalette.exe")
         build_palette_identity(scratch, stage)
@@ -324,7 +327,7 @@ def build(engine, notices, output, stage_only):
         shutil.copyfile(engine.with_name("IbisOCR.exe"), stage / "IbisOCR.exe")
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
-        copy_nuget_notices(stage)
+        copy_nuget_notices(stage, palette_build / "IbisPalette.runtimeconfig.json")
         subprocess.run([sys.executable, str(ROOT / "scripts/pdfium.py"), "win-x64",
                         "--output", str(stage)], check=True)
         check(stage)

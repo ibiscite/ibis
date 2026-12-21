@@ -21,9 +21,10 @@ removal from Installed apps. Check MSIX separately.
 
 ## Build and check a Nightly installer
 
-Build on Windows x64 with the .NET 8 SDK, Visual Studio C++ build tools, Rust,
-Node.js and Python 3.11 or later. Use the three notice files from the same
-checkout’s Release notices job or generate them with
+Build packages on Windows x64 with the .NET 10 SDK, Windows SDK 10.0.26100.0,
+Visual Studio C++ build tools, Rust, Node.js and Python 3.11 or later.
+The picker targets .NET 8 and the Command Palette provider targets .NET 10.
+Use the three notice files from the same checkout’s Release notices job or generate them with
 `scripts/third-party-notices.py`. The packager publishes WinUI into a fresh
 directory, adds the adjacent engine and paste DLL, collects NuGet notices and
 prints the zip’s SHA-256.
