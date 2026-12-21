@@ -420,12 +420,13 @@ impl Engine {
                 }));
             }
         };
-        let Some(path) = self.file_path(&record.id.library)? else {
+        let original = self.file_parent(selected);
+        let Some(path) = self.file_path(&original.object.id().library)? else {
             return Ok(checked(EntryResult::Refused {
                 reason: EntryRefusal::NoOriginal,
             }));
         };
-        let answer = ibis_sources::original_entry(&path, &record.id, &key, &selected.fingerprints.cite);
+        let answer = ibis_sources::original_entry(&path, original.object.id(), &key, &original.fingerprints.cite);
         cancel.check()?;
         Ok(checked(match answer {
             Ok(text) => EntryResult::Entry { key, text },

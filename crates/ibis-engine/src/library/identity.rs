@@ -21,7 +21,7 @@ pub(crate) fn field_record(record: &Record) -> Result<(String, Map<String, Value
 }
 
 /// No fallback to a path, external identifier or citation key if entropy fails.
-pub(super) fn random_id() -> Result<String, EngineError> {
+pub(crate) fn random_id() -> Result<String, EngineError> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
     Ok(ibis_core::contract::hex(&bytes))

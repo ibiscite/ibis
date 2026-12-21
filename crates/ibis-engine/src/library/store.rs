@@ -22,8 +22,8 @@ use std::{
 type Result<T> = std::result::Result<T, EngineError>;
 
 pub struct LocalLibrary {
-    db: Connection,
-    id: LibraryId,
+    pub(crate) db: Connection,
+    pub(crate) id: LibraryId,
     root: PathBuf,
     engine: Engine,
 }
@@ -36,24 +36,33 @@ pub struct Saved {
     pub published: Result<()>,
 }
 
-fn unavailable(_: impl std::fmt::Debug) -> EngineError {
+pub(crate) fn unavailable(_: impl std::fmt::Debug) -> EngineError {
     error(ErrorCode::SourceUnavailable)
 }
 
 impl LocalLibrary {
     /// Device-local app data, independent of cache, sync and source choices.
     pub fn open() -> Result<Self> {
-        let base = match std::env::var_os("IBIS_CONFIG_DIR") {
+        Self::open_in(&Self::data_root()?)
+    }
+
+    pub(crate) fn data_root() -> Result<PathBuf> {
+        Ok(match std::env::var_os("IBIS_CONFIG_DIR") {
             Some(path) => PathBuf::from(path),
             None => directories::BaseDirs::new()
                 .ok_or(ErrorCode::SourceUnavailable)?
                 .data_local_dir()
                 .to_owned(),
-        };
-        Self::open_in(&base)
+        })
     }
 
-    fn open_in(base: &Path) -> Result<Self> {
+    pub(crate) fn open_in(base: &Path) -> Result<Self> {
+        let mut library = Self::connect(base)?;
+        library.refresh()?;
+        Ok(library)
+    }
+
+    pub(crate) fn connect(base: &Path) -> Result<Self> {
         if !base.is_absolute() {
             return Err(ErrorCode::BadInput.into());
         }
@@ -82,7 +91,11 @@ impl LocalLibrary {
             .map_err(unavailable)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS source_links (
+                 source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
+                 base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
+             );",
         )
         .map_err(unavailable)?;
         let id = match tx
@@ -100,14 +113,12 @@ impl LocalLibrary {
         };
         let id = LibraryId::new(&id).map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
-        let mut library = Self {
+        Ok(Self {
             db,
             id,
             root,
             engine: Engine::new()?,
-        };
-        library.refresh()?;
-        Ok(library)
+        })
     }
 
     pub fn engine(&self) -> &Engine {
@@ -119,7 +130,7 @@ impl LocalLibrary {
         self.publish(Snapshot::new(objects).map_err(unavailable)?)
     }
 
-    fn publish(&self, snapshot: Snapshot) -> Result<()> {
+    pub(crate) fn publish(&self, snapshot: Snapshot) -> Result<()> {
         self.engine.publish_library(&LoadedLibrary::new(
             self.id.clone(),
             LibraryKind::Snapshot,
@@ -153,6 +164,18 @@ impl LocalLibrary {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
+        if let Some((item, _)) = edit
+            && tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM source_links WHERE item=? AND projection IS NOT NULL)",
+                    [&item.key],
+                    |row| row.get::<_, bool>(0),
+                )
+                .map_err(unavailable)?
+        {
+            // Provider metadata never enters an Ibis edit or its history.
+            return Err(ErrorCode::BadInput.into());
+        }
         let record = saved_record(&self.id, &mut objects, edit, fields, key)?;
         let item = record.id.clone();
         let start = objects.len();
@@ -215,8 +238,13 @@ impl LocalLibrary {
     }
 }
 
-fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {
-    let mut stmt = db.prepare("SELECT id, data FROM objects").map_err(unavailable)?;
+pub(crate) fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {
+    let mut stmt = db
+        .prepare(
+            "SELECT id, coalesce(projection, data) FROM objects
+        LEFT JOIN source_links ON item=id AND projection IS NOT NULL",
+        )
+        .map_err(unavailable)?;
     let mut rows = stmt.query([]).map_err(unavailable)?;
     let mut objects = Vec::new();
     while let Some(row) = rows.next().map_err(unavailable)? {

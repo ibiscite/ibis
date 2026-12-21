@@ -323,6 +323,18 @@ impl Cache {
         {
             return;
         }
+        // Only the provider's own rows may enter the shared cache.
+        let state = if state.libraries.values().any(|info| info.kind != LibraryKind::Zotero) {
+            let Ok(filtered) = State::replacement(&state, vec![], |info| info.kind != LibraryKind::Zotero) else {
+                return;
+            };
+            Arc::new(State {
+                accepted: state.accepted.clone(),
+                ..filtered
+            })
+        } else {
+            state
+        };
         let next = Arc::new(Publication {
             at,
             restored: false,

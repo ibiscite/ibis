@@ -634,9 +634,10 @@ impl Engine {
         }
         for (library, members) in by_file {
             cancel.check()?;
-            let parents: Vec<_> = members
+            let originals: Vec<_> = members.iter().map(|&at| self.file_parent(&picks[at].1)).collect();
+            let parents: Vec<_> = originals
                 .iter()
-                .map(|&at| (picks[at].1.object.id(), &picks[at].1.fingerprints.full))
+                .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
             let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
                 .map_err(|failure| match failure {

@@ -1,0 +1,613 @@
+//! Only accepted observations enter the private store. A source's opaque
+//! library ID already scopes its external keys to the adapter and library.
+//! Links and import bases are device data, never fields in a saved record.
+use super::*;
+use crate::library::{
+    identity::random_id,
+    store::{LocalLibrary, read_objects, unavailable},
+};
+use ibis_core::identifier::record_doi;
+use rusqlite::{TransactionBehavior, params};
+use std::collections::HashMap;
+
+fn review(reason: ErrorReason) -> EngineError {
+    EngineError::because(ErrorCode::BadInput, reason)
+}
+
+fn fields(record: &Record) -> Csl {
+    let mut fields = record.csl.clone();
+    for field in ["id", "citation-key", "file"] {
+        fields.remove(field);
+    }
+    fields
+}
+
+/// Apply only fields that changed upstream since this link's last import.
+fn refresh(local: &mut Csl, base: &Csl, incoming: &Csl) -> Result<(), EngineError> {
+    for key in base.keys().chain(incoming.keys()) {
+        let (before, after) = (base.get(key), incoming.get(key));
+        if before == after || local.get(key) == after {
+            continue;
+        }
+        if local.get(key) != before {
+            return Err(review(ErrorReason::AdditionChanged));
+        }
+        if let Some(value) = after {
+            local.insert(key.clone(), value.clone());
+        } else {
+            local.remove(key);
+        }
+    }
+    Ok(())
+}
+
+fn doi(record: &Record) -> Option<String> {
+    record_doi(record).map(|value| value.to_ascii_lowercase())
+}
+
+impl LocalLibrary {
+    /// A repeated or moved import is a refresh. Detaching stops observation
+    /// and leaves both the record and the evidence needed to recognize it.
+    pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
+        let imported = self.ingest(source, cancel)?;
+        self.publish(imported.snapshot)
+    }
+
+    fn ingest(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<Imported, EngineError> {
+        cancel.check()?;
+        if source.cut_short || !source.damaged_keys.is_empty() {
+            return Err(review(ErrorReason::DamagedEntry));
+        }
+        if !source.duplicate_keys.is_empty() {
+            return Err(review(ErrorReason::DuplicateKey));
+        }
+        let file = (!matches!(source.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb)).then_some(&source.library);
+        self.apply(&source.snapshot, file, cancel)
+    }
+
+    fn apply(
+        &mut self,
+        snapshot: &Snapshot,
+        file: Option<&LibraryId>,
+        cancel: &Cancellation,
+    ) -> Result<Imported, EngineError> {
+        let private = file.is_none();
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let mut objects = read_objects(&tx, &self.id)?;
+        let mut ids = HashMap::new();
+        let mut dois = HashMap::new();
+        let mut keys = crate::write::ImportKeys::default();
+        let mut projections = HashSet::new();
+        for (index, object) in objects.iter().enumerate() {
+            if let Some(record) = object.as_record() {
+                ids.insert(record.id.key.clone(), index);
+                if let Some(doi) = doi(record) {
+                    dois.entry(doi).and_modify(|found| *found = None).or_insert(Some(index));
+                }
+                keys.reserve(record);
+            }
+        }
+        let mut links = HashMap::new();
+        let mut prior = HashMap::new();
+        let mut bases = HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT source, external, item, base, projection IS NOT NULL FROM source_links")
+                .map_err(unavailable)?;
+            let mut rows = stmt.query([]).map_err(unavailable)?;
+            while let Some(row) = rows.next().map_err(unavailable)? {
+                let bound: String = row.get(0).map_err(unavailable)?;
+                let key: String = row.get(1).map_err(unavailable)?;
+                let id: String = row.get(2).map_err(unavailable)?;
+                let index = *ids.get(&id).ok_or(ErrorCode::SourceUnavailable)?;
+                let base: String = row.get(3).map_err(unavailable)?;
+                let projection: bool = row.get(4).map_err(unavailable)?;
+                if private && projection || file.is_some_and(|scope| scope.as_str() == bound) {
+                    bases.insert(index, serde_json::from_str::<Csl>(&base).map_err(unavailable)?);
+                    links.insert(
+                        ItemRef {
+                            library: LibraryId::new(&bound).map_err(unavailable)?,
+                            key: key.clone(),
+                        },
+                        index,
+                    );
+                }
+                // Never infer an account or profile from matching fields.
+                if projection {
+                    projections.insert(index);
+                    continue;
+                }
+                // Exact previous contents can identify a renamed key in
+                // this source or an unchanged entry in a relocated file.
+                if private {
+                    continue;
+                }
+                let digest = Fingerprint::of_bytes(base.as_bytes());
+                for identity in [
+                    (true, bound, digest.as_str().to_owned()),
+                    (false, key, digest.as_str().to_owned()),
+                ] {
+                    let entry = prior.entry(identity).or_insert(Some(index));
+                    if *entry != Some(index) {
+                        *entry = None;
+                    }
+                }
+            }
+        }
+        dois.retain(|_, owner| !owner.is_some_and(|i| projections.contains(&i)));
+        let mut linked = HashMap::new();
+        for row in snapshot.objects() {
+            cancel.check()?;
+            let Some(observed) = row.object.as_record() else {
+                continue;
+            };
+            if file.is_some_and(|scope| scope != &observed.id.library) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            let scope = observed.id.library.as_str();
+            let external = &observed.id.key;
+            let incoming = fields(observed);
+            let encoded = serde_json::to_string(&incoming).map_err(unavailable)?;
+            let direct = links.get(&observed.id);
+            let identifier = (!private).then(|| doi(observed)).flatten();
+            let by_doi = identifier.as_ref().and_then(|key| dois.get(key));
+            let mut matched = direct.copied();
+            let mut consider = |candidate: &Option<usize>| -> Result<(), EngineError> {
+                let index = candidate.ok_or_else(|| review(ErrorReason::AdditionDuplicate))?;
+                if matched.replace(index).is_some_and(|old| old != index) {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+                Ok(())
+            };
+            if let Some(candidate) = by_doi {
+                consider(candidate)?;
+            }
+            if direct.is_none() && !private {
+                let digest = Fingerprint::of_bytes(encoded.as_bytes());
+                for (same_scope, name) in [(true, scope), (false, external.as_str())] {
+                    if let Some(candidate) = prior.get(&(same_scope, name.to_owned(), digest.as_str().to_owned())) {
+                        consider(candidate)?;
+                    }
+                }
+            }
+            let index = matched.unwrap_or(objects.len());
+            if linked.insert(index, observed.id.clone()).is_some() {
+                return Err(review(ErrorReason::AdditionDuplicate));
+            }
+
+            let mut record = if let Some(index) = matched {
+                let mut record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?.clone();
+                if doi(&record).zip(identifier.clone()).is_some_and(|(a, b)| a != b) {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+                if let Some(base) = bases.remove(&index) {
+                    refresh(&mut record.csl, &base, &incoming)?;
+                    record.warnings.clone_from(&observed.warnings);
+                    record.identifiers.clone_from(&observed.identifiers);
+                    record.added_at.clone_from(&observed.added_at);
+                }
+                record
+            } else {
+                let mut record = observed.clone();
+                record.id = ItemRef {
+                    library: self.id.clone(),
+                    key: random_id()?,
+                };
+                record.csl = incoming;
+                record.citation_keys.clear();
+                record.aliases.clear();
+                record
+            };
+            keys.assign(&mut record, observed)?;
+            if let Some(doi) = identifier {
+                dois.insert(doi, Some(index));
+            }
+            let id = record.id.key.clone();
+            let object = LibraryObject::Record(record);
+            let mut projection = None;
+            if objects.get(index) != Some(&object) {
+                let stored = if private {
+                    // Persist only the random identity and assigned key as
+                    // Ibis data. Everything supplied by Zotero is device-only.
+                    projection = Some(serde_json::to_string(&object).map_err(unavailable)?);
+                    let mut link = object.as_record().ok_or(ErrorCode::Internal)?.clone();
+                    link.csl = Csl::new();
+                    link.aliases.clear();
+                    link.warnings.clear();
+                    link.identifiers.clear();
+                    link.added_at = None;
+                    serde_json::to_string(&LibraryObject::Record(link)).map_err(unavailable)?
+                } else {
+                    serde_json::to_string(&object).map_err(unavailable)?
+                };
+                let sql = if matched.is_some() {
+                    "UPDATE objects SET data=?2 WHERE id=?1"
+                } else {
+                    "INSERT INTO objects(id,data) VALUES (?1,?2)"
+                };
+                tx.execute(sql, params![id, stored]).map_err(unavailable)?;
+                if matched.is_some() {
+                    objects[index] = object;
+                } else {
+                    objects.push(object);
+                }
+            } else if private {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO source_links(source, external, item, base, projection) VALUES (?1, ?2, ?3, ?4, ?5)
+                ON CONFLICT(source,item) DO UPDATE SET external=excluded.external,base=excluded.base,projection=excluded.projection
+                WHERE external<>excluded.external OR base<>excluded.base OR projection IS NOT excluded.projection",
+                params![scope, external, id, encoded, projection],
+            )
+            .map_err(unavailable)?;
+        }
+        let refs = linked
+            .into_iter()
+            .map(|(i, external)| (objects[i].id().clone(), external))
+            .collect();
+        let snapshot = Snapshot::new(objects).map_err(unavailable)?;
+        cancel.check()?;
+        tx.commit().map_err(unavailable)?;
+        Ok(Imported {
+            snapshot,
+            refs,
+            missing: !bases.is_empty(),
+        })
+    }
+}
+
+struct Imported {
+    snapshot: Snapshot,
+    refs: HashMap<ItemRef, ItemRef>,
+    missing: bool,
+}
+
+/// A picker may observe one file. Only that live binding may resolve its
+/// original entries and attachments. Detached items carry no file authority.
+pub(super) struct Binding {
+    settings: PathBuf,
+    pub(super) refs: HashMap<ItemRef, ItemRef>,
+}
+
+impl Binding {
+    pub(super) fn project(
+        &mut self,
+        state: &State,
+        file: &LoadedLibrary,
+        path: &Path,
+        cancel: &Cancellation,
+    ) -> Result<State, EngineError> {
+        let saved = crate::settings::load(&self.settings);
+        let choice = saved.cites().map_err(crate::settings::SettingsError::code)?;
+        if !choice.portable.search_library()
+            || !matches!(&choice.portable.library,
+            Some(crate::settings::LibrarySetting::Bibtex(selected)) if selected == path || selected.join(ibis_sources::folder::LIBRARY_FILE) == path)
+        {
+            return Err(ErrorCode::Cancelled.into());
+        }
+        let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
+        let Imported {
+            snapshot,
+            refs,
+            missing,
+        } = local.ingest(file, cancel)?;
+        let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
+        let parents: HashMap<_, _> = refs.iter().map(|(id, external)| (external, id)).collect();
+        let mut children = Vec::new();
+        for row in file.snapshot.objects() {
+            let mut object = match &row.object {
+                LibraryObject::Record(_) => continue,
+                object => object.clone(),
+            };
+            match &mut object {
+                LibraryObject::Attachment(a) => {
+                    a.parent = a.parent.as_ref().and_then(|id| parents.get(id).copied().cloned())
+                }
+                LibraryObject::Collection(c) => {
+                    c.items = c
+                        .items
+                        .iter()
+                        .filter_map(|id| parents.get(id).copied().cloned())
+                        .collect()
+                }
+                LibraryObject::Tag(t) => {
+                    t.items = t
+                        .items
+                        .iter()
+                        .filter_map(|id| parents.get(id).copied().cloned())
+                        .collect()
+                }
+                _ => (),
+            }
+            children.push(object);
+        }
+        let children = Snapshot::new(children).map_err(unavailable)?;
+        let mut source = info(file);
+        if missing {
+            source.refresh_error = Some(ErrorCode::SourceUnavailable);
+            source.refresh_reason = Some(ErrorReason::AdditionChanged);
+        }
+        source.watch_warning = state.libraries.get(&file.library).and_then(|old| old.watch_warning);
+        let next = State::replacement(
+            state,
+            vec![(source, &children), (info(&saved), &saved.snapshot)],
+            |_| false,
+        )?;
+        self.refs = refs;
+        Ok(next)
+    }
+}
+
+impl Engine {
+    pub(crate) fn open_committed(&self, settings: &Path) -> Result<(), EngineError> {
+        let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+        let objects = read_objects(&local.db, &local.id)?;
+        self.publish_library(&LoadedLibrary::new(
+            local.id,
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            Snapshot::new(objects).map_err(unavailable)?,
+        ))
+    }
+
+    /// Keep the active provider's handles for native effects. Its display
+    /// rows take their keys from Ibis and replace the corresponding local
+    /// projections exactly once. No other saved records leave the picker.
+    pub(crate) fn accept_manager(&self, settings: &Path) -> Result<(), EngineError> {
+        let _publication = self.shared.publication.recover_lock();
+        let state = self.state()?;
+        let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+        let provider = state
+            .index
+            .snapshot()
+            .merged_many(&[], |id| {
+                state
+                    .libraries
+                    .get(id)
+                    .is_some_and(|info| matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
+            })
+            .map_err(unavailable)?;
+        let imported = local.apply(&provider, None, &Cancellation::default())?;
+        let mut rows = Vec::new();
+        let mut local_count = 0;
+        for saved in imported.snapshot.objects() {
+            let mut object = saved.object.clone();
+            if let LibraryObject::Record(record) = &mut object
+                && let Some(external) = imported.refs.get(&record.id)
+            {
+                record.id.clone_from(external);
+            } else {
+                local_count += 1;
+            }
+            rows.push(object);
+        }
+        rows.extend(
+            provider
+                .objects()
+                .iter()
+                .filter(|entry| entry.object.as_record().is_none())
+                .map(|entry| entry.object.clone()),
+        );
+        let mut next = (*state).clone();
+        let mut info = LibraryInfo::clean(
+            local.id.clone(),
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            imported.snapshot.fingerprints().full.clone(),
+        );
+        info.objects = local_count;
+        next.libraries.insert(local.id, info);
+        let snapshot = Arc::new(Snapshot::new(rows).map_err(unavailable)?);
+        next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
+        *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
+        self.shared.notify()
+    }
+
+    /// Called only after the asynchronous opening has won the selection
+    /// guard. Discarded workers and proposed settings never import anything.
+    pub(crate) fn accept_import(&self, settings: &Path) -> Result<(), EngineError> {
+        let mut registry = self.shared.sources.recover_lock();
+        let slot = registry.slots.values().next().ok_or(ErrorCode::NotFound)?;
+        let _publication = self.shared.publication.recover_lock();
+        let mut binding = Binding {
+            settings: settings.to_owned(),
+            refs: HashMap::new(),
+        };
+        let next = binding.project(&*self.state()?, &slot.loaded, &slot.path, &Cancellation::default())?;
+        registry.binding = Some(binding);
+        *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
+        self.shared.notify()
+    }
+
+    /// File reads still prove the provider's ID and fingerprint against
+    /// current bytes. A local ID alone grants no access to an attachment.
+    pub(crate) fn file_parent<'a>(&self, parent: &'a SnapshotObject) -> std::borrow::Cow<'a, SnapshotObject> {
+        use std::borrow::Cow;
+        self.linked_file(parent.object.id())
+            .map_or(Cow::Borrowed(parent), |(_, original)| Cow::Owned(original))
+    }
+
+    pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {
+        let registry = self.shared.sources.recover_lock();
+        let external = registry.binding.as_ref()?.refs.get(item)?;
+        let slot = registry.slots.values().next()?;
+        Some((slot.path.clone(), slot.loaded.snapshot.get(external)?.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TestHome;
+
+    #[test]
+    fn refresh_merges_independent_edits_and_rolls_back_conflicts_and_alias_collisions() {
+        let home = TestHome::new().unwrap();
+        let file = home.path().join("export.bib");
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let read = |key: &str, title: &str, year: u16, extra: &str| {
+            std::fs::write(
+                &file,
+                format!("@book{{{key}, title={{{title}}},year={{{year}}}, doi={{10.1234/tide}}}}\n{extra}"),
+            )
+            .unwrap();
+            ibis_sources::load_file(&file).unwrap()
+        };
+        let cancel = &Cancellation::default();
+        library
+            .import(&read("first", "Invented Tide", 2020, ""), cancel)
+            .unwrap();
+        let before = library.engine().snapshot().unwrap();
+        let row = &before.objects()[0];
+        let id = row.object.id();
+        let mut fields = row.object.as_record().unwrap().csl.clone();
+        fields.insert("title".into(), json!("An edited tide"));
+        library
+            .edit(id, &row.fingerprints.full, fields, Some("mine"))
+            .unwrap()
+            .published
+            .unwrap();
+        library
+            .import(&read("second", "Invented Tide", 2026, ""), cancel)
+            .unwrap();
+        let current = library.engine().snapshot().unwrap();
+        for key in ["first", "mine", "second"] {
+            assert_eq!(current.unique_key_owner(key), Some(id));
+        }
+        let record = current.get(id).unwrap().object.as_record().unwrap();
+        assert_eq!(record.citation_key(), Ok(Some("mine")));
+        assert_eq!(record.csl["title"], "An edited tide");
+        assert_eq!(record.csl["issued"]["date-parts"][0][0], 2026);
+        for (observation, reason) in [
+            (
+                read("second", "Different", 2026, "@book{a,title={Rollback}}"),
+                ErrorReason::AdditionChanged,
+            ),
+            (
+                read("second", "Invented Tide", 2027, "@book{FIRST,title={Unrelated}}"),
+                ErrorReason::DuplicateKey,
+            ),
+            (
+                read(
+                    "second",
+                    "Invented Tide",
+                    2027,
+                    "@book{z,title={Other},doi={10.1234/TIDE}}",
+                ),
+                ErrorReason::AdditionDuplicate,
+            ),
+        ] {
+            assert_eq!(library.import(&observation, cancel).unwrap_err().reason, Some(reason));
+            library.refresh().unwrap();
+            assert_eq!(library.engine().snapshot().unwrap(), current);
+        }
+    }
+
+    #[test]
+    fn manager_refresh_keeps_the_assigned_key_and_only_the_link_is_shareable() {
+        let home = TestHome::new().unwrap();
+        let settings = home.path().join("settings.json");
+        let engine = Engine::new().unwrap();
+        let id = ItemRef {
+            library: LibraryId::digest(b"invented group"),
+            key: "ITEM0001".into(),
+        };
+        let observe = |title: &str, key: &str| {
+            let record = Record {
+                id: id.clone(),
+                csl: serde_json::from_value(json!({"title": title, "type":"book"})).unwrap(),
+                citation_keys: vec![CitationKey {
+                    value: key.into(),
+                    source: CitationKeySource::BetterBibtex,
+                }],
+                aliases: vec![],
+                identifiers: vec![],
+                warnings: vec![],
+                added_at: None,
+            };
+            let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
+            let source = LoadedLibrary::new(
+                id.library.clone(),
+                LibraryKind::Zotero,
+                SourceCapability::SNAPSHOT,
+                snapshot,
+            );
+            engine.shared.install(info(&source), &source.snapshot, None).unwrap();
+            engine.accept_manager(&settings).unwrap();
+            let view = engine.snapshot().unwrap();
+            assert_eq!(view.objects().len(), 1);
+            let row = view.objects()[0].object.as_record().unwrap();
+            assert_eq!(row.citation_key(), Ok(Some("stable")));
+            assert_eq!(row.csl["title"], title);
+            let local = LocalLibrary::open_in(home.path()).unwrap();
+            let raw: String = local
+                .db
+                .query_row("SELECT data FROM objects", [], |r| r.get(0))
+                .unwrap();
+            assert!(!raw.contains(title) && !raw.contains("claim") && !raw.contains("ITEM0001"));
+            let saved = local.engine().snapshot().unwrap();
+            assert_eq!(saved.objects().len(), 1);
+            saved.unique_key_owner("stable").unwrap().clone()
+        };
+        let first = observe("Invented currents", "stable");
+        assert_ne!(id, first);
+        assert_eq!(observe("Revised currents", "claim"), first);
+        let detached = Engine::new().unwrap();
+        detached.open_committed(&settings).unwrap();
+        assert_eq!(detached.snapshot().unwrap().unique_key_owner("claim"), Some(&first));
+    }
+
+    #[test]
+    fn only_the_active_file_resolves_attachments_and_publishes_accepted_reloads() {
+        let home = TestHome::new().unwrap();
+        let path = home.path().join("invented.bib");
+        let settings = home.path().join("settings.json");
+        let write = |key: &str| {
+            std::fs::write(
+                &path,
+                format!("@book{{{key},title={{Invented Tide}},year={{2026}},file={{invented.pdf}}}}"),
+            )
+            .unwrap()
+        };
+        write("start");
+        std::fs::write(home.path().join("invented.pdf"), b"%PDF-1.4\ninvented").unwrap();
+        let owner = crate::settings::Owner::open(settings.clone());
+        let choose = |chosen: bool| {
+            owner
+                .change(|saved| {
+                    saved.portable.library = chosen.then(|| crate::settings::LibrarySetting::Bibtex(path.clone()));
+                    Ok::<_, crate::settings::SettingsError>(())
+                })
+                .unwrap()
+        };
+        choose(true);
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = &Cancellation::default();
+        engine.open_file_id(&path, cancel).unwrap();
+        engine.accept_import(&settings).unwrap();
+        let first = engine.snapshot().unwrap();
+        let id = first.unique_key_owner("start").unwrap();
+        assert!(engine.picker_file_uri(id, cancel).is_some());
+        write("renamed");
+        let stale = engine.prepare_file_reload(&path, cancel).unwrap();
+        let read = engine.prepare_file_reload(&path, cancel).unwrap();
+        engine.accept_file_reload(read).unwrap();
+        assert_eq!(engine.accept_file_reload(stale).unwrap_err().code, ErrorCode::Cancelled);
+        assert_eq!(engine.snapshot().unwrap().unique_key_owner("renamed"), Some(id));
+        write("abandoned");
+        let read = engine.prepare_file_reload(&path, cancel).unwrap();
+        choose(false);
+        assert_eq!(engine.accept_file_reload(read).unwrap_err().code, ErrorCode::Cancelled);
+        let detached = Engine::new().unwrap();
+        detached.open_committed(&settings).unwrap();
+        let after = detached.snapshot().unwrap();
+        assert_eq!(after.objects().len(), 1);
+        assert_eq!(after.unique_key_owner("renamed"), Some(id));
+        assert!(!after.has_key("abandoned"));
+        assert!(detached.picker_file_uri(id, cancel).is_none());
+    }
+}

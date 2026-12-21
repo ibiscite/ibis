@@ -20,8 +20,8 @@ pub(crate) use zotero::Pdf;
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{MAX_PENDING, MAX_PROPOSAL_BYTES, WriteProblem};
-pub(crate) use key::KeyStyle;
 pub use key::citation_key;
+pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 

@@ -1,4 +1,5 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
+mod import;
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
@@ -74,6 +75,7 @@ impl Owners {
 pub(super) struct Registry {
     next: u64,
     slots: BTreeMap<u64, Slot>,
+    binding: Option<import::Binding>,
 }
 struct Slot {
     generation: u64,
@@ -566,6 +568,9 @@ impl Engine {
                 info.watch_warning = current.watch_warning;
             }
         }
+        if let Some(binding) = &mut registry.binding {
+            read.next = binding.project(&read.next, &read.loaded, &prepared.path, &prepared.cancel)?;
+        }
         read.next.zotero_search = state.zotero_search.clone();
         *state = Arc::new(read.next);
         registry.slots.insert(
@@ -726,7 +731,15 @@ impl Engine {
         let files: Vec<_> = registry
             .slots
             .values()
-            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
+            .filter(|slot| {
+                items.iter().any(|item| {
+                    item.library == slot.loaded.library
+                        || registry
+                            .binding
+                            .as_ref()
+                            .is_some_and(|binding| binding.refs.contains_key(item))
+                })
+            })
             .map(|slot| (slot.path.clone(), slot.revision.clone()))
             .collect();
         drop(registry);
@@ -1232,7 +1245,22 @@ impl Shared {
                         .iter()
                         .any(|(other, slot)| *other != id && slot.loaded.library == previous))
                 .then_some(previous.clone());
-                match self.install(info(&loaded), &loaded.snapshot, remove) {
+                let path = slot.path.clone();
+                let result = if let Some(binding) = &mut registry.binding {
+                    let _publication = self.publication.recover_lock();
+                    (|| {
+                        let old = self.state_view()?;
+                        let mut next = binding.project(&old, &loaded, &path, &Cancellation::default())?;
+                        if let Some(remove) = remove {
+                            next.libraries.remove(&remove);
+                        }
+                        *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);
+                        self.notify()
+                    })()
+                } else {
+                    self.install(info(&loaded), &loaded.snapshot, remove)
+                };
+                match result {
                     Ok(()) => {
                         let installed = loaded.snapshot.clone();
                         let slot = registry.slots.get_mut(&id)?;
