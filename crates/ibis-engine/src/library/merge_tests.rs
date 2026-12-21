@@ -295,3 +295,27 @@ fn measure_offline_replay() {
         path.metadata().unwrap().len()
     );
 }
+
+#[test]
+fn invalid_parent_or_unknown_scope_rolls_back_the_entire_replay() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let mut record: History = serde_json::from_str(include_str!("../../../../fixtures/sync/replay.json")).unwrap();
+    record.item.library = local.id.clone();
+    let mut child = History::new(&LibraryObject::Note(ibis_core::contract::Note {
+        id: ItemRef {
+            library: local.id.clone(),
+            key: random_id().unwrap(),
+        },
+        parent: Some(ItemRef {
+            library: LibraryId::digest(b"another library"),
+            key: record.item.key.clone(),
+        }),
+        text: "Cross-library".into(),
+    }))
+    .unwrap();
+    assert!(local.replay(&[record.clone(), child.clone()]).is_err());
+    child.item.library = LibraryId::digest(b"another library");
+    assert!(local.replay(&[record, child]).is_err());
+    assert!(local.histories().unwrap().is_empty());
+}

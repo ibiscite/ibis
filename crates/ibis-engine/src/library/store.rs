@@ -91,7 +91,7 @@ impl LocalLibrary {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL);
+            "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
@@ -107,7 +107,7 @@ impl LocalLibrary {
             Some(id) => id,
             None => {
                 let id = random_id()?;
-                tx.execute("INSERT INTO library VALUES (1, ?)", [&id])
+                tx.execute("INSERT INTO library VALUES (1, ?, ?)", [&id, &random_id()?])
                     .map_err(unavailable)?;
                 id
             }

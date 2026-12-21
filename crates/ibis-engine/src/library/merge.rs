@@ -75,6 +75,19 @@ fn conflict(values: &Fields) -> bool {
 }
 
 impl History {
+    pub(super) fn current(&self) -> Result<LibraryObject> {
+        self.object(&self.values()?)
+    }
+
+    pub(super) fn pdf_hashes(&self) -> Result<Vec<Fingerprint>> {
+        self.changes
+            .iter()
+            .filter_map(|change| change.fields.get("content_hash"))
+            .filter(|value| !value.is_null())
+            .map(|value| serde_json::from_value(value.clone()).map_err(|_| ErrorCode::BadInput.into()))
+            .collect()
+    }
+
     pub(super) fn new(object: &LibraryObject) -> Result<Self> {
         let (kind, mut fields) = fields(object)?;
         fields.insert("live".into(), json!(true));
@@ -107,12 +120,53 @@ impl History {
                 return Err(ErrorCode::BadInput.into());
             }
             for (name, value) in &change.fields {
+                if !self.valid_field(name, value) {
+                    return Err(ErrorCode::BadInput.into());
+                }
                 let writers = values.entry(name.clone()).or_default();
                 writers.retain(|id, _| !change.seen.contains(id));
                 writers.insert(change.id.clone(), value.clone());
             }
         }
         Ok(values)
+    }
+
+    fn valid_field(&self, name: &str, value: &Value) -> bool {
+        let scoped = |id: &ItemRef| id.library == self.item.library && valid_id(&id.key) && id != &self.item;
+        if name == "live" {
+            return value.is_boolean();
+        }
+        if let Some(key) = name.strip_prefix("version/") {
+            return self.kind == "record"
+                && valid_id(key)
+                && key != self.item.key
+                && (value.is_null() || value == true);
+        }
+        if name == "parent" || name == "redirect" || name.starts_with("items/") {
+            let allowed = match name {
+                "redirect" => self.kind == "record",
+                "parent" => matches!(self.kind.as_str(), "annotation" | "attachment" | "note" | "collection"),
+                _ => matches!(self.kind.as_str(), "collection" | "tag"),
+            };
+            return allowed
+                && (value.is_null()
+                    || serde_json::from_value::<ItemRef>(value.clone())
+                        .is_ok_and(|id| scoped(&id) && name.strip_prefix("items/").is_none_or(|key| key == id.key)));
+        }
+        if let Some(key) = name.strip_prefix("aliases/") {
+            return self.kind == "record" && usable_citation_key(key) && (value.is_null() || value == key);
+        }
+        if let Some(field) = name.strip_prefix("csl/") {
+            return self.kind == "record" && !matches!(field, "id" | "file" | "citation-key");
+        }
+        match self.kind.as_str() {
+            "record" => matches!(name, "citation_keys" | "identifiers" | "warnings" | "added_at"),
+            "annotation" => matches!(name, "text" | "comment" | "page_label" | "page_index"),
+            "note" => name == "text",
+            "attachment" => matches!(name, "title" | "media_type" | "content_hash" | "availability"),
+            "collection" | "tag" => name == "name",
+            _ => false,
+        }
     }
 
     fn join(&mut self, other: &Self) -> Result<()> {
@@ -191,16 +245,11 @@ impl History {
                 continue;
             }
             if let Some(k) = name.strip_prefix("csl/") {
-                if matches!(k, "id" | "file" | "citation-key") {
-                    return Err(ErrorCode::BadInput.into());
-                }
                 data["csl"][k] = value.clone();
             } else if name.starts_with("aliases/") {
                 aliases.push(value);
             } else if name.starts_with("items/") {
                 items.push(value);
-            } else if name == "id" || name == "csl" {
-                return Err(ErrorCode::BadInput.into());
             } else {
                 data[name] = value.clone();
             }
@@ -230,7 +279,7 @@ fn special(key: &str) -> bool {
 
 fn load(db: &Connection, id: &ItemRef) -> Result<Option<History>> {
     let data: Option<Vec<u8>> = db
-        .prepare_cached("SELECT history FROM objects WHERE id=?")
+        .prepare("SELECT history FROM objects WHERE id=?")
         .map_err(unavailable)?
         .query_row([&id.key], |r| r.get(0))
         .optional()
@@ -263,7 +312,7 @@ pub(super) fn persist(db: &Connection, history: &History) -> Result<()> {
     });
     let data = serde_json::to_string(&object).map_err(unavailable)?;
     let encoded = serde_json::to_vec(history).map_err(unavailable)?;
-    db.prepare_cached(
+    db.prepare(
         "INSERT INTO objects(id,data,history,unusual) VALUES(?1,?2,?3,?4)
         ON CONFLICT(id) DO UPDATE SET data=excluded.data,history=excluded.history,unusual=excluded.unusual
         WHERE objects.history<>excluded.history",
@@ -391,8 +440,9 @@ impl Review {
                     review.conflicts.push(Conflict::Redirect { path });
                 }
             } else {
+                let target = at.clone();
                 for id in path {
-                    review.redirects.insert(id, at.clone());
+                    review.redirects.insert(id, target.clone());
                 }
             }
         }
@@ -701,7 +751,10 @@ impl Base {
         };
         merge(&mut record.warnings, &base.warnings, self.warnings)?;
         merge(&mut record.identifiers, &base.identifiers, self.identifiers)?;
-        merge(&mut record.added_at, &base.added_at, self.added_at)?;
+        // A second export can omit the original provider's import date.
+        if self.added_at.is_some() {
+            merge(&mut record.added_at, &base.added_at, self.added_at)?;
+        }
         for key in base.csl.keys().chain(self.csl.keys()) {
             let (before, after) = (base.csl.get(key), self.csl.get(key));
             if before == after || record.csl.get(key) == after {
