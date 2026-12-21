@@ -206,7 +206,9 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
         .unwrap();
     assert_eq!(undo["undone"], false);
     let review = s
-        .request::<SystemReferenceChange>(json!({"action":"review-ai-addition","decision":{"choice":"keep-all"}}))
+        .request::<SystemReferenceChange>(
+            json!({"action":"review-ai-addition","decision":{"choice":"keep-all","ids":[]}}),
+        )
         .unwrap();
     assert_eq!(review["completed"], true);
     let search = json!({"language":language,"action":{"action":"desktop-search","query":"lantern"}});

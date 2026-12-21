@@ -144,13 +144,13 @@ pub enum SystemActionResult {
     },
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "choice", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum AiAdditionDecision {
     Add { id: String },
     DontAdd { id: String },
     Keep { id: String },
-    KeepAll {},
+    KeepAll { ids: Vec<String> },
     Remove { id: String },
     Acknowledge { id: String },
 }
@@ -162,6 +162,7 @@ pub struct AiAdditionState {
     pub previous: Option<usize>,
     pub next: Option<usize>,
     pub unreviewed: Vec<AiAddition>,
+    pub keep_all: Option<AiAdditionDecision>,
     pub confirmation: Option<AiAdditionConfirmation>,
     pub receipt: Option<AiAdditionReceipt>,
     pub authorize_zotero: bool,
@@ -171,8 +172,7 @@ pub struct AiAdditionState {
 pub struct AiAddition {
     pub id: String,
     pub title: String,
-    pub app: String,
-    pub library: String,
+    pub detail: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

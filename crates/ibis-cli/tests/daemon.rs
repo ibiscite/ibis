@@ -2667,7 +2667,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let keep = shell_turn(
         engine,
         "system/reference-change",
-        json!({"action":"review-ai-addition", "decision":{"choice":"keep-all"}}),
+        json!({"action":"review-ai-addition", "decision":{"choice":"keep-all","ids":[]}}),
     );
     assert_eq!(reply(&keep)["result"]["completed"], true);
     transcripts.push(("system-reference-change", keep));

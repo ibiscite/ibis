@@ -73,10 +73,10 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
     let confirmation = state.confirmation.unwrap();
     assert_eq!(confirmation.id, proposal.id);
     assert!(confirmation.title.contains("Codex"));
-    for text in ["Quiet signals", "catalogue identifier", "lanterns.bib"] {
+    for text in ["Quiet signals", "Çelik 2024", "catalogue identifier", "lanterns.bib"] {
         assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
     }
-    assert_eq!(state.count, 0);
+    assert_eq!(state.count, 1);
     fixture
         .decide(Add {
             id: proposal.id.clone(),
@@ -151,13 +151,13 @@ fn a_duplicate_written_while_confirmation_waits_is_refused() {
 }
 
 #[test]
-fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
+fn a_changed_addition_cannot_be_removed_and_keep_all_skips_unverified_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
     let first = fixture.add("codex", "Quiet signals").unwrap();
     fixture.decide(Add { id: first.id.clone() }).unwrap();
     let second = fixture.add("codex", "Loud signals").unwrap();
-    fixture.decide(Add { id: second.id }).unwrap();
+    fixture.decide(Add { id: second.id.clone() }).unwrap();
     assert_eq!(fixture.state().count, 2);
     let external = fs::read_to_string(&fixture.bib)
         .unwrap()
@@ -167,8 +167,12 @@ fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
         fixture.decide(Remove { id: first.id }).unwrap_err().kind,
         WriteProblem::Changed
     );
-    fixture.decide(KeepAll {}).unwrap();
-    assert_eq!(fixture.state().count, 0);
+    assert!(fixture.state().keep_all.is_none());
+    assert_eq!(
+        fixture.decide(KeepAll { ids: vec![second.id] }).unwrap_err().kind,
+        WriteProblem::Decided
+    );
+    assert_eq!(fixture.state().count, 2);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), external);
 }
 

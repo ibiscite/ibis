@@ -107,10 +107,6 @@ final class AiAdditions: ObservableObject {
         let decision: AiAdditionDecision = add ? .add(id: request.id) : .dontAdd(id: request.id)
         let change = SystemReferenceChange.reviewAiAddition(decision: decision)
         await apply(change)
-        if problem != nil {
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled, firstPage?.confirmation?.id == request.id { await apply(change) }
-        }
         return true
     }
 
@@ -149,14 +145,15 @@ final class AiAdditions: ObservableObject {
 
 struct AiAdditionsSettings: View {
     @ObservedObject var additions: AiAdditions
+    @State private var removal: AiAddition?
 
     var body: some View {
         if let state = additions.state {
             Section(PickerWords.text(.aiAdded)) {
                 LabeledContent(state.label) {
-                    if !state.unreviewed.isEmpty {
+                    if let batch = state.keepAll {
                         Button(PickerWords.text(.aiKeepAll)) {
-                            additions.review(.keepAll)
+                            additions.review(batch)
                         }
                     }
                 }
@@ -165,13 +162,13 @@ struct AiAdditionsSettings: View {
                         HStack {
                             Button(PickerWords.text(.aiKeep)) { additions.review(.keep(id: entry.id)) }
                             Button(PickerWords.text(.aiRemove), role: .destructive) {
-                                additions.review(.remove(id: entry.id))
+                                removal = entry
                             }
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                             Text(entry.title)
-                            Text([entry.app, entry.library].joined(separator: " · "))
+                            Text(entry.detail)
                                 .macTextStyle(.subheadline).foregroundStyle(.secondary)
                         }
                     }
@@ -192,6 +189,16 @@ struct AiAdditionsSettings: View {
                 if let problem = additions.problem { Text(problem).foregroundStyle(.secondary) }
             }
             .disabled(additions.busy)
+            .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
+                get: { removal != nil },
+                set: { if !$0 { removal = nil } }
+            ), titleVisibility: .visible, presenting: removal) { entry in
+                Button(PickerWords.text(.aiRemove), role: .destructive) {
+                    additions.review(.remove(id: entry.id))
+                }
+            } message: { entry in
+                Text([entry.title, entry.detail].joined(separator: "\n"))
+            }
         }
     }
 }

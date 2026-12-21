@@ -85,6 +85,7 @@ public sealed partial class IbisWindow
             var dialog = ReferenceDialog(SettingsDeclaration.Text("aiAdded"), body);
             dialog.CloseButtonText = SettingsDeclaration.Text("done");
             SystemReferenceChange? change = null;
+            AiAddition? removal = null;
             bool paging = false;
             void ButtonFor(StackPanel row, string key, Action select)
             {
@@ -110,14 +111,14 @@ public sealed partial class IbisWindow
                 Decision(choices, "aiDontAdd", new AiAdditionDecisionDontAdd(request.Id));
             }
             body.Children.Add(ReviewText(state.Label));
-            if (state.Unreviewed.Length > 0)
-                Decision(body, "aiKeepAll", new AiAdditionDecisionKeepAll());
+            if (state.KeepAll is { } batch)
+                Decision(body, "aiKeepAll", batch);
             foreach (var entry in state.Unreviewed)
             {
-                body.Children.Add(ReviewText($"{entry.Title}\n{entry.App} · {entry.Library}"));
+                body.Children.Add(ReviewText($"{entry.Title}\n{entry.Detail}"));
                 var choices = Actions();
                 Decision(choices, "aiKeep", new AiAdditionDecisionKeep(entry.Id));
-                Decision(choices, "aiRemove", new AiAdditionDecisionRemove(entry.Id));
+                ButtonFor(choices, "aiRemove", () => removal = entry);
             }
             var pages = Actions();
             if (state.Previous is { } previous)
@@ -127,6 +128,15 @@ public sealed partial class IbisWindow
             if (state.AuthorizeZotero)
                 ButtonFor(body, "aiAuthorizeZotero", () => change = new SystemReferenceChangeAuthorizeZoteroAdds());
             await dialog.ShowAsync();
+            if (removal is { } selected)
+            {
+                var confirm = ReferenceDialog(selected.Title, ReviewText(selected.Detail));
+                confirm.PrimaryButtonText = SettingsDeclaration.Text("aiRemove");
+                confirm.DefaultButton = ContentDialogButton.Close;
+                if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+                    continue;
+                change = new SystemReferenceChangeReviewAiAddition(new AiAdditionDecisionRemove(selected.Id));
+            }
             if (change is not null)
                 await client.ChangeReferenceAsync(change, closing.Token);
             else if (!paging)

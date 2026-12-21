@@ -1191,6 +1191,10 @@ fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
         &WriteProblem::AlreadyInLibrary.problem()
     );
 
+    engine
+        .review_ai_addition(&settings, state.keep_all.unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(review_state(&settings, Language::default(), 0).unwrap().count, 0);
     let mismatch = add(
         "10.5555/lanterns",
         json!({"type":"book","title":"A totally different invented work"})
