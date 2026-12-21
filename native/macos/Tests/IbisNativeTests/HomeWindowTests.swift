@@ -73,6 +73,11 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(store.bibliography)
         XCTAssertNotNil(store.messages[.thisDocument])
         try await eventually { controller.window?.title == missing.lastPathComponent }
+        XCTAssertEqual(remembered, [manuscript])
+        XCTAssertTrue(store.sidebarDocuments.contains(manuscript))
+        try FileManager.default.removeItem(at: manuscript)
+        XCTAssertFalse(store.sidebarDocuments.contains(manuscript))
+        try Data().write(to: manuscript)
 
         requests.removeAll()
         store.sharing = true
