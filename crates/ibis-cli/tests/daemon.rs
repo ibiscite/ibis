@@ -22,6 +22,24 @@ const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 /// The settings every native picker reads and writes.
 const PICKER_PROFILE: &str = ibis_engine::settings::PROFILE;
 
+// Key checks happen before Word is contacted, including with a missing import.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn word_checks_ibis_keys_even_when_the_import_file_is_gone() {
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    let settings = json!({"schema_version":2,"library":{"bibtex":profile.join("missing.bib")}});
+    std::fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
+    let output = home
+        .command()
+        .args(["--json", "word", "insert", "absentkey"])
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "not-found", "{reply}");
+}
+
 struct Home(tempfile::TempDir);
 
 impl Home {

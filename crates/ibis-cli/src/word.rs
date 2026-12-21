@@ -525,16 +525,24 @@ impl<'a> Libraries<'a> {
 
     fn opened(&self) -> Result<Opened<'a>, Failure> {
         let settings = settings_stamp();
-        let mut backend = Backend::new(self.engine, self.defaults == Defaults::App);
-        if let Some(matches) = self.matches
-            && let Err(failure) = crate::open_libraries(&backend, matches, "word", self.defaults)
-        {
-            if self.defaults != Defaults::App || failure.engine_error().reason != Some(ErrorReason::NoLibraryChosen) {
-                return Err(failure);
+        // A disconnected import must never stop a document using Ibis.
+        // Explicit CLI library arguments still describe a standalone snapshot.
+        let backend = match self.matches {
+            Some(matches)
+                if self.defaults == Defaults::App
+                    && crate::library_arguments(matches).is_empty()
+                    && !matches.contains_id("zotero-web") =>
+            {
+                self.engine.open_document_library()?;
+                Backend::Local(self.engine)
             }
-            self.engine.open_document_library()?;
-            backend = Backend::Local(self.engine);
-        }
+            Some(matches) => {
+                let backend = Backend::new(self.engine, self.defaults == Defaults::App);
+                crate::open_libraries(&backend, matches, "word", self.defaults)?;
+                backend
+            }
+            None => Backend::Local(self.engine),
+        };
         Ok(Opened {
             backend,
             settings,
