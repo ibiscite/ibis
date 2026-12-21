@@ -44,6 +44,7 @@ pub(crate) fn read(
     saved: SettingsResult,
     recent_formats: &[String],
     engine: &crate::Engine,
+    sync: &crate::sync::health::Review,
     assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
 ) -> Result<Page, EngineError> {
     let query = request.query;
@@ -182,7 +183,7 @@ pub(crate) fn read(
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
         Target::BackupFolder {} => backup_folder(&saved),
-        Target::LibrarySync { folder } => crate::sync::health::review(folder, &saved.file.path),
+        Target::LibrarySync { folder } => sync.page(folder, &saved.file.path),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -1602,7 +1603,7 @@ impl Row {
     }
 }
 
-fn change(request: Change) -> Effect {
+pub(crate) fn change(request: Change) -> Effect {
     Effect::Change {
         request,
         return_to_parent: false,

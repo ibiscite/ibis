@@ -897,6 +897,7 @@ impl<'a> Connection<'a> {
                     );
                     self.editor_listener = self.editors().map(|editors| editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
+                    owner.sync.listen(&changes);
                 }
                 self.session.wake = Some(self.services.wake_changes.clone());
                 self.preview.subscribe(self.services.wake_changes.clone());
@@ -1265,7 +1266,7 @@ impl<'a> Connection<'a> {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
-                settings::detail::read(request, saved, &recent, &self.engine, || {
+                settings::detail::read(request, saved, &recent, &self.engine, &self.owner().sync, || {
                     let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
                     self.ai_settings(crate::agent_apps::settings(&home))
                 })

@@ -1240,6 +1240,7 @@ mod tests {
                 saved,
                 &[],
                 &engine,
+                &settings.sync,
                 || unreachable!(),
             )
             .unwrap();

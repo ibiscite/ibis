@@ -85,8 +85,8 @@ mod integrations;
 pub mod keys;
 
 pub mod settings;
-mod sync {
-    pub(crate) mod health;
+pub mod sync {
+    pub mod health;
 }
 pub mod settings_backup;
 mod system_actions;

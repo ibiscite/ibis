@@ -164,6 +164,10 @@ pub fn change_settings(
     )
     .then(|| owner.read());
     let library = match request {
+        SettingsChangeRequest::ReviewSync { ticket } => {
+            owner.sync.choose(&ticket)?;
+            return read_settings(SettingsReadRequest::Read {}, owner, opened);
+        }
         SettingsChangeRequest::SaveProject {
             existing,
             name,
@@ -2528,6 +2532,7 @@ mod tests {
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
                 | SettingsChangeRequest::KeepMySettings { .. }
                 | SettingsChangeRequest::ForgetZoteroWebKey {}
+                | SettingsChangeRequest::ReviewSync { .. }
                 | SettingsChangeRequest::SyncZoteroWeb {}
                 | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,

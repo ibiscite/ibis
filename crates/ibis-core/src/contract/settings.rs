@@ -856,6 +856,10 @@ pub enum SettingsChangeRequest {
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
+    /// An opaque, single-use choice from the current library review.
+    ReviewSync {
+        ticket: String,
+    },
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,
