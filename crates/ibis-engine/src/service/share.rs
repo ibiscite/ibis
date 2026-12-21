@@ -348,21 +348,29 @@ impl Engine {
             .map(Option::unwrap_or_default);
         let mut sources = ibis_core::csv::row(&SOURCE_COLUMNS);
         let mut dated = false;
+        let mut csv = ibis_core::csv::header();
+        let mut not_in_csv = Vec::new();
         let fields: Vec<CitableFields> = picks
             .iter()
-            .map(|(_, pick)| match &pick.object {
-                LibraryObject::Record(record) => {
-                    let mut map = record.csl.to_map();
+            .map(|(index, pick)| {
+                let mut map = serde_json::Map::new();
+                if let LibraryObject::Record(record) = &pick.object {
+                    map = record.csl.to_map();
                     if let Some(kept) = &kept {
                         dated |= date_access(&mut map, kept);
                     }
-                    let fields = CitableFields::for_shared_file(map);
-                    if let Some(kept) = &kept {
-                        sources.push_str(&source_row(record, fields.plain(), kept));
-                    }
-                    fields
                 }
-                _ => CitableFields::for_shared_file(serde_json::Map::new()),
+                if request.reference_files {
+                    match ibis_core::csv::record(&CitableFields::for_shared_csv(map.clone())) {
+                        Some(row) => csv.push_str(&row),
+                        None => not_in_csv.push(*index),
+                    }
+                }
+                let fields = CitableFields::for_shared_file(map);
+                if let (LibraryObject::Record(record), Some(kept)) = (&pick.object, &kept) {
+                    sources.push_str(&source_row(record, fields.plain(), kept));
+                }
+                fields
             })
             .collect();
         let dialect = self.bib_dialect(
@@ -427,14 +435,6 @@ impl Engine {
             match ibis_core::ris::record(fields) {
                 Ok(record) => ris.push_str(&record),
                 Err(_) => not_in_ris.push(at),
-            }
-        }
-        let mut csv = ibis_core::csv::header();
-        let mut not_in_csv = Vec::new();
-        for (at, fields) in fields.iter().enumerate() {
-            match ibis_core::csv::record(fields) {
-                Some(row) => csv.push_str(&row),
-                None => not_in_csv.push(picks[at].0),
             }
         }
         let found = if request.pdfs {

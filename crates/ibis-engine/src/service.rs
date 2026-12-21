@@ -1302,6 +1302,13 @@ impl Engine {
                         self.bib_dialect(None, None, None, libraries.iter().copied())
                     });
                 }
+                let project_fields: FieldProjection = match &named.output {
+                    OutputSpec::Key { syntax, .. } if syntax == "csv" => match representations {
+                        CitationRepresentations::Clipboard => CitableFields::for_csv,
+                        CitationRepresentations::ReadingList => CitableFields::for_shared_csv,
+                    },
+                    _ => project_fields,
+                };
                 ibis_core::syntax::cite_with_fields(snapshot, &named, project_fields).map_err(key_error)?
             }
             OutputSpec::Template { name } => crate::outputs::template(name)

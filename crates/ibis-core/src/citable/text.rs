@@ -16,7 +16,7 @@ pub(super) struct Projection {
 }
 
 impl Projection {
-    pub fn new(source: &str) -> Self {
+    pub fn new(source: &str, preserve_line_breaks: bool) -> Self {
         let mut parts = Vec::new();
         let mut rest = source;
         let mut attributes = String::new();
@@ -60,14 +60,16 @@ impl Projection {
             for ch in text.nfc().filter(|ch| !removed(*ch)) {
                 let is_break = matches!(ch, '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}');
                 if is_break {
-                    if !line_break && visible {
+                    if preserve_line_breaks {
+                        normalized.push(ch);
+                    } else if !line_break && visible {
                         normalized.push(' ');
                     }
                 } else {
                     normalized.push(if ch.is_control() && ch != '\t' { ' ' } else { ch });
                     visible = true;
                 }
-                line_break = is_break;
+                line_break = is_break && !preserve_line_breaks;
             }
             *text = normalized;
         }
