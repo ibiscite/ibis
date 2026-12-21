@@ -42,7 +42,7 @@ use ibis_core::contract::picker::{
     PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
     PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
     PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
-    PickerState, PickerStayRule, TrayLibraryCommand,
+    PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1013,6 +1013,7 @@ impl PickerApplication {
         from_shortcut: bool,
         editor: Option<String>,
     ) {
+        let pdf = preview_window::active_title();
         let current = self.window.borrow().clone();
         match current {
             Some(window)
@@ -1047,7 +1048,14 @@ impl PickerApplication {
                 window.present(token);
                 window.picker.summoned();
                 if editor.is_none() {
-                    window.picker.seed_from_selection();
+                    if let Some(text) = pdf {
+                        window.picker.enqueue(Input::Edit(PickerIntent::Suggest {
+                            source: PickerSuggestionKind::Pdf,
+                            text,
+                        }));
+                    } else {
+                        window.picker.seed_from_selection();
+                    }
                 }
             }
             _ => {
@@ -1116,6 +1124,9 @@ impl PickerApplication {
                     }
                     if let Some(picker) = click_away.upgrade() {
                         picker.cancel_speech();
+                        if picker.keep_open.get() && picker.suggestion.row.is_visible() {
+                            picker.enqueue(Input::Edit(PickerIntent::DismissSuggestion));
+                        }
                     }
                     if !shown.is_visible() {
                         return;
@@ -1166,6 +1177,14 @@ impl PickerApplication {
                     self.start_shortcut(app, &window.window);
                 }
                 window.picker.start(true);
+                if editor.is_none()
+                    && let Some(text) = pdf
+                {
+                    window.picker.enqueue(Input::Edit(PickerIntent::Suggest {
+                        source: PickerSuggestionKind::Pdf,
+                        text,
+                    }));
+                }
             }
         }
     }
@@ -1354,6 +1373,7 @@ struct Picker {
     format_mark: gtk::Label,
     search_prompt: RefCell<Option<String>>,
     /// Small tools beside an empty Search.
+    clipboard_tool: gtk::Button,
     search_tools: [(PickerActionId, gtk::Button); 2],
     reading_screen: Cell<bool>,
     escape_steps: RefCell<Vec<PickerEscapeStep>>,
@@ -1836,6 +1856,16 @@ impl Picker {
         search_line.append(&search);
         let tools = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         search_line.append(&tools);
+        let label = word("picker-native-suggest-clipboard");
+        let clipboard_tool = gtk::Button::builder()
+            .icon_name("edit-paste-symbolic")
+            .tooltip_text(&label)
+            .css_classes(["flat"])
+            .visible(false)
+            .focus_on_click(false)
+            .build();
+        clipboard_tool.update_property(&[gtk::accessible::Property::Label(&label)]);
+        tools.append(&clipboard_tool);
         let search_tools = [
             (PickerActionId::SearchFromScreen, "applets-screenshooter-symbolic"),
             (PickerActionId::ChooseLibrary, "folder-open-symbolic"),
@@ -1919,6 +1949,7 @@ impl Picker {
         window.add_breakpoint(compact);
         window.add_action(&start_over);
         let picker = Rc::new(Self {
+            clipboard_tool,
             search_tools,
             reading_screen: Cell::new(false),
             escape_steps: RefCell::default(),
@@ -2335,6 +2366,40 @@ impl Picker {
                     picker.search.grab_focus_without_selecting();
                 }
             }
+        ));
+        self.clipboard_tool.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| {
+                let opening = picker.presentation.get();
+                let input = picker.input_revision.get();
+                let weak = Rc::downgrade(&picker);
+                let clipboard = picker.search.clipboard();
+                glib::spawn_future_local(async move {
+                    let text = clipboard
+                        .read_text_future()
+                        .await
+                        .ok()
+                        .flatten()
+                        .filter(|value| value.len() <= 2048)
+                        .unwrap_or_default()
+                        .to_string();
+                    if let Some(picker) = weak.upgrade()
+                        && picker.presentation.get() == opening
+                        && picker.input_revision.get() == input
+                    {
+                        picker.enqueue(Input::Edit(PickerIntent::Suggest {
+                            source: PickerSuggestionKind::Clipboard,
+                            text,
+                        }));
+                    }
+                });
+            }
+        ));
+        self.suggestion.dismiss.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.enqueue(Input::Edit(PickerIntent::DismissSuggestion))
         ));
         self.suggestion.cite.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -3075,6 +3140,7 @@ impl Picker {
             return;
         }
         let typed = self.search.text();
+        let opening = self.presentation.get();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -3083,7 +3149,8 @@ impl Picker {
                     return;
                 };
                 let query = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if query.is_empty()
+                if opening != picker.presentation.get()
+                    || query.is_empty()
                     || query.chars().count() > SELECTION_QUERY_LIMIT
                     || picker.search.text() != typed
                     || picker.used_selection.borrow().as_deref() == Some(query.as_str())
@@ -3091,8 +3158,21 @@ impl Picker {
                     return;
                 }
                 picker.used_selection.replace(Some(query.clone()));
-                picker.search.set_text(&query);
-                picker.search.select_region(0, -1);
+                if picker.delivery.focus.app().is_some_and(|app| {
+                    ibis_core::destination::is_browser(&ibis_core::destination::AppId {
+                        system: ibis_core::destination::System::Linux,
+                        id: app.id,
+                    })
+                }) && let Some(text) = ibis_core::identifier::parse_lookup(&query).and_then(|id| id.public_link())
+                {
+                    picker.enqueue(Input::Edit(PickerIntent::Suggest {
+                        source: PickerSuggestionKind::Browser,
+                        text,
+                    }));
+                } else {
+                    picker.search.set_text(&query);
+                    picker.search.select_region(0, -1);
+                }
             }
         ));
     }
@@ -5540,6 +5620,8 @@ impl Picker {
             && !self.practice.get()
             && self.palette.borrow().is_none();
         let actions = self.row_actions.borrow();
+        self.clipboard_tool
+            .set_visible(empty && self.editor.borrow().is_none() && self.search.is_sensitive());
         for (id, tool) in &self.search_tools {
             let action = actions.iter().find(|action| action.id == *id && action.enabled);
             tool.set_visible(empty && action.is_some());

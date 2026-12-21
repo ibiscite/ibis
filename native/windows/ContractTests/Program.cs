@@ -2,6 +2,25 @@ using System.Text.Json;
 using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
+#if WINDOWS
+// Exercise the actual unpackaged entry points before either can touch desktop content.
+if (!WindowsLoginItem.HasPackageIdentity())
+{
+    foreach (bool copied in new[] { false, true })
+    {
+        try
+        {
+            if (copied) await ScreenSnip.ReadCopiedAsync(default);
+            else await ScreenSnip.ReadAsync(0, default);
+        }
+        catch (ScreenSnip.UnavailableException error) when (error.Word == (copied ? "ocrIdentity" : "snipUnavailable"))
+        {
+            continue;
+        }
+        throw new Exception("Unpackaged capture must explain the unavailable capability.");
+    }
+}
+#endif
 // Only the matching system result can authorize token redemption.
 var snip = new Dictionary<string, object> {
     ["code"] = 200, ["x-request-correlation-id"] = "current", ["file-access-token"] = "image"
@@ -89,6 +108,10 @@ try
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
+    var offer = await engine.ActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
+    if (offer.Suggestion?.Kind != PickerSuggestionKind.Clipboard ||
+        (await engine.ActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
+        throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
     var found = await engine.ActAsync(new PickerIntentType("lantern"), token);
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);

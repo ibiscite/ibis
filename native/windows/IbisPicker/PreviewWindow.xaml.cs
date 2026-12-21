@@ -30,6 +30,7 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton backButton, forwardButton, indicator, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
+    internal string? ActiveTitle => opening ? null : document?.Title;
     private WinPreviewPage? page;
     private WinPreviewOutline? outline;
     private WinPreviewPlace place = new(1);

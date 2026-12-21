@@ -228,7 +228,32 @@ public sealed partial class PickerWindow
         }
     }
 
-    /// <summary>The latest Zotero PDF highlight.</summary>
+    private async void SuggestClipboard(object sender, RoutedEventArgs args)
+    {
+        long input = inputRevision, source = libraryRevision;
+        uint sequence = ScreenSnip.GetClipboardSequenceNumber();
+        string text = "";
+        try
+        {
+            var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                text = await content.GetTextAsync();
+        }
+        catch (Exception) { return; }
+        if (input == inputRevision && source == libraryRevision && AppWindow.IsVisible && active &&
+            sequence == ScreenSnip.GetClipboardSequenceNumber())
+        {
+            highlightCardHidden = false;
+            SubmitAct(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, text.Length <= 2048 ? text : ""));
+        }
+    }
+
+    private void DismissSuggestionClicked(object sender, RoutedEventArgs args)
+    {
+        SubmitAct(new PickerIntentDismissSuggestion());
+        Search.Focus(FocusState.Programmatic);
+    }
+
     private void ShowHighlightCard(PickerState? state)
     {
         var card = highlightCardHidden || opening || Practicing ? null : HighlightSuggestion(state);
@@ -237,6 +262,7 @@ public sealed partial class PickerWindow
         {
             HighlightExcerpt.Text = card.Excerpt;
             HighlightSource.Text = string.Join(" · ", new[] { card.Page, card.Citation }.Where(part => !string.IsNullOrEmpty(part)));
+            DismissSuggestion.Content = SettingsDeclaration.Text("dismissSuggestion");
             HighlightCite.Content = card.ActionLabel;
             AutomationProperties.SetName(HighlightCite, card.ActionLabel);
             AutomationProperties.SetHelpText(HighlightCite, card.Excerpt);

@@ -141,6 +141,9 @@ public sealed partial class PickerWindow
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
             capture = NativePaste.Capture(Handle);
+            if (capture is not null && previewWindows.FirstOrDefault(reader =>
+                WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
+                capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
             captureSuperseded = false;
             PresentPopup(foreground, openLibrary: openLibrary);
         }
@@ -335,6 +338,8 @@ public sealed partial class PickerWindow
         if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
+        if (screen?.KeepOpen == true && HighlightSuggestion(shownState) is not null)
+            SubmitAct(new PickerIntentDismissSuggestion());
         foreach (var rule in screen?.StayRules ?? [])
         {
             bool stay = rule switch

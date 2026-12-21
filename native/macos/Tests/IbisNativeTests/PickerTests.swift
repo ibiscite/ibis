@@ -634,7 +634,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.state?.formatHeld, true)
         XCTAssertEqual(store.added.first?.note, "p. 417")
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text") }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text", nil) }
         try await eventually { store.settled && store.resumed != nil }
         XCTAssertEqual(store.query, "north 417", "the app selection cannot replace the resumed search")
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
@@ -661,7 +661,7 @@ final class PickerTests: XCTestCase {
         panel.summon()
         defer { panel.dismiss() }
         let seed = "North Quay"
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         let search = try XCTUnwrap(panel.searchField)
         try await eventually {
             store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
@@ -675,14 +675,14 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.query.isEmpty }
 
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         try await eventually { store.settled && store.query == seed }
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
         try await eventually { store.settled && store.query.isEmpty }
 
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         store.type("bridges")
         try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))

@@ -32,6 +32,11 @@ public sealed partial class PickerWindow
             new PointerEventHandler((sender, args) => actionsPressedByMouse = IsMousePress(sender, args)), true);
         TrackFlyout(actionsMenu);
         copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
+        var copied = new MenuFlyoutItem { Text = SettingsDeclaration.Text("useCopiedScreenshot") };
+        copied.Click += (_, _) => UseCopiedScreenshot();
+        var images = new MenuFlyout { Items = { copied } };
+        TrackFlyout(images);
+        ScreenSearchTool.ContextFlyout = images;
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -127,8 +132,12 @@ public sealed partial class PickerWindow
     {
         bool shown = !formatOpen && palette is null && Search.Text.Length == 0
             && !Collapses(CollapseRole.Tools);
-        if (!shown && (ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
+        if (!shown && (ClipboardTool.FocusState != FocusState.Unfocused || ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
             Search.Focus(FocusState.Programmatic);
+        ClipboardTool.IsEnabled = Search.IsEnabled && !Practicing && editorRequest is null;
+        string clipboardLabel = SettingsDeclaration.Text("suggestClipboard");
+        AutomationProperties.SetName(ClipboardTool, clipboardLabel);
+        ToolTipService.SetToolTip(ClipboardTool, clipboardLabel);
         SearchTools.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {

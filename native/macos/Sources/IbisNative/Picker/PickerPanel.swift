@@ -351,10 +351,21 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 }
             }
             var bytes = [UInt8](repeating: 0, count: 1024)
-            let length = ibis_native_take_selection(&bytes, bytes.count)
+            let length = ibis_native_take_text(0, &bytes, bytes.count)
             let selection = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
+            let linkLength = ibis_native_take_text(1, &bytes, bytes.count)
+            let clue: PickerIntent?
+            if NSApp.isActive, let reader = NSApp.keyWindow as? PreviewNativeWindow {
+                clue = .suggest(source: .pdf, text: reader.title)
+            } else if let file, file.pathExtension.lowercased() == "pdf" {
+                clue = .suggest(source: .pdf, text: file.lastPathComponent)
+            } else if linkLength > 0 {
+                clue = .suggest(source: .browser, text: String(decoding: bytes.prefix(linkLength), as: UTF8.self))
+            } else {
+                clue = nil
+            }
             return (site.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: site.len), as: UTF8.self) },
-                    selection)
+                    selection, clue)
         }
         if let file, ["docx", "odt", "md", "tex"].contains(file.pathExtension.lowercased()) {
             store.openDocument = file
@@ -459,6 +470,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             awaitingStayRules = true
             return
         }
+        if store.keepOpen, store.highlightCard != nil { store.send(.dismissSuggestion) }
         for rule in store.screen?.stayRules ?? [] {
             let stay = switch rule {
             case .keepOpen: store.keepOpen

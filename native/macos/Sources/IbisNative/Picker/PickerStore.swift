@@ -252,6 +252,17 @@ final class PickerStore: ObservableObject {
     private var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
+    private var openingClue: PickerIntent?
+
+    func suggestClipboard() {
+        guard libraryReady, query.isEmpty, !practicing, editorRequest == nil else { return }
+        let clipboard = NSPasteboard.general
+        let change = clipboard.changeCount
+        let text = clipboard.string(forType: .string) ?? ""
+        guard clipboard.changeCount == change else { return }
+        highlightHidden = false
+        send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
+    }
     @Published private(set) var selectionSeed = false
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
@@ -602,9 +613,10 @@ final class PickerStore: ObservableObject {
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  historyDocument: PickerHistoryDocument? = nil,
                  wordDestination: AccessibilityWindow.WordDestination? = nil,
-                 capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
+                 capture: () -> (site: String?, selection: String?, clue: PickerIntent?) = { (nil, nil, nil) }) {
         dismiss()
-        let (site, selection) = capture()
+        let (site, selection, clue) = capture()
+        openingClue = clue
         if let loginOffer {
             availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
             completedNoticeDeliveries = nil
@@ -729,6 +741,7 @@ final class PickerStore: ObservableObject {
                 discoveredZotero = sources?.zoteroPresence
                 hasPreviousZotero = sources?.previousNightlyZotero != nil
                 let selection = selectionSearch.take()
+                let clue = openingClue.take()
                 let resumed = opened.state.resumed != nil
                 // A draft or early keystroke can hide the original selection.
                 if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
@@ -768,6 +781,7 @@ final class PickerStore: ObservableObject {
                 } else {
                     if let typed { searchInput(typed) }
                     else if let selection, !resumed, libraryReady || libraryLoading { type(selection, selectionSeed: true) }
+                    else if let clue, libraryReady || libraryLoading, query.isEmpty { send(clue) }
                     if let pending, pending.query == query {
                         queueEnter(pending.delivery, runAction: pending.runAction)
                     }
@@ -812,6 +826,7 @@ final class PickerStore: ObservableObject {
         let discardSeed = selectionSeed
         selectionSeed = false
         selectionSearch = nil
+        openingClue = nil
         pendingLookup = nil
         opening = nil
         openedOnlyForPractice = false

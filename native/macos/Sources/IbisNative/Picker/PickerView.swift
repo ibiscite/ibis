@@ -198,6 +198,8 @@ struct PickerView: View {
                 Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
                     .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
+                Button(PickerWords.text(.dismissSuggestion)) { store.send(.dismissSuggestion) }
+                    .controlSize(scale.cardControlSize)
                 Button(highlight.actionLabel) { store.send(.citeSuggestion) }
                     .buttonStyle(.bordered)
                     .controlSize(scale.cardControlSize)
@@ -266,6 +268,15 @@ private struct SearchTools: View {
 
     var body: some View {
         HStack(spacing: scale.tightSpacing) {
+            if store.libraryReady, !store.practicing, store.editorRequest == nil {
+                Button(action: store.suggestClipboard) {
+                    Image(systemName: "doc.on.clipboard").macTextStyle(.title3)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(PickerWords.text(.suggestClipboard))
+                .accessibilityLabel(PickerWords.text(.suggestClipboard))
+            }
             ForEach(Self.tools, id: \.0) { id, symbol in
                 if let action = store.action(id) {
                     let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
