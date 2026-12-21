@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { citationValues, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -642,13 +642,14 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, changed }) {
+  function report({ written, kept, changed, unresolved }) {
     const parts = [words.writeResult(written)];
     if (kept.length) parts.push(words.kept(kept.length));
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
-    if (written && !kept.length && !changed.length) return tell("");
-    tell(parts.join(" "), kept.length || changed.length ? "warning" : "info");
+    if (unresolved) parts.push(words.embeddedKept);
+    if (written && !kept.length && !changed.length && !unresolved) return tell("");
+    tell(parts.join(" "), unresolved || kept.length || changed.length ? "warning" : "info");
   }
 
   // Remove a preparatory quotation when the citation is refused before its write starts.
@@ -1280,6 +1281,7 @@ export function mountPane(page, office, word, host, platform) {
   const bibliographyButton = get("bibliography");
   function showBibliography(id, cited) {
     bibliographyField = id;
+    get("edit-bibliography").hidden = !id;
     bibliographyButton.textContent = id ? words.goToBibliography : words.bibliography;
     // Nothing to list yet: the button waits, quietly, for the first citation.
     const waiting = !id && !cited;
@@ -1472,6 +1474,18 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
 
+  get("edit-bibliography").addEventListener("click", () => void perform(moreActions, async () => {
+    const review = await writeDocument("review-bibliography");
+    if (!review.entries.length) return tell(words.noUpdates);
+    const editor = get("entry-editor");
+    bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>
+      allowed && perform(moreActions, async () => {
+        await write("edit-bibliography", values);
+        editor.replaceChildren();
+      })));
+  }));
+  get("refresh-library").addEventListener("click", () => void allowBulk().then((allowed) =>
+    allowed && perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions)));
   get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
     allowed && perform(moreActions, () => write("refresh"), () => moreActions)));
   bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {

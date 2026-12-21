@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
+import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
 import { citationValues, pickerSession, pickerEdit } from "../word/session.mjs";
 import { googleDocument, script } from "./gdocs.mjs";
 
@@ -99,9 +99,11 @@ function render(next) {
 async function listDocument(result) {
   const doc = googleDocument();
   currentStyle = await documentStyle(doc);
+  get("delay-updates").checked = (await documentOptions(doc)).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || "apa";
-  const listed = await citations(doc);
+  const { citations: listed, bibliography } = await survey(doc);
+  get("edit-bibliography").hidden = !bibliography;
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
@@ -122,6 +124,7 @@ async function listDocument(result) {
     });
   }
   if (!result) return;
+  if (result.unresolved) return tell(words.embeddedKept);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
     const seen = await doc.read();
@@ -179,6 +182,20 @@ query.onkeydown = event => {
 };
 get("insert").onclick = () => perform(insert);
 get("add").onclick = () => perform(add);
+get("edit-bibliography").onclick = () => perform(async () => {
+  const review = await write("review-bibliography");
+  if (!review.entries.length) return tell(words.noUpdates);
+  const editor = get("entry-editor");
+  bibliographyEditor(editor, review, words, values => perform(async () => {
+    await command("edit-bibliography", values);
+    editor.replaceChildren();
+  }));
+});
+get("refresh-library").onclick = () => perform(() => command("refresh", { currentLibrary: true }));
+get("delay-updates").onchange = event => perform(async () => {
+  try { await command("document-options", { delayUpdates: event.target.checked }); }
+  catch (error) { event.target.checked = !event.target.checked; throw error; }
+});
 get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {

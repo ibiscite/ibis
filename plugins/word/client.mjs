@@ -231,8 +231,12 @@ export async function documentStyle(doc) {
  */
 export async function survey(doc) {
   const { fields, others } = await doc.read();
-  const bibliography = fields.find(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL"));
+  const bibliography = fields.find(isBibliography);
   return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+}
+
+function isBibliography({ code }) {
+  return code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL ");
 }
 
 export async function citations(doc) {
@@ -346,7 +350,9 @@ export function checkUnchanged(now, snapshot) {
 // that document: a change anywhere meanwhile leaves everything as it is.
 async function store(doc, snapshot, answer) {
   checkUnchanged(await doc.read(), snapshot);
-  return doc.apply(snapshot, answer);
+  const result = await doc.apply(snapshot, answer);
+  if (answer.unresolved) result.unresolved = answer.unresolved;
+  return result;
 }
 
 // Compose revisions against the engine's proposed writes, then check and
@@ -442,6 +448,12 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       throw failure;
     }
   }
+  if (command === "review-bibliography") {
+    const field = snapshot.fields.find(isBibliography);
+    if (!field) throw new WordActionError("actionNeedField");
+    const answer = await ask(ibis, request(app, snapshot, style, { [field.id]: { "edit-bibliography": {} } }));
+    return { snapshot, field: field.id, entries: answer.entries ?? [] };
+  }
   if (command === "edit") {
     if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
       throw new WordActionError("actionNeedField");
@@ -449,6 +461,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     set = { [values.field]: { citation: cite(values) } };
   } else if (command === "revise") {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
+  } else if (command === "edit-bibliography") {
+    checkUnchanged(snapshot, values.snapshot);
+    set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
   } else if (command === "fix") {
     set = { [values.field]: "fix" };
   } else if (command === "language") {
@@ -463,7 +478,11 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   } else if (command !== "refresh") {
     throw new WordActionError("actionUnknownCommand", { command });
   }
-  const answer = await ask(ibis, request(app, snapshot, style, set));
+  const update = (document) => ask(ibis, {
+    ...request(app, document, style, set),
+    ...(values.currentLibrary ? { current_library: true } : {}),
+  });
+  const answer = await update(snapshot);
   if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.
@@ -471,7 +490,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   checkUnchanged(await doc.read(), snapshot);
   await doc.convert(answer.notes);
   const moved = await doc.read();
-  return store(doc, moved, await ask(ibis, request(app, moved, style)));
+  return store(doc, moved, await update(moved));
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */
@@ -499,6 +518,7 @@ export function withLocale(prefs, locale) {
 const DOCUMENT_OPTIONS = {
   includeUrl: "includeURL",
   journalAbbreviations: "automaticJournalAbbreviations",
+  delayUpdates: "delayCitationUpdates",
 };
 const PREFS_ELEMENT = /(<prefs(?=[\s/>])[^>]*?)(?:\/>|>([\s\S]*?)<\/prefs\s*>)/;
 const PREF_ELEMENTS = /<!--[\s\S]*?-->|<pref(?=\s)[^>]*>(?:\s*<\/pref\s*>)?/g;
@@ -508,7 +528,7 @@ function prefAttribute(element, name) {
   return element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
 }
 
-/** The document's rendering options. Older documents can omit either one. */
+/** The document's rendering options. Absent preferences are off. */
 export async function documentOptions(doc) {
   const { prefs } = await doc.read();
   const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
@@ -565,4 +585,44 @@ export async function citeClues(doc, scan, selected, ibis, newStyle) {
       selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),
     )));
   });
+}
+
+/** One entry at a time, using the engine's style order and the exact document
+ * revision that supplied the list. The host owns the write and Undo. */
+export function bibliographyEditor(container, review, words, save) {
+  const doc = container.ownerDocument;
+  const select = doc.createElement("select");
+  select.setAttribute("aria-label", words.editBibliography);
+  const input = doc.createElement("textarea");
+  input.setAttribute("aria-label", words.entryText);
+  input.rows = 4;
+  for (const [uri, original] of review.entries) {
+    const option = doc.createElement("option");
+    option.value = uri;
+    option.textContent = original;
+    select.append(option);
+  }
+  function button(label, action) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = action;
+    return button;
+  }
+  const write = text => save({ snapshot: review.snapshot, field: review.field, uri: select.value, text });
+  const restore = button(words.restoreEntry, () => write(null));
+  const omit = button(words.omitEntry, () => write(""));
+  const apply = button(words.save, () => write(input.value));
+  const cancel = button(words.cancel, () => container.replaceChildren());
+  input.oninput = () => { apply.disabled = !input.value.trim() || /[\r\n]/.test(input.value); };
+  select.onchange = () => {
+    const [, original, custom] = review.entries[select.selectedIndex];
+    input.value = custom ?? original;
+    restore.disabled = custom == null;
+    omit.disabled = custom === "" || review.entries.filter(([, , value]) => value !== "").length < 2;
+    input.oninput();
+  };
+  select.onchange();
+  container.replaceChildren(select, input, apply, omit, restore, cancel);
+  select.focus();
 }
