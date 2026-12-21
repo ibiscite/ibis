@@ -453,7 +453,7 @@ fn plain(text: &str) -> Value {
     json!(quick_xml::escape::partial_escape(text))
 }
 
-fn date(value: &str) -> Option<Value> {
+pub(super) fn date(value: &str) -> Option<Value> {
     let day = value.trim().split(['T', ' ']).next()?.replace('/', "-");
     let mut parts = day.split('-');
     let year = parts.next().filter(|year| year.len() == 4)?.parse::<u16>().ok()?;

@@ -4,7 +4,7 @@ use ibis_core::contract::{Csl, EngineError, Fingerprint};
 use serde_json::{Value, json};
 
 /// A recognized legal input stays local even when its citation is incomplete.
-pub(super) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
+pub(crate) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
     let parse = if text.contains(" v. ") {
         case
     } else if text.contains('§') || text.contains("Pub. L. No.") {
@@ -168,6 +168,35 @@ fn reporter(text: &str) -> Option<(&str, &str, &str)> {
 fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
+
+/// A Federal Register document number, independent of the page it appeared on.
+pub(super) fn federal_register(http: &super::Http, number: &str) -> Result<Value, EngineError> {
+    let (year, serial) = number.split_once('-').ok_or_else(input)?;
+    if year.len() != 4 || serial.len() != 5 || !digits(year) || !digits(serial) {
+        return Err(input());
+    }
+    let url = http.endpoint(&format!(
+        "https://www.federalregister.gov/api/v1/documents/{number}.json"
+    ))?;
+    let document = super::metadata(http, &url, super::JSON)?;
+    if document["document_number"] != number {
+        return Err(super::not_found());
+    }
+    let issued = document["publication_date"]
+        .as_str()
+        .and_then(super::web::date)
+        .ok_or_else(super::service)?;
+    normalize_record(
+        json!({
+            "type":"article-journal", "container-title":"Federal Register", "title":document["title"],
+            "number":number, "volume":document["volume"].as_u64().map(|v|v.to_string()),
+            "page":document["start_page"].as_u64().map(|v|v.to_string()), "issued":issued,
+            "URL":format!("https://www.federalregister.gov/d/{number}")
+        }),
+        &format!("fr:{number}"),
+    )
+}
+
 /// Only known reporter abbreviations can cross the network boundary. The
 /// local import parser also accepts unfamiliar reporters and longer labels.
 pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<u16>)> {

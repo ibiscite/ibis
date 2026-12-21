@@ -512,7 +512,7 @@ fn link_path(path: &str) -> &str {
 }
 
 /// Decode `%XX` escapes that a copied link may contain.
-fn percent_decode(text: &str) -> String {
+pub fn percent_decode(text: &str) -> String {
     percent_encoding::percent_decode_str(text)
         .decode_utf8()
         .map_or_else(|_| text.to_owned(), std::borrow::Cow::into_owned)

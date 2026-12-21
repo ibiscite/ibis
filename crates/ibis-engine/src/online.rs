@@ -6,6 +6,7 @@ pub(crate) mod http;
 mod integrate;
 pub(crate) mod legal;
 mod lookup_input;
+mod medical;
 mod providers;
 mod review;
 mod software;
@@ -378,19 +379,29 @@ fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value
         }
     }
     cancel.check()?;
+    ncbi_summary(http, "pubmed", pmid)
+}
+
+fn ncbi_summary(http: &Http, db: &str, uid: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi")?;
     endpoint
         .query_pairs_mut()
-        .append_pair("db", "pubmed")
-        .append_pair("id", pmid)
+        .append_pair("db", db)
+        .append_pair("id", uid)
         .append_pair("retmode", "json");
     let summary = metadata(http, &endpoint, JSON)?;
     let result = summary["result"].as_object().ok_or_else(service)?;
     let record = result
-        .get(pmid)
-        .filter(|record| record["uid"].as_str() == Some(pmid))
+        .get(uid)
+        .filter(|record| record["uid"].as_str() == Some(uid))
         .ok_or_else(not_found)?;
-    let mut item = value!({"type": "article-journal", "title": record["title"], "PMID": pmid});
+    let mut item = value!({"type": "article-journal", "title": record["title"]});
+    if db == "pmc" {
+        item["PMCID"] = value!(format!("PMC{uid}"));
+        item["URL"] = value!(format!("https://pmc.ncbi.nlm.nih.gov/articles/PMC{uid}/"));
+    } else {
+        item["PMID"] = value!(uid);
+    }
     for (from, to) in [
         ("fulljournalname", "container-title"),
         ("source", "container-title-short"),
@@ -446,7 +457,7 @@ fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value
     {
         item["DOI"] = value!(doi);
     }
-    normalize_record(item, &id)
+    normalize_record(item, &format!("{}:{uid}", if db == "pmc" { "pmcid" } else { "pmid" }))
 }
 
 /// A PubMed summary name, "Family Initials" with an optional suffix such as

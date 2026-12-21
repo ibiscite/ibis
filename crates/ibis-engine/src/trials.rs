@@ -84,6 +84,39 @@ const PREFIXED: &[(Registry, &str, Option<usize>)] = &[
     (Registry::Kct, "KCT", Some(7)),
 ];
 
+/// Classify the whole input. A malformed or offline-only registry number
+/// must never become a title search. Only the identifier reaches a provider.
+pub(crate) fn lookup_id(text: &str) -> Option<Result<(Registry, String), ibis_core::contract::EngineError>> {
+    let Some(&(registry, prefix, length)) = PREFIXED.iter().find(|(_, prefix, _)| {
+        text.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    }) else {
+        return (["jRCT", "CTRI/", "ChiCTR", "EudraCT"]
+            .iter()
+            .any(|p| text.starts_with(p))
+            || EU_CT
+                .as_ref()
+                .is_some_and(|re| re.find(text).is_some_and(|m| m.start() == 0)))
+        .then(|| Err(crate::online::input()));
+    };
+    let suffix = &text[prefix.len()..];
+    if suffix.starts_with(|c: char| c.is_ascii_alphabetic()) && !suffix.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let number = suffix.trim_start();
+    let number = number.strip_prefix(':').unwrap_or(number).trim_start();
+    Some(
+        if matches!(registry, Registry::ClinicalTrialsGov | Registry::Isrctn)
+            && length == Some(number.len())
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            Ok((registry, format!("{prefix}{number}")))
+        } else {
+            Err(crate::online::input())
+        },
+    )
+}
+
 /// A prefix then digits, as one word: "NCT01234567", "ISRCTN 12345678".
 static PREFIX: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b(NCT|ISRCTN|ACTRN|DRKS|UMIN|PACTR|KCT) ?(\d{4,20})\b").ok());
@@ -182,6 +215,23 @@ pub(crate) fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    proptest::proptest! {
+        #[test]
+        fn offline_and_online_use_the_same_registration_number(
+            prefix in proptest::sample::select(vec!["NCT", "ISRCTN"]),
+            number in "[0-9]{8}",
+        ) {
+            let text = format!("{prefix} {number}");
+            let found = read([text.as_str()]);
+            let (registry, id) = lookup_id(&text).unwrap().unwrap();
+            proptest::prop_assert_eq!(found.len(), 1);
+            proptest::prop_assert_eq!(found[0].registry,registry);
+            proptest::prop_assert_eq!(&found[0].text,&id);
+            let long = format!("{text}0");
+            proptest::prop_assert!(lookup_id(&long).unwrap().is_err());
+        }
+    }
 
     #[test]
     fn registration_numbers_are_read_and_wrong_lengths_named() {

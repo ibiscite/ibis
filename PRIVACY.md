@@ -215,7 +215,8 @@ socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
 data. **Online actions** in Settings → Permissions is on by default, with
-the lookup services (Crossref, PubMed, arXiv, Open Library and OpenAlex), and
+the lookup services (Crossref, PubMed and PubMed Central, arXiv, Open Library,
+OpenAlex, Wikidata, ClinicalTrials.gov and the Federal Register), and
 the Welcome window says so beside its switch. It stays on this computer and is
 left out of exported settings backups. It permits the requests below only
 when you run an action, such as adding a reference or checking a library, and
@@ -275,12 +276,12 @@ from Microsoft separately from these local requests.
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
-| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or E-utilities. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
 | Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the submitted search text and returns metadata and any freely available PDF link. |
-| Verify citations | With online verification requested and Online Actions enabled, Ibis sends only explicit DOIs it could not match locally to the DOI lookup services above. |
+| Verify citations | With online verification requested and Online Actions enabled, Ibis sends unmatched DOIs to the DOI lookup services above. If you also enable CourtListener and supply `COURTLISTENER_API_TOKEN` in the engine environment, it sends only the volume, reporter and page of unmatched federal cases to CourtListener with that token. Party names stay local. Optional title search uses Crossref and OpenAlex. |
 | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
 | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |
 | Open access | With Unpaywall on and an email address entered, each DOI and that address go to `api.unpaywall.org`. |
