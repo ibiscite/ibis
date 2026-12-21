@@ -84,7 +84,6 @@ pub(crate) struct Shell {
     session: Option<PreviewSession>,
     views: HashMap<u64, (PreviewView, View)>,
     pending: HashMap<u64, Pending>,
-    remembered: HashMap<String, PreviewPlace>,
     next: u64,
     ready: Arc<Mutex<Vec<u64>>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -330,11 +329,6 @@ impl Shell {
                     y: place.y.unwrap_or_default().max(0),
                 };
                 view.place = Some(current);
-                if self.remembered.len() >= 200 && !self.remembered.contains_key(info.source.identity.as_str()) {
-                    self.remembered.clear();
-                }
-                self.remembered
-                    .insert(info.source.identity.as_str().to_owned(), current);
                 if let Some(places) = &cx.places {
                     let request = PickerPdfPlaceRequest {
                         key: info.source.identity.clone(),
@@ -706,15 +700,9 @@ impl Shell {
                     .zip(view.offset)
                     .and_then(|(label, offset)| u32::try_from(i64::from(label) - i64::from(offset)).ok())
                     .filter(|page| (1..=info.pages).contains(page));
-                let remembered_place = self
-                    .remembered
-                    .get(source.identity.as_str())
-                    .copied()
-                    .or_else(|| {
-                        remembered
-                            .and_then(|place| place.page)
-                            .map(|page| PreviewPlace { page, y: 0 })
-                    })
+                let remembered_place = remembered
+                    .and_then(|place| place.page)
+                    .map(|page| PreviewPlace { page, y: 0 })
                     .filter(|place| place.page <= info.pages);
                 let at = info
                     .at
@@ -818,14 +806,14 @@ impl Shell {
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
-                let mut selection = select_pages(id, &select, &pages);
+                let selection = select_pages(id, &select, &pages);
                 view.pages.extend(pages.into_iter().map(|(page, _)| (page.page, page)));
                 let (from, to, unknown) = view.range(selection.first, selection.last);
                 let result = Reply::Selection {
                     value: PreviewSelection {
                         id,
                         text: selection.text.clone(),
-                        rects_by_page: std::mem::take(&mut selection.rects),
+                        rects_by_page: selection.rects.clone(),
                         from,
                         to,
                         unknown_page: unknown,
@@ -1114,17 +1102,33 @@ pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<Previ
     }
     let start = text.text.find(quote)?;
     let first = text.text[..start].chars().count();
-    let rect = text
-        .chars
-        .get(first..first + quote.chars().count())?
-        .iter()
-        .filter_map(|ch| ch.rect)
-        .reduce(PreviewRect::union)?;
+    let rects = text_rects(text, first, first + quote.chars().count());
+    let y = rects.first()?.top;
     Some(PreviewHit {
-        place: PreviewPlace { page, y: rect.top },
-        rects: vec![rect],
+        place: PreviewPlace { page, y },
+        rects,
         snippet: quote.into(),
     })
+}
+
+/// Keep disjoint lines in PDFium's reading order, including rotated columns.
+fn text_rects(words: &PageText, lo: usize, hi: usize) -> Vec<PreviewRect> {
+    let bounds = |start: usize, end: usize| {
+        words
+            .chars
+            .get(start..end)?
+            .iter()
+            .filter_map(|c| c.rect)
+            .reduce(PreviewRect::union)
+    };
+    if words.runs.is_empty() {
+        return bounds(lo, hi).into_iter().collect();
+    }
+    words
+        .runs
+        .iter()
+        .filter_map(|run| bounds(lo.max(run.start as usize), hi.min(run.end as usize)))
+        .collect()
 }
 
 fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Option<&str>, hits: &mut Vec<PreviewHit>) {
@@ -1158,15 +1162,7 @@ fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Opti
         if hits.len() >= 500 || start >= end {
             return;
         }
-        let rects = words
-            .chars
-            .get(mapping[start]..=mapping[end - 1])
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|c| c.rect)
-            .reduce(PreviewRect::union)
-            .into_iter()
-            .collect::<Vec<_>>();
+        let rects = text_rects(words, mapping[start], mapping[end - 1] + 1);
         let y = rects.first().map_or(0, |r| r.top);
         hits.push(PreviewHit {
             place: PreviewPlace { page: page.page, y },
@@ -1232,9 +1228,9 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                         .min_by_key(|(_, distance)| *distance)
                         .map(|(index, _)| index)
                 };
-                let lo = start.and_then(near).unwrap_or(0);
-                let hi = end.and_then(near).map_or(words.chars.len(), |index| index + 1);
-                let (lo, hi) = (lo.min(hi), lo.max(hi));
+                let first = start.and_then(near).unwrap_or(0);
+                let last = end.and_then(near).unwrap_or(words.chars.len().saturating_sub(1));
+                let (lo, hi) = (first.min(last), first.max(last) + 1);
                 text.push(
                     words
                         .text
@@ -1245,22 +1241,7 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                         .trim()
                         .to_owned(),
                 );
-                words
-                    .runs
-                    .iter()
-                    .filter_map(|run| {
-                        let start = lo.max(run.start as usize);
-                        let end = hi.min(run.end as usize);
-                        (start < end)
-                            .then(|| {
-                                words.chars[start..end]
-                                    .iter()
-                                    .filter_map(|c| c.rect)
-                                    .reduce(PreviewRect::union)
-                            })
-                            .flatten()
-                    })
-                    .collect()
+                text_rects(words, lo, hi)
             }
         };
         if matches!(select.mode, Mode::Region) && start.is_some() && end.is_some() {
@@ -1395,6 +1376,62 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
+
+    #[test]
+    fn selecting_across_columns_keeps_both_ends_and_disjoint_geometry() {
+        let page = PageInfo {
+            page: 9,
+            width: 600_000,
+            height: 800_000,
+            rotation: 90,
+            label: Some("ix".into()),
+        };
+        let rect = |left, top| PreviewRect {
+            left,
+            top,
+            right: left + 100,
+            bottom: top + 100,
+        };
+        let a = rect(10, 700_000);
+        let b = rect(350_000, 20);
+        let text = PageText {
+            text: "αβ".into(),
+            chars: [a, b]
+                .map(|r| PreviewChar {
+                    rect: Some(r),
+                    font_size: 12000,
+                })
+                .into(),
+            runs: vec![
+                PreviewRun {
+                    start: 0,
+                    end: 1,
+                    rect: a,
+                },
+                PreviewRun {
+                    start: 1,
+                    end: 2,
+                    rect: b,
+                },
+            ],
+        };
+        let point = |r: PreviewRect| Point {
+            page: 9,
+            x: r.left,
+            y: r.top,
+        };
+        let select = Select {
+            doc: 1,
+            from: point(b),
+            to: point(a),
+            mode: Mode::Text,
+        };
+        let hit = quote_hit(9, &text, "αβ").unwrap();
+        let selected = select_pages(1, &select, &[(page, Some(text))]);
+        assert_eq!(selected.text, "αβ");
+        assert_eq!(selected.rects[0].rects, [a, b]);
+        assert_eq!(hit.rects, [a, b]);
+    }
 
     #[test]
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
