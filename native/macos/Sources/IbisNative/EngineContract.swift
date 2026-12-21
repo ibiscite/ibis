@@ -1607,7 +1607,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
 }
 
 enum Event: Codable, Hashable, Sendable {
-    case library(libraries: UInt64, objects: UInt64)
+    case library(libraries: UInt64, objects: UInt64, sync: SyncHealth?)
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
     case editor(request: String?)
@@ -1625,6 +1625,7 @@ enum Event: Codable, Hashable, Sendable {
         case kind = "kind"
         case libraries = "libraries"
         case objects = "objects"
+        case sync = "sync"
         case pauseAi = "pause_ai"
         case preferences = "preferences"
         case readable = "readable"
@@ -1646,7 +1647,7 @@ enum Event: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
+        case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects), sync: try container.decodeIfPresent(SyncHealth.self, forKey: .sync))
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
@@ -1666,10 +1667,11 @@ enum Event: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .library(libraries, objects):
+        case let .library(libraries, objects, sync):
             try container.encode("library", forKey: .kind)
             try container.encode(libraries, forKey: .libraries)
             try container.encode(objects, forKey: .objects)
+            try container.encodeIfPresent(sync, forKey: .sync)
         case let .settings(pauseAi, preferences, readable):
             try container.encode("settings", forKey: .kind)
             try container.encode(pauseAi, forKey: .pauseAi)
@@ -6726,6 +6728,41 @@ struct SpotlightReference: Codable, Hashable, Sendable {
 struct Subscribe: Codable, Hashable, Sendable {
     let desktop: Bool?
     let resume: String?
+}
+
+struct SyncHealth: Codable, Hashable, Sendable {
+    let compactedThrough: Int64?
+    let conflicts: UInt64
+    let lastFolderWrite: UInt64?
+    let lastPeerAcknowledgement: UInt64?
+    let localSaved: UInt64
+    let notSyncingSince: UInt64?
+    let outstandingFiles: UInt64
+    let problem: SyncProblem?
+    let waitingForPeers: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case compactedThrough = "compacted_through"
+        case conflicts = "conflicts"
+        case lastFolderWrite = "last_folder_write"
+        case lastPeerAcknowledgement = "last_peer_acknowledgement"
+        case localSaved = "local_saved"
+        case notSyncingSince = "not_syncing_since"
+        case outstandingFiles = "outstanding_files"
+        case problem = "problem"
+        case waitingForPeers = "waiting_for_peers"
+    }
+}
+
+enum SyncProblem: String, Codable, Hashable, Sendable {
+    case folder = "folder"
+    case waiting = "waiting"
+    case format = "format"
+    case damaged = "damaged"
+    case fork = "fork"
+    case limit = "limit"
+    case rejoin = "rejoin"
+    case review = "review"
 }
 
 enum SystemAction: Codable, Hashable, Sendable {
