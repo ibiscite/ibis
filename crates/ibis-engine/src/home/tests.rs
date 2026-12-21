@@ -289,6 +289,12 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
+    assert!(light.uploads.iter().all(|row| row.confirmation.is_none()));
+    let denied = fixture.run(HomeWork::Upload {
+        confirmation: "invented".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
     assert!(light.text.as_ref().unwrap().contains("Lantern"));
     let options = HomePackOptions {
         pdfs: true,

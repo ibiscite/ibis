@@ -336,11 +336,23 @@ fn online_services(saved: &SettingsResult) -> Page {
     let say = |id| crate::catalogue::say(None, id, &[]);
     let mut rows = Vec::new();
     for account in accounts::UPLOADS {
-        let saved = accounts::read(account.store).map(|key| key.is_some());
+        let key = accounts::read(account.store);
+        let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
+        let status = match key {
+            Ok(Some(token)) => crate::catalogue::say(
+                None,
+                "account-identity",
+                &[
+                    ("name", &say(accounts::status(saved))),
+                    ("id", &accounts::key_id(&token)),
+                ],
+            ),
+            _ => say(accounts::status(saved)),
+        };
         let purpose = account.purpose;
         let mut row = Row::new(account.label, say(account.label))
             .help(say(account.help))
-            .value(say(accounts::status(saved)));
+            .value(status);
         row.controls.push(Control::Entry {
             placeholder: say("settings-zotero-web-key-placeholder"),
             label: say(if saved == Ok(true) {

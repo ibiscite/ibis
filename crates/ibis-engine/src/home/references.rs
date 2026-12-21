@@ -320,9 +320,19 @@ impl Work {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Leave published copies to OS temp cleanup.
+        let uploads = review
+            .upload
+            .review(
+                self.engine.online_actions_enabled(),
+                self.words,
+                crate::service::accounts::read,
+            )
+            .map_err(|error| self.words.error(error))?;
+        self.progress.update(|job, _| job.upload = Some(review.upload));
         let _ = stage.keep();
         Ok(HomeResult::Pack {
             pack: HomePack {
+                uploads,
                 path: path.to_string_lossy().into_owned(),
                 filename,
                 summary,
@@ -370,60 +380,34 @@ impl Work {
         })
     }
 
-    /// Upload a pack as a draft on the service, and name the draft's page.
     pub(super) fn upload(
         &self,
-        source: HomePackSource,
-        choice: HomePackOptions,
-        title: Option<String>,
-        to: HomeUploadService,
-        saved: &settings::Settings,
+        plan: Option<crate::service::UploadPlan>,
+        confirmation: &str,
     ) -> Result<HomeResult, String> {
-        let (items, document) = self.pack_items(source, saved)?;
-        self.phase("home-uploading")?;
-        let request = ShareRequest {
-            items,
-            document,
-            pdfs: choice.pdfs,
-            reference_files: choice.reference_files,
-            style: Some(choice.style.unwrap_or_else(|| style(saved))),
-            output_locale: saved.portable.citation_locale.clone(),
-            folder: true,
-            numbered: choice.numbered,
-            destination: None,
-            dialect: None,
-            sources: false,
-        };
-        let upload = self
-            .engine
-            .share_upload(&request, title.as_deref(), &to, &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        let done = match to {
-            HomeUploadService::Zenodo { .. } => "home-uploaded-zenodo",
-            HomeUploadService::Gist { .. } => "home-uploaded-gist",
-        };
-        let mut message = self.words.with(done, &[("files", &upload.files.len().to_string())]);
-        if !upload.pack.complete() {
-            message.push(' ');
-            message.push_str(&self.words.get("home-pack-omissions"));
+        let changed = || self.words.get("home-upload-changed");
+        let upload = plan
+            .ok_or_else(changed)?
+            .send(
+                &self.engine,
+                confirmation,
+                self.words,
+                &self.cancel,
+                crate::service::accounts::read,
+            )
+            .map_err(|error| {
+                if error.code == ErrorCode::BadInput && error.reason.is_none() {
+                    changed()
+                } else {
+                    self.words.error(error)
+                }
+            })?;
+        let mut result = report(upload.message, Vec::new(), None);
+        if let HomeResult::Report { report } = &mut result {
+            report.files = upload.files;
+            report.link = Some(upload.link);
         }
-        Ok(HomeResult::Report {
-            report: HomeReport {
-                tools: None,
-                message,
-                findings: Vec::new(),
-                files: upload.files,
-                saved: None,
-                project_append: None,
-                citations: Vec::new(),
-                note: None,
-                fixes: Vec::new(),
-                fixes_file: None,
-                batch: None,
-                link: Some(upload.link),
-                undo: None,
-            },
-        })
+        Ok(result)
     }
 
     pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {

@@ -101,6 +101,12 @@ pub(crate) fn change(account: Account, value: Option<&str>) -> Result<(), Engine
     .map_err(store_error)
 }
 
+/// A short local key ID distinguishes accounts even when a provider does
+/// not expose a username offline. Never display any part of the token.
+pub(crate) fn key_id(token: &str) -> String {
+    ibis_core::contract::Fingerprint::of_bytes(token.as_bytes()).as_str()[..8].to_owned()
+}
+
 pub(crate) fn valid_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= 1024 && token.bytes().all(|b| b.is_ascii_graphic())
 }

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
 mod upload;
-pub use upload::UploadResult;
+pub(crate) use upload::UploadPlan;
 
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
@@ -44,6 +44,7 @@ pub const PDF_FOLDER: &str = "Attachments";
 /// not to the deduplicated or style-sorted list.
 #[derive(Default)]
 pub(crate) struct PackReview {
+    pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
     pub unresolved: Vec<String>,
@@ -580,16 +581,17 @@ impl Engine {
             review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
             review.attachments = attachments;
             if !request.pdfs && !request.reference_files {
-                for (name, content) in files {
+                for (name, content) in &files {
                     if let Content::Bytes(bytes) = content {
                         match name.as_str() {
-                            TEXT_LIST => review.text = String::from_utf8(bytes).ok(),
-                            READING_LIST => review.html = String::from_utf8(bytes).ok(),
+                            TEXT_LIST => review.text = String::from_utf8(bytes.clone()).ok(),
+                            READING_LIST => review.html = String::from_utf8(bytes.clone()).ok(),
                             _ => {}
                         }
                     }
                 }
             }
+            review.upload.files = files;
         }
         Ok(health::Checked {
             source_health,

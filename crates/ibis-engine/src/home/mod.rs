@@ -59,6 +59,8 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             pack_format: words.get("home-pack-format"),
             pack_folder: words.get("home-pack-folder"),
             share_pack: words.get("home-share-pack"),
+            open_upload: words.get("home-upload-open"),
+            upload_unknown: words.get("home-upload-unknown"),
             open_document: words.get("home-open-document"),
             reveal_file: words.get("home-reveal-file"),
             file_copied: words.get("home-file-copied"),
@@ -165,6 +167,7 @@ struct DocumentActions {
 }
 
 struct Job {
+    upload: Option<crate::service::UploadPlan>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -175,6 +178,7 @@ struct Job {
 impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool) -> Self {
         Self {
+            upload: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -234,7 +238,7 @@ impl Progress {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
-                _ if !state.cancellable => state.status = job.words.get("home-cancelled"),
+                _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
                     if actions.is_some() {
                         *document = actions;
@@ -354,7 +358,21 @@ impl Session {
         let words = Words(request.language);
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
-        let job = Job::new(id, words, changes, replaceable);
+        let mut job = Job::new(id, words, changes, replaceable);
+        // Consume the previous review under the session lock. A replay,
+        // reconnect or superseding job has no authority to send the pack.
+        let upload = if matches!(request.work, Upload { .. }) {
+            let current = Arc::make_mut(&mut job.state);
+            current.cancellable = false;
+            current.status = words.get("home-uploading");
+            state
+                .last
+                .as_mut()
+                .filter(|prior| matches!(prior.state.result, Some(HomeResult::Pack { .. })))
+                .and_then(|prior| prior.upload.take())
+        } else {
+            None
+        };
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
@@ -382,6 +400,9 @@ impl Session {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
+                    }
+                    if let Upload { confirmation } = &request.work {
+                        return work.upload(upload, confirmation).map(|result| (result, None));
                     }
                     work.run(request, original.as_ref()).map(|result| {
                         let actions = match &result {
@@ -560,27 +581,7 @@ impl Work {
                 style,
             } => self.export_references(items, format, destination, style, saved),
             Share { source, options } => self.share(source, options, saved),
-            Upload {
-                source,
-                pdfs,
-                reference_files,
-                style,
-                numbered,
-                title,
-                to,
-            } => self.upload(
-                source,
-                HomePackOptions {
-                    pdfs,
-                    reference_files,
-                    style,
-                    folder: true,
-                    numbered,
-                },
-                title,
-                to,
-                saved,
-            ),
+            Upload { .. } => Err(self.words.get("home-upload-changed")),
             ArchiveLink { url, .. } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {

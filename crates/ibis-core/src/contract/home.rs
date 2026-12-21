@@ -82,6 +82,8 @@ pub struct HomeWords {
     pub pack_format: String,
     pub pack_folder: String,
     pub share_pack: String,
+    pub open_upload: String,
+    pub upload_unknown: String,
     pub open_document: String,
     pub reveal_file: String,
     pub file_copied: String,
@@ -202,19 +204,9 @@ pub enum HomeWork {
         source: HomePackSource,
         options: HomePackOptions,
     },
-    /// Upload the pack to a service the person signed in to, as a draft
-    /// only they see until they publish it there. Needs Online actions on.
+    /// Consume one confirmation from the last review on this connection.
     Upload {
-        source: HomePackSource,
-        pdfs: bool,
-        #[serde(default)]
-        reference_files: bool,
-        style: Option<String>,
-        #[serde(default)]
-        numbered: bool,
-        /// The draft's title; omitted, the reading list's.
-        title: Option<String>,
-        to: HomeUploadService,
+        confirmation: String,
     },
     ArchiveLink {
         revision: u64,
@@ -255,22 +247,13 @@ pub enum HomeExportFormat {
     ReadingListText,
 }
 
-/// Where an upload goes, with the sign-in the native shell keeps in the
-/// system's own secret store. Ibis uses it for one upload and keeps nothing.
+/// Nothing in the review authorizes a different pack, account or service.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "service", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum HomeUploadService {
-    /// A Zenodo draft. The personal access token needs only the
-    /// `deposit:write` scope; Ibis never publishes.
-    Zenodo {
-        token: String,
-        #[serde(default)]
-        sandbox: bool,
-    },
-    /// A secret GitHub Gist of the reading lists and reference files, never
-    /// attached files. Anyone with its link can read it. The token needs
-    /// only the `gist` scope.
-    Gist { token: String },
+pub struct HomeUploadOffer {
+    pub label: String,
+    pub review: String,
+    /// Absent when the review explains why this action is unavailable.
+    pub confirmation: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -296,6 +279,7 @@ pub struct HomePackOptions {
 /// A later job must never replace it while a recipient can still read it.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomePack {
+    pub uploads: Vec<HomeUploadOffer>,
     pub path: String,
     pub filename: String,
     pub summary: String,
