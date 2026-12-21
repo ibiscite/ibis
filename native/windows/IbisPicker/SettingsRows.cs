@@ -30,7 +30,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private SettingsResult? saved;
     private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
-    private Button? libraryAction;
+    private readonly TextBlock libraryStatus = new() { TextWrapping = TextWrapping.Wrap };
     private MenuFlyoutItem? reload;
     // The engine's Choose Library choices, the same on every system, after a discovery read.
     private SettingsLibrarySources? sources;
@@ -97,7 +97,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         Control? focus = null;
         InfoBar? warning = null;
-        bool library = false;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
         if (row.SettingsKey is { } fileKey)
         {
@@ -200,8 +199,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onLibrary: _ =>
             {
-                card.Content = focus = LibraryButton(card);
-                library = true;
+                LibraryStatus(card);
             },
             onDetail: detail =>
             {
@@ -305,8 +303,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         if (warning is not null)
             parent.Children.Add(warning);
-        if (library)
-            parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
     }
 
@@ -834,12 +830,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         }
     }
 
-    private Button LibraryButton(SettingsCard card)
+    private void LibraryStatus(SettingsCard card)
     {
         libraryCard = card;
         card.HeaderIcon = new SymbolIcon(Symbol.Library);
-        libraryAction = new Button { IsEnabled = false };
-        libraryAction.Click += (_, _) => ChooseLibrary();
+        card.Content = libraryStatus;
+        AutomationProperties.SetLiveSetting(libraryStatus, AutomationLiveSetting.Polite);
         reload = AddChoice(Text("tryAgain"), reloadLibrary);
         libraryChoices.Closed += (_, _) =>
         {
@@ -848,11 +844,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             chooseFileAfterMenu = false;
             window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, null));
         };
-        return libraryAction;
     }
 
     /// <summary>Libraries other reference managers have open (JabRef), under the library row in
-    /// Welcome and Settings, each one click away. The engine fills them on a discovery read.</summary>
+    /// Welcome, each one click away. The engine fills them on a discovery read.</summary>
     private StackPanel FoundPanel()
     {
         var heading = new TextBlock
@@ -937,7 +932,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             chooseFile(window, this, missing);
         else if (sources is null && reload?.Visibility != Visibility.Visible)
             chooseFile(window, this, null);
-        else if (libraryAction is { } action)
+        else if (libraryCard is { } action)
             libraryChoices.ShowAt(action);
     }
 
@@ -966,7 +961,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void OfferRequestedChoice()
     {
-        if (!chooseWhenReady || !checkedSources || !editable || libraryAction is not { IsEnabled: true } button)
+        if (!chooseWhenReady || !checkedSources || !editable || libraryCard is not { IsEnabled: true } button)
             return;
         chooseWhenReady = false;
         window.DispatcherQueue.TryEnqueue(() =>
@@ -990,11 +985,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         ShowProblem(problem);
         UpdateLibrary();
         OnLibraryChoiceFinished?.Invoke();
-        window.DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!closed && libraryAction is { IsLoaded: true, IsEnabled: true } action)
-                action.Focus(FocusState.Programmatic);
-        });
     }
 
     internal void Show(SettingsResult? state, bool canEdit, bool isConnected, bool canSave, bool discovered)
@@ -1050,7 +1040,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void UpdateLibrary()
     {
-        if (libraryAction is not { } action || libraryCard is not { } card)
+        if (libraryCard is not { } card)
         {
             updateWelcome?.Invoke();
             ShowFound();
@@ -1059,19 +1049,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         var source = saved?.Libraries.FirstOrDefault();
         card.Header = source?.Name ?? Text("noLibrarySelected");
-        card.Description = source?.Status ?? Text("chooseHint");
-        string label = !connected ? Text("tryAgain") : source?.Fix is { Id: PickerFix.LocateLibrary } locate
-            ? locate.Label : Text(source is null ? "choose" : "settingsReplaceLibrary");
-        action.Content = label;
-        AutomationProperties.SetName(action, label);
-        action.IsEnabled = !choosing && (!connected || (editable && saved is { LibraryExtensions.Length: > 0 }));
+        libraryStatus.Text = source?.Status ?? "";
+        libraryStatus.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
         reload!.Visibility = source?.Fix is { Id: PickerFix.ReloadLibrary } ? Visibility.Visible : Visibility.Collapsed;
         if (source?.Fix is { Id: PickerFix.ReloadLibrary } fix)
         {
             reload.Text = fix.Label;
             AutomationProperties.SetName(reload, fix.Label);
         }
-        ShowFound();
     }
 
     internal void Complete(SettingsChangeRequest request, string? problem)

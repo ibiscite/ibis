@@ -721,16 +721,12 @@ struct SettingsRowView: View {
 
     @ViewBuilder private var library: some View {
         LabeledContent {
-            if libraries.saved == nil {
-                Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
-                    .focused(focus, equals: row.id)
-            } else if let saved = libraries.saved {
+            if let saved = libraries.saved {
                 SpotlightSettings(library: saved).focused(focus, equals: row.id)
             }
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
-        FoundLibraryRows(model: model, libraries: libraries)
     }
 
     /// The state macOS reports for a native status row.

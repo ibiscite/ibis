@@ -281,7 +281,7 @@ impl Welcome {
             finish: onboarding.finish,
         });
 
-        let library = LibraryRow::new(&onboarding.library, words, &window, select);
+        let library = LibraryRow::new(&onboarding.library, words, select);
         let shortcut = opening_shortcut(&onboarding.shortcut, words);
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
