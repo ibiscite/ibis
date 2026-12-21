@@ -264,7 +264,6 @@ enum PickerWord {
     case unsupportedManuscript
     case updateOfferBody
     case updateOfferTitle
-    case uploadToZenodo
     case useCopiedScreenshot
     case useOnce
     case useOwnLibrary
@@ -291,12 +290,6 @@ enum PickerWord {
     case wordInsertFailed
     case wordInserted
     case wrongPeer
-    case zenodoAttachmentHelp
-    case zenodoOpenDraft
-    case zenodoSaveToken
-    case zenodoToken
-    case zenodoTokenHelp
-    case zenodoTokenSaved
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case aboutFactBill
@@ -1318,7 +1311,6 @@ enum PickerWords {
             .unsupportedManuscript: "اختر ملف مخطوطة مدعومًا.",
             .updateOfferBody: "افتح الإعدادات لتثبيته.",
             .updateOfferTitle: "يتوفر تحديث",
-            .uploadToZenodo: "ارفع إلى Zenodo",
             .useCopiedScreenshot: "استخدم لقطة الشاشة المنسوخة",
             .useOnce: "استخدمه مرة واحدة",
             .useOwnLibrary: "استخدم مكتبتك…",
@@ -1345,12 +1337,6 @@ enum PickerWords {
             .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
             .wordInserted: "أُدرج استشهاد قابل للتعديل في Word.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
-            .zenodoAttachmentHelp: "استبعد أي ملف PDF لا تملك إذنًا بنشره.",
-            .zenodoOpenDraft: "افتح المسودة",
-            .zenodoSaveToken: "احفظ الرمز",
-            .zenodoToken: "رمز Zenodo",
-            .zenodoTokenHelp: "أنشئ رمز Zenodo بنطاق deposit:write فقط",
-            .zenodoTokenSaved: "حُفظ الرمز في سلسلة المفاتيح",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .aboutFactBill: "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
@@ -2304,7 +2290,6 @@ enum PickerWords {
             .unsupportedManuscript: "Choose a supported manuscript file.",
             .updateOfferBody: "Open Settings to install it.",
             .updateOfferTitle: "An update is available",
-            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
@@ -2331,12 +2316,6 @@ enum PickerWords {
             .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
             .wordInserted: "Inserted an editable citation in Word.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
-            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
-            .zenodoOpenDraft: "Open Draft",
-            .zenodoSaveToken: "Save Token",
-            .zenodoToken: "Zenodo Token",
-            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
-            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero couldn’t be checked.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
@@ -3290,7 +3269,6 @@ enum PickerWords {
             .unsupportedManuscript: "Elige un archivo de manuscrito compatible.",
             .updateOfferBody: "Abre Ajustes para instalarlo.",
             .updateOfferTitle: "Hay una actualización disponible",
-            .uploadToZenodo: "Subir a Zenodo",
             .useCopiedScreenshot: "Usar captura de pantalla copiada",
             .useOnce: "Usar una vez",
             .useOwnLibrary: "Usar tu propia biblioteca…",
@@ -3317,12 +3295,6 @@ enum PickerWords {
             .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
             .wordInserted: "Se insertó una cita editable en Word.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
-            .zenodoAttachmentHelp: "Excluye los PDF que no tengas permiso para publicar.",
-            .zenodoOpenDraft: "Abrir borrador",
-            .zenodoSaveToken: "Guardar token",
-            .zenodoToken: "Token de Zenodo",
-            .zenodoTokenHelp: "Crea un token de Zenodo solo con el permiso deposit:write",
-            .zenodoTokenSaved: "Token guardado en el llavero",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
             .aboutFactBill: "El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.",
@@ -4276,7 +4248,6 @@ enum PickerWords {
             .unsupportedManuscript: "対応する形式の原稿ファイルを選択してください。",
             .updateOfferBody: "「設定」を開いてインストールしてください。",
             .updateOfferTitle: "アップデートが利用可能です",
-            .uploadToZenodo: "Zenodoにアップロード",
             .useCopiedScreenshot: "コピーしたスクリーンショットを使用",
             .useOnce: "今回のみ使用",
             .useOwnLibrary: "自分のライブラリを使う…",
@@ -4303,12 +4274,6 @@ enum PickerWords {
             .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
             .wordInserted: "Wordに編集可能な引用を挿入しました。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
-            .zenodoAttachmentHelp: "公開する権限のないPDFは除外してください。",
-            .zenodoOpenDraft: "下書きを開く",
-            .zenodoSaveToken: "トークンを保存",
-            .zenodoToken: "Zenodoトークン",
-            .zenodoTokenHelp: "権限をdeposit:writeに限定してZenodoトークンを作成",
-            .zenodoTokenSaved: "トークンをキーチェーンに保存しました",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
             .aboutFactBill: "トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。",
@@ -5262,7 +5227,6 @@ enum PickerWords {
             .unsupportedManuscript: "请选择受支持的稿件文件。",
             .updateOfferBody: "打开“设置”进行安装。",
             .updateOfferTitle: "有可用的更新",
-            .uploadToZenodo: "上传到 Zenodo",
             .useCopiedScreenshot: "使用已拷贝的屏幕截图",
             .useOnce: "使用一次",
             .useOwnLibrary: "使用你自己的文献库…",
@@ -5289,12 +5253,6 @@ enum PickerWords {
             .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
             .wordInserted: "已在 Word 中插入可编辑的引用。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
-            .zenodoAttachmentHelp: "请排除你无权发布的 PDF。",
-            .zenodoOpenDraft: "打开草稿",
-            .zenodoSaveToken: "保存令牌",
-            .zenodoToken: "Zenodo 令牌",
-            .zenodoTokenHelp: "创建仅具有 deposit:write 权限的 Zenodo 令牌",
-            .zenodoTokenSaved: "令牌已保存到钥匙串",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
             .zoteroPresenceUnknown: "无法检查 Zotero。",
             .aboutFactBill: "朱鹭靠触觉觅食，用长而弯的喙探入泥中。",

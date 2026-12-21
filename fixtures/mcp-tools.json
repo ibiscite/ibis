@@ -580,7 +580,12 @@
                 "addition-changed",
                 "zotero-add-authorization",
                 "pdf-indexing",
-                "import-format"
+                "import-format",
+                "store-locked",
+                "store-unavailable",
+                "store-denied",
+                "store-ambiguous",
+                "store-failed"
               ],
               "type": "string"
             },
@@ -810,10 +815,6 @@
             },
             {
               "const": "zotero-web-key-refused",
-              "type": "string"
-            },
-            {
-              "const": "zotero-web-key-store",
               "type": "string"
             },
             {
@@ -2484,7 +2485,12 @@
                 "addition-changed",
                 "zotero-add-authorization",
                 "pdf-indexing",
-                "import-format"
+                "import-format",
+                "store-locked",
+                "store-unavailable",
+                "store-denied",
+                "store-ambiguous",
+                "store-failed"
               ],
               "type": "string"
             },
@@ -2714,10 +2720,6 @@
             },
             {
               "const": "zotero-web-key-refused",
-              "type": "string"
-            },
-            {
-              "const": "zotero-web-key-store",
               "type": "string"
             },
             {

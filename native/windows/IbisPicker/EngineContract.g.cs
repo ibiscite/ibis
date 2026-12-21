@@ -507,7 +507,6 @@ internal static class EngineReader
             new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
             new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
             new Tagged<HomeTarget>(EngineContractJson.Default.HomeTarget),
-            new Tagged<HomeUploadService>(EngineContractJson.Default.HomeUploadService),
             new Tagged<HomeWork>(EngineContractJson.Default.HomeWork),
             new Tagged<IntegrationAction>(EngineContractJson.Default.IntegrationAction),
             new Tagged<ItemSelector>(EngineContractJson.Default.ItemSelector),
@@ -1669,7 +1668,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished, SettingsInvalid }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1688,6 +1687,11 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "zotero-add-authorization" => ErrorReason.ZoteroAddAuthorization,
         "pdf-indexing" => ErrorReason.PdfIndexing,
         "import-format" => ErrorReason.ImportFormat,
+        "store-locked" => ErrorReason.StoreLocked,
+        "store-unavailable" => ErrorReason.StoreUnavailable,
+        "store-denied" => ErrorReason.StoreDenied,
+        "store-ambiguous" => ErrorReason.StoreAmbiguous,
+        "store-failed" => ErrorReason.StoreFailed,
         "strict-citation" => ErrorReason.StrictCitation,
         "unknown-style" => ErrorReason.UnknownStyle,
         "unknown-output" => ErrorReason.UnknownOutput,
@@ -1745,7 +1749,6 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "source-failed" => ErrorReason.SourceFailed,
         "zotero-web-key-needed" => ErrorReason.ZoteroWebKeyNeeded,
         "zotero-web-key-refused" => ErrorReason.ZoteroWebKeyRefused,
-        "zotero-web-key-store" => ErrorReason.ZoteroWebKeyStore,
         "zotero-web-unfinished" => ErrorReason.ZoteroWebUnfinished,
         "settings-invalid" => ErrorReason.SettingsInvalid,
         _ => null,
@@ -1766,6 +1769,11 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ZoteroAddAuthorization => "zotero-add-authorization",
         ErrorReason.PdfIndexing => "pdf-indexing",
         ErrorReason.ImportFormat => "import-format",
+        ErrorReason.StoreLocked => "store-locked",
+        ErrorReason.StoreUnavailable => "store-unavailable",
+        ErrorReason.StoreDenied => "store-denied",
+        ErrorReason.StoreAmbiguous => "store-ambiguous",
+        ErrorReason.StoreFailed => "store-failed",
         ErrorReason.StrictCitation => "strict-citation",
         ErrorReason.UnknownStyle => "unknown-style",
         ErrorReason.UnknownOutput => "unknown-output",
@@ -1823,7 +1831,6 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.SourceFailed => "source-failed",
         ErrorReason.ZoteroWebKeyNeeded => "zotero-web-key-needed",
         ErrorReason.ZoteroWebKeyRefused => "zotero-web-key-refused",
-        ErrorReason.ZoteroWebKeyStore => "zotero-web-key-store",
         ErrorReason.ZoteroWebUnfinished => "zotero-web-unfinished",
         ErrorReason.SettingsInvalid => "settings-invalid",
         _ => throw new JsonException($"Unknown ErrorReason {value}"),
@@ -2253,6 +2260,7 @@ public sealed partial record HomePack(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("summary"), JsonRequired] string Summary,
     [property: JsonPropertyName("titles"), JsonRequired] string[] Titles,
+    [property: JsonPropertyName("uploads"), JsonRequired] HomeUploadOffer[] Uploads,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("text")] string? Text = null);
 
@@ -2418,15 +2426,10 @@ public sealed partial record HomeUndo(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("token"), JsonRequired] string Token);
 
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "service", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(HomeUploadServiceZenodo), "zenodo")]
-[JsonDerivedType(typeof(HomeUploadServiceGist), "gist")]
-public abstract partial record HomeUploadService;
-public sealed partial record HomeUploadServiceZenodo(
-    [property: JsonPropertyName("token"), JsonRequired] string Token,
-    [property: JsonPropertyName("sandbox")] bool? Sandbox = null) : HomeUploadService;
-public sealed partial record HomeUploadServiceGist(
-    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeUploadService;
+public sealed partial record HomeUploadOffer(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("review"), JsonRequired] string Review,
+    [property: JsonPropertyName("confirmation")] string? Confirmation = null);
 
 public sealed partial record HomeWords(
     [property: JsonPropertyName("add_reference"), JsonRequired] string AddReference,
@@ -2469,6 +2472,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("no_citations"), JsonRequired] string NoCitations,
     [property: JsonPropertyName("open_document"), JsonRequired] string OpenDocument,
     [property: JsonPropertyName("open_reference"), JsonRequired] string OpenReference,
+    [property: JsonPropertyName("open_upload"), JsonRequired] string OpenUpload,
     [property: JsonPropertyName("open_with"), JsonRequired] string OpenWith,
     [property: JsonPropertyName("pack_folder"), JsonRequired] string PackFolder,
     [property: JsonPropertyName("pack_format"), JsonRequired] string PackFormat,
@@ -2492,7 +2496,8 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("share_pack"), JsonRequired] string SharePack,
     [property: JsonPropertyName("show_diff"), JsonRequired] string ShowDiff,
     [property: JsonPropertyName("start_references"), JsonRequired] string StartReferences,
-    [property: JsonPropertyName("undo"), JsonRequired] string Undo);
+    [property: JsonPropertyName("undo"), JsonRequired] string Undo,
+    [property: JsonPropertyName("upload_unknown"), JsonRequired] string UploadUnknown);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeWorkChooseDocument), "choose-document")]
@@ -2551,13 +2556,7 @@ public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("options"), JsonRequired] HomePackOptions Options,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
 public sealed partial record HomeWorkUpload(
-    [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
-    [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
-    [property: JsonPropertyName("to"), JsonRequired] HomeUploadService To,
-    [property: JsonPropertyName("numbered")] bool? Numbered = null,
-    [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
-    [property: JsonPropertyName("style")] string? Style = null,
-    [property: JsonPropertyName("title")] string? Title = null) : HomeWork;
+    [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
@@ -5473,7 +5472,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroProfile), "set-zotero-profile")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroLibrary), "set-zotero-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroWebLibrary), "set-zotero-web-library")]
-[JsonDerivedType(typeof(SettingsChangeRequestForgetZoteroWebKey), "forget-zotero-web-key")]
+[JsonDerivedType(typeof(SettingsChangeRequestForgetAccount), "forget-account")]
 [JsonDerivedType(typeof(SettingsChangeRequestSyncZoteroWeb), "sync-zotero-web")]
 [JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
@@ -5578,7 +5577,8 @@ public sealed partial record SettingsChangeRequestSetZoteroLibrary(
 public sealed partial record SettingsChangeRequestSetZoteroWebLibrary(
     [property: JsonPropertyName("include"), JsonRequired] bool Include,
     [property: JsonPropertyName("library"), JsonRequired] string Library) : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestForgetZoteroWebKey : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestForgetAccount(
+    [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSyncZoteroWeb : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestEnter(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
@@ -5769,18 +5769,24 @@ public sealed partial record SettingsEditorEndpoint(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsEntryPurposeConverter))]
-public enum SettingsEntryPurpose { ZoteroWebKey }
+public enum SettingsEntryPurpose { ZenodoToken, ZenodoSandboxToken, GistToken, ZoteroWebKey }
 
 internal sealed class SettingsEntryPurposeConverter : JsonConverter<SettingsEntryPurpose>
 {
     internal static SettingsEntryPurpose? Parse(string? wire) => wire switch
     {
+        "zenodo-token" => SettingsEntryPurpose.ZenodoToken,
+        "zenodo-sandbox-token" => SettingsEntryPurpose.ZenodoSandboxToken,
+        "gist-token" => SettingsEntryPurpose.GistToken,
         "zotero-web-key" => SettingsEntryPurpose.ZoteroWebKey,
         _ => null,
     };
 
     internal static string Wire(SettingsEntryPurpose value) => value switch
     {
+        SettingsEntryPurpose.ZenodoToken => "zenodo-token",
+        SettingsEntryPurpose.ZenodoSandboxToken => "zenodo-sandbox-token",
+        SettingsEntryPurpose.GistToken => "gist-token",
         SettingsEntryPurpose.ZoteroWebKey => "zotero-web-key",
         _ => throw new JsonException($"Unknown SettingsEntryPurpose {value}"),
     };
