@@ -796,7 +796,8 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
-        DocumentActions.IsEnabled = CitedStyle.IsEnabled = CitedContent.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        LibraryScroll.IsEnabled = !cited || !busy;
+        DocumentActions.IsEnabled = CitedStyle.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
         LibraryRefresh.IsEnabled = !busy;
         foreach (var control in LibraryActions.Children.OfType<Button>())
             control.IsEnabled = !busy;
