@@ -80,7 +80,6 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
 
     const clean = { written: 0, changed: [], kept: [] };
     assert.deepEqual(writer("refresh"), clean);
-    assert.deepEqual(writer("refresh"), clean);
     const saved = await readFile(document);
     const refused = spawnSync(process.execPath, args("insert", "--key", "missing"), {
       env, encoding: "utf8", windowsHide: true, timeout: 120_000,
@@ -107,6 +106,18 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     assert.equal(entries.length, 2);
     assert.match(entries[0], /Clouds over [Ii]nvented [Hh]ills/);
     assert.match(entries[1], /Lanterns of the [Nn]orth/);
+
+    if (!notes) {
+      for (const target of ["chicago-notes-bibliography", "apa"]) {
+        writer("refresh", "--style", target);
+        const moved = writer("read").fields;
+        assert.deepEqual(moved.map(f => f.note), target === "apa" ? [0, 0, 0, 0] : [1, 2, 3, 0]);
+        assert.deepEqual(moved.slice(0, 3).map(f => citation(f).citationItems),
+          reopened.fields.slice(0, 3).map(f => citation(f).citationItems));
+        assert.match(moved[3].text, /Clouds/);
+        assert.deepEqual(writer("refresh"), clean);
+      }
+    }
 
     // A second citation at the end of a paragraph stays its own field.
     if (!notes) {
