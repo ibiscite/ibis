@@ -83,7 +83,7 @@ const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120
 struct Selection {
     source: settings::LibrarySetting,
     zotero: Option<LocalChoice>,
-    import: bool,
+    explicit: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -103,7 +103,7 @@ impl Selection {
         Self {
             source,
             zotero,
-            import: false,
+            explicit: false,
         }
     }
 
@@ -1531,8 +1531,7 @@ impl<'a> Connection<'a> {
         let choice = saved.cites().ok();
         let selection = super::open_library_setting(&request, choice)?.map(|source| {
             let mut selection = Selection::new(source, choice);
-            selection.import =
-                request.file.is_none() && matches!(selection.source, settings::LibrarySetting::Bibtex(_));
+            selection.explicit = request.file.is_some();
             selection
         });
         let join = self
@@ -1794,10 +1793,19 @@ impl<'a> Connection<'a> {
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
         let read = completion.read.and_then(|loaded| {
-            if selection.import {
-                loaded.engine.accept_import(&self.settings)?;
-            } else if !matches!(selection.source, settings::LibrarySetting::Bibtex(_)) {
-                loaded.engine.accept_manager(&self.settings)?;
+            if !selection.explicit {
+                let saved = settings::load(&self.settings);
+                let choice = saved.cites().map_err(settings::SettingsError::code)?;
+                if !choice.portable.search_library()
+                    || choice.portable.library.as_ref() != Some(&selection.source)
+                    || Selection::new(selection.source.clone(), Some(choice)) != selection
+                {
+                    return Err(ErrorCode::Cancelled.into());
+                }
+                match selection.source {
+                    settings::LibrarySetting::Bibtex(_) => loaded.engine.accept_import(&self.settings)?,
+                    _ => loaded.engine.accept_manager(&self.settings)?,
+                }
             }
             Ok(loaded)
         });
@@ -1826,7 +1834,7 @@ impl<'a> Connection<'a> {
                     degraded: None,
                 }
             }
-            Err(failure) if selection.import => {
+            Err(failure) if !selection.explicit && self.selection.is_none() && failure.code != ErrorCode::Cancelled => {
                 if self.engine.open_committed(&self.settings).is_ok()
                     && self.engine.snapshot().is_ok_and(|s| !s.objects().is_empty())
                 {

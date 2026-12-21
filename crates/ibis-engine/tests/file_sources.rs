@@ -445,6 +445,7 @@ fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
     write("waves", "Revised");
     assert_eq!(open(Some(&path), "Revised Tides"), first);
     std::fs::rename(&path, &moved).unwrap();
+    assert_eq!(open(Some(&path), "Revised Tides"), first);
     assert_eq!(open(Some(&moved), "Revised Tides"), first);
     assert_eq!(open(None, "Revised Tides"), first);
     assert_eq!(open(Some(&moved), "Revised Tides"), first);
