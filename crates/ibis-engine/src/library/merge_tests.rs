@@ -145,10 +145,14 @@ fn case_folded_claims_block_key_output_and_delete_versus_edit_keeps_the_edit() {
     assert_eq!(review.conflicts.len(), 2);
     let view = a.engine().snapshot().unwrap();
     for id in [&x, &y] {
-        assert_eq!(
-            view.get(id).unwrap().object.as_record().unwrap().citation_key(),
-            Ok(None)
-        );
+        let request =
+            serde_json::from_value(json!({"items":[{"item":id}],"output":{"kind":"key","syntax":"pandoc"}})).unwrap();
+        let result = ibis_core::syntax::cite(&view, &request).unwrap();
+        assert!(matches!(
+            &result.outcomes[..],
+            [ibis_core::contract::ItemOutcome::Refused { .. }]
+        ));
+        assert!(result.text.is_empty());
     }
     assert!(view.get(&z).is_none());
     a.decide(
