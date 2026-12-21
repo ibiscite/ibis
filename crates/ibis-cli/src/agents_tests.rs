@@ -17,6 +17,7 @@ fn run(home: &Home, args: &[&str], answers: &str, interactive: bool) -> (Result<
         &mut Cursor::new(answers.as_bytes()),
         &mut errors,
         interactive,
+        || Ok(home.root.join("settings.json")),
     );
     (result, String::from_utf8(errors).unwrap())
 }
@@ -101,6 +102,19 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
         value["mcpServers"]["ibis"],
         json!({"type": "stdio", "command": "ibis", "args": ["mcp", "--app-libraries", "--settings-client", "cursor"]})
     );
+    // A live MCP client must lose its grants before the config disappears.
+    let settings = home.root.join("settings.json");
+    fs::write(&settings, "{").unwrap();
+    let (blocked, _) = run(&home, &["remove", "--yes"], "", false);
+    assert_eq!(outcome(&blocked.ok().unwrap(), "cursor"), "failed");
+    assert_eq!(
+        serde_json::from_str::<Value>(&fs::read_to_string(&path).unwrap()).unwrap(),
+        value
+    );
+    fs::write(&settings, "{}").unwrap();
+    let (removed, _) = run(&home, &["remove", "--yes"], "", false);
+    assert_eq!(outcome(&removed.ok().unwrap(), "cursor"), "removed");
+    assert!(ibis_engine::settings::agent_access::paused(&settings, Some("cursor")));
     // Removal leaves an entry setup did not write.
     fs::write(&path, own).unwrap();
     let (removed, _) = run(&home, &["remove", "--yes"], "", false);
@@ -192,6 +206,7 @@ fn a_stale_entry_changed_after_the_plan_is_left_alone() {
             },
             &mut vec![],
             true,
+            || Ok(home.root.join("settings.json")),
         )
         .ok()
         .unwrap();

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ibis_core::contract::settings::{
     SettingsAiAction, SettingsAiApp, SettingsAiChangeRequest, SettingsAiOperation, SettingsAiResult,
-    SettingsCatalogueOption,
+    SettingsCatalogueOption, SettingsGrantActor,
 };
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
 use indexmap::IndexMap;
@@ -1164,43 +1164,14 @@ pub(crate) fn change_settings(
     } else if !allowed {
         crate::catalogue::say(None, "ai-apps-action-unavailable", &[])
     } else {
-        let record = |connected| {
-            crate::settings::agent_access::note_connection(
-                settings_path,
-                app.id,
-                connected,
-                ibis_core::contract::settings::SettingsGrantActor::Settings,
-            )
-        };
-        // Ibis's own record changes on the side that never grants more than
-        // the app has: grants go before a removal and come after a
-        // connection. A removal that fails gets its grants back; a
-        // connection made but not recorded is said, not hidden.
-        let (change, revoked) = match request.operation {
-            SettingsAiOperation::Remove => match record(false) {
-                Err(_) => (None, None),
-                Ok(before) => (Some(app.disconnect(home, true, false)), Some(before)),
-            },
-            SettingsAiOperation::Connect => (Some(app.connect(home, true, false, true)), None),
-        };
-        let unrecorded = change
-            .as_ref()
-            .is_some_and(|change| matches!(change.outcome, Outcome::Connected | Outcome::Replaced))
-            && record(true).is_err();
-        let Some(change) = change else {
-            return Ok(SettingsAiResult {
-                outcome: Some(crate::catalogue::say(None, "ai-apps-unrecorded", &[("app", app.name)])),
-                ..settings(home)
-            });
-        };
-        let still_revoked = change.outcome != Outcome::Removed
-            && revoked.is_some_and(|before| {
-                crate::settings::agent_access::restore_grants(settings_path, app.id, before).is_err()
-            });
-        let said = match change.outcome {
-            Outcome::Connected | Outcome::Replaced if unrecorded => {
-                crate::catalogue::say(None, "ai-apps-connected-unrecorded", &[("app", app.name)])
-            }
+        let (change, notice) = app.apply(
+            home,
+            settings_path,
+            request.operation,
+            true,
+            SettingsGrantActor::Settings,
+        );
+        notice.unwrap_or_else(|| match change.outcome {
             Outcome::Connected | Outcome::Replaced => {
                 crate::catalogue::say(None, "ai-apps-connected-outcome", &[("app", app.name)])
             }
@@ -1231,13 +1202,7 @@ pub(crate) fn change_settings(
                     ),
                 }
             }
-        };
-        if still_revoked {
-            let off = crate::catalogue::say(None, "ai-apps-permissions-off", &[("app", app.name)]);
-            format!("{said} {off}")
-        } else {
-            said
-        }
+        })
     };
     Ok(SettingsAiResult {
         outcome: Some(outcome),
@@ -1314,6 +1279,41 @@ impl AgentApp {
             AgentAppState::Blocked => Outcome::Blocked,
         };
         Change::new(outcome, self.detail.clone())
+    }
+
+    /// Revoke before touching a live client's config. Both front ends
+    /// restore grants only if removal failed, and grant only after setup.
+    pub fn apply(
+        &self,
+        home: &Home,
+        settings: &Path,
+        operation: SettingsAiOperation,
+        replace: bool,
+        by: SettingsGrantActor,
+    ) -> (Change, Option<String>) {
+        use crate::settings::agent_access::{note_connection, restore_grants};
+        let notice = |key| crate::catalogue::say(None, key, &[("app", self.name)]);
+        match operation {
+            SettingsAiOperation::Connect => {
+                let change = self.connect(home, true, false, replace);
+                let failed = matches!(change.outcome, Outcome::Connected | Outcome::Replaced)
+                    && self.would_change(true)
+                    && note_connection(settings, self.id, true, by).is_err();
+                (change, failed.then(|| notice("ai-apps-connected-unrecorded")))
+            }
+            SettingsAiOperation::Remove if !self.would_change(false) => (self.disconnect(home, true, false), None),
+            SettingsAiOperation::Remove => {
+                let Ok(before) = note_connection(settings, self.id, false, by) else {
+                    return (
+                        Change::new(Outcome::Failed, String::new()),
+                        Some(notice("ai-apps-unrecorded")),
+                    );
+                };
+                let change = self.disconnect(home, true, false);
+                let failed = change.outcome != Outcome::Removed && restore_grants(settings, self.id, before).is_err();
+                (change, failed.then(|| notice("ai-apps-permissions-off")))
+            }
+        }
     }
 
     /// Replacement is explicit; operations never prompt.
