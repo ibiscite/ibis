@@ -71,8 +71,9 @@ class Writer:
     """`at` names a body paragraph for the headless runner; `live` puts new
     fields at the cursor in the document's window instead."""
 
-    def __init__(self, document, at=None, live=False):
+    def __init__(self, document, at=None, live=False, context=None):
         self.document = document
+        self.context = context or uno.getComponentContext()
         self.body = document.getText()
         self.at = at
         self.live = live
@@ -281,7 +282,8 @@ class Writer:
             # A reference mark's name is fixed once attached. Delete its code
             # while retaining the existing text and character formatting.
             controller = self.document.getCurrentController()
-            dispatch = self.document.createInstance("com.sun.star.frame.DispatchHelper")
+            dispatch = self.context.ServiceManager.createInstanceWithContext(
+                "com.sun.star.frame.DispatchHelper", self.context)
             dispatch.executeDispatch(controller.getFrame(), ".uno:DeleteFields", "", 0,
                                      (property_value("TypeName", "SetRef"), property_value("NamePrefix", obj.Name)))
         else:

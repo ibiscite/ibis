@@ -123,7 +123,8 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
     sent: Math.floor(Date.now() / 1000),
     citation: { style: "apa", references: [reference] },
   }), { mode: 0o600 });
-  await send({ ...found("Lanterns"), locator: { term: "page", value: "7" } });
+  const vale = found("Lanterns");
+  await send({ ...vale, locator: { term: "page", value: "7" } });
   script("ibis.oxt", "insert");
   const cited = await until(async () => {
     const now = await look();
@@ -184,6 +185,21 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const undone = await look();
   assert.equal(undone.marks[0].text, "(Vale, 2024, p. 7)");
   assert.deepEqual(undone.headings, [], "the heading went with the bibliography");
+
+  script("probe.oxt", "edit_citation");
+  const edited = await look();
+  assert.equal(edited.marks[0].text, "(Vale manually corrected, 2024, p. 7)");
+  const data = { ...JSON.parse(vale.item_data), title: "Lanterns of the North, revised" };
+  script("probe.oxt", "start");
+  await send({ ...vale, item_data: JSON.stringify(data) });
+  script("ibis.oxt", "insert");
+  const revised = await until(async () => {
+    const now = await look();
+    return now.marks.find((mark) => mark.text === edited.marks[0].text && mark.name.includes(data.title)) && now;
+  }, "the metadata update in the manually edited citation");
+  assert.equal(revised.marks.length, 2);
+  script("probe.oxt", "undo");
+  assert.deepEqual(await look(), edited);
 });
 
 /** A test-only extension with `probe` and `undo` scripts. */
@@ -267,7 +283,15 @@ def start(*_):
     doc = document()
     doc.getCurrentController().getViewCursor().gotoRange(doc.getText().getStart(), False)
 
-g_exportedScripts = (probe, cite_in_bibliography, undo, redo, end, start)
+def edit_citation(*_):
+    doc = document()
+    mark = doc.getReferenceMarks().getByIndex(0)
+    cursor = doc.getText().createTextCursorByRange(mark.getAnchor().getStart())
+    cursor.goRight(1, False)
+    cursor.goRight(4, True)
+    cursor.setString("Vale manually corrected")
+
+g_exportedScripts = (probe, cite_in_bibliography, undo, redo, end, start, edit_citation)
 `);
   const oxt = join(folder, "probe.oxt");
   execFileSync("python3", ["-m", "zipfile", "-c", oxt, join(root, "META-INF"), join(root, "description.xml"), join(root, "python")]);
