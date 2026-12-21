@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, paneRequest, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { citationValues, copyText, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -461,10 +461,9 @@ export function mountPane(page, office, word, host, platform) {
   }
 
   // A result as the desktop pickers draw it: the title, the people and venue
-  // with the locator, why it matched, and the date at the end. A reference in
-  // the citation has a check; the highlighted one shows what to check first.
+  // with the locator, why it matched, and the date at the end.
   function pickerRow(node, row, { added = false, note = null, highlighted = false } = {}) {
-    const byline = [row.bylines[0] ?? row.full_byline, note].filter(Boolean).join(" · ");
+    const byline = [added && words.picker["in-citation"], row.bylines[0] ?? row.full_byline, note].filter(Boolean).join(" · ");
     const reasons = row.match_reasons.join(" · ");
     const text = element("span", "row-copy");
     text.append(element("span", "row-title", row.title || words.untitled));
@@ -474,15 +473,8 @@ export function mountPane(page, office, word, host, platform) {
       if (reasons) line.append(element("span", "row-meta row-reason", reasons));
       text.append(line);
     }
-    const end = element("span", "row-end");
-    if (added) {
-      const check = element("span", "row-added");
-      check.title = words.picker["in-citation"];
-      check.append(icon("checkmark"), element("span", "visually-hidden", words.picker["in-citation"]));
-      end.append(check);
-    }
-    if (row.date_text) end.append(element("span", "row-year", row.date_text));
-    node.replaceChildren(text, end);
+    node.replaceChildren(icon("checkmark", "checked-indicator"), text);
+    if (row.date_text) node.append(element("span", "row-year", row.date_text));
     node.title = [row.title, row.full_byline, reasons, row.citation_key].filter(Boolean).join("\n");
     if (highlighted && row.flag) {
       const flag = element("span", "row-flag");
@@ -513,6 +505,54 @@ export function mountPane(page, office, word, host, platform) {
     const clear = box.querySelector("fluent-button");
     let state = null;
     let shownRows = [];
+    const actions = element("div", "row-actions");
+    actions.setAttribute("role", "group");
+    actions.hidden = true;
+    list.before(actions);
+    actions.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        input.focus();
+      }
+    });
+    const upToDate = () => session.idle() && state?.query === (input.value ?? "");
+    function showActions(row, option) {
+      const menu = row && state.screen.row_menus.find(menu => menu.items.some(item => sameItem(item, row.id)));
+      actions.replaceChildren();
+      actions.hidden = !menu && !(choose && row);
+      if (actions.hidden) return;
+      actions.setAttribute("aria-labelledby", option.id);
+      const revision = state.revision;
+      for (const { id, label } of menu?.commands ?? []) {
+        const copy = id === "copy-citation";
+        const control = button("subtle", label, () => {
+          if (!upToDate() || !control.isConnected) return;
+          void perform(control, async () => {
+            const result = session.rowAction(revision, row.id, id).then(render);
+            if (copy) {
+              await copyText(result.then(({ effect }) => {
+                if (effect?.effect !== id) throw Error(words.notCopied);
+                return effect.content.text;
+              }), words.notCopied);
+              tell(words.citationCopied);
+            } else {
+              const { effect, screen } = await result;
+              if (effect?.effect !== "open") throw Error(screen.notice?.text || words.pdfOpenFailed);
+            }
+          }, () => input);
+        });
+        control.setAttribute("size", "small");
+        control.type = "button";
+        control.prepend(icon(copy ? "copy" : "document-pdf", "start"));
+        actions.append(control);
+      }
+      if (choose) {
+        const swap = button(null, words.swap, () => { if (upToDate()) choose(row); });
+        swap.type = "button";
+        swap.setAttribute("size", "small");
+        actions.append(swap);
+      }
+    }
     const highlighted = () => shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null;
     function render(next) {
       if (!next || !input.isConnected) return next;
@@ -521,30 +561,32 @@ export function mountPane(page, office, word, host, platform) {
       const chosen = new Map(state.citation.filter(({ added }) => added).map((entry) => [JSON.stringify(entry.row.id), entry]));
       shownRows = [];
       list.replaceChildren(...screen.sections.filter(({ rows }) => rows.length).map(({ kind, rows }, at) => {
-        const group = element("div", "section");
-        group.setAttribute("role", "group");
+        const group = page.createDocumentFragment();
         const heading = element("div", "section-heading", words.picker[kind] ?? "");
         heading.id = `${list.id}-section-${at}`;
-        group.setAttribute("aria-labelledby", heading.id);
+        heading.setAttribute("role", "presentation");
         group.append(heading);
         for (const row of rows) {
-          const node = element("div", "choice");
+          const node = element("fluent-option", "choice");
           node.id = `${list.id}-${shownRows.length}`;
-          node.setAttribute("role", "option");
+          node.setAttribute("aria-describedby", heading.id);
           const current = sameItem(row.id, state.highlight);
-          node.setAttribute("aria-selected", String(current));
+          node.selected = current;
           const entry = chosen.get(JSON.stringify(row.id));
           pickerRow(node, row, { added: Boolean(entry), note: entry?.note, highlighted: current });
           node.addEventListener("mousedown", (event) => event.preventDefault());
-          node.addEventListener("click", () => {
+          node.addEventListener("click", event => {
+            // Only the engine moves selection, for pointer and keyboard alike.
+            event.stopPropagation();
             if (busy) return;
             input.focus({ preventScroll: true });
-            if (choose) choose(row);
-            else void act({ intent: "highlight", item: row.id }).catch(failed);
+            void act({ intent: "highlight", item: row.id }).catch(failed);
           });
           // A double-click cites the row, as in the desktop pickers.
           node.addEventListener("dblclick", () => {
-            if (!busy && enter) enter(row.id);
+            if (busy) return;
+            if (choose) choose(row);
+            else enter(row.id);
           });
           shownRows.push({ row, node });
           group.append(node);
@@ -555,6 +597,7 @@ export function mountPane(page, office, word, host, platform) {
       input.setAttribute("aria-expanded", String(shownRows.length > 0));
       const current = shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
       input.ariaActiveDescendantElement = current ?? null;
+      showActions(highlighted(), current);
       current?.scrollIntoView({ block: "nearest" });
       // Why nothing is listed, and the lookups the engine offers when nothing matches.
       // Before a search the pane says how to begin; a library problem still shows.
@@ -591,8 +634,8 @@ export function mountPane(page, office, word, host, platform) {
       void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
-      if (busy || event.isComposing || event.keyCode === 229) return;
-      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (busy) return;
+      const key = resultKey(event);
       const edit = add && pickerEdit(event, state?.screen, input.value);
       if (edit) {
         event.preventDefault();
@@ -603,16 +646,21 @@ export function mountPane(page, office, word, host, platform) {
           input.select();
           void act({ intent: edit }).catch(failed);
         }
-      } else if (event.key === "Enter") {
+      } else if (key === "commands" && !actions.hidden) {
+        event.preventDefault();
+        actions.firstElementChild.focus();
+      } else if (key === "choose") {
         event.preventDefault();
         event.stopPropagation();
+        if (event.repeat) return;
         if (add && (event.metaKey || event.ctrlKey)) add();
-        else if (choose) highlighted() && choose(highlighted());
-        else enter?.();
-      } else if (step && shownRows.length) {
+        else if (choose) {
+          if (upToDate() && highlighted()) choose(highlighted());
+        } else enter?.();
+      } else if (key?.intent === "move" && shownRows.length) {
         event.preventDefault();
-        void act({ intent: "move", step }).catch(failed);
-      } else if (event.key === "Escape" && input.value) {
+        void act(key).catch(failed);
+      } else if (key === "clear" && input.value) {
         event.preventDefault();
         void clearQuery().catch(failed);
       }
@@ -1187,8 +1235,7 @@ export function mountPane(page, office, word, host, platform) {
         closeSwap?.();
         panel = element("div", "swap-picker");
         panel.id = id;
-        const results = element("div", "rows");
-        results.setAttribute("role", "listbox");
+        const results = element("fluent-listbox", "rows");
         results.setAttribute("aria-label", words.references);
         results.id = `${id}-results`;
         results.hidden = true;
@@ -1448,9 +1495,6 @@ export function mountPane(page, office, word, host, platform) {
     }, () => get("bibliography")));
   });
 
-  // The works this document cites, as a file's text on the clipboard. The
-  // clipboard takes a promise in the click itself: Safari's web views allow a
-  // copy only while the click is still being handled.
   const moreActions = get("document-more");
   for (const choice of get("export-menu").querySelectorAll("fluent-menu-item")) {
     choice.addEventListener("click", () => {
@@ -1464,13 +1508,7 @@ export function mountPane(page, office, word, host, platform) {
         return answer.text;
       });
       void perform(moreActions, async () => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })) })]);
-        } catch (error) {
-          // A refusal of the work itself says why; a refusal of the clipboard says so.
-          await text;
-          throw new Error(words.notCopied, { cause: error });
-        }
+        await copyText(text, words.notCopied);
         tell(words.copied(format, count), "info");
       });
     });

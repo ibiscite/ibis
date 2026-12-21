@@ -474,6 +474,15 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   assert.match(word.texts()[0], /41/);
   assert.equal((await citations(doc))[0].edited, false);
 
+  // Word undoes the batch. The pane rereads that state and never replays it.
+  const restored = (await citations(doc))[0];
+  field.code = kept.code;
+  field.result.runs = runs;
+  const [undone] = (await survey(doc)).citations;
+  assert.equal(undone.text, edited.text);
+  assert.equal(undone.locked, true);
+  field.code = restored.code;
+  field.result.insertText(restored.text, "Replace");
   const marker = field.code.indexOf("{");
   const data = JSON.parse(field.code.slice(marker));
   delete data.citationItems[0].itemData;

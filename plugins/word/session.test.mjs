@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
-import { paneRequest, pickerEdit, pickerSession } from "./session.mjs";
+import { copyText, resultKey, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
 
 test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
   const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
@@ -198,4 +198,39 @@ test("RPC and the change stream cannot follow redirects or leave the pane origin
     assert.equal(options.headers["x-ibis-server"], "invented-server");
     assert.deepEqual(JSON.parse(options.body), { method, params });
   }
+});
+
+test("result navigation leaves composition, native Copy and Office Undo alone", () => {
+  for (const [event, action] of [
+    [{ key: "ArrowDown" }, { intent: "move", step: 1 }],
+    [{ key: "ArrowUp" }, { intent: "move", step: -1 }],
+    [{ key: "ArrowUp", shiftKey: true }, null],
+    [{ key: "Enter" }, "choose"], [{ key: "F10", shiftKey: true }, "commands"],
+    [{ key: "Enter", isComposing: true }, null], [{ key: "ArrowUp", keyCode: 229 }, null],
+    [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
+    [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
+  ]) assert.deepEqual(resultKey(event), action);
+});
+
+test("only an explicit Copy writes, with the engine reply for the shown revision", async (t) => {
+  const calls = [];
+  const session = pickerSession(() => ({}), async (_, { frame }) => {
+    calls.push(frame.params);
+    const result = frame.method === "library/open" ? opening("ready", 1) :
+      { revision: frame.id, effect: { effect: "copy-citation", content: { text: "Vale (2026)" } } };
+    return { id: frame.id, jsonrpc: "2.0", result };
+  }, "unavailable");
+  await session.open();
+  const item = { key: "invented" };
+  const request = () => session.rowAction(1, item, "copy-citation");
+  const writes = [];
+  globalThis.ClipboardItem = class { constructor(data) { return data; } };
+  navigator.clipboard = { write: async ([data]) => writes.push(await (await data["text/plain"]).text()) };
+  t.after(() => { delete globalThis.ClipboardItem; delete navigator.clipboard; });
+  const copy = request();
+  assert.deepEqual(writes, []);
+  await copyText(copy.then(state => state.effect.content.text), "denied");
+  assert.deepEqual(writes, ["Vale (2026)"]);
+  await assert.rejects(request(), /unavailable/);
+  assert.deepEqual(calls, [{}, { intent: "row-action", item, action: "copy-citation" }]);
 });
