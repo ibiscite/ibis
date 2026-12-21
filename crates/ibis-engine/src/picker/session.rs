@@ -637,14 +637,12 @@ impl PickerSession {
         if self.query.is_empty()
             && let Some(format) = self.suggestion_format.clone()
         {
-            let selection = !self.word_pane();
             self.suggestion_read = SuggestionRead::start(
                 engine,
                 format,
                 self.language,
                 self.choices.details,
-                selection,
-                titles,
+                (!self.word_pane()).then_some(titles),
                 self.wake.clone(),
                 change,
             );

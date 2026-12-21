@@ -22,8 +22,7 @@ impl SuggestionRead {
         format: Option<String>,
         language: Language,
         details: RowDetails,
-        selection: bool,
-        titles: Vec<String>,
+        selection: Option<Vec<String>>,
         wake: Option<Arc<dyn Fn() + Send + Sync>>,
         change: Option<Completion>,
     ) -> Option<Self> {
@@ -53,9 +52,7 @@ impl SuggestionRead {
                     }) {
                         return Some(card);
                     }
-                    if !selection {
-                        return None;
-                    }
+                    let titles = selection?;
                     // Without Better BibTeX, the titles the shell read name the selection.
                     let selected = reading
                         .selected_items(port, Duration::from_secs(1))
