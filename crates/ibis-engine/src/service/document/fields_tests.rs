@@ -712,3 +712,72 @@ fn google_docs_refuses_note_styles_before_insertion() {
     };
     assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
 }
+
+#[test]
+fn local_fields_follow_restores_and_merges_preserving_manual_text() {
+    use crate::library::store::{self, Item};
+    let (source, dir) = open(Some(LIBRARY));
+    let settings = dir.path().join("settings.json");
+    let mut db = store::open(&settings).unwrap();
+    let library = store::read(&db).unwrap();
+    let mut items: Vec<_> = source
+        .snapshot()
+        .unwrap()
+        .objects()
+        .iter()
+        .filter_map(|o| o.object.as_record())
+        .map(|r| {
+            let mut record = r.clone();
+            record.id = library.new_id().unwrap();
+            Item {
+                record,
+                collection: String::new(),
+                origin: None,
+                trash: false,
+                redirect: None,
+                revision: 0,
+            }
+        })
+        .collect();
+    items.sort_by_key(|i| !i.record.answers_to("vale2024"));
+    store::commit(&mut db, &mut items).unwrap();
+    let reopen = || Engine::new().unwrap().with_online_settings(settings.clone());
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field(
+            "one",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", Some("42"))])),
+        )],
+    };
+    let first = answer(&reopen(), &request);
+    apply(&mut request, &first);
+    request.fields[0].text = "My wording".into();
+    let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
+    items[0].record.aliases.push("vale2024".into());
+    items[0].record.citation_keys[0].value = "renamed".into();
+    items[0].record.csl.insert("title".into(), json!("New lanterns"));
+    items[0].trash = true;
+    store::commit(&mut db, &mut items[..1]).unwrap();
+    assert!(answer(&reopen(), &request).edits.is_empty());
+    items[0].trash = false;
+    store::commit(&mut db, &mut items[..1]).unwrap();
+    let restored = answer(&reopen(), &request);
+    assert!(restored.edits[0].code_only);
+    apply(&mut request, &restored);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_eq!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "New lanterns");
+    items[0].redirect = Some(items[1].record.id.key.clone());
+    store::commit(&mut db, &mut items).unwrap();
+    let merged = answer(&reopen(), &request);
+    apply(&mut request, &merged);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_ne!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "Clouds over invented hills");
+    assert_eq!(item["locator"], "42");
+    assert_eq!(request.fields[0].text, "My wording");
+    assert!(answer(&reopen(), &request).edits.is_empty());
+}

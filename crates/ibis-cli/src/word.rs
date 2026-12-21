@@ -525,9 +525,15 @@ impl<'a> Libraries<'a> {
 
     fn opened(&self) -> Result<Opened<'a>, Failure> {
         let settings = settings_stamp();
-        let backend = Backend::new(self.engine, self.defaults == Defaults::App);
-        if let Some(matches) = self.matches {
-            crate::open_libraries(&backend, matches, "word", self.defaults)?;
+        let mut backend = Backend::new(self.engine, self.defaults == Defaults::App);
+        if let Some(matches) = self.matches
+            && let Err(failure) = crate::open_libraries(&backend, matches, "word", self.defaults)
+        {
+            if self.defaults != Defaults::App || failure.engine_error().reason != Some(ErrorReason::NoLibraryChosen) {
+                return Err(failure);
+            }
+            self.engine.open_document_library()?;
+            backend = Backend::Local(self.engine);
         }
         Ok(Opened {
             backend,
