@@ -1843,6 +1843,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventEditor), "editor")]
 [JsonDerivedType(typeof(EventAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(EventUpdate), "update")]
+[JsonDerivedType(typeof(EventSyncAttention), "sync-attention")]
 [JsonDerivedType(typeof(EventWordSuggestion), "word-suggestion")]
 [JsonDerivedType(typeof(EventJob), "job")]
 [JsonDerivedType(typeof(EventDelivery), "delivery")]
@@ -1866,6 +1867,8 @@ public sealed partial record EventAiAdditions(
     [property: JsonPropertyName("state"), JsonRequired] AiAdditionState State) : Event;
 public sealed partial record EventUpdate(
     [property: JsonPropertyName("result"), JsonRequired] UpdatesResult Result) : Event;
+public sealed partial record EventSyncAttention(
+    [property: JsonPropertyName("needed"), JsonRequired] bool Needed) : Event;
 public sealed partial record EventWordSuggestion(
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : Event;
 public sealed partial record EventJob(
@@ -5494,6 +5497,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroWebLibrary), "set-zotero-web-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetZoteroWebKey), "forget-zotero-web-key")]
 [JsonDerivedType(typeof(SettingsChangeRequestSyncZoteroWeb), "sync-zotero-web")]
+[JsonDerivedType(typeof(SettingsChangeRequestReviewSync), "review-sync")]
 [JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
@@ -5599,6 +5603,8 @@ public sealed partial record SettingsChangeRequestSetZoteroWebLibrary(
     [property: JsonPropertyName("library"), JsonRequired] string Library) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestForgetZoteroWebKey : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSyncZoteroWeb : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestReviewSync(
+    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestEnter(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SettingsChangeRequest;

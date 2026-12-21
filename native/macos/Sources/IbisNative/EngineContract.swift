@@ -1610,6 +1610,7 @@ enum Event: Codable, Hashable, Sendable {
     case editor(request: String?)
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
+    case syncAttention(needed: Bool)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
@@ -1629,6 +1630,7 @@ enum Event: Codable, Hashable, Sendable {
         case request = "request"
         case state = "state"
         case result = "result"
+        case needed = "needed"
         case job = "job"
         case ack = "ack"
         case delivery = "delivery"
@@ -1649,6 +1651,7 @@ enum Event: Codable, Hashable, Sendable {
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
+        case "sync-attention": self = .syncAttention(needed: try container.decode(Bool.self, forKey: .needed))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
@@ -1684,6 +1687,9 @@ enum Event: Codable, Hashable, Sendable {
         case let .update(result):
             try container.encode("update", forKey: .kind)
             try container.encode(result, forKey: .result)
+        case let .syncAttention(needed):
+            try container.encode("sync-attention", forKey: .kind)
+            try container.encode(needed, forKey: .needed)
         case let .wordSuggestion(opening):
             try container.encode("word-suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
@@ -5459,6 +5465,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetZoteroWebKey
     case syncZoteroWeb
+    case reviewSync(ticket: String)
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -5499,6 +5506,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case profile = "profile"
         case group = "group"
         case include = "include"
+        case ticket = "ticket"
         case purpose = "purpose"
         case text = "text"
         case token = "token"
@@ -5552,6 +5560,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-zotero-web-key": self = .forgetZoteroWebKey
         case "sync-zotero-web": self = .syncZoteroWeb
+        case "review-sync": self = .reviewSync(ticket: try container.decode(String.self, forKey: .ticket))
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -5706,6 +5715,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode("forget-zotero-web-key", forKey: .operation)
         case .syncZoteroWeb:
             try container.encode("sync-zotero-web", forKey: .operation)
+        case let .reviewSync(ticket):
+            try container.encode("review-sync", forKey: .operation)
+            try container.encode(ticket, forKey: .ticket)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)

@@ -259,6 +259,8 @@ enum PickerWord {
     case startupEnabledByPolicy
     case startupReadFailed
     case suggestClipboard
+    case syncAlertBody
+    case syncAlertTitle
     case system
     case timedOut
     case tipTitle
@@ -1321,6 +1323,8 @@ enum PickerWords {
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
             .suggestClipboard: "البحث عن مرجع من الحافظة",
+            .syncAlertBody: "افتح Ibis لمراجعة الخطوة التالية.",
+            .syncAlertTitle: "تحتاج مزامنة المكتبة إلى مراجعة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .tipTitle: "هل تعلم؟",
@@ -2315,6 +2319,8 @@ enum PickerWords {
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
             .suggestClipboard: "Find a reference from the clipboard",
+            .syncAlertBody: "Open Ibis to review the next step.",
+            .syncAlertTitle: "Library sync needs attention",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
@@ -3309,6 +3315,8 @@ enum PickerWords {
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
             .suggestClipboard: "Buscar una referencia en el portapapeles",
+            .syncAlertBody: "Abre Ibis para revisar el siguiente paso.",
+            .syncAlertTitle: "La sincronización necesita atención",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .tipTitle: "¿Sabías que…?",
@@ -4303,6 +4311,8 @@ enum PickerWords {
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
             .suggestClipboard: "クリップボードから文献を探す",
+            .syncAlertBody: "Ibis を開いて次の手順を確認してください。",
+            .syncAlertTitle: "ライブラリの同期を確認してください",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .tipTitle: "ヒント",
@@ -5297,6 +5307,8 @@ enum PickerWords {
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
             .suggestClipboard: "从剪贴板查找文献",
+            .syncAlertBody: "打开 Ibis 查看下一步操作。",
+            .syncAlertTitle: "文献库同步需要处理",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .tipTitle: "你知道吗？",
