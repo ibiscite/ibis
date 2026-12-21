@@ -601,7 +601,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--page LABEL` | A printed page supplied by the reader when the PDF's label is unknown. |
 | `--style STYLE` | The CSL style for the citation. Omitted uses APA. |
 
-**`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
+**`ibis highlights`**: Print the highlights and notes made on a reference in Ibis and Zotero
 
 | Option | Does |
 | --- | --- |

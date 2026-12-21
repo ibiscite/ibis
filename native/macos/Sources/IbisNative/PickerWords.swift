@@ -937,6 +937,7 @@ enum PickerWord {
     case previewCopy
     case previewCopySelection
     case previewCopyWithCitation
+    case previewEmptyPassages
     case previewErrorCloud
     case previewErrorDamaged
     case previewErrorImage
@@ -945,12 +946,16 @@ enum PickerWord {
     case previewErrorNoPdf
     case previewErrorPage
     case previewErrorPassword
+    case previewErrorPrint
+    case previewErrorScan
     case previewErrorSlow
     case previewErrorUnavailable
+    case previewExportPassages
     case previewFind
     case previewFitWidth
     case previewForward
     case previewGoToPage
+    case previewHighlight
     case previewInferred
     case previewLoading
     case previewMatches
@@ -958,6 +963,7 @@ enum PickerWord {
     case previewNextPage
     case previewNoMatches
     case previewNoText
+    case previewNote
     case previewOpen
     case previewOpenIn
     case previewOpenOriginal
@@ -970,10 +976,14 @@ enum PickerWord {
     case previewPageText
     case previewPageThumbnail
     case previewPages
+    case previewPassages
     case previewPreviousMatch
     case previewPreviousPage
+    case previewPrint
     case previewRecent
+    case previewRecognized
     case previewRetry
+    case previewReviewScan
     case previewSaveAs
     case previewShare
     case previewShortcuts
@@ -1991,6 +2001,7 @@ enum PickerWords {
             .previewCopy: "نسخ",
             .previewCopySelection: "نسخ",
             .previewCopyWithCitation: "انسخ مع الاستشهاد",
+            .previewEmptyPassages: "لا توجد مقتطفات محفوظة لهذه النسخة من ملف PDF",
             .previewErrorCloud: "ملف PDF هذا غير موجود على هذا الحاسوب",
             .previewErrorDamaged: "ملف PDF هذا تالف",
             .previewErrorImage: "جزء من هذه الصفحة أكبر من أن يُرسم",
@@ -1999,12 +2010,16 @@ enum PickerWords {
             .previewErrorNoPdf: "لا يوجد ملف PDF لهذا المرجع",
             .previewErrorPage: "تعذّر رسم هذه الصفحة",
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
+            .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
+            .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
+            .previewExportPassages: "تصدير المقتطفات…",
             .previewFind: "بحث",
             .previewFitWidth: "ملاءمة العرض",
             .previewForward: "تقدّم",
             .previewGoToPage: "انتقل إلى صفحة",
+            .previewHighlight: "حفظ التمييز",
             .previewInferred: "مستنتج",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
@@ -2012,6 +2027,7 @@ enum PickerWords {
             .previewNextPage: "الصفحة التالية",
             .previewNoMatches: "لا توجد نتائج",
             .previewNoText: "هذه الصفحة صورة بلا نص",
+            .previewNote: "ملاحظة (اختيارية)",
             .previewOpen: "افتح المعاينة",
             .previewOpenIn: "افتح في…",
             .previewOpenOriginal: "افتح في…",
@@ -2024,10 +2040,14 @@ enum PickerWords {
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
             .previewPages: "الصفحات",
+            .previewPassages: "المقتطفات",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
+            .previewPrint: "طباعة…",
             .previewRecent: "افتح المعاينة…",
+            .previewRecognized: "نص متعرّف عليه",
             .previewRetry: "حاول مجددًا",
+            .previewReviewScan: "مراجعة النص المتعرّف عليه",
             .previewSaveAs: "احفظ باسم…",
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
@@ -2977,6 +2997,7 @@ enum PickerWords {
             .previewCopy: "Copy",
             .previewCopySelection: "Copy",
             .previewCopyWithCitation: "Copy with Citation",
+            .previewEmptyPassages: "No saved passages for this PDF revision",
             .previewErrorCloud: "This PDF isn’t on this computer",
             .previewErrorDamaged: "This PDF is damaged",
             .previewErrorImage: "Part of this page is too large to draw",
@@ -2985,12 +3006,16 @@ enum PickerWords {
             .previewErrorNoPdf: "No PDF for this reference",
             .previewErrorPage: "Couldn’t draw this page",
             .previewErrorPassword: "This PDF is password-protected",
+            .previewErrorPrint: "Couldn’t print this PDF",
+            .previewErrorScan: "Couldn’t recognize text on this page",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
+            .previewExportPassages: "Export Passages…",
             .previewFind: "Find",
             .previewFitWidth: "Fit Width",
             .previewForward: "Forward",
             .previewGoToPage: "Go to Page",
+            .previewHighlight: "Save Highlight",
             .previewInferred: "Inferred",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
@@ -2998,6 +3023,7 @@ enum PickerWords {
             .previewNextPage: "Next Page",
             .previewNoMatches: "No matches",
             .previewNoText: "This page is an image without text",
+            .previewNote: "Note (optional)",
             .previewOpen: "Open Preview",
             .previewOpenIn: "Open in…",
             .previewOpenOriginal: "Open in…",
@@ -3010,10 +3036,14 @@ enum PickerWords {
             .previewPageText: "Page text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
+            .previewPassages: "Passages",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
+            .previewPrint: "Print…",
             .previewRecent: "Open Preview…",
+            .previewRecognized: "Recognized text",
             .previewRetry: "Try Again",
+            .previewReviewScan: "Review recognized text",
             .previewSaveAs: "Save As…",
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
@@ -3963,6 +3993,7 @@ enum PickerWords {
             .previewCopy: "Copiar",
             .previewCopySelection: "Copiar",
             .previewCopyWithCitation: "Copiar con cita",
+            .previewEmptyPassages: "No hay pasajes guardados para esta versión del PDF",
             .previewErrorCloud: "Este PDF no está en este equipo",
             .previewErrorDamaged: "Este PDF está dañado",
             .previewErrorImage: "Una parte de esta página es demasiado grande para dibujarla",
@@ -3971,12 +4002,16 @@ enum PickerWords {
             .previewErrorNoPdf: "Esta referencia no tiene PDF",
             .previewErrorPage: "No se pudo dibujar esta página",
             .previewErrorPassword: "Este PDF está protegido con contraseña",
+            .previewErrorPrint: "No se pudo imprimir este PDF",
+            .previewErrorScan: "No se pudo reconocer el texto de esta página",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
+            .previewExportPassages: "Exportar pasajes…",
             .previewFind: "Buscar",
             .previewFitWidth: "Ajustar al ancho",
             .previewForward: "Adelante",
             .previewGoToPage: "Ir a la página",
+            .previewHighlight: "Guardar resaltado",
             .previewInferred: "Inferido",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
@@ -3984,6 +4019,7 @@ enum PickerWords {
             .previewNextPage: "Página siguiente",
             .previewNoMatches: "Sin coincidencias",
             .previewNoText: "Esta página es una imagen sin texto",
+            .previewNote: "Nota (opcional)",
             .previewOpen: "Abrir vista previa",
             .previewOpenIn: "Abrir en…",
             .previewOpenOriginal: "Abrir en…",
@@ -3996,10 +4032,14 @@ enum PickerWords {
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
             .previewPages: "Páginas",
+            .previewPassages: "Pasajes",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
+            .previewPrint: "Imprimir…",
             .previewRecent: "Abrir vista previa…",
+            .previewRecognized: "Texto reconocido",
             .previewRetry: "Volver a intentarlo",
+            .previewReviewScan: "Revisar texto reconocido",
             .previewSaveAs: "Guardar como…",
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
@@ -4949,6 +4989,7 @@ enum PickerWords {
             .previewCopy: "コピー",
             .previewCopySelection: "コピー",
             .previewCopyWithCitation: "引用付きでコピー",
+            .previewEmptyPassages: "このバージョンのPDFに保存された抜粋はありません",
             .previewErrorCloud: "このPDFはこのコンピュータにありません",
             .previewErrorDamaged: "このPDFは破損しています",
             .previewErrorImage: "このページの一部が大きすぎて描画できません",
@@ -4957,12 +4998,16 @@ enum PickerWords {
             .previewErrorNoPdf: "この参考文献にPDFはありません",
             .previewErrorPage: "このページを描画できませんでした",
             .previewErrorPassword: "このPDFはパスワードで保護されています",
+            .previewErrorPrint: "このPDFをプリントできませんでした",
+            .previewErrorScan: "このページのテキストを認識できませんでした",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
+            .previewExportPassages: "抜粋を書き出す…",
             .previewFind: "検索",
             .previewFitWidth: "幅に合わせる",
             .previewForward: "進む",
             .previewGoToPage: "ページに移動",
+            .previewHighlight: "ハイライトを保存",
             .previewInferred: "推定",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
@@ -4970,6 +5015,7 @@ enum PickerWords {
             .previewNextPage: "次のページ",
             .previewNoMatches: "一致する結果はありません",
             .previewNoText: "このページはテキストのない画像です",
+            .previewNote: "メモ（任意）",
             .previewOpen: "プレビューを開く",
             .previewOpenIn: "別のアプリで開く…",
             .previewOpenOriginal: "別のアプリで開く…",
@@ -4982,10 +5028,14 @@ enum PickerWords {
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
             .previewPages: "ページ",
+            .previewPassages: "抜粋",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
+            .previewPrint: "プリント…",
             .previewRecent: "プレビューを開く…",
+            .previewRecognized: "認識したテキスト",
             .previewRetry: "再試行",
+            .previewReviewScan: "認識したテキストを確認",
             .previewSaveAs: "名前を付けて保存…",
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
@@ -5935,6 +5985,7 @@ enum PickerWords {
             .previewCopy: "复制",
             .previewCopySelection: "复制",
             .previewCopyWithCitation: "复制并附上引文",
+            .previewEmptyPassages: "此 PDF 版本没有已保存的摘录",
             .previewErrorCloud: "此 PDF 不在本机上",
             .previewErrorDamaged: "此 PDF 已损坏",
             .previewErrorImage: "此页的部分内容过大，无法绘制",
@@ -5943,12 +5994,16 @@ enum PickerWords {
             .previewErrorNoPdf: "此参考文献没有 PDF",
             .previewErrorPage: "无法绘制此页",
             .previewErrorPassword: "此 PDF 受密码保护",
+            .previewErrorPrint: "无法打印此 PDF",
+            .previewErrorScan: "无法识别此页的文本",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
+            .previewExportPassages: "导出摘录…",
             .previewFind: "查找",
             .previewFitWidth: "适合宽度",
             .previewForward: "前进",
             .previewGoToPage: "前往页面",
+            .previewHighlight: "保存高亮",
             .previewInferred: "推断值",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
@@ -5956,6 +6011,7 @@ enum PickerWords {
             .previewNextPage: "下一页",
             .previewNoMatches: "无匹配项",
             .previewNoText: "此页是没有文本的图像",
+            .previewNote: "笔记（可选）",
             .previewOpen: "打开预览",
             .previewOpenIn: "打开方式…",
             .previewOpenOriginal: "打开方式…",
@@ -5968,10 +6024,14 @@ enum PickerWords {
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
             .previewPages: "页面",
+            .previewPassages: "摘录",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
+            .previewPrint: "打印…",
             .previewRecent: "打开预览…",
+            .previewRecognized: "识别的文本",
             .previewRetry: "重试",
+            .previewReviewScan: "核对识别的文本",
             .previewSaveAs: "另存为…",
             .previewShare: "共享",
             .previewShortcuts: "在预览中",
