@@ -362,7 +362,7 @@ impl PickerSession {
                 let status = engine.online_status();
                 let retracted = engine
                     .zotero_reading_now()
-                    .is_some_and(|zotero| zotero.retracted(&record.id));
+                    .is_some_and(|zotero| zotero.retracted(&engine.manager_counterpart(&record.id)));
                 super::super::flag(status.as_deref(), record, retracted, self.language)?.1
             });
             Some(page.ok_or(ErrorCode::NotFound)?)

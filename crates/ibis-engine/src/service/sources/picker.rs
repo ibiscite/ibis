@@ -315,7 +315,8 @@ impl Cache {
         let Some(key) = Key::new(engine, &source.libraries(), source.profile()) else {
             return;
         };
-        if !state.zotero_ready
+        if !state.manager.is_empty()
+            || !state.zotero_ready
             || key
                 .libraries
                 .iter()
@@ -456,6 +457,7 @@ impl Publication {
         }
         let state = State {
             accepted: Arc::new(()),
+            manager: Arc::default(),
             zotero_generation: 0,
             zotero_ready: true,
             zotero_reread: false,

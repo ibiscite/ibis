@@ -1120,12 +1120,15 @@ impl ZoteroReading {
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
+        resolve: impl Fn(ItemRef) -> ItemRef,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) {
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
-        let item = |library: &LibraryId, key: &str| ItemRef {
-            library: library.clone(),
-            key: key.into(),
+        let item = |library: &LibraryId, key: &str| {
+            resolve(ItemRef {
+                library: library.clone(),
+                key: key.into(),
+            })
         };
         for (id, library) in &self.libraries {
             if cancelled() || !content.has_room() {

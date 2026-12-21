@@ -305,35 +305,7 @@ impl Binding {
             missing,
         } = local.ingest(file, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
-        let parents: HashMap<_, _> = refs.iter().map(|(id, external)| (external, id)).collect();
-        let mut children = Vec::new();
-        for row in file.snapshot.objects() {
-            let mut object = match &row.object {
-                LibraryObject::Record(_) => continue,
-                object => object.clone(),
-            };
-            match &mut object {
-                LibraryObject::Attachment(a) => {
-                    a.parent = a.parent.as_ref().and_then(|id| parents.get(id).copied().cloned())
-                }
-                LibraryObject::Collection(c) => {
-                    c.items = c
-                        .items
-                        .iter()
-                        .filter_map(|id| parents.get(id).copied().cloned())
-                        .collect()
-                }
-                LibraryObject::Tag(t) => {
-                    t.items = t
-                        .items
-                        .iter()
-                        .filter_map(|id| parents.get(id).copied().cloned())
-                        .collect()
-                }
-                _ => (),
-            }
-            children.push(object);
-        }
+        let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
         let mut source = info(file);
         if missing {
@@ -351,7 +323,56 @@ impl Binding {
     }
 }
 
+fn children(source: &Snapshot, refs: &HashMap<ItemRef, ItemRef>) -> Vec<LibraryObject> {
+    let parents: HashMap<_, _> = refs.iter().map(|(id, external)| (external, id)).collect();
+    let mut children = Vec::new();
+    for row in source.objects() {
+        let mut object = match &row.object {
+            LibraryObject::Record(_) => continue,
+            object => object.clone(),
+        };
+        match &mut object {
+            LibraryObject::Attachment(a) => {
+                a.parent = a.parent.as_ref().and_then(|id| parents.get(id).copied().cloned())
+            }
+            LibraryObject::Note(n) => n.parent = n.parent.as_ref().and_then(|id| parents.get(id).copied().cloned()),
+            LibraryObject::Collection(c) => {
+                c.items = c
+                    .items
+                    .iter()
+                    .filter_map(|id| parents.get(id).copied().cloned())
+                    .collect()
+            }
+            LibraryObject::Tag(t) => {
+                t.items = t
+                    .items
+                    .iter()
+                    .filter_map(|id| parents.get(id).copied().cloned())
+                    .collect()
+            }
+            _ => (),
+        }
+        children.push(object);
+    }
+    children
+}
+
+impl State {
+    /// Only active manager links translate between Ibis IDs and provider
+    /// handles. Both directions belong to this immutable publication.
+    pub(in crate::service) fn counterpart<'a>(&'a self, id: &'a ItemRef) -> &'a ItemRef {
+        self.manager.get(id).unwrap_or(id)
+    }
+}
+
 impl Engine {
+    pub(crate) fn manager_counterpart(&self, id: &ItemRef) -> ItemRef {
+        self.state()
+            .ok()
+            .and_then(|state| state.manager.get(id).cloned())
+            .unwrap_or_else(|| id.clone())
+    }
+
     pub(crate) fn open_committed(&self, settings: &Path) -> Result<(), EngineError> {
         let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
         let objects = read_objects(&local.db, &local.id)?;
@@ -363,12 +384,14 @@ impl Engine {
         ))
     }
 
-    /// Keep the active provider's handles for native effects. Its display
-    /// rows take their keys from Ibis and replace the corresponding local
-    /// projections exactly once. No other saved records leave the picker.
+    /// Attach provider handles to the publication, never to the identity
+    /// a picker, saved citation or reading place remembers.
     pub(crate) fn accept_manager(&self, settings: &Path) -> Result<(), EngineError> {
         let _publication = self.shared.publication.recover_lock();
         let state = self.state()?;
+        if !state.manager.is_empty() {
+            return Ok(());
+        }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
         let provider = state
             .index
@@ -381,34 +404,24 @@ impl Engine {
             })
             .map_err(unavailable)?;
         let imported = local.apply(&provider, None, &Cancellation::default())?;
-        let mut rows = Vec::new();
-        let mut local_count = 0;
-        for saved in imported.snapshot.objects() {
-            let mut object = saved.object.clone();
-            if let LibraryObject::Record(record) = &mut object
-                && let Some(external) = imported.refs.get(&record.id)
-            {
-                record.id.clone_from(external);
-            } else {
-                local_count += 1;
-            }
-            rows.push(object);
-        }
-        rows.extend(
-            provider
-                .objects()
-                .iter()
-                .filter(|entry| entry.object.as_record().is_none())
-                .map(|entry| entry.object.clone()),
-        );
+        let mut rows = children(&provider, &imported.refs);
+        rows.extend(imported.snapshot.objects().iter().map(|row| row.object.clone()));
         let mut next = (*state).clone();
+        let mut manager = imported.refs;
+        manager.extend(
+            manager
+                .iter()
+                .map(|(local, external)| (external.clone(), local.clone()))
+                .collect::<Vec<_>>(),
+        );
+        next.manager = Arc::new(manager);
         let mut info = LibraryInfo::clean(
             local.id.clone(),
             LibraryKind::Snapshot,
             SourceCapability::SNAPSHOT,
             imported.snapshot.fingerprints().full.clone(),
         );
-        info.objects = local_count;
+        info.objects = imported.snapshot.objects().len();
         next.libraries.insert(local.id, info);
         let snapshot = Arc::new(Snapshot::new(rows).map_err(unavailable)?);
         next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
@@ -613,6 +626,7 @@ mod tests {
             assert!(!raw.contains(title) && !raw.contains("claim") && !raw.contains("ITEM0001"));
             let saved = local.engine().snapshot().unwrap();
             assert_eq!(saved.objects().len(), 1);
+            assert_eq!(row.id, *saved.unique_key_owner("stable").unwrap());
             saved.unique_key_owner("stable").unwrap().clone()
         };
         let first = observe("Invented currents", "stable");

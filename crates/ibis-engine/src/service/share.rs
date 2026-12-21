@@ -615,7 +615,7 @@ impl Engine {
             let Ok(owner) = self.owner(state, pick) else { continue };
             match &owner {
                 Owner::File(path) => by_file.entry(path.clone()).or_default().push(at),
-                Owner::Zotero(reading, port) => {
+                Owner::Zotero(reading, port, source) => {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
@@ -623,7 +623,7 @@ impl Engine {
                             continue;
                         }
                         found[at].0 += 1;
-                        if let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside) {
+                        if let Ok(Some(path)) = reading.file(&mut zotero, source, &attachment, outside) {
                             let pdf = attachment.is_pdf();
                             found[at].1.push((attachment.key, path, pdf));
                         }

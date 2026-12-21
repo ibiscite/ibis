@@ -58,7 +58,7 @@ impl Engine {
         cancel.check()?;
         let state = self.state()?;
         let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
-        let id = parent.object.id();
+        let id = state.counterpart(parent.object.id());
         let library = state
             .libraries
             .get(&id.library)
@@ -92,7 +92,7 @@ impl Engine {
             cancel.check()?;
             cited.insert(
                 page,
-                self.page_citation(&state, id, page, request.style.as_deref(), cancel)?,
+                self.page_citation(&state, parent.object.id(), page, request.style.as_deref(), cancel)?,
             );
         }
         let highlights = window.iter().map(|found| entry(found, library, &cited)).collect();

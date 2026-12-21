@@ -206,11 +206,11 @@ pub(super) fn filter_items<'a>(
             && let Some((zotero, _)) = state.zotero_search.as_ref()
         {
             items.extend(snapshot.objects().iter().filter_map(|object| {
-                let id = object.object.id();
+                let id = state.counterpart(object.object.id());
                 zotero
                     .holding_parents(&id.library, kind)
                     .is_some_and(|parents| parents.contains(&id.key))
-                    .then_some(id)
+                    .then_some(object.object.id())
             }));
         }
         Ok(items)
@@ -238,6 +238,7 @@ pub(super) fn filter_items<'a>(
             // An unknown inventory proves neither presence nor absence.
             *negated
                 && kind.is_none_or(|kind| {
+                    let item = state.counterpart(item);
                     !state
                         .libraries
                         .get(&item.library)
