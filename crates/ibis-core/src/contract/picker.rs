@@ -1231,7 +1231,6 @@ pub struct PickerKeyChord {
 pub enum PickerEmptyKind {
     NewLibrary,
     NoMatches,
-    Choose,
     PracticeOffer,
     PracticeSearch,
     Loading,

@@ -4676,7 +4676,6 @@ impl Picker {
         self.set_status(notice.as_deref().unwrap_or_default());
         let empty_title = empty.map(|empty| empty.title.as_str());
         let icon = empty.map(|empty| match empty.kind {
-            PickerEmptyKind::Choose => "folder-documents-symbolic",
             PickerEmptyKind::Loading => "content-loading-symbolic",
             PickerEmptyKind::PracticeOffer | PickerEmptyKind::PracticeSearch => "ibis-quote-symbolic",
             PickerEmptyKind::Missing => "folder-open-symbolic",
