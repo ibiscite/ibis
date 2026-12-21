@@ -57,6 +57,8 @@ enum PickerWord {
     case closeWindow
     case closest
     case comfortable
+    case commandPalette
+    case commandPaletteHelp
     case commands
     case compact
     case copied
@@ -139,6 +141,7 @@ enum PickerWord {
     case open
     case openIbisWindow
     case openLibrary
+    case openReference
     case openSource
     case openSystemSettings
     case orderKept
@@ -211,6 +214,7 @@ enum PickerWord {
     case search
     case searchFormats
     case searchFromScreen
+    case searchReferences
     case searchResults
     case secureInputShortcut
     case serviceNeedsDoi
@@ -1111,6 +1115,8 @@ enum PickerWords {
             .closeWindow: "أغلق النافذة",
             .closest: "أقرب التطابقات",
             .comfortable: "مريحة",
+            .commandPalette: "PowerToys Command Palette",
+            .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "الأوامر",
             .compact: "مضغوطة",
             .copied: "نُسخ",
@@ -1193,6 +1199,7 @@ enum PickerWords {
             .open: "افتح Ibis",
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
+            .openReference: "افتح المرجع",
             .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
             .orderKept: "يُحافَظ على ترتيبك",
@@ -1265,6 +1272,7 @@ enum PickerWords {
             .search: "ابحث في المراجع",
             .searchFormats: "ابحث في التنسيقات",
             .searchFromScreen: "ابحث من الشاشة",
+            .searchReferences: "ابحث في المراجع",
             .searchResults: "نتائج البحث",
             .secureInputShortcut: "إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.",
             .serviceNeedsDoi: "حدّد معرّف DOI واحدًا للبحث عنه.",
@@ -2097,6 +2105,8 @@ enum PickerWords {
             .closeWindow: "Close Window",
             .closest: "Closest matches",
             .comfortable: "Comfortable",
+            .commandPalette: "PowerToys Command Palette",
+            .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "Commands",
             .compact: "Compact",
             .copied: "Copied",
@@ -2179,6 +2189,7 @@ enum PickerWords {
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
+            .openReference: "Open Reference",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
             .orderKept: "Keeping your order",
@@ -2251,6 +2262,7 @@ enum PickerWords {
             .search: "Search references",
             .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
+            .searchReferences: "Search References",
             .searchResults: "Search results",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .serviceNeedsDoi: "Select one DOI to look up.",
@@ -3083,6 +3095,8 @@ enum PickerWords {
             .closeWindow: "Cerrar ventana",
             .closest: "Coincidencias más cercanas",
             .comfortable: "Cómodo",
+            .commandPalette: "PowerToys Command Palette",
+            .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "Comandos",
             .compact: "Compacto",
             .copied: "Copiado",
@@ -3165,6 +3179,7 @@ enum PickerWords {
             .open: "Abrir Ibis",
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
+            .openReference: "Abrir referencia",
             .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
             .orderKept: "Se conserva tu orden",
@@ -3237,6 +3252,7 @@ enum PickerWords {
             .search: "Buscar referencias",
             .searchFormats: "Buscar formatos",
             .searchFromScreen: "Buscar texto de la pantalla",
+            .searchReferences: "Buscar referencias",
             .searchResults: "Resultados de búsqueda",
             .secureInputShortcut: "“Entrada de teclado segura” está activada. Es posible que el atajo no funcione.",
             .serviceNeedsDoi: "Selecciona un DOI para consultarlo.",
@@ -4069,6 +4085,8 @@ enum PickerWords {
             .closeWindow: "ウインドウを閉じる",
             .closest: "検索語に近い結果",
             .comfortable: "ゆったり",
+            .commandPalette: "PowerToys Command Palette",
+            .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "コマンド",
             .compact: "コンパクト",
             .copied: "コピー済み",
@@ -4151,6 +4169,7 @@ enum PickerWords {
             .open: "Ibisを開く",
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
+            .openReference: "参考文献を開く",
             .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
             .orderKept: "指定した順序を保持",
@@ -4223,6 +4242,7 @@ enum PickerWords {
             .search: "参考文献を検索",
             .searchFormats: "形式を検索",
             .searchFromScreen: "画面から検索",
+            .searchReferences: "参考文献を検索",
             .searchResults: "検索結果",
             .secureInputShortcut: "「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。",
             .serviceNeedsDoi: "照会するDOIを1件選択してください。",
@@ -5055,6 +5075,8 @@ enum PickerWords {
             .closeWindow: "关闭窗口",
             .closest: "最接近的匹配",
             .comfortable: "舒适",
+            .commandPalette: "PowerToys Command Palette",
+            .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "命令",
             .compact: "紧凑",
             .copied: "已拷贝",
@@ -5137,6 +5159,7 @@ enum PickerWords {
             .open: "打开 Ibis",
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
+            .openReference: "打开参考文献",
             .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
             .orderKept: "保持你的顺序",
@@ -5209,6 +5232,7 @@ enum PickerWords {
             .search: "搜索参考文献",
             .searchFormats: "搜索格式",
             .searchFromScreen: "从屏幕搜索",
+            .searchReferences: "搜索参考文献",
             .searchResults: "搜索结果",
             .secureInputShortcut: "“安全键盘输入”已打开。快捷键可能不可用。",
             .serviceNeedsDoi: "请选择一个要查询的 DOI。",

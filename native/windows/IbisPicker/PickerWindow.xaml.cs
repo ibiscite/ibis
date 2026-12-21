@@ -185,7 +185,32 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned)
+    internal void OpenDesktopReference(string id)
+    {
+        if (Practicing || editorRequest is not null || choosingLibraryFile || !EnsureEngine())
+            return;
+        Enqueue(async client =>
+        {
+            try
+            {
+                // Resolve again here. A result can outlive its record or its library grant.
+                if (await client.SystemActionAsync(new SystemActionSpotlightOpen(id), closing.Token)
+                    is not SystemActionResultText result || closing.IsCancellationRequested)
+                    return;
+                CancelScreenSearch();
+                ShowPopup(forceForeground: true, openLibrary: false);
+                reopenFor = capture;
+                BeginLibraryOpen();
+                await OpenLibrary(client, reload: false, summoned: true, reference: result.Text);
+            }
+            catch (PickerRequestException refusal)
+            {
+                notificationArea?.Notify(refusal.Error.Text);
+            }
+        });
+    }
+
+    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -208,13 +233,15 @@ public sealed partial class PickerWindow : Window
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
                 PasteReady: reason is null);
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: reference is null, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
             if (source != libraryRevision)
                 return;
-            state = editor is null && AppWindow.IsVisible && opened.Libraries.Length == 0
+            state = reference is not null
+                ? await client.ActAsync(new PickerIntentType(reference), closing.Token)
+                : editor is null && AppWindow.IsVisible && opened.Libraries.Length == 0
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }
@@ -257,7 +284,7 @@ public sealed partial class PickerWindow : Window
             if (summoned || shownState is null)
                 peekOverride = null;
             Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
-            if (!ReferenceEquals(state, opened.State))
+            if (reference is null && !ReferenceEquals(state, opened.State))
                 AnnounceState(opened.State, noticeOpened: false);
             ApplyReply(state, source, input, restoreQuery: summoned);
             if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)

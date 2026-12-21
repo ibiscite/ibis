@@ -4,10 +4,6 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    /// The language chosen in Settings, else the engine's choice for the user's Windows
-    /// languages (decision 0080).
-    public static Language Language { get; } = NativeLanguage.Negotiate();
-
     /// The culture for dates and numbers: the interface language with the person's region.
     public static System.Globalization.CultureInfo Culture { get; } = NativeLanguage.Culture(Language);
 
@@ -22,10 +18,4 @@ internal static partial class SettingsDeclaration
         if (window.Content is FrameworkElement root)
             root.FlowDirection = Flow;
     }
-
-    internal static string Text(string id) => Text(id, Language);
-
-    internal static string Text(string id, Language language) => NativeLanguage.Pseudo(Words[LanguageConverter.Wire(language)][id]);
-
-    internal static string Text(string id, string value) => Text(id).Replace("{IBIS_VALUE}", value);
 }

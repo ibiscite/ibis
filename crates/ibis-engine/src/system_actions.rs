@@ -124,18 +124,25 @@ pub(crate) fn perform(
                 .ok_or_else(crate::online::input)?;
             return Ok(SystemActionResult::Text { text });
         }
+        SystemAction::DesktopSearch { ref query }
+            if query.trim().chars().nth(1).is_none() || !desktop_enabled(saved) =>
+        {
+            return Ok(SystemActionResult::References { references: Vec::new() });
+        }
         SystemAction::SpotlightPage { offset, revision } => {
             return spotlight.page(saved, engine, offset, revision, &cancel);
         }
-        SystemAction::SpotlightOpen { .. } if saved.device.spotlight_libraries.is_empty() => {
+        SystemAction::SpotlightOpen { .. } if !desktop_enabled(saved) => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
-    let indexing = matches!(
-        action,
-        SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
-    );
+    let desktop_search = matches!(action, SystemAction::DesktopSearch { .. });
+    let indexing = desktop_search
+        || matches!(
+            action,
+            SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
+        );
     let engine = engine()?;
     open(&engine, saved, if indexing { None } else { request.file }, &cancel)?;
     let snapshot = engine.snapshot()?;
@@ -167,8 +174,17 @@ pub(crate) fn perform(
                     .picker_review(request.language, engine.default_add_library(), input.text),
             });
         }
-        SystemAction::Search { query } => {
-            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
+        SystemAction::Search { query } | SystemAction::DesktopSearch { query } => {
+            let mut search = search_request(query, SEARCH_LIMIT);
+            if desktop_search {
+                let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+                if libraries.is_empty() {
+                    return Ok(SystemActionResult::References { references: Vec::new() });
+                }
+                search.libraries = Some(libraries.into_iter().collect());
+                search.limit = 10;
+            }
+            let hits = engine.search(&search, &cancel)?.hits;
             return Ok(SystemActionResult::References {
                 references: hits
                     .iter()
@@ -265,13 +281,7 @@ pub(crate) fn perform(
         }
         SystemAction::SpotlightOpen { id } => {
             let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
-            let authorized = saved.device.spotlight_libraries.contains(&record.id.library)
-                && engine
-                    .libraries()?
-                    .libraries
-                    .iter()
-                    .any(|library| library.id == record.id.library && library.refresh_error.is_none());
-            if !authorized {
+            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
                 return Err(ErrorCode::NotFound.into());
             }
             return Ok(SystemActionResult::Text { text: id });
@@ -573,6 +583,20 @@ fn copy_content(result: CitationResult, count: usize) -> Result<SystemCitation, 
     })
 }
 
+fn desktop_enabled(saved: &settings::Settings) -> bool {
+    !saved.device.spotlight_libraries.is_empty() && saved.portable.search_library() && saved.portable.library.is_some()
+}
+
+fn granted_libraries(engine: &Engine, grants: &BTreeSet<LibraryId>) -> Result<BTreeSet<LibraryId>, EngineError> {
+    Ok(engine
+        .libraries()?
+        .libraries
+        .into_iter()
+        .filter(|library| grants.contains(&library.id) && library.refresh_error.is_none())
+        .map(|library| library.id)
+        .collect())
+}
+
 fn empty_page() -> SystemActionResult {
     SystemActionResult::SpotlightPage {
         page: SpotlightPage {
@@ -610,13 +634,7 @@ impl Spotlight {
             let engine = engine()?;
             open(&engine, saved, None, cancel)?;
             let snapshot = engine.snapshot()?;
-            let libraries: BTreeSet<_> = engine
-                .libraries()?
-                .libraries
-                .into_iter()
-                .filter(|library| scope.grants.contains(&library.id) && library.refresh_error.is_none())
-                .map(|library| library.id)
-                .collect();
+            let libraries = granted_libraries(&engine, &scope.grants)?;
             if libraries.is_empty() {
                 return Ok(empty_page());
             }
@@ -1247,6 +1265,52 @@ mod tests {
                 .reason,
             Some(ErrorReason::OnlineActionsOff)
         );
+    }
+
+    #[test]
+    fn desktop_search_and_activation_follow_the_current_grant_and_library() {
+        let fixture = Library::new("@book{reef,title={Amber Reef},author={Vale, Ada},year={2026}}");
+        let search = |query: &str| {
+            let Ok(SystemActionResult::References { references }) =
+                fixture.call(SystemAction::DesktopSearch { query: query.into() })
+            else {
+                panic!("expected desktop results")
+            };
+            references
+        };
+        assert!(search("Amber").is_empty());
+        let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
+            fixture.call(SystemAction::SpotlightLibraries {})
+        else {
+            panic!("expected libraries")
+        };
+        let grant = |enabled| {
+            change_spotlight(
+                SpotlightChangeRequest {
+                    library: libraries[0].id.clone(),
+                    enabled,
+                },
+                &fixture.settings,
+                test_engine,
+            )
+            .unwrap()
+        };
+        grant(true);
+        assert!(search(" A ").is_empty());
+        let hits = search("Amber");
+        let [hit] = hits.as_slice() else {
+            panic!("expected one hit")
+        };
+        assert_eq!(hit.title, "Amber Reef");
+        let open = || fixture.call(SystemAction::SpotlightOpen { id: hit.id.clone() });
+        assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == hit.id));
+        grant(false);
+        assert!(search("Amber").is_empty());
+        assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);
+        grant(true);
+        fs::write(&fixture.library, "@book{other,title={Amber Reef}}").unwrap();
+        assert_ne!(search("Amber")[0].id, hit.id);
+        assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);
     }
 
     #[test]

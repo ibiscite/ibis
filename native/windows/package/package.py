@@ -22,8 +22,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
+PALETTE = PROJECT.parent / "IbisPalette"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
-IBIS_NATIVE = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll")
+IBIS_NATIVE = ("IbisPicker.exe", "IbisPalette.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll")
 SIGN_FILES = (*IBIS_NATIVE, "IbisPicker.dll")
 NATIVE_FILES = (*IBIS_NATIVE, "pdfium.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
@@ -38,6 +39,9 @@ def check(folder):
             stream.seek(offset)
             if stream.read(6) != b"PE\0\0\x64\x86":
                 raise ValueError(f"Expected a Windows x64 binary: {name}")
+    with zipfile.ZipFile(folder / "IbisPalette.msix") as bundle:
+        if bundle.read("AppxManifest.xml") != palette_manifest():
+            raise ValueError("Unexpected Command Palette registration")
     # Unpackaged WinUI uses the project-named MRT index. SDK controls also
     # ship PRI files, so looking for any *.pri would accept the wrong index.
     with (folder / "IbisPicker.pri").open("rb") as stream:
@@ -204,11 +208,13 @@ def verify_msix_upgrade(previous, candidate):
 def copy_nuget_notices(stage):
     # NuGet lists ordinary packages in project.assets.json. Self-contained .NET
     # runtime packs can instead come from the SDK's packs directory.
-    assets = json.loads((PROJECT / "obj/project.assets.json").read_text(encoding="utf-8-sig"))
-    roots = [Path(folder) for folder in assets["packageFolders"]]
+    roots, packages = [], {}
+    for project in (PROJECT, PALETTE):
+        assets = json.loads((project / "obj/project.assets.json").read_text(encoding="utf-8-sig"))
+        roots.extend(Path(folder) for folder in assets["packageFolders"])
+        packages.update({Path(p["path"]): p["files"] for p in assets["libraries"].values() if p["type"] == "package"})
     sdk = Path(shutil.which("dotnet")).resolve().parent / "packs"
     is_notice = runpy.run_path(str(ROOT / "scripts/third-party-notices.py"))["is_licence_file"]
-    packages = {Path(p["path"]): p["files"] for p in assets["libraries"].values() if p["type"] == "package"}
     runtime = json.loads((stage / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))
     for framework in runtime["runtimeOptions"].get("includedFrameworks", []):
         pack = framework["name"] + ".Runtime.win-x64"
@@ -244,6 +250,48 @@ def copy_nuget_notices(stage):
     runpy.run_path(str(ROOT / "scripts/native-licences.py"))["write"](stage / "notices", components)
 
 
+def palette_manifest():
+    """The ZIP identity registers only the same provider as the full MSIX."""
+    source = PROJECT.parent / "package/msix/AppxManifest.xml"
+    for _, (prefix, uri) in ET.iterparse(source, events=["start-ns"]):
+        ET.register_namespace(prefix, uri)
+    uap = "{http://schemas.microsoft.com/appx/manifest/uap/windows10/10}"
+    package = ET.fromstring(source.read_text(encoding="utf-8").replace("{{product}}", "Ibis"))
+    identity = ET.parse(PALETTE / "app.manifest").find("{*}msix")
+    package.find("{*}Identity").attrib.update(Name=identity.attrib["packageName"],
+                                             Publisher=identity.attrib["publisher"], Version="1.0.0.0")
+    package.find("{*}Dependencies/{*}TargetDeviceFamily").set("MinVersion", "10.0.19041.0")
+    props = package.find("{*}Properties")
+    props.find("{*}PublisherDisplayName").text = "Ibiscite"
+    props.find("{*}Logo").text = r"Assets\PickerMark.png"
+    props.remove(props.find("{*}Description"))
+    props.remove(props.find("{*}FileSystemWriteVirtualization"))
+    ET.SubElement(props, uap + "AllowExternalContent").text = "true"
+    package.set("IgnorableNamespaces", "uap uap3 com uap10 rescap")
+    apps = package.find("{*}Applications")
+    app = apps.find(f"{{*}}Application[@Id='{identity.attrib['applicationId']}']")
+    apps[:] = [app]
+    del app.attrib["EntryPoint"]
+    app.set(uap + "RuntimeBehavior", "win32App")
+    app.set(uap + "TrustLevel", "mediumIL")
+    for size in ("Square150x150Logo", "Square44x44Logo"):
+        app.find("{*}VisualElements").set(size, r"Assets\PickerMark.png")
+    caps = package.find("{*}Capabilities")
+    caps.remove(caps.find("{*}Capability[@Name='unvirtualizedResources']"))
+    return ET.tostring(package, encoding="utf-8", xml_declaration=True)
+
+
+def build_palette_identity(scratch, stage):
+    sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    makeappx = max(sdk.glob("10.*/x64/makeappx.exe"), key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+    identity = scratch / "identity"
+    identity.mkdir()
+    (identity / "AppxManifest.xml").write_bytes(palette_manifest())
+    # Sparse packages reference external files, so MakeAppx cannot validate their presence.
+    subprocess.run([makeappx, "pack", "/d", identity, "/p", stage / "IbisPalette.msix", "/nv"],
+                   check=True, env=without_azure_credentials())
+
+
 def build(engine, notices, output, stage_only):
     if not stage_only and output.suffix.lower() != ".zip":
         raise ValueError("The output file must have a .zip extension")
@@ -259,6 +307,13 @@ def build(engine, notices, output, stage_only):
                         "--self-contained", "true", "-p:Platform=x64", "-p:DebugType=None", "-p:DebugSymbols=false",
                         f"-p:OutDir={output_dir.as_posix()}/", "-o", str(stage)],
                        check=True, env=without_azure_credentials())
+        # Bundle managed dependencies separately, sharing the picker's adjacent x64 .NET runtime.
+        palette = scratch / "palette"
+        subprocess.run(["dotnet", "publish", str(PALETTE), "-c", "Release", "-r", "win-x64",
+                        "--self-contained", "true", "-p:PublishSingleFile=true", "-o", str(palette)],
+                       check=True, env=without_azure_credentials())
+        shutil.copyfile(palette / "IbisPalette.exe", stage / "IbisPalette.exe")
+        build_palette_identity(scratch, stage)
         # The unpackaged MRT target generates this in TargetDir. It does not
         # always add the app index to dotnet publish's file list.
         shutil.copyfile(output_dir / "IbisPicker.pri", stage / "IbisPicker.pri")

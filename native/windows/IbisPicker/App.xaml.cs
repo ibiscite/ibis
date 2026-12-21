@@ -10,7 +10,7 @@ public partial class App : Application
 {
     private readonly bool startup;
     private readonly string? activationPipe;
-    private readonly PreviewLaunch? preview;
+    private readonly PickerLaunch? launch;
     private AppNotificationManager? updateNotifications;
 
     internal void NotifyUpdate()
@@ -71,11 +71,11 @@ public partial class App : Application
         }
     }
 
-    private App(bool startup, string? activationPipe = null, PreviewLaunch? preview = null)
+    private App(bool startup, string? activationPipe = null, PickerLaunch? launch = null)
     {
         this.startup = startup;
         this.activationPipe = activationPipe;
-        this.preview = preview;
+        this.launch = launch;
         InitializeComponent();
     }
 
@@ -161,7 +161,7 @@ public partial class App : Application
                 // It has already quit.
             }
         }
-        var preview = PreviewLaunch.Parse(args);
+        var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
         string activationPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Activation";
@@ -181,7 +181,7 @@ public partial class App : Application
                 {
                     // This launch came from the person, so it may hand the foreground on.
                     AllowSetForegroundWindow(AnyProcess);
-                    if (!PreviewLaunch.Forward(activationPipe, preview))
+                    if (!PickerLaunch.Forward(activationPipe, launch))
                         Environment.ExitCode = 1;
                 }
                 return;
@@ -199,7 +199,7 @@ public partial class App : Application
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(startup, activationPipe, preview);
+                new App(startup, activationPipe, launch);
             });
         }
         finally
@@ -243,6 +243,13 @@ public partial class App : Application
         WordPane.StartServer();
         var window = new PickerWindow();
         _ = GoogleDocs.ServeAsync();
+        void Dispatch(PickerLaunch? request)
+        {
+            if (request is null) window.Summon();
+            else if (request.Reference) window.OpenDesktopReference(request.Target);
+            else if (request.PickerLink) window.Summon(pickerLink: request.Target);
+            else window.OpenPreviewArgument(request);
+        }
         var dispatcher = window.DispatcherQueue;
         // Installed apps runs the CLI outside this process. Only the copy
         // being removed is asked to quit, including a hidden tray instance.
@@ -253,24 +260,18 @@ public partial class App : Application
             (_, _) => dispatcher.TryEnqueue(() => Exit()), null, Timeout.Infinite, executeOnlyOnce: true);
         window.Closed += (_, _) => { removal.Unregister(null); remove.Dispose(); };
 
-        void Open(PreviewLaunch? request)
-        {
-            if (request is null) window.Summon();
-            else if (request.PickerLink) window.Summon(pickerLink: request.Target);
-            else window.OpenPreviewArgument(request);
-        }
         if (activationPipe is not null)
         {
             var listening = new CancellationTokenSource();
-            _ = PreviewLaunch.Listen(activationPipe,
-                request => dispatcher.TryEnqueue(() => Open(request)), listening.Token);
+            _ = PickerLaunch.Listen(activationPipe,
+                request => dispatcher.TryEnqueue(() => Dispatch(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
         bool openedFromUpdate = RegisterUpdateNotifications(window);
         if (openedFromUpdate)
             window.ShowUpdateSettings();
-        else if (preview is not null || !startup)
-            Open(preview);
+        else if (launch is not null || !startup)
+            Dispatch(launch);
         if (Environment.GetEnvironmentVariable("IBIS_CONFIRM_START") == "1")
         {
             Environment.SetEnvironmentVariable("IBIS_CONFIRM_START", null);

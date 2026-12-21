@@ -6737,6 +6737,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case aiAdditions(offset: UInt64?)
     case mcpClients
     case mcpSetup(client: String)
+    case desktopSearch(query: String)
     case spotlightLibraries
     case spotlightPage(offset: UInt64, revision: Fingerprint?)
     case spotlightOpen(id: String)
@@ -6779,6 +6780,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "ai-additions": self = .aiAdditions(offset: try container.decodeIfPresent(UInt64.self, forKey: .offset))
         case "mcp-clients": self = .mcpClients
         case "mcp-setup": self = .mcpSetup(client: try container.decode(String.self, forKey: .client))
+        case "desktop-search": self = .desktopSearch(query: try container.decode(String.self, forKey: .query))
         case "spotlight-libraries": self = .spotlightLibraries
         case "spotlight-page": self = .spotlightPage(offset: try container.decode(UInt64.self, forKey: .offset), revision: try container.decodeIfPresent(Fingerprint.self, forKey: .revision))
         case "spotlight-open": self = .spotlightOpen(id: try container.decode(String.self, forKey: .id))
@@ -6834,6 +6836,9 @@ enum SystemAction: Codable, Hashable, Sendable {
         case let .mcpSetup(client):
             try container.encode("mcp-setup", forKey: .action)
             try container.encode(client, forKey: .client)
+        case let .desktopSearch(query):
+            try container.encode("desktop-search", forKey: .action)
+            try container.encode(query, forKey: .query)
         case .spotlightLibraries:
             try container.encode("spotlight-libraries", forKey: .action)
         case let .spotlightPage(offset, revision):

@@ -3,14 +3,17 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-internal sealed record PreviewLaunch(string Target, string? Page = null, string? Find = null, bool PickerLink = false)
+internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
+    bool Reference = false, bool PickerLink = false)
 {
     private const int MaxRequest = 64 * 1024;
 
-    internal static PreviewLaunch? Parse(string[] arguments)
+    internal static PickerLaunch? Parse(string[] arguments)
     {
         if (arguments is [var link] && link.StartsWith("ibis:", StringComparison.OrdinalIgnoreCase))
-            return new PreviewLaunch(link, PickerLink: true);
+            return new PickerLaunch(link, PickerLink: true);
+        if (arguments is ["--reference", { Length: > 0 } id])
+            return new PickerLaunch(id, Reference: true);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
         string? page = null, find = null;
@@ -25,15 +28,15 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
         string target = arguments[1];
         if (!Path.IsPathFullyQualified(target) && File.Exists(target))
             target = Path.GetFullPath(target);
-        return new PreviewLaunch(target, page, find);
+        return new PickerLaunch(target, page, find);
     }
 
-    // A null preview is an ordinary summon. Acknowledge only after UI dispatch accepts it.
-    internal static bool Forward(string pipeName, PreviewLaunch? preview)
+    // A null request is an ordinary summon. Acknowledge only after UI dispatch accepts it.
+    internal static bool Forward(string pipeName, PickerLaunch? request)
     {
         try
         {
-            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(preview);
+            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(request);
             if (payload.Length > MaxRequest)
                 return false;
             using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -51,7 +54,7 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
         }
     }
 
-    internal static async Task Listen(string pipeName, Func<PreviewLaunch?, bool> received, CancellationToken lifetime)
+    internal static async Task Listen(string pipeName, Func<PickerLaunch?, bool> received, CancellationToken lifetime)
     {
         try
         {
@@ -71,7 +74,7 @@ internal sealed record PreviewLaunch(string Target, string? Page = null, string?
                         continue;
                     var payload = new byte[size];
                     await pipe.ReadExactlyAsync(payload, deadline.Token);
-                    var request = JsonSerializer.Deserialize<PreviewLaunch>(payload);
+                    var request = JsonSerializer.Deserialize<PickerLaunch>(payload);
                     if (request is null or { Target.Length: > 0 })
                         await pipe.WriteAsync(new byte[] { received(request) ? (byte)1 : (byte)0 }, deadline.Token);
                 }
