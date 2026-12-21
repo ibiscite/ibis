@@ -110,3 +110,19 @@ The `serve` path already pushes `ibis/libraryChanged`; the native picker connect
 - **MCP Registry** listing: publish with the next stable release (`scripts/mcpb.mjs`).
 - **Claude plugin directory:** waits on a verified organisation and a name further from "lois".
 - **Narrator pass on Windows** (issue 2639): listen to the picker and Settings with Narrator and fix what it reads wrong.
+
+## 9. Ideas
+
+Not yet briefed; moved from TODO.md. Brief one before building it.
+
+- Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
+- A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
+- Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
+- Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
+- More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
+- System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
+- A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
+- Writing apps: check the editor recipes in docs/compatibility.md and LyX's server pipe by hand (Mac, Windows named pipe, Flathub LyX); Linux app IDs are from Flathub and common packages, unchecked on a real desktop.
+- Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
+- GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.
