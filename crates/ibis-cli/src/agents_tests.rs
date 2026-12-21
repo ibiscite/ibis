@@ -85,7 +85,7 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
     let (result, _) = run(&home, &["setup", "--yes"], "", false);
     let result = result.ok().unwrap();
     assert_eq!(outcome(&result, "cursor"), "kept");
-    assert!(result.text.unwrap().contains("--file"));
+    assert!(!result.text.unwrap().contains("invented.bib"));
     assert_eq!(result.exit_code, ExitCode::Findings);
     assert_eq!(fs::read_to_string(&path).unwrap(), own);
     // Asked in a terminal, a no keeps it and a yes replaces it, after

@@ -23,7 +23,6 @@ pub const COMMAND: &str = "ibis";
 pub const ARGS: [&str; 2] = ["mcp", "--app-libraries"];
 pub const GUIDE: &str = "https://ibiscite.org/setup";
 const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
-const RESTORE_ENTRY: &str = "\nTo restore it, put back:\n";
 
 /// How an app keeps its MCP servers.
 #[derive(Clone, Copy)]
@@ -660,7 +659,7 @@ pub struct AgentApp {
     pub revision: ibis_core::contract::Fingerprint,
     /// The terminal's status detail, or the reason an app is blocked.
     pub detail: String,
-    /// The exact before/after entry, also used by the terminal's replacement question.
+    /// The redacted before/after entry, also used by the terminal's replacement question.
     pub diff: Option<String>,
     pub needs_command: bool,
     pub ibis_on_path: bool,
@@ -713,8 +712,8 @@ impl Outcome {
 pub struct Change {
     pub outcome: Outcome,
     pub detail: String,
-    /// What Settings may show of a failure: the reason, without the client's
-    /// own output, the setup guide or a replaced entry's private settings.
+    /// What Settings may show of a failure: the reason, without the
+    /// setup guide or a replaced entry’s private settings.
     #[serde(skip)]
     shown: Option<String>,
     /// What became of the entry a failed replacement took out.
@@ -732,15 +731,13 @@ impl Change {
         }
     }
 
-    /// The terminal gets the client's output, what became of a replaced
-    /// entry and, for setup, the guide.
+    /// A client can echo private arguments to stderr. Report only the failed step.
     fn failed(failure: Failure, guide: bool) -> Self {
-        let output = failure.output.map(|output| format!(": {output}")).unwrap_or_default();
         let previous = match &failure.previous {
             None => String::new(),
             Some(Previous::Restored) => ". The previous Ibis connection was put back".into(),
-            Some(Previous::Lost { copy, command, entry }) => format!(
-                ". The previous Ibis connection was removed and could not be put back. A copy is in {copy}; add it back with: {command}{RESTORE_ENTRY}\"ibis\": {entry}"
+            Some(Previous::Lost { copy, command }) => format!(
+                ". The previous Ibis connection was removed and could not be put back. A copy is in {copy}; add it back with: {command}"
             ),
         };
         let guide = if guide {
@@ -750,29 +747,22 @@ impl Change {
         };
         Self {
             outcome: Outcome::Failed,
-            detail: format!("{}{output}{previous}{guide}", failure.reason),
+            detail: format!("{}{previous}{guide}", failure.reason),
             shown: Some(failure.reason),
             previous: failure.previous,
         }
     }
 }
 
-/// A step that failed: a reason anyone may read, and the client command's
-/// own error output, which only the terminal shows.
 #[derive(Debug)]
 struct Failure {
     reason: String,
-    output: Option<String>,
     previous: Option<Previous>,
 }
 
 impl From<String> for Failure {
     fn from(reason: String) -> Self {
-        Self {
-            reason,
-            output: None,
-            previous: None,
-        }
+        Self { reason, previous: None }
     }
 }
 
@@ -781,13 +771,8 @@ impl From<String> for Failure {
 enum Previous {
     /// The app has it again.
     Restored,
-    /// Only Ibis's private `copy` holds it; `command` adds it back. Only the
-    /// terminal shows `entry`, which may hold the server's private settings.
-    Lost {
-        copy: String,
-        command: String,
-        entry: String,
-    },
+    /// Only the local private copy holds the old entry.
+    Lost { copy: String, command: String },
 }
 
 /// A short, translated reason for a file error. It never carries a path or
@@ -974,6 +959,16 @@ fn missing_full_path(client: &Client, home: &Home) -> bool {
         || (client.needs_full_path() && home.ibis.is_none())
 }
 
+// The previous command, arguments, environment and headers can all contain
+// credentials. Only show the recognized command and the proposed new entry.
+fn previous_command(entry: &Value) -> Value {
+    if entry["command"] == COMMAND {
+        json!({"command":COMMAND,"args":["…"]})
+    } else {
+        json!("…")
+    }
+}
+
 fn observe(client: &'static Client, home: &Home) -> AgentApp {
     let planned = state(client, home);
     let (state, detail) = match (&planned, client.store) {
@@ -987,12 +982,17 @@ fn observe(client: &'static Client, home: &Home) -> AgentApp {
             AgentAppState::Stale,
             "its ibis command needs a usable full path; run: ibis agents setup".into(),
         ),
-        (Found::Different(entry), _) => (AgentAppState::Different, format!("its ibis entry is {entry}")),
+        (Found::Different(entry), _) => (
+            AgentAppState::Different,
+            format!("its ibis entry is {}", previous_command(entry)),
+        ),
         (Found::Blocked(reason), _) => (AgentAppState::Blocked, reason.clone()),
     };
     let wanted = wanted(client, home);
     let diff = match &planned {
-        Found::Different(old) | Found::Stale(old) => Some(format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}")),
+        Found::Different(old) | Found::Stale(old) => {
+            Some(format!("- \"ibis\": {}\n+ \"ibis\": {wanted}", previous_command(old)))
+        }
         _ => None,
     };
     let found = (client.found)(home);
@@ -1072,10 +1072,13 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
             revision: app.revision.clone(),
         },
     };
-    let preview = (matches!(app.state, Different | Stale) && action.is_some()).then(|| match app.client.store {
-        Store::Toml { .. } => toml_text(&command(app.client, home), &connection_args(app.id)),
-        _ => wanted(app.client, home),
-    });
+    let preview = match action {
+        Some((Connect, _)) => setup_for(home, app.id).ok().map(|proposed| match app.planned.entry() {
+            Some(old) => format!("- {}\n+ {proposed}", previous_command(old)),
+            None => proposed,
+        }),
+        _ => None,
+    };
     SettingsAiApp {
         connected,
         config: app
@@ -1216,7 +1219,7 @@ pub(crate) fn change_settings(
                         "ai-apps-previous-restored",
                         &[("app", app.name), ("detail", detail)],
                     ),
-                    Some(Previous::Lost { copy, command, .. }) => crate::catalogue::say(
+                    Some(Previous::Lost { copy, command }) => crate::catalogue::say(
                         None,
                         "ai-apps-previous-lost",
                         &[
@@ -1336,9 +1339,7 @@ impl AgentApp {
         }
         let wanted = wanted(client, home);
         let args = connection_args(client.id);
-        let diff = replacing
-            .as_ref()
-            .map(|old| format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}"));
+        let diff = self.diff.as_deref();
         if dry_run {
             return match diff {
                 Some(diff) => Change::new(Outcome::WouldReplace, format!("{}\n{diff}", preview(client, home))),
@@ -1348,7 +1349,7 @@ impl AgentApp {
         if !write {
             return Change::new(Outcome::Unchanged, String::new());
         }
-        if let Some(diff) = &diff
+        if let Some(diff) = diff
             && matches!(planned, Found::Different(_))
             && !replace
         {
@@ -1382,7 +1383,7 @@ impl AgentApp {
             }
         };
         match (done, replacing) {
-            (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
+            (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default().to_owned()),
             (Ok(()), None) => Change::new(Outcome::Connected, "added; start a new session in the app".into()),
             (Err(failure), _) if failure.reason == CHANGED => Change::new(Outcome::Failed, failure.reason),
             (Err(failure), _) => Change::failed(failure, true),
@@ -1404,7 +1405,10 @@ impl AgentApp {
             Found::Different(old) => {
                 return Change::new(
                     Outcome::Kept,
-                    format!("its ibis entry is not the one setup adds, so it was kept: {old}"),
+                    format!(
+                        "its ibis entry is not the one setup adds, so it was kept: {}",
+                        previous_command(old)
+                    ),
                 );
             }
             Found::Blocked(reason) => return Change::new(Outcome::Blocked, reason.clone()),
@@ -1497,19 +1501,14 @@ fn replace_program(client: &Client, home: &Home, add: &[&str], old: &Value) -> R
     } else {
         let path = copy.to_string_lossy();
         Previous::Lost {
-            command: format!("{program} {} \"$(cat {})\"", restore.join(" "), shell_argument(&path)),
+            command: format!("{program} {} - < {}", restore.join(" "), shell_argument(&path)),
             copy: path.into_owned(),
-            entry,
         }
     });
     Err(failure)
 }
 
-/// Error output kept from a client command, enough for its first lines.
-const OUTPUT_LIMIT: u64 = 4096;
-
-/// Run the app's own command, giving it `input` on standard input. A failure
-/// keeps the first line of what it printed as an error, for the terminal.
+/// Run the app’s setup command. Keep private configuration on stdin.
 fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) -> Result<(), Failure> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let path = home
@@ -1542,60 +1541,17 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
             std::process::Stdio::null()
         })
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|error| because(&format!("{program} could not be started"), None, &error))?;
-    // Threads, so neither a full pipe nor a client that never reads can
-    // stall the deadline below; each ends when its pipe closes.
+    // Do not let a client that never reads stall the deadline.
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
         let input = input.to_vec();
         std::thread::spawn(move || {
             let _ = stdin.write_all(&input);
         });
     }
-    let (sender, output) = std::sync::mpsc::channel();
-    if let Some(mut stderr) = child.stderr.take() {
-        std::thread::spawn(move || {
-            use std::io::Read;
-            let mut kept = Vec::new();
-            let _ = (&mut stderr).take(OUTPUT_LIMIT).read_to_end(&mut kept);
-            let _ = sender.send(kept);
-            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
-        });
-    }
-    finish_program(child, program, args, deadline).map_err(|reason| Failure {
-        reason,
-        // A helper the client left running may hold the pipe open.
-        output: output
-            .recv_timeout(Duration::from_millis(500))
-            .ok()
-            .and_then(|bytes| first_line(&bytes)),
-        previous: None,
-    })
-}
-
-/// The first line a client printed, without terminal colours or control
-/// characters, cut to a sentence's length.
-fn first_line(bytes: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(bytes);
-    text.lines().find_map(|line| {
-        let mut plain = String::new();
-        let mut chars = line.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '\u{1b}' {
-                // Skip an escape sequence through its final letter.
-                for next in chars.by_ref() {
-                    if next.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            } else if !ch.is_control() {
-                plain.push(ch);
-            }
-        }
-        let plain = plain.trim();
-        (!plain.is_empty()).then(|| plain.chars().take(200).collect())
-    })
+    finish_program(child, program, args, deadline).map_err(Failure::from)
 }
 
 /// Kill and reap a client that hangs, so later changes can proceed.

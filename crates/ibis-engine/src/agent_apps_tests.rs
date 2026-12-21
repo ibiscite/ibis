@@ -280,11 +280,18 @@ fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     );
     assert!(apps[0].found);
     assert!(apps[1..].iter().all(|app| !app.found));
+    assert!(settings_app(&home, &apps[0]).preview.is_some());
     let path = home.root.join(".cursor/mcp.json");
-    fs::write(path, r#"{"mcpServers":{"ibis":{"command":"other"}}}"#).unwrap();
+    fs::write(
+        path,
+        r#"{"mcpServers":{"ibis":{"command":"other","env":{"TOKEN":"invented-secret"}}}}"#,
+    )
+    .unwrap();
     let app = list(&home).remove(0);
     assert_eq!(app.state, AgentAppState::Different);
-    assert!(app.diff.unwrap().contains("- \"ibis\": {\"command\":\"other\"}"));
+    assert!(!app.detail.contains("invented-secret"));
+    let diff = app.diff.unwrap();
+    assert!(diff.contains("--settings-client") && !diff.contains("invented-secret"));
 }
 
 #[test]
@@ -517,7 +524,7 @@ fn claude_code(home: &Home) -> SettingsAiApp {
 
 #[cfg(unix)]
 #[test]
-fn a_client_error_reaches_the_terminal_and_settings_keeps_only_the_reason() {
+fn a_client_cannot_echo_private_arguments_to_the_terminal_or_settings() {
     let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
     fake_claude(
@@ -528,13 +535,7 @@ fn a_client_error_reaches_the_terminal_and_settings_keeps_only_the_reason() {
         .remove(0)
         .connect(&home, true, false, false);
     assert_eq!(change.outcome, Outcome::Failed);
-    assert!(
-        change
-            .detail
-            .contains("did not succeed: invented: no room for ibis. Set it up by hand"),
-        "{}",
-        change.detail
-    );
+    assert!(change.detail.contains("did not succeed") && !change.detail.contains("invented: no room"));
     let action = claude_code(&home).action.unwrap();
     let shown = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request)
         .unwrap()
@@ -585,10 +586,6 @@ fn reasons_name_the_kind_of_failure_and_never_a_path() {
         Some("system error 1000000")
     );
     assert_eq!(cause(None, &Error::other("/invented/private/path")), None);
-    assert_eq!(
-        first_line(b"\n\x1b[1;31m  error:\x07 invented\x1b[0m  \nnext").as_deref(),
-        Some("error: invented")
-    );
 }
 
 #[cfg(unix)]
@@ -685,27 +682,15 @@ fn a_lost_claude_code_entry_is_kept_in_a_private_copy_named_in_settings() {
             serde_json::from_str::<Value>(OLD_CLAUDE_ENTRY).unwrap()
         );
         assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
-        let restore = format!("claude mcp add-json --scope user ibis \"$(cat {})\"", copy.display());
+        let restore = format!("claude mcp add-json --scope user ibis - < {}", copy.display());
         assert!(
             shown.contains(&restore),
             "names the copy and how to add it back: {shown}"
         );
-        if in_settings {
-            assert!(shown.contains("couldn’t put the previous one back"), "{shown}");
-            assert!(
-                !shown.contains("invented-secret"),
-                "Settings never shows the old entry: {shown}"
-            );
-        } else {
-            assert!(
-                shown.contains("add refused"),
-                "the terminal keeps the client's error: {shown}"
-            );
-            assert!(
-                shown.contains("To restore it, put back:\n\"ibis\": {") && shown.contains("invented-secret"),
-                "the terminal shows what to put back: {shown}"
-            );
-        }
+        assert!(
+            !shown.contains("invented-secret") && !shown.contains("add refused"),
+            "{shown}"
+        );
     }
 }
 
