@@ -306,7 +306,7 @@ public sealed partial class WelcomeWindow : Window
         fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
         zoteroWebCheck!.Visibility = Rows.Saved is { ZoteroWeb.Length: > 0 } && !sampling
             ? Visibility.Visible : Visibility.Collapsed;
-        sampleCheck!.Visibility = sampling || (Rows.Saved?.SampleSelected ?? true) ? Visibility.Visible : Visibility.Collapsed;
+        sampleCheck!.Visibility = sampling ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void LoginChanged(WindowsLoginItem.State actual)

@@ -938,7 +938,6 @@ pub struct LibraryChoices {
 /// What the library choices show about the saved library and the Zotero app.
 #[derive(Clone, Default)]
 struct ChoiceState {
-    sample_selected: bool,
     zotero_found: bool,
     zotero_saved: bool,
     zotero_web_saved: bool,
@@ -947,7 +946,7 @@ struct ChoiceState {
 
 impl LibraryChoices {
     fn show(&self, state: &ChoiceState) {
-        let sampling = self.sampling.get() || state.sample_selected;
+        let sampling = self.sampling.get();
         self.zotero.0.set_visible(state.zotero_saved || state.zotero_found);
         self.zotero.0.set_subtitle(&self.zotero_lines.0);
         self.opening.set_visible(false);
@@ -1369,7 +1368,6 @@ impl LibraryRow {
         self.choose.set_sensitive(true);
         self.show_found(state);
         let shown = ChoiceState {
-            sample_selected: state.sample_selected,
             // A later state that does not know yet keeps what was found before.
             zotero_found: state
                 .zotero_presence

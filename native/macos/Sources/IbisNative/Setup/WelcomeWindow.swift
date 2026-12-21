@@ -538,7 +538,7 @@ private struct WelcomeView: View {
             choice(declaration.create, icon: Image(systemName: "doc.badge.plus").imageScale(.large),
                    subtitle: text("settings-welcome-create-line"), action: create)
             choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large),
-                   selected: setup.sample || (model.saved?.sampleSelected ?? (libraries.saved == nil)),
+                   selected: setup.sample,
                    subtitle: text("settings-welcome-sample-line"), action: chooseSample)
             if model.previousNightlyZotero == .available, libraries.saved == nil {
                 choice(PickerWords.text(.usePreviousZotero), icon: Image(systemName: "clock.arrow.circlepath").imageScale(.large)) {
