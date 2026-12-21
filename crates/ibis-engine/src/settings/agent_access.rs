@@ -85,7 +85,7 @@ pub fn attachment(settings: &Settings, app: Option<&str>, library: &LibraryId) -
     Attachment { grant, granted }
 }
 
-fn active(settings: &Settings, app: Option<&str>) -> bool {
+pub(crate) fn active(settings: &Settings, app: Option<&str>) -> bool {
     !settings.device.pause_ai
         && app.is_none_or(|id| adding_app(id) && !settings.device.ai_grants.get(id).is_some_and(|g| g.disconnected))
 }

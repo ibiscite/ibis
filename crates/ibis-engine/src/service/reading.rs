@@ -537,11 +537,13 @@ impl Engine {
         library: &LibraryId,
     ) -> Result<bool, EngineError> {
         let state = self.state()?;
-        Ok(state
-            .libraries
-            .get(library)
-            .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
-            && crate::settings::agent_access::attachment(settings, app, library).grant
+        use crate::settings::agent_access;
+        Ok(agent_access::active(settings, app)
+            && state
+                .libraries
+                .get(library)
+                .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
+            && agent_access::attachment(settings, app, library).grant
                 != ibis_core::contract::settings::SettingsAttachmentGrant::Off)
     }
 
