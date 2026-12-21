@@ -119,12 +119,16 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // In Ibis's own settings folder, readable by this person only.
   const request = join(settings, "libreoffice", "request.json");
   await mkdir(join(settings, "libreoffice"), { mode: 0o700 });
-  const send = (reference) => writeFile(request, JSON.stringify({
+  let serial = 0;
+  const token = () => String(serial).padStart(32, "0");
+  const insert = () => script("ibis.oxt", `insert(${token()})`);
+  const send = (reference, style = "apa") => writeFile(request, JSON.stringify({
+    token: String(++serial).padStart(32, "0"),
     sent: Math.floor(Date.now() / 1000),
-    citation: { style: "apa", references: [reference] },
+    citation: { style, references: [reference] },
   }), { mode: 0o600 });
   await send({ ...found("Lanterns"), locator: { term: "page", value: "7" } });
-  script("ibis.oxt", "insert");
+  insert();
   const cited = await until(async () => {
     const now = await look();
     return now.marks.length === 1 && now;
@@ -136,7 +140,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // The citation is taken once. With none waiting, as after the picker took one
   // back to paste it, `insert` says nothing: a message would block the next step.
   assert.equal(existsSync(request), false);
-  script("ibis.oxt", "insert");
+  insert();
   assert.deepEqual(await look(), cited);
   // Edit › Undo names the step as the Ibis menu does.
   assert.equal(cited.steps[0], "Add Citation");
@@ -154,8 +158,12 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.equal(listed.steps[0], "Add Bibliography");
   // A second citation updates the bibliography in the same step.
   script("probe.oxt", "end");
+  const late = token();
   await send(found("Clouds"));
-  script("ibis.oxt", "insert");
+  script("ibis.oxt", `insert(${late})`);
+  assert.deepEqual(await look(), listed);
+  assert.ok(existsSync(request));
+  insert();
   const both = await until(async () => {
     const now = await look();
     return now.marks.length === 2 && /Clouds/.test(now.sections[0]?.text ?? "") && now;
@@ -177,6 +185,20 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const undone = await look();
   assert.equal(undone.marks[0].text, "(Vale, 2024, p. 7)");
   assert.deepEqual(undone.headings, [], "the heading went with the bibliography");
+  script("probe.oxt", "undo");
+  const original = await look();
+  assert.equal(original.prefs, 0);
+  assert.equal(original.marks.length, 0);
+
+  // Typing continues in the note. The bibliography still belongs in the body.
+  script("probe.oxt", "end");
+  await send({ ...found("Lanterns"), locator: { term: "page", value: "41" } }, "chicago-notes-bibliography");
+  insert();
+  const noted = await look();
+  assert.match(noted.marks[0].text, /41/);
+  assert.doesNotMatch(noted.text, /Vale/);
+  script("ibis.oxt", "add_bibliography");
+  assert.match((await look()).text, /Lanterns of the North/);
 });
 
 /** A test-only extension with `probe` and `undo` scripts. */

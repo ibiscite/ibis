@@ -19,7 +19,7 @@ const PREF_PIECE: usize = 255;
 /// One Zotero field as the document holds it. `id` is `b<n>` in the text,
 /// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
 /// note's fields at its reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub(crate) struct DocField {
     pub id: String,
     #[serde(skip)]
@@ -252,6 +252,7 @@ pub(crate) enum Command {
     /// A citation at the selection.
     Insert(Vec<FieldCite>),
     InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
+    Revise(DocField, FieldSet),
     Bibliography,
     Refresh,
 }
@@ -305,7 +306,7 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
-    if !matches!(command, Command::Refresh) {
+    if !matches!(command, Command::Refresh | Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
@@ -341,6 +342,13 @@ fn run_steps(
         }
     };
     let (code, set) = match command {
+        Command::Revise(original, set) => {
+            if !snapshot.fields.contains(&original) {
+                return Err(Problem::Changed);
+            }
+            let answer = ask(&snapshot, Some((&original.id, set)))?;
+            return store(document, &snapshot, &answer, None);
+        }
         Command::Refresh => {
             let answer = ask(&snapshot, None)?;
             if !misplaced(&snapshot, answer.notes) {
