@@ -116,6 +116,13 @@ impl Http {
         Self::new(Some(url))
     }
 
+    #[cfg(test)]
+    pub(super) fn fixture(url: Url, connector: impl ureq::unversioned::transport::Connector) -> Self {
+        let mut http = Self::local(url.clone());
+        http.agent = make_agent(None, connector, url.port());
+        http
+    }
+
     pub(super) fn endpoint(&self, base: &str) -> Result<Url, EngineError> {
         let url = Url::parse(base).map_err(|_| service())?;
         if let Some(service) = host_service(url.host_str()) {
@@ -343,6 +350,19 @@ pub(crate) fn offline_in_tests(url: &Url) -> Result<(), EngineError> {
 }
 
 pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Agent {
+    make_agent(
+        proxy,
+        DefaultConnector::default(),
+        #[cfg(test)]
+        local,
+    )
+}
+
+pub(super) fn make_agent(
+    proxy: Option<Proxy>,
+    connector: impl ureq::unversioned::transport::Connector,
+    #[cfg(test)] local: Option<u16>,
+) -> Agent {
     let config = Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
         .timeout_connect(Some(Duration::from_secs(3)))
@@ -354,7 +374,7 @@ pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Ag
         .build();
     Agent::with_parts(
         config,
-        DefaultConnector::default(),
+        connector,
         PublicResolver {
             #[cfg(test)]
             local,
