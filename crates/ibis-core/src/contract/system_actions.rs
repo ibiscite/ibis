@@ -17,6 +17,10 @@ pub struct SystemActionRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SystemAction {
+    /// Review-only. Accept no library, destination or delivery arguments from a link.
+    PickerLink {
+        url: String,
+    },
     Search {
         query: String,
     },
@@ -362,7 +366,7 @@ pub enum IntegrationAction {
     ObsidianStatus {},
     SetUpVault { path: String },
     RemoveVault { path: String },
-    UpdateVaults {},
+    UpdateVault { path: String },
     LibreOfficeStatus {},
     AddToLibreOffice {},
 }

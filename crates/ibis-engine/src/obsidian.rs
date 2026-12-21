@@ -147,7 +147,10 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
         let mut chosen = chosen();
         chosen.retain(|path| path != &folder);
         chosen.push(folder.clone());
-        save_chosen(&chosen)?;
+        if let Err(error) = save_chosen(&chosen) {
+            let _ = change_plugin(&folder, false);
+            return Err(error);
+        }
     } else {
         take_out(&folder)?;
     }
@@ -168,35 +171,22 @@ fn not_a_vault(folder: &Path) -> Error {
 
 /// Obsidian's settings folder on this system.
 pub fn profile() -> Option<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Application Support/obsidian"))
-    } else if cfg!(windows) {
-        var("APPDATA").map(|root| root.join("obsidian"))
-    } else {
-        let home = var("HOME");
-        let native = var("XDG_CONFIG_HOME")
-            .filter(|path| path.is_absolute())
-            .or_else(|| home.as_ref().map(|home| home.join(".config")))
-            .map(|root| root.join("obsidian"));
-        // Obsidian from Flathub or the Snap Store keeps its settings in its own folder.
-        let sandboxed = home.iter().flat_map(|home| {
-            [
-                home.join(".var/app/md.obsidian.Obsidian/config/obsidian"),
-                home.join("snap/obsidian/current/.config/obsidian"),
-            ]
-        });
-        native
-            .iter()
-            .cloned()
-            .chain(sandboxed)
-            .find(|folder| folder.join("obsidian.json").is_file())
-            .or(native)
+    let native = crate::system_actions::destinations::host_config()?.join("obsidian");
+    #[cfg(target_os = "linux")]
+    if !native.join("obsidian.json").is_file()
+        && let Some(home) = std::env::home_dir()
+    {
+        for path in [
+            ".var/app/md.obsidian.Obsidian/config/obsidian",
+            "snap/obsidian/current/.config/obsidian",
+        ] {
+            let folder = home.join(path);
+            if folder.join("obsidian.json").is_file() {
+                return Some(folder);
+            }
+        }
     }
+    Some(native)
 }
 
 /// The vaults Obsidian lists in `obsidian.json`, used last first, and whether
@@ -215,13 +205,21 @@ fn listed(profile: Option<&Path>) -> Vec<(PathBuf, bool)> {
         .values()
         .filter_map(|vault| {
             let path = PathBuf::from(vault.get("path")?.as_str()?);
+            if !path.is_absolute() {
+                return None;
+            }
             let open = vault.get("open").and_then(Value::as_bool).unwrap_or(false);
             Some((vault.get("ts").and_then(Value::as_i64).unwrap_or(0), path, open))
         })
         .collect();
     // The vault used last first, as Obsidian's switcher lists them.
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    found.into_iter().map(|(_, path, open)| (path, open)).collect()
+    let mut seen = std::collections::HashSet::new();
+    found
+        .into_iter()
+        .filter(|(_, path, _)| seen.insert(path.clone()))
+        .map(|(_, path, open)| (path, open))
+        .collect()
 }
 
 /// The vaults set up from Ibis that still hold its plugin, and whether each copy is this Ibis's.
@@ -240,8 +238,11 @@ pub fn set_up_vaults() -> Vec<(PathBuf, bool)> {
 
 /// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
 pub fn take_out(vault: &Path) -> Result<(), Error> {
-    change_plugin(vault, false)?;
     let mut chosen = chosen();
+    if !chosen.iter().any(|path| path == vault) {
+        return Err(enabled_list_failure(vault));
+    }
+    change_plugin(vault, false)?;
     chosen.retain(|path| path != vault);
     save_chosen(&chosen)
 }
@@ -249,6 +250,9 @@ pub fn take_out(vault: &Path) -> Result<(), Error> {
 /// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
 pub fn bring_up_to_date(vault: &Path) -> Result<(), Error> {
     enabled_list(vault)?;
+    if !chosen().iter().any(|path| path == vault) || !describe(vault, false).installed {
+        return Err(enabled_list_failure(vault));
+    }
     write_files(vault)
 }
 
@@ -263,6 +267,9 @@ fn chosen() -> Vec<PathBuf> {
         .and_then(|path| fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(&text).ok())
         .unwrap_or_default()
+        .into_iter()
+        .filter(|path| path.is_absolute())
+        .collect()
 }
 
 fn save_chosen(vaults: &[PathBuf]) -> Result<(), Error> {
@@ -372,6 +379,18 @@ fn enabled_list_failure(vault: &Path) -> Error {
 
 /// Reads the vault's enabled plugin IDs. A vault without a list has no enabled plugins.
 fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
+    let config = vault.join(".obsidian");
+    if [
+        config.clone(),
+        config.join("plugins"),
+        plugin_folder(vault),
+        enabled_list_path(vault),
+    ]
+    .iter()
+    .any(|path| path.is_symlink())
+    {
+        return Err(enabled_list_failure(vault));
+    }
     match fs::read_to_string(enabled_list_path(vault)) {
         Ok(text) => serde_json::from_str(&text).map_err(|_| enabled_list_failure(vault)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -380,7 +399,13 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
 }
 
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
+    let folder = plugin_folder(vault);
+    // Opening the switch grants access to this vault, never ownership of a
+    // pre-existing community install or a linked directory outside the vault.
     let mut ids = enabled_list(vault)?;
+    if on && FILES.iter().any(|(name, _)| folder.join(name).exists()) && !chosen().iter().any(|p| p == vault) {
+        return Err(enabled_list_failure(vault));
+    }
     if on {
         write_files(vault)?;
     } else {
@@ -404,6 +429,21 @@ fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_does_not_replace_a_community_install_or_follow_relative_vaults() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path();
+        fs::write(vault.join("obsidian.json"), r#"{"vaults":{"x":{"path":"relative"}}}"#)?;
+        assert!(listed(Some(vault)).is_empty());
+        let folder = plugin_folder(vault);
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("main.js"), "community")?;
+        assert!(change_plugin(vault, true).is_err());
+        assert_eq!(fs::read_to_string(folder.join("main.js"))?, "community");
+        assert!(!enabled_list_path(vault).exists());
+        Ok(())
+    }
 
     #[test]
     fn invalid_enabled_list_leaves_plugin_files_alone() -> io::Result<()> {

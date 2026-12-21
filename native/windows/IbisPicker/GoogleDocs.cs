@@ -7,6 +7,9 @@ namespace IbisPicker;
 
 internal static class GoogleDocs
 {
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    private sealed record Notice(string Id, string Title, string Origin, string Allow, string Cancel);
+
     // Until there is a published deployment, only a pinned test origin starts the listener.
     internal static async Task ServeAsync()
     {
@@ -25,10 +28,11 @@ internal static class GoogleDocs
         {
             using var server = Process.Start(start);
             if (server is null) return;
+            using var input = server.StandardInput;
             while (await server.StandardOutput.ReadLineAsync() is { } line)
             {
-                using var json = JsonDocument.Parse(line);
-                string PairingField(string key) => json.RootElement.GetProperty(key).GetString()!;
+                if (JsonSerializer.Deserialize<Notice>(line, Wire) is not { } prompt)
+                    break;
                 var window = new Window { Title = SettingsDeclaration.Text("settings-google-docs") };
                 var panel = new Grid();
                 window.Content = panel;
@@ -37,15 +41,19 @@ internal static class GoogleDocs
                 var notice = new ContentDialog
                 {
                     XamlRoot = panel.XamlRoot,
-                    Title = PairingField("title"),
-                    Content = PairingField("origin"),
-                    PrimaryButtonText = PairingField("allow"),
-                    CloseButtonText = PairingField("cancel"),
+                    FlowDirection = SettingsDeclaration.Flow,
+                    Title = prompt.Title,
+                    Content = prompt.Origin,
+                    PrimaryButtonText = prompt.Allow,
+                    CloseButtonText = prompt.Cancel,
                     DefaultButton = ContentDialogButton.Close,
                 };
-                var allow = await notice.ShowAsync() == ContentDialogResult.Primary;
-                window.Close();
-                await server.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { id = PairingField("id"), allow }));
+                try
+                {
+                    var allow = await notice.ShowAsync() == ContentDialogResult.Primary;
+                    await input.WriteLineAsync(JsonSerializer.Serialize(new { id = prompt.Id, allow }));
+                }
+                finally { window.Close(); }
             }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or JsonException

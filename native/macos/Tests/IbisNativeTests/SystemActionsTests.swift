@@ -125,13 +125,7 @@ final class SystemActionsTests: XCTestCase {
     }
 
     @MainActor
-    func testURLAndStatusDropInputs() throws {
-        func query(_ text: String) throws -> String? { SystemPickerLink(try XCTUnwrap(URL(string: text)))?.query }
-        XCTAssertEqual(try query("ibis://cite?q=Invented%20Book"), "Invented Book")
-        for url in ["ibis://open?q=book", "ibis://cite?file=%2Finvented.bib", "ibis://cite?q=a&q=b",
-                    "ibis://user@cite?q=a", "ibis://cite?q=hello%00world", "ibis://cite?q=%20"] {
-            XCTAssertNil(try query(url), url)
-        }
+    func testStatusDropInputs() {
         let pdf = URL(fileURLWithPath: "/invented/Book.PDF")
         XCTAssertEqual(StatusItemDrop.Content.file(pdf), .pdf(pdf))
         let library = URL(fileURLWithPath: "/invented/Book.bib")

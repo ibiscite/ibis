@@ -313,9 +313,9 @@ fn version() -> String {
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
 fn program() -> Option<PathBuf> {
     if let Some(named) = std::env::var_os("IBIS_LIBREOFFICE_PROGRAM").filter(|name| !name.is_empty()) {
-        return Some(PathBuf::from(named)).filter(|path| path.is_file());
+        return Some(PathBuf::from(named)).filter(|path| path.is_absolute() && path.is_file());
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::home_dir();
     let mut places: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "macos") {
         places.push("/Applications/LibreOffice.app/Contents/MacOS/soffice".into());
@@ -323,7 +323,8 @@ fn program() -> Option<PathBuf> {
     } else if cfg!(windows) {
         for root in ["ProgramFiles", "ProgramFiles(x86)"] {
             places.extend(
-                std::env::var_os(root).map(|root| PathBuf::from(root).join(r"LibreOffice\program\soffice.exe")),
+                crate::system_actions::destinations::absolute_env(root)
+                    .map(|root| root.join(r"LibreOffice\program\soffice.exe")),
             );
         }
     } else {
@@ -344,47 +345,68 @@ fn program() -> Option<PathBuf> {
 
 /// LibreOffice's user profile, which lists the extensions the person installed.
 fn profile() -> Option<PathBuf> {
-    if let Some(named) = std::env::var_os("IBIS_LIBREOFFICE_PROFILE").filter(|name| !name.is_empty()) {
-        return Some(PathBuf::from(named));
+    use crate::system_actions::destinations::{absolute_env, host_config};
+    if std::env::var_os("IBIS_LIBREOFFICE_PROFILE").is_some() {
+        return absolute_env("IBIS_LIBREOFFICE_PROFILE");
     }
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    let root = if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Application Support/LibreOffice"))
-    } else if cfg!(windows) {
-        var("APPDATA").map(|root| root.join("LibreOffice"))
+    let folder = if cfg!(any(windows, target_os = "macos")) {
+        "LibreOffice"
     } else {
-        var("XDG_CONFIG_HOME")
-            .filter(|path| path.is_absolute())
-            .or_else(|| var("HOME").map(|home| home.join(".config")))
-            .map(|root| root.join("libreoffice"))
+        "libreoffice"
     };
-    root.map(|root| root.join("4/user"))
+    Some(host_config()?.join(folder).join("4/user"))
 }
 
-/// The version of the add-on the person installed, read from LibreOffice's
-/// unpacked copy without changing anything there.
+/// LibreOffice leaves unpacked copies behind, even when an extension was
+/// disabled. Only its active bundle registration names an installed copy.
 pub fn installed() -> Option<String> {
-    let packages = profile()?.join("uno_packages/cache/uno_packages");
-    std::fs::read_dir(packages)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path().join(FILE).join("description.xml"))
-        .filter_map(|description| std::fs::read_to_string(description).ok())
-        .filter(|text| text.contains(&format!("value=\"{IDENTIFIER}\"")))
-        .find_map(|text| described_version(&text))
+    #[derive(Deserialize)]
+    struct Registry {
+        #[serde(default, rename = "extension")]
+        extensions: Vec<Registration>,
+    }
+    #[derive(Deserialize)]
+    struct Registration {
+        #[serde(rename = "@url")]
+        url: String,
+        #[serde(default, rename = "@revoked")]
+        revoked: bool,
+    }
+
+    let cache = profile()?.join("uno_packages/cache");
+    let db = cache.join("registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend/backenddb.xml");
+    let registry: Registry = quick_xml::de::from_str(&std::fs::read_to_string(db).ok()?).ok()?;
+    let packages = cache.join("uno_packages");
+    std::fs::read_dir(packages).ok()?.flatten().find_map(|entry| {
+        let folder = entry.path().join(FILE);
+        let url = format!(
+            "vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/{}/{FILE}",
+            entry.file_name().to_str()?
+        );
+        if !registry.extensions.iter().any(|r| !r.revoked && r.url == url)
+            || !folder.join("python/ibis.py").is_file()
+            || !folder.join("python/pythonpath/ibis_build.py").is_file()
+            || !folder.join("python/pythonpath/ibis_writer.py").is_file()
+        {
+            return None;
+        }
+        described_version(&std::fs::read_to_string(folder.join("description.xml")).ok()?)
+    })
 }
 
-/// The `<version value="…"/>` a description names.
 fn described_version(description: &str) -> Option<String> {
-    let start = description.find("<version")?;
-    let rest = &description[start..];
-    let value = rest.find("value=\"")? + "value=\"".len();
-    let end = rest[value..].find('"')?;
-    Some(rest[value..value + end].to_owned())
+    #[derive(Deserialize)]
+    struct Description {
+        identifier: Value,
+        version: Value,
+    }
+    #[derive(Deserialize)]
+    struct Value {
+        #[serde(rename = "@value")]
+        value: String,
+    }
+    let data: Description = quick_xml::de::from_str(description).ok()?;
+    (data.identifier.value == IDENTIFIER && !data.version.value.is_empty()).then_some(data.version.value)
 }
 
 /// Where the picker leaves a citation for Writer: a folder of its own in
@@ -712,12 +734,13 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_add_on_is_read_from_libreoffice_s_unpacked_copy() {
-        assert_eq!(
-            described_version(r#"<description><identifier value="org.ibiscite.ibis"/><version value="0.4.0"/>"#)
-                .as_deref(),
-            Some("0.4.0")
-        );
-        assert_eq!(described_version("<description/>"), None);
+    fn setup_rejects_unrelated_or_malformed_writer_metadata() {
+        for xml in [
+            r#"<description><identifier value="another"/><version value="1"/></description>"#,
+            r#"<description><identifier value="org.ibiscite.ibis"/><version/><other value="1"/></description>"#,
+            r#"<description><identifier value="org.ibiscite.ibis"/><version value="1"/>"#,
+        ] {
+            assert_eq!(described_version(xml), None);
+        }
     }
 }

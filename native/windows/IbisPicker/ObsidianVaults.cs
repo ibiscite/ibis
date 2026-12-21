@@ -60,7 +60,7 @@ internal static class ObsidianVaults
                     list.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
             foreach (var vault in result.Vaults)
             {
-                var card = new SettingsCard { Header = vault.Name, Description = vault.Status };
+                var card = new SettingsCard { Header = vault.Name, Description = $"{vault.Path}\n{vault.Status}" };
                 // A dialog is narrower than Settings: keep the switch beside the name, never under it.
                 card.Resources["SettingsCardWrapThreshold"] = 0d;
                 card.Resources["SettingsCardWrapNoIconThreshold"] = 0d;

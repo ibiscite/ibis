@@ -3,7 +3,6 @@
 use super::*;
 use ibis_core::contract::picker::DeliveryAck;
 use ibis_engine::{ShellMethod, google_docs};
-use std::sync::mpsc;
 
 const HTTP_PORT: u16 = 37478;
 
@@ -33,21 +32,7 @@ pub(crate) fn command(libraries: [&Arg; 4]) -> Command {
         )
 }
 
-// A deployment pins exactly one origin. This checks configuration only.
-// Never match a request by suffix or reflect a supplied origin.
-fn deployment(value: &str) -> bool {
-    value == "https://ibiscite.org"
-        || value
-            .strip_prefix("https://")
-            .and_then(|s| s.strip_suffix(".googleusercontent.com"))
-            .is_some_and(|host| {
-                !host.is_empty()
-                    && host.len() <= 63
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            })
-}
+use google_docs::{Pairing, deployment};
 
 pub(crate) fn run(
     engine: &Engine,
@@ -98,8 +83,8 @@ pub(crate) fn run(
             });
         }
         for line in input.lines().map_while(Result::ok) {
-            if let Ok(answer) = serde_json::from_str::<Value>(&line) {
-                pairing.answer(&answer);
+            if let Ok(answer) = serde_json::from_str(&line) {
+                pairing.answer(answer);
             }
         }
         // The app holds the pipe open for exactly its own lifetime.
@@ -107,57 +92,8 @@ pub(crate) fn run(
     })
 }
 
-#[derive(Default)]
-struct Pairing {
-    pending: Mutex<Option<(String, mpsc::Sender<bool>)>>,
-    token: Mutex<Option<String>>,
-}
-
 fn denied() -> Refusal {
     refuse(FORBIDDEN, "pairing")
-}
-
-impl Pairing {
-    fn answer(&self, answer: &Value) {
-        if let Ok(pending) = self.pending.lock()
-            && let Some((id, reply)) = pending.as_ref()
-            && answer["id"].as_str() == Some(id)
-        {
-            let _ = reply.send(answer["allow"] == true);
-        }
-    }
-
-    fn pair(&self, origin: &str, output: &Mutex<impl Write>) -> Result<Value, Refusal> {
-        let notice = google_docs::pairing_notice(origin).ok_or_else(denied)?;
-        let (tx, rx) = mpsc::channel();
-        {
-            let mut pending = self.pending.lock().map_err(|_| denied())?;
-            if pending.is_some() {
-                return Err(refuse("409 Conflict", "pending"));
-            }
-            *pending = Some((notice.id.clone(), tx));
-        }
-        let sent = output
-            .lock()
-            .is_ok_and(|mut pipe| writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok());
-        let allowed = sent && rx.recv_timeout(Duration::from_secs(60)) == Ok(true);
-        let mut pending = self.pending.lock().map_err(|_| denied())?;
-        *pending = None;
-        if !allowed {
-            return Err(denied());
-        }
-        let token = google_docs::random_key().ok_or_else(denied)?;
-        *self.token.lock().map_err(|_| denied())? = Some(token.clone());
-        Ok(json!({ "token": token }))
-    }
-
-    fn accepts(&self, header: Option<&[u8]>) -> bool {
-        self.token.lock().is_ok_and(|saved| {
-            saved
-                .as_ref()
-                .is_some_and(|token| header == Some(format!("Bearer {token}").as_bytes()))
-        })
-    }
 }
 
 // A picker is itself a protocol. Only let this sidebar open the app's
@@ -243,9 +179,18 @@ fn handle(
             if json_body(reader, &request)? != json!({}) {
                 return Err(denied());
             }
-            let paired = pairing.pair(origin, output)?;
+            let token = pairing
+                .pair(origin, |notice| {
+                    output
+                        .lock()
+                        .is_ok_and(|mut pipe| writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok())
+                })
+                .map_err(|error| match error {
+                    google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
+                    google_docs::ConsentError::Denied => denied(),
+                })?;
             libraries.shells.revoke();
-            Ok(paired)
+            Ok(json!({ "token": token }))
         }
         (Some("POST"), Some("/rpc")) => {
             if !pairing.accepts(only(&request, "authorization")) {
@@ -380,8 +325,14 @@ mod tests {
             assert_eq!(notice["origin"], ORIGIN);
             assert!(notice["title"].is_string());
             assert!(notice.get("token").is_none());
-            pairing.answer(&json!({"id":"unrelated","allow":true}));
-            pairing.answer(&json!({"id":notice["id"],"allow":allow}));
+            pairing.answer(google_docs::Answer {
+                id: "unrelated".into(),
+                allow: true,
+            });
+            pairing.answer(google_docs::Answer {
+                id: notice["id"].as_str().unwrap().into(),
+                allow,
+            });
             worker.join().unwrap()
         })
     }
@@ -420,10 +371,11 @@ mod tests {
     #[test]
     fn only_read_methods_and_the_citation_picker_are_exposed() {
         let pairing = Pairing::default();
-        *pairing.token.lock().unwrap() = Some("invented".into());
+        let token = answer(&pairing, true).unwrap();
+        let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
         let send = |call: Value| {
             send_request(
-                &request("/rpc", "Authorization: Bearer invented\r\n", &call.to_string()),
+                &request("/rpc", &header, &call.to_string()),
                 &pairing,
                 &Mutex::default(),
             )

@@ -54,14 +54,14 @@ internal static class IntegrationCards
                 WordPane.StopServer();
             if (result.WordServer == WordServerChange.Start)
             {
-                WordPane.StartServer();
-                await Task.Delay(TimeSpan.FromSeconds(1));
+                await WordPane.StartAndWaitAsync();
                 var refreshed = await Ask(read);
                 result = refreshed with { Problem = result.Problem ?? refreshed.Problem };
             }
             state.Text = result.Problem is { } problem ? $"{result.Status}\n{problem}" : result.Status;
             due = result.Button;
             button.Content = due?.Label;
+            AutomationProperties.SetName(button, due?.Label ?? label);
             button.Visibility = due is null ? Visibility.Collapsed : Visibility.Visible;
             button.IsEnabled = true;
             busy = false;

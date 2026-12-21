@@ -45,6 +45,9 @@
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="ibis" />
+        </uap:Extension>
         <uap5:Extension Category="windows.startupTask" Executable="IbisPicker.exe"
           EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">
           <uap5:StartupTask TaskId="Ibis" Enabled="false" DisplayName="{{product}}" />

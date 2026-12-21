@@ -337,7 +337,7 @@ enum ReviewState: String, CaseIterable {
             vaults: [], wordServer: nil))
         guard self != .welcomeOffice else { return }
         let folder = "/Users/mira/Documents/"
-        let update = IntegrationButton(action: .updateVaults, before: nil,
+        let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
                                        label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
         let on = IntegrationVault(installed: true, name: "Field Notes", path: folder + "Field Notes",
                                   status: PickerWords.text(.settingsObsidianVaultOn) + "\n" + PickerWords.text(.settingsObsidianReopen),

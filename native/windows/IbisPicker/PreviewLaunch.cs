@@ -3,12 +3,14 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-internal sealed record PreviewLaunch(string Target, string? Page = null, string? Find = null)
+internal sealed record PreviewLaunch(string Target, string? Page = null, string? Find = null, bool PickerLink = false)
 {
     private const int MaxRequest = 64 * 1024;
 
     internal static PreviewLaunch? Parse(string[] arguments)
     {
+        if (arguments is [var link] && link.StartsWith("ibis:", StringComparison.OrdinalIgnoreCase))
+            return new PreviewLaunch(link, PickerLink: true);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
         string? page = null, find = null;

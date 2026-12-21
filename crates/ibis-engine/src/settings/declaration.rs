@@ -3,6 +3,7 @@
 //! declared here needs no shell code on any system.
 use super::{DEFAULTS, paste_default};
 use crate::catalogue;
+use crate::system_actions::destinations;
 use ibis_core::contract::Language;
 use ibis_core::contract::diagnostics::FeedbackKind;
 use ibis_core::contract::picker::{
@@ -1161,26 +1162,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             section(
                 "writing",
                 "settings-connection-writing",
-                vec![
-                    Row {
-                        capability: Capability::WordPane,
-                        ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
-                    },
-                    integration_row(WritingApp::Obsidian),
-                    integration_row(WritingApp::LibreOffice),
-                    command_row(
-                        R::ConnectionGoogleDocs,
-                        "settings-google-docs",
-                        "settings-google-docs-line",
-                        Control::Action {
-                            button: "settings-google-docs-add",
-                        },
-                        Binding::OpenLink {
-                            url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install",
-                        },
-                    ),
-                    link(R::ConnectionEditors, PageId::Editors, "citations-editor-line"),
-                ],
+                destinations::rows()
+                    .map(|row| {
+                        if row.id == R::WordPane {
+                            Row {
+                                capability: Capability::WordPane,
+                                ..link(R::ConnectionWord, PageId::Word, row.help_line)
+                            }
+                        } else {
+                            row
+                        }
+                    })
+                    .chain([link(R::ConnectionEditors, PageId::Editors, "citations-editor-line")])
+                    .collect(),
             ),
             section(
                 "services",
@@ -1192,7 +1186,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
         ],
         PageId::Word => {
-            let mut rows = vec![integration_row(WritingApp::Word)];
+            let mut rows = vec![destinations::word_row()];
             if matches!(platform, Platform::MacOS | Platform::Windows) {
                 rows.push(row(Preference::WordFields));
             }
@@ -1580,7 +1574,7 @@ fn language_row(platform: Platform) -> Row {
     }
 }
 
-fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
+pub(crate) fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
     command_row(id, label, line, Control::Action { button }, Binding::Action { key })
 }
 
@@ -1857,30 +1851,14 @@ fn ai_row() -> Row {
 }
 
 /// The same integration controls in Settings and Welcome's Writing page.
-fn integration_row(app: WritingApp) -> Row {
-    let (id, label, line, help, search) = match app {
-        WritingApp::Word => (
-            RowId::WordPane,
-            "settings-word",
-            "settings-word-line",
-            "settings-word-help",
-            &["settings-word-words"] as &[_],
-        ),
-        WritingApp::Obsidian => (
-            RowId::ObsidianVaults,
-            "settings-obsidian",
-            "settings-obsidian-footer",
-            "settings-obsidian-help",
-            &["settings-obsidian-words"] as &[_],
-        ),
-        WritingApp::LibreOffice => (
-            RowId::ConnectionLibreOffice,
-            "settings-libreoffice",
-            "settings-libreoffice-line",
-            "settings-libreoffice-help",
-            &["settings-libreoffice-words"] as &[_],
-        ),
-    };
+pub(crate) fn integration_row(
+    app: WritingApp,
+    id: RowId,
+    label: &'static str,
+    line: &'static str,
+    help: &'static str,
+    search: &'static [&'static str],
+) -> Row {
     Row {
         id,
         label,
@@ -2355,9 +2333,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         open: "picker-native-open",
         done: "settings-welcome-done",
         integrations_title: "settings-connection-writing",
-        integrations: [WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
-            .into_iter()
-            .map(integration_row)
+        integrations: destinations::rows()
             .filter(|row| platform.supports(row.capability))
             .collect(),
         recommended: recommended(platform),
@@ -3541,18 +3517,20 @@ mod tests {
         let apps: Vec<_> = welcome
             .integrations
             .iter()
-            .map(|row| {
-                let Control::Integration { app } = row.control else {
-                    panic!("missing integration")
-                };
+            .filter_map(|row| {
                 let settings = rows(declaration).find(|r| r.id == row.id).unwrap();
                 assert_eq!(
                     serde_json::to_value(settings).unwrap(),
                     serde_json::to_value(row).unwrap()
                 );
-                app
+                match row.control {
+                    Control::Integration { app } => Some(app),
+                    Control::Action { .. } if row.id == RowId::ConnectionGoogleDocs => None,
+                    _ => panic!("missing integration"),
+                }
             })
             .collect();
+        assert!(welcome.integrations.iter().any(|row| row.id == RowId::ConnectionGoogleDocs));
         let expected = if matches!(platform, Platform::Linux) {
             vec![WritingApp::Obsidian, WritingApp::LibreOffice]
         } else {

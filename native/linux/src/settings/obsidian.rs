@@ -62,7 +62,7 @@ impl Vaults {
                 let row = adw::ActionRow::builder()
                     .title(&vault.name)
                     .tooltip_text(&vault.path)
-                    .subtitle(vault.status)
+                    .subtitle(format!("{}\n{}", vault.path, vault.status))
                     .subtitle_lines(0)
                     .use_markup(false)
                     .build();

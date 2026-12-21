@@ -2574,7 +2574,7 @@ enum IntegrationAction: Codable, Hashable, Sendable {
     case obsidianStatus
     case setUpVault(path: String)
     case removeVault(path: String)
-    case updateVaults
+    case updateVault(path: String)
     case libreOfficeStatus
     case addToLibreOffice
 
@@ -2592,7 +2592,7 @@ enum IntegrationAction: Codable, Hashable, Sendable {
         case "obsidian-status": self = .obsidianStatus
         case "set-up-vault": self = .setUpVault(path: try container.decode(String.self, forKey: .path))
         case "remove-vault": self = .removeVault(path: try container.decode(String.self, forKey: .path))
-        case "update-vaults": self = .updateVaults
+        case "update-vault": self = .updateVault(path: try container.decode(String.self, forKey: .path))
         case "libre-office-status": self = .libreOfficeStatus
         case "add-to-libre-office": self = .addToLibreOffice
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown IntegrationAction")
@@ -2616,8 +2616,9 @@ enum IntegrationAction: Codable, Hashable, Sendable {
         case let .removeVault(path):
             try container.encode("remove-vault", forKey: .action)
             try container.encode(path, forKey: .path)
-        case .updateVaults:
-            try container.encode("update-vaults", forKey: .action)
+        case let .updateVault(path):
+            try container.encode("update-vault", forKey: .action)
+            try container.encode(path, forKey: .path)
         case .libreOfficeStatus:
             try container.encode("libre-office-status", forKey: .action)
         case .addToLibreOffice:
@@ -6722,6 +6723,7 @@ struct Subscribe: Codable, Hashable, Sendable {
 }
 
 enum SystemAction: Codable, Hashable, Sendable {
+    case pickerLink(url: String)
     case search(query: String)
     case references(ids: [String])
     case cite(bibliography: Bool, format: String?, ids: [String])
@@ -6741,6 +6743,7 @@ enum SystemAction: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
+        case url = "url"
         case query = "query"
         case ids = "ids"
         case bibliography = "bibliography"
@@ -6762,6 +6765,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .action) {
+        case "picker-link": self = .pickerLink(url: try container.decode(String.self, forKey: .url))
         case "search": self = .search(query: try container.decode(String.self, forKey: .query))
         case "references": self = .references(ids: try container.decode([String].self, forKey: .ids))
         case "cite": self = .cite(bibliography: try container.decode(Bool.self, forKey: .bibliography), format: try container.decodeIfPresent(String.self, forKey: .format), ids: try container.decode([String].self, forKey: .ids))
@@ -6785,6 +6789,9 @@ enum SystemAction: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .pickerLink(url):
+            try container.encode("picker-link", forKey: .action)
+            try container.encode(url, forKey: .url)
         case let .search(query):
             try container.encode("search", forKey: .action)
             try container.encode(query, forKey: .query)

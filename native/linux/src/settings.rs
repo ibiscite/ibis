@@ -104,6 +104,15 @@ async fn integration(action: IntegrationAction) -> IntegrationResult {
         })
 }
 
+fn link_row(row: &Row, words: &BTreeMap<&'static str, String>, url: &str, button: &str) -> adw::ActionRow {
+    let shown = action_row(row, words);
+    let link = gtk::LinkButton::with_label(url, &words[button]);
+    link.set_valign(gtk::Align::Center);
+    shown.add_suffix(&link);
+    shown.set_activatable_widget(Some(&link));
+    shown
+}
+
 fn integration_row(
     app: WritingApp,
     row: &Row,
@@ -419,12 +428,7 @@ impl Settings {
                             shown
                         }
                         Control::Action { button } if let Binding::OpenLink { url } = row.binding => {
-                            let shown = action_row(row, &declaration.words);
-                            let link = gtk::LinkButton::with_label(url, text(button));
-                            link.set_valign(gtk::Align::Center);
-                            shown.add_suffix(&link);
-                            shown.set_activatable_widget(Some(&link));
-                            shown
+                            link_row(row, &declaration.words, url, button)
                         }
                         Control::Action { button } => {
                             let Binding::Action { key } = row.binding else {

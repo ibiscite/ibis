@@ -1139,6 +1139,7 @@ dependencies = [
  "unicode-segmentation",
  "windows",
  "windows-sys 0.61.2",
+ "x509-parser",
  "zip",
 ]
 
@@ -1198,6 +1199,7 @@ dependencies = [
  "libc",
  "md-5",
  "notify",
+ "percent-encoding",
  "proptest",
  "quick-xml",
  "regex",

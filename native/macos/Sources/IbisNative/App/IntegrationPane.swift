@@ -38,11 +38,7 @@ final class IntegrationPane: ObservableObject {
                     action: action, language: PickerWords.language, placementBlocked: nil, serverReady: nil))
             }
         }
-        // Only vaults previously chosen in Ibis may be updated on launch.
-        if UserDefaults.standard.bool(forKey: vaultsKey) { obsidian.ask(.updateVaults) }
     }
-
-    private static let vaultsKey = "obsidianPluginSetUp"
 
     func refresh() { ask(read) }
 
@@ -54,11 +50,7 @@ final class IntegrationPane: ObservableObject {
         Task {
             defer { busy = false; self.progress = nil }
             do {
-                let reply = try await run(action, before)
-                result = reply
-                if self === Self.obsidian, reply.problem == nil {
-                    UserDefaults.standard.set(reply.vaults.contains(where: \.installed), forKey: Self.vaultsKey)
-                }
+                result = try await run(action, before)
             } catch {
                 failure = pickerError(error)
             }

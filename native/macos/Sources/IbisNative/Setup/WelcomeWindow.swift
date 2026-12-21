@@ -327,6 +327,16 @@ private struct WelcomeView: View {
                                 ForEach(declaration.integrations, id: \.id) { row in
                                     if case let .integration(app) = row.control {
                                         Section { IntegrationRow(row: row, pane: IntegrationPane.forApp(app)) }
+                                    } else if case let .action(button) = row.control,
+                                              case let .openLink(address) = row.binding, let url = URL(string: address) {
+                                        Section {
+                                            LabeledContent {
+                                                Link(text(button), destination: url)
+                                            } label: {
+                                                Text(text(row.label))
+                                                Text(text(row.helpLine)).foregroundStyle(supportingInk)
+                                            }
+                                        }
                                     }
                                 }
                             }

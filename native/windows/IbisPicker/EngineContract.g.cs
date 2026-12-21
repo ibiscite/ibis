@@ -2551,7 +2551,7 @@ public sealed partial record HomeWorkUndoRename(
 [JsonDerivedType(typeof(IntegrationActionObsidianStatus), "obsidian-status")]
 [JsonDerivedType(typeof(IntegrationActionSetUpVault), "set-up-vault")]
 [JsonDerivedType(typeof(IntegrationActionRemoveVault), "remove-vault")]
-[JsonDerivedType(typeof(IntegrationActionUpdateVaults), "update-vaults")]
+[JsonDerivedType(typeof(IntegrationActionUpdateVault), "update-vault")]
 [JsonDerivedType(typeof(IntegrationActionLibreOfficeStatus), "libre-office-status")]
 [JsonDerivedType(typeof(IntegrationActionAddToLibreOffice), "add-to-libre-office")]
 public abstract partial record IntegrationAction;
@@ -2563,7 +2563,8 @@ public sealed partial record IntegrationActionSetUpVault(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
 public sealed partial record IntegrationActionRemoveVault(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
-public sealed partial record IntegrationActionUpdateVaults : IntegrationAction;
+public sealed partial record IntegrationActionUpdateVault(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
 public sealed partial record IntegrationActionLibreOfficeStatus : IntegrationAction;
 public sealed partial record IntegrationActionAddToLibreOffice : IntegrationAction;
 
@@ -6587,6 +6588,7 @@ public sealed partial record Subscribe(
     [property: JsonPropertyName("resume")] string? Resume = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(SystemActionPickerLink), "picker-link")]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]
 [JsonDerivedType(typeof(SystemActionReferences), "references")]
 [JsonDerivedType(typeof(SystemActionCite), "cite")]
@@ -6604,6 +6606,8 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionSpotlightPage), "spotlight-page")]
 [JsonDerivedType(typeof(SystemActionSpotlightOpen), "spotlight-open")]
 public abstract partial record SystemAction;
+public sealed partial record SystemActionPickerLink(
+    [property: JsonPropertyName("url"), JsonRequired] string Url) : SystemAction;
 public sealed partial record SystemActionSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
 public sealed partial record SystemActionReferences(

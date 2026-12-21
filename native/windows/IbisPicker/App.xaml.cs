@@ -252,24 +252,25 @@ public partial class App : Application
         var removal = ThreadPool.RegisterWaitForSingleObject(remove,
             (_, _) => dispatcher.TryEnqueue(() => Exit()), null, Timeout.Infinite, executeOnlyOnce: true);
         window.Closed += (_, _) => { removal.Unregister(null); remove.Dispose(); };
+
+        void Open(PreviewLaunch? request)
+        {
+            if (request is null) window.Summon();
+            else if (request.PickerLink) window.Summon(pickerLink: request.Target);
+            else window.OpenPreviewArgument(request);
+        }
         if (activationPipe is not null)
         {
             var listening = new CancellationTokenSource();
             _ = PreviewLaunch.Listen(activationPipe,
-                request => dispatcher.TryEnqueue(() =>
-                {
-                    if (request is null) window.Summon();
-                    else window.OpenPreviewArgument(request);
-                }), listening.Token);
+                request => dispatcher.TryEnqueue(() => Open(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
         bool openedFromUpdate = RegisterUpdateNotifications(window);
         if (openedFromUpdate)
             window.ShowUpdateSettings();
-        else if (preview is not null)
-            window.OpenPreviewArgument(preview);
-        else if (!startup)
-            window.Summon();
+        else if (preview is not null || !startup)
+            Open(preview);
         if (Environment.GetEnvironmentVariable("IBIS_CONFIRM_START") == "1")
         {
             Environment.SetEnvironmentVariable("IBIS_CONFIRM_START", null);
