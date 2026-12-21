@@ -17,13 +17,12 @@ namespace IbisPicker;
 public sealed partial class SettingsWindow : Window
 {
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, Grid Content)> pages = [];
-    private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
+    private readonly Dictionary<(SettingsPageId, SettingsRowId), SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
     private readonly Action<SettingsResult> confirmSaved;
     private readonly Action<PickerFix> repairLibrary;
     private readonly Dictionary<SettingsPageId, string> titles = [];
-    private static SettingsPageId? lastPage;
     private NavigationViewItem? displayedPageItem;
     private long searchRevision;
     private StackPanel? previewShortcuts;
@@ -187,7 +186,7 @@ public sealed partial class SettingsWindow : Window
                     {
                         var view = DetailContent(detail.Target, inline: true);
                         target.Children.Add(view);
-                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), view, null, fold);
+                        rows[(page.Id, row.Id)] = new SearchHit(page.Id, Text(row.Label), view, null, fold);
                         continue;
                     }
                     if (Rows.Add(row, target) is not { } rendered)
@@ -195,7 +194,28 @@ public sealed partial class SettingsWindow : Window
                     if (follows)
                         rendered.Card.Margin = new Thickness(DesignTokens.GapPage, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
 
-                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
+                    rows[(page.Id, row.Id)] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
+                }
+                if (group.Id == "appearance")
+                {
+                    var sample = new CommunityToolkit.WinUI.Controls.SettingsCard();
+                    content.Children.Add(sample);
+                    Rows.OnSaved = () =>
+                    {
+                        if (Rows.Saved is not { } saved)
+                            return;
+                        var look = saved.Preferences;
+                        var result = new PickerResult(saved.AppearanceSample, showType: look.ShowItemType);
+                        double scale = PickerWindow.ScaleFor(look.TextSize);
+                        sample.Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap };
+                        sample.Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap };
+                        if (look.ShowItemType)
+                            sample.HeaderIcon = new FontIcon { Glyph = result.Glyph };
+                        else
+                            sample.ClearValue(CommunityToolkit.WinUI.Controls.SettingsCard.HeaderIconProperty);
+                        sample.MinHeight = look.Density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
+                        AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
+                    };
                 }
                 if (fold is null && group.Footer is { } footer)
                 {
@@ -232,18 +252,12 @@ public sealed partial class SettingsWindow : Window
         foreach (var page in SettingsDeclaration.Pages)
         {
             var item = pages[page.Id].Item;
-            if (page.Parent is { } parent)
-            {
-                var parentItem = pages[parent].Item;
-                parentItem.MenuItems.Add(item);
-                parentItem.IsExpanded = true;
-            }
-            else if (page.Id == SettingsPageId.About)
+            if (page.Id == SettingsPageId.About)
                 Navigation.FooterMenuItems.Add(item);
             else
                 Navigation.MenuItems.Add(item);
         }
-        SelectPage(lastPage ?? SettingsPageId.General);
+        SelectPage(SettingsPageId.General);
     }
 
     private static Grid FrameSettingsContent(UIElement content)
@@ -284,12 +298,8 @@ public sealed partial class SettingsWindow : Window
     {
         detailPath.Clear();
         activePage = id;
-        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
         displayedPageItem = pages[id].Item;
-        if (parent is { } parentId)
-            pages[parentId].Item.IsExpanded = true;
-        ShowBack(parent is not null);
-        lastPage = id;
+        ShowBack(false);
         PageTitle.Text = titles[id];
         Layout.Content = pages[id].Content;
         Layout.ChangeView(null, 0, null, disableAnimation: true);
@@ -299,6 +309,7 @@ public sealed partial class SettingsWindow : Window
     private void DismissSearch()
     {
         ++searchRevision;
+        SearchBox.Header = null;
         SearchBox.ItemsSource = null;
         SearchBox.IsSuggestionListOpen = false;
     }
@@ -313,6 +324,7 @@ public sealed partial class SettingsWindow : Window
         string query = sender.Text.Trim();
         if (query.Length == 0)
         {
+            sender.Header = null;
             sender.ItemsSource = null;
             return;
         }
@@ -320,15 +332,16 @@ public sealed partial class SettingsWindow : Window
         // A later search has the list.
         if (Rows.IsClosed || revision != searchRevision || sender.Text.Trim() != query)
             return;
+        sender.Header = SettingsDeclaration.Text("settings-matching", query);
         sender.ItemsSource = hits.Count > 0
             ? hits
-            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query) };
+            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") };
     }
 
     private async Task<List<SearchHit>> Search(string query)
     {
         var hits = await search(query) ?? [];
-        return hits.Select(hit => rows.GetValueOrDefault(hit.Row)).OfType<SearchHit>().ToList();
+        return hits.Select(hit => rows.GetValueOrDefault((hit.Page, hit.Row))).OfType<SearchHit>().ToList();
     }
 
     private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
@@ -346,6 +359,8 @@ public sealed partial class SettingsWindow : Window
         // Only the latest search moves the page and the keyboard.
         if (hit is null || Rows.IsClosed || revision != searchRevision)
             return;
+        sender.IsSuggestionListOpen = false;
+        sender.Header = null;
         SelectPage(hit.Page);
         // A row under More options shows once its expander opens. A page just shown loads its
         // expander first, and an expander opened before it loads stays shut, so open it then;
@@ -383,7 +398,8 @@ public sealed partial class SettingsWindow : Window
         if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded)
             Navigation.IsPaneOpen = false;
         hit.Card.StartBringIntoView();
-        if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
+        var control = hit.Focus is { IsEnabled: true } enabled ? enabled : FocusManager.FindFirstFocusableElement(hit.Card) as Control;
+        if (control?.Focus(FocusState.Programmatic) != true && !hit.Card.Focus(FocusState.Programmatic))
             FocusPage();
     }
 

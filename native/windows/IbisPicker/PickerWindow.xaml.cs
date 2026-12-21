@@ -859,10 +859,16 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // A copy receipt belongs to the reopened picker when it can show it.
         if (hidden && delivered is { Show: true } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
-            notificationArea?.Notify(delivered.CopiedText is { } copiedText ? $"{delivered.Text}\n{copiedText}" : delivered.Text);
+        {
+            if (delivered.NeedsAttention)
+                notificationArea?.Notify(delivered.Text);
+            else
+                FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(
+                    AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.CurrentThenMostRecent,
+                    delivered.Text, "Delivery");
+        }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
             Enqueue(ReadSetupSettings);
