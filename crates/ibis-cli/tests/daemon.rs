@@ -2488,10 +2488,11 @@ fn shell_replies_are_captured_for_the_shells() {
             .map(|option| option["id"].as_str().unwrap())
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(0), ["chicago-author-date"]);
-    assert_eq!(groups[0]["formats"][0]["pinned"], true);
-    assert_eq!(ids(1), [other, "modern-language-association"]);
-    assert_eq!(ids(2), [usual]);
+    assert_eq!(ids(0), [other]);
+    assert_eq!(ids(1), ["chicago-author-date"]);
+    assert_eq!(groups[1]["formats"][0]["pinned"], true);
+    assert_eq!(ids(2), ["modern-language-association"]);
+    assert_eq!(ids(3), [usual]);
     let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
     let explanation = &reply(&why)["result"];
     let options = explanation["options"].as_array().unwrap();
