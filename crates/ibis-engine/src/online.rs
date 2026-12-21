@@ -4,7 +4,7 @@ mod download;
 pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
-mod legal;
+pub(crate) mod legal;
 mod lookup_input;
 mod providers;
 mod review;

@@ -168,3 +168,66 @@ fn reporter(text: &str) -> Option<(&str, &str, &str)> {
 fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
+/// Only known reporter abbreviations can cross the network boundary. The
+/// local import parser also accepts unfamiliar reporters and longer labels.
+pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<u16>)> {
+    let (body, year) = parenthetical(text).map_or((text, None), |(body, _, year)| (body, Some(year)));
+    let (name, citation) = match body.rsplit_once(',') {
+        Some((name, cite)) if name.contains(" v. ") => (Some(name.trim()), cite),
+        Some(_) => return None,
+        None => (None, body),
+    };
+    let (volume, series, page) = reporter(citation)?;
+    if volume.len() > 4
+        || page.len() > 6
+        || !matches!(
+            series,
+            "U.S."
+                | "S. Ct."
+                | "L. Ed."
+                | "L. Ed. 2d"
+                | "F."
+                | "F.2d"
+                | "F.3d"
+                | "F.4th"
+                | "F. Supp."
+                | "F. Supp. 2d"
+                | "F. Supp. 3d"
+        )
+    {
+        return None;
+    }
+    Some((format!("{volume} {series} {page}"), name, year))
+}
+
+pub(crate) fn matches_reporter(id: Option<&str>, volume: &Value, series: &Value, page: &Value) -> bool {
+    let Some(series) = series.as_str() else { return false };
+    let number = |v: &Value| {
+        v.as_str()
+            .map(str::to_owned)
+            .or_else(|| v.as_u64().map(|n| n.to_string()))
+    };
+    let (Some(volume), Some(page)) = (number(volume), number(page)) else {
+        return false;
+    };
+    id.is_some_and(|id| id == format!("{volume} {series} {page}"))
+}
+
+pub(crate) fn court_listener(
+    http: &super::Http,
+    citations: &str,
+    cancel: &crate::Cancellation,
+) -> Result<Option<Value>, EngineError> {
+    #[cfg(test)]
+    let token = String::from("invented");
+    #[cfg(not(test))]
+    let Some(token) = std::env::var("COURTLISTENER_API_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    let response = http.court_listener(citations, &token, cancel)?;
+    cancel.check()?;
+    super::metadata_response(response).map(Some)
+}

@@ -193,6 +193,25 @@ impl Http {
             .map_err(unreached)
     }
 
+    /// Only send the printed reporter triples, never names or the pasted reference list.
+    /// This fixed endpoint alone receives the engine's CourtListener credential.
+    pub(super) fn court_listener(
+        &self,
+        citations: &str,
+        token: &str,
+        cancel: &crate::Cancellation,
+    ) -> Result<Response<Body>, EngineError> {
+        let url = self.endpoint("https://www.courtlistener.com/api/rest/v4/citation-lookup/")?;
+        offline_in_tests(&url)?;
+        cancel.check()?;
+        self.agent
+            .post(url.as_str())
+            .header("Authorization", format!("Token {token}"))
+            .header("Accept", "application/json")
+            .send_form([("text", citations)])
+            .map_err(unreached)
+    }
+
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         #[cfg(test)]
         let local = self.local.as_ref().map(|local| {
