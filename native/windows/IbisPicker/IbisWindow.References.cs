@@ -215,10 +215,21 @@ public sealed partial class IbisWindow
         var uploads = new StackPanel { Spacing = DesignTokens.GapRelated };
         foreach (var offer in pack.Uploads)
         {
-            uploads.Children.Add(ReviewText(offer.Review));
-            var upload = new Button { Content = offer.Label, IsEnabled = offer.Confirmation is not null };
-            upload.Click += (_, _) => { confirmation = offer.Confirmation; dialog.Hide(); };
-            uploads.Children.Add(upload);
+            var details = new StackPanel { Spacing = DesignTokens.GapRelated };
+            details.Children.Add(ReviewText(offer.Review));
+            if (offer.Confirmation is { } id)
+            {
+                var upload = new Button { Content = new TextBlock { Text = offer.Label, TextWrapping = TextWrapping.Wrap } };
+                AutomationProperties.SetName(upload, offer.Label);
+                upload.Click += (_, _) => { confirmation = id; dialog.Hide(); };
+                details.Children.Add(upload);
+            }
+            uploads.Children.Add(new Expander
+            {
+                Header = offer.Destination, Content = details,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            });
         }
         if (pack.Exclusions.Length > 0)
         {
@@ -243,8 +254,14 @@ public sealed partial class IbisWindow
             if (closing.IsCancellationRequested) return false;
             if (confirmation is not null)
             {
-                await UploadPack(client, confirmation, words);
-                return false;
+                // Each confirmation consumes the review. Keep local Save and Copy available.
+                uploads.Children.Clear();
+                var receipt = await UploadPack(client, confirmation, words);
+                confirmation = null;
+                if (closing.IsCancellationRequested) return false;
+                change.IsEnabled = engine is not null;
+                body.Children.Insert(0, receipt);
+                continue;
             }
             if (!copy && choice == ContentDialogResult.None)
                 return edit;
@@ -308,29 +325,32 @@ public sealed partial class IbisWindow
         return false;
     }
 
-    private async Task UploadPack(PickerEngine client, string confirmation, HomeWords words)
+    private async Task<FrameworkElement> UploadPack(PickerEngine client, string confirmation, HomeWords words)
     {
-        HomeResult? result;
         try
         {
-            result = await JobAsync(client, new HomeWorkUpload(confirmation));
+            if (await JobAsync(client, new HomeWorkUpload(confirmation)) is not HomeResultReport { Report: var report })
+                return ReviewText(Problem.Title ?? words.UploadUnknown);
+            var receipt = new StackPanel { Spacing = DesignTokens.GapRelated };
+            receipt.Children.Add(ReviewText(report.Message));
+            if (report.Link is { } link)
+            {
+                var open = new HyperlinkButton { Content = words.OpenUpload };
+                open.Click += async (_, _) => await OpenLinkAsync(link);
+                receipt.Children.Add(open);
+            }
+            return receipt;
         }
-        catch (Exception error) when (PickerWindow.IsEngineError(error) && error is not PickerRequestException { ClosesConnection: false })
+        catch (PickerRequestException refusal) when (!refusal.ClosesConnection)
+        {
+            return ReviewText(refusal.Error.Text);
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
             engine?.Dispose();
             engine = null;
-            ShowProblem(words.UploadUnknown);
-            return;
+            return ReviewText(words.UploadUnknown);
         }
-        if (result is not HomeResultReport { Report: var report } || closing.IsCancellationRequested) return;
-        var receipt = ReferenceDialog(words.SharePack, ReviewText(report.Message));
-        if (report.Link is { } link)
-        {
-            receipt.PrimaryButtonText = words.OpenUpload;
-            if (await receipt.ShowAsync() == ContentDialogResult.Primary)
-                await OpenLinkAsync(link);
-        }
-        else await receipt.ShowAsync();
     }
 
     private static void SaveFolder(HomePack pack, string parent)

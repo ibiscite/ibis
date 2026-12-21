@@ -290,7 +290,11 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
-    assert!(light.uploads.iter().all(|row| row.confirmation.is_none()));
+    let [blocked] = light.uploads.as_slice() else {
+        panic!("expected one recovery for all destinations")
+    };
+    assert!(blocked.confirmation.is_none());
+    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
     let denied = fixture.run(HomeWork::Upload {
         confirmation: "invented".into(),
     });

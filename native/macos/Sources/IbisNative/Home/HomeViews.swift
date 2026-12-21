@@ -742,10 +742,9 @@ private struct HomeShareSheet: View {
                         }
                     }
                 }
-                if let pack = store.reviewedPack {
-                    ForEach(pack.uploads.indices, id: \.self) { index in
-                        let offer = pack.uploads[index]
-                        Section(offer.label) {
+                if let pack = store.handoffPack {
+                    ForEach(pack.uploads, id: \.self) { offer in
+                        DisclosureGroup(offer.destination) {
                             Text(offer.review).textSelection(.enabled)
                             if store.uploadConfirmation(for: offer) != nil {
                                 Button(offer.label) { store.upload(offer) }
@@ -756,9 +755,7 @@ private struct HomeShareSheet: View {
                 if let report = store.uploadReport {
                     Section {
                         Text(report.message).textSelection(.enabled)
-                        if let link = report.link, let url = URL(string: link),
-                           url.scheme == "https", url.user == nil, url.password == nil,
-                           let host = url.host, ["zenodo.org", "sandbox.zenodo.org", "gist.github.com", "github.com"].contains(host) {
+                        if let link = report.link, let url = URL(string: link), url.scheme == "https" {
                             Link(words.openUpload, destination: url)
                         }
                     }

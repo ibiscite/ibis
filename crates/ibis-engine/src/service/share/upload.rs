@@ -42,11 +42,13 @@ impl UploadPlan {
         let mut rows = Vec::new();
         for account in accounts::UPLOADS {
             let gist = account.purpose == SettingsEntryPurpose::GistToken;
+            let destination = words.get(account.label);
             let label = words.with(
                 if gist { "home-upload-gist" } else { "home-upload-draft" },
-                &[("account", &words.get(account.label))],
+                &[("account", &destination)],
             );
             let mut row = HomeUploadOffer {
+                destination,
                 label,
                 review: String::new(),
                 confirmation: None,
@@ -77,13 +79,17 @@ impl UploadPlan {
                     let confirmation = Fingerprint::of_bytes(&bytes).as_str().to_owned();
                     let who = words.with(
                         "account-identity",
-                        &[("name", &words.get(account.label)), ("id", &accounts::key_id(&token))],
+                        &[("name", &row.destination), ("id", &accounts::key_id(&token))],
                     );
                     let audience = words.with(
                         if gist { "home-review-gist" } else { "home-review-draft" },
                         &[("account", &who)],
                     );
-                    let review = format!("{audience}\n{}", names.join("\n"));
+                    let review = format!(
+                        "{}\n{audience}\n{}",
+                        super::pack_word("app-share-page-title"),
+                        names.join("\n")
+                    );
                     self.offers
                         .push((confirmation.clone(), account, Fingerprint::of_bytes(token.as_bytes())));
                     row.confirmation = Some(confirmation);
@@ -113,7 +119,7 @@ impl UploadPlan {
         let token = read(account.store)?
             .filter(|key| Fingerprint::of_bytes(key.as_bytes()) == *expected)
             .ok_or_else(changed)?;
-        let title = words.get("app-share-page-title");
+        let title = super::pack_word("app-share-page-title");
         let gist = account.purpose == SettingsEntryPurpose::GistToken;
         let mut files = Vec::new();
         let result = if gist {

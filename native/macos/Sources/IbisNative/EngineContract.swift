@@ -2337,6 +2337,7 @@ struct HomeUndo: Codable, Hashable, Sendable {
 
 struct HomeUploadOffer: Codable, Hashable, Sendable {
     let confirmation: String?
+    let destination: String
     let label: String
     let review: String
 }

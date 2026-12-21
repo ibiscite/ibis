@@ -320,15 +320,7 @@ impl Work {
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Leave published copies to OS temp cleanup.
-        let uploads = review
-            .upload
-            .review(
-                self.engine.online_actions_enabled(),
-                self.words,
-                crate::service::accounts::read,
-            )
-            .map_err(|error| self.words.error(error))?;
-        self.progress.update(|job, _| job.upload = Some(review.upload));
+        let uploads = self.upload_offers(review.upload)?;
         let _ = stage.keep();
         Ok(HomeResult::Pack {
             pack: HomePack {
@@ -378,36 +370,6 @@ impl Work {
             HomePackSource::Document { path } => (Vec::new(), Some(self.document(path)?.path.into())),
             HomePackSource::Selection { items } => (items.into_iter().map(ItemSelector::Id).collect(), None),
         })
-    }
-
-    pub(super) fn upload(
-        &self,
-        plan: Option<crate::service::UploadPlan>,
-        confirmation: &str,
-    ) -> Result<HomeResult, String> {
-        let changed = || self.words.get("home-upload-changed");
-        let upload = plan
-            .ok_or_else(changed)?
-            .send(
-                &self.engine,
-                confirmation,
-                self.words,
-                &self.cancel,
-                crate::service::accounts::read,
-            )
-            .map_err(|error| {
-                if error.code == ErrorCode::BadInput && error.reason.is_none() {
-                    changed()
-                } else {
-                    self.words.error(error)
-                }
-            })?;
-        let mut result = report(upload.message, Vec::new(), None);
-        if let HomeResult::Report { report } = &mut result {
-            report.files = upload.files;
-            report.link = Some(upload.link);
-        }
-        Ok(result)
     }
 
     pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {

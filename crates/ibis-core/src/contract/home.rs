@@ -257,6 +257,7 @@ pub enum HomeExportFormat {
 /// Nothing in the review authorizes a different pack, account or service.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeUploadOffer {
+    pub destination: String,
     pub label: String,
     pub review: String,
     /// Absent when the review explains why this action is unavailable.

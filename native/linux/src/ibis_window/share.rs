@@ -211,30 +211,34 @@ impl Home {
         }
         let handoff = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
         handoff.append(&line);
-        let submitted = Rc::new(Cell::new(false));
+        let uploads = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        handoff.append(&uploads);
         for offer in pack.uploads {
             let review = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
             review.append(&label(&offer.review));
-            let upload = button(&offer.label, false);
-            upload.set_sensitive(offer.confirmation.is_some());
             if let Some(confirmation) = offer.confirmation {
-                let close = dialog.downgrade();
-                let submitted = submitted.clone();
+                let upload = button(&offer.label, false);
+                let group = uploads.downgrade();
                 self.on_click(&upload, move |home| {
-                    if home.busy.get() || submitted.get() {
-                        return;
-                    }
-                    if let Some(dialog) = close.upgrade() {
-                        submitted.set(true);
-                        dialog.close();
+                    if !home.busy.get()
+                        && let Some(group) = group.upgrade()
+                        && group.is_visible()
+                    {
+                        // Retain the staged pack for local Save and Open With.
+                        group.set_visible(false);
                         home.run(HomeWork::Upload {
                             confirmation: confirmation.clone(),
                         });
                     }
                 });
+                review.append(&upload);
             }
-            review.append(&upload);
-            handoff.append(&review);
+            uploads.append(
+                &gtk::Expander::builder()
+                    .label(&offer.destination)
+                    .child(&review)
+                    .build(),
+            );
         }
         if !pack.exclusions.is_empty() {
             handoff.set_visible(false);

@@ -1560,14 +1560,40 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         assert_eq!(rows.iter().filter(|row| row.confirmation.is_some()).count(), 1);
         let row = &rows[slot];
         assert!(row.review.contains("Reading list.html") && row.review.contains("Key ID"));
+        let account = crate::service::accounts::UPLOADS[slot];
+        assert_eq!(row.destination, words.get(account.label));
+        assert!(row.review.contains(&crate::service::accounts::key_id(token)));
         assert_eq!(row.review.contains(".pdf"), slot != 2);
+        assert!(row.review.lines().any(|line| line == "Reading list"), "{}", row.review);
+        if slot == 2 {
+            assert!(row.review.contains("PDF"));
+        }
         (pack.upload, row.confirmation.clone().unwrap())
     };
     let send = |slot, token: &str| {
         let (plan, id) = prepare(slot, token);
-        plan.send(&engine, &id, words, &cancel, |_| Ok(Some(token.to_owned())))
+        plan.send(&engine, &id, Words(Language::Spanish), &cancel, |_| {
+            Ok(Some(token.to_owned()))
+        })
     };
 
+    let mut blocked = crate::service::UploadPlan::default();
+    let offline = blocked
+        .review(false, words, |_| panic!("offline review read a key"))
+        .unwrap();
+    assert!(offline.iter().all(|offer| offer.confirmation.is_none()));
+    for (error, reason) in [
+        (ibis_os::secrets::SecretError::Locked, "reason-store-locked"),
+        (ibis_os::secrets::SecretError::Denied, "reason-store-denied"),
+    ] {
+        let rows = blocked
+            .review(true, words, |_| Err(crate::service::accounts::store_error(error)))
+            .unwrap();
+        assert!(
+            rows.iter()
+                .all(|offer| offer.confirmation.is_none() && offer.review == words.get(reason))
+        );
+    }
     let (plan, id) = prepare(0, "invented-token");
     assert!(
         plan.send(&engine, &id, words, &cancel, |_| Ok(Some("changed".into())))
@@ -1594,10 +1620,10 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert_eq!(draft.link, "https://zenodo.org/uploads/77");
     let partial = send(1, "partial-token").unwrap();
     assert_eq!(partial.link, "https://sandbox.zenodo.org/uploads/78");
-    assert_eq!(partial.message, words.get("home-upload-partial"));
+    assert_eq!(partial.message, Words(Language::Spanish).get("home-upload-partial"));
     let unknown = send(2, "lost-gist").unwrap();
     assert_eq!(unknown.link, "https://gist.github.com/");
-    assert_eq!(unknown.message, words.get("home-upload-unknown"));
+    assert_eq!(unknown.message, Words(Language::Spanish).get("home-upload-unknown"));
     let gist = send(2, "invented-gist-token").unwrap();
     assert_eq!(gist.link, "https://gist.github.com/invented/abc");
 

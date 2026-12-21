@@ -2458,6 +2458,7 @@ public sealed partial record HomeUndo(
     [property: JsonPropertyName("token"), JsonRequired] string Token);
 
 public sealed partial record HomeUploadOffer(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("review"), JsonRequired] string Review,
     [property: JsonPropertyName("confirmation")] string? Confirmation = null);
