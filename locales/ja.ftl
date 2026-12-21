@@ -2103,6 +2103,7 @@ home-share-pack = パックを共有
 home-archive-snapshot = アーカイブのスナップショットを探す
 home-finding-snapshot = アーカイブのスナップショットを検索中…
 home-no-snapshot = Waybackにはこのリンクのスナップショットはありません。
+online-archive-requested = Wayback がリクエストを受け付けました。スナップショットの URL はまだ利用できません。
 home-open-document = 書類を開く
 home-reveal-file = ファイルの場所を表示
 home-copy-file = ファイルをコピー

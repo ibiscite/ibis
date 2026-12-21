@@ -2158,6 +2158,7 @@ home-share-pack = Compartir paquete
 home-archive-snapshot = Buscar instantánea archivada
 home-finding-snapshot = Buscando una instantánea archivada…
 home-no-snapshot = Wayback no tiene una instantánea para este enlace.
+online-archive-requested = Wayback aceptó la solicitud. La URL de la instantánea aún no está disponible.
 home-open-document = Abrir documento
 home-reveal-file = Mostrar archivo
 home-copy-file = Copiar archivo

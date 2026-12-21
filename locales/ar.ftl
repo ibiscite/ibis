@@ -2319,6 +2319,7 @@ home-share-pack = حزمة المشاركة
 home-archive-snapshot = ابحث عن لقطة مؤرشفة
 home-finding-snapshot = يجري البحث عن لقطة مؤرشفة…
 home-no-snapshot = لا توجد في Wayback لقطة لهذا الرابط.
+online-archive-requested = قبلت Wayback الطلب. رابط اللقطة غير متاح بعد.
 home-open-document = افتح المستند
 home-reveal-file = اكشف الملف
 home-copy-file = انسخ الملف

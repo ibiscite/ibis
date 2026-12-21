@@ -2120,6 +2120,7 @@ home-share-pack = 共享包
 home-archive-snapshot = 查找存档快照
 home-finding-snapshot = 正在查找存档快照…
 home-no-snapshot = Wayback 没有此链接的快照。
+online-archive-requested = Wayback 已接受请求。快照链接尚未可用。
 home-open-document = 打开文稿
 home-reveal-file = 显示文件
 home-copy-file = 拷贝文件
