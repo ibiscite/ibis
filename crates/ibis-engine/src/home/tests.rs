@@ -138,7 +138,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     };
     assert!(!job.running && job.result.is_none());
     assert_eq!(job.opened_document.as_ref().unwrap().path, "first.md");
-    assert_eq!(job.status, "Cancelled.");
+    assert_eq!(job.status, "Canceled.");
 
     session.next = 2;
     let old = pending(2);
@@ -674,7 +674,7 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
     fixture.jobs.cancel(job.id).unwrap();
     job = fixture.wait_for(job.id, |job| !job.running);
     assert!(job.result.is_none());
-    assert_eq!(job.status, "Cancelled.");
+    assert_eq!(job.status, "Canceled.");
     assert_eq!(job.opened_document.unwrap().path, path);
 }
 

@@ -71,7 +71,7 @@ pub enum LiveError {
     Changing,
     #[error("reading Zotero exceeded the work limit")]
     Limit,
-    #[error("reading Zotero was cancelled")]
+    #[error("reading Zotero was canceled")]
     Cancelled,
 }
 
