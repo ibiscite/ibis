@@ -1244,7 +1244,8 @@ impl<'a> Connection<'a> {
                     // capture their paste policy when opening the picker.
                     if crate::SYSTEM == System::Linux {
                         let refusal = self.opening_paste_refusal(settings.portable.paste());
-                        self.session.set_paste_refusal(refusal);
+                        let writer = delivery::writer_ready(self.target.as_ref(), settings.portable.paste);
+                        self.session.set_paste_refusal(refusal, writer);
                     }
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
@@ -1969,6 +1970,12 @@ impl<'a> Connection<'a> {
             .unwrap_or_default();
         self.session.set_choices(&self.engine, choices);
         let refusal = self.opening_paste_refusal(saved.cites().is_ok_and(|saved| saved.portable.paste()));
+        let writer_ready = saved
+            .cites()
+            .is_ok_and(|saved| delivery::writer_ready(self.target.as_ref(), saved.portable.paste));
+        if writer_ready && completing.is_none() {
+            crate::libreoffice::warm();
+        }
         let language = opening.language;
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();
@@ -1987,6 +1994,7 @@ impl<'a> Connection<'a> {
             language,
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
+                pending.writer_ready = writer_ready;
                 pending.history_document = history_document;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {

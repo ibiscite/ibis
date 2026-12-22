@@ -544,11 +544,28 @@ pub fn script(function: &str) -> String {
     format!("vnd.sun.star.script:{FILE}|python|ibis.py${function}?language=Python&location=user:uno_packages")
 }
 
+/// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
+pub(crate) fn ready() -> bool {
+    program().is_some() && installed().is_some_and(|installed| installed == version())
+}
+
+/// Have an open Writer load the add-on before it is needed. The first command
+/// after LibreOffice starts loads Python, which takes longer than a citation
+/// waits to be claimed. `insert` without a token does nothing. Only Linux is
+/// known to pass this on without bringing LibreOffice to the front.
+pub(crate) fn warm() {
+    if cfg!(target_os = "linux")
+        && let Some(program) = program()
+    {
+        run(&program, &[script("insert()").as_str()]);
+    }
+}
+
 /// A claim means Writer took the request, but insertion can still fail.
 /// Only an unsent or successfully withdrawn request allows a normal paste.
 pub fn cite(citation: &PickerWordCitation) -> Option<DestinationSend> {
     let program = program()?;
-    if installed()? != version() {
+    if !ready() {
         return None;
     }
     send(&program, &request_path()?, citation, CLAIM)
