@@ -248,7 +248,7 @@ pub(crate) fn read(
                 vec![
                     Row::new("access", crate::catalogue::say(None, "settings-ai-access", &[]))
                         .key("pause_ai")
-                        .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
+                        .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
                         .value(crate::catalogue::say(None, state, &[]))
                         .button(
                             action,
@@ -1916,6 +1916,10 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
         )
         .unwrap();
         let row = &page.groups[0].rows[0];
+        assert_eq!(
+            row.help.as_deref(),
+            Some("Stop all assistant requests across Ibis until you resume access.")
+        );
         assert_eq!(row.value.as_deref(), Some(if paused { "Paused" } else { "On" }));
         assert!(matches!(&row.controls[..], [Control::Button {
             action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..

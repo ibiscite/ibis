@@ -985,7 +985,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         ..detail(
                             R::PauseAi,
                             "settings-ai-access",
-                            "settings-permission-ai-line",
+                            "settings-pause-ai-line",
                             None,
                             Detail::PauseAi {},
                         )
@@ -2685,7 +2685,7 @@ mod tests {
                     ..
                 }
             ));
-            assert_eq!(ai.help_line, "settings-permission-ai-line");
+            assert_eq!(ai.help_line, ai.help);
         }
     }
 

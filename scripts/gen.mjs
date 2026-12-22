@@ -169,7 +169,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "abou
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual",
   "addNamed", "removeNamed", "peekNamed", "currentFormat",
-  "detailsAdd", "references", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
+  "detailsAdd", "references", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",
   "app", "aboutMission", "aboutLinks", "aboutWebsite", "aboutSource", "aboutProblem", "aboutFree", "aboutVersion", "whatsNew",
   "add", "copyInstead", "largerPicker", "search", "searchFormats", "noFormats", "copyCitation",

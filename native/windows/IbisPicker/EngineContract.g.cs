@@ -1069,6 +1069,7 @@ internal sealed class ChangePresentationConverter : JsonConverter<ChangePresenta
 public sealed partial record ChangeSet(
     [property: JsonPropertyName("apply"), JsonRequired] string Apply,
     [property: JsonPropertyName("confirm"), JsonRequired] string Confirm,
+    [property: JsonPropertyName("destructive"), JsonRequired] bool Destructive,
     [property: JsonPropertyName("diff"), JsonRequired] string Diff,
     [property: JsonPropertyName("entries"), JsonRequired] EntryChange[] Entries,
     [property: JsonPropertyName("file"), JsonRequired] string File,
