@@ -253,11 +253,13 @@ function Field-Range($field) {
 # does: into a new footnote at its place, or out of its note to the note's
 # reference, deleting a note left with nothing else in it. Last first, so the
 # places still to visit do not move.
-function Convert-Notes($doc, $notes) {
+function Convert-Notes($doc, $notes, $ids) {
+  $moving = @{}
+  foreach ($id in $ids) { $moving[$id] = $true }
   if ($notes) {
     for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
+      if (!$moving["b$i"]) { continue }
       $field = $doc.Fields.Item($i)
-      if (!([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { continue }
       $end = $field.Result.End + 1
       $note = $doc.Footnotes.Add($doc.Range($end, $end))
       $whole = Field-Range $field
@@ -275,8 +277,7 @@ function Convert-Notes($doc, $notes) {
     for ($j = $list.Count; $j -ge 1; $j--) {
       $note = $list.Item($j)
       $cites = @(for ($i = 1; $i -le $note.Range.Fields.Count; $i++) {
-        $field = $note.Range.Fields.Item($i)
-        if (([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { $field }
+        if ($moving["$kind$j.$i"]) { $note.Range.Fields.Item($i) }
       })
       if (!$cites.Count) { continue }
       $rest = [string]$note.Range.Text
@@ -332,7 +333,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
     }
-    if ($request.action -in 'placement', 'placeholder') {
+    if ($request.action -in 'placement', 'placeholder', 'convert') {
       $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
     }
     if ($switched) {
@@ -372,7 +373,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
       'remove' { $null = Remove-Placeholder $doc $request }
-      'convert' { $null = Convert-Notes $doc $request.notes }
+      'convert' { $null = Convert-Notes $doc $request.notes $request.ids }
       'write' {
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces

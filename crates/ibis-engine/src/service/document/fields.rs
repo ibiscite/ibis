@@ -220,6 +220,10 @@ pub struct FieldsAnswer {
     /// client (into a footnote at its place, or out to its note's reference),
     /// then the document is asked again.
     pub notes: bool,
+    /// On refresh, move only these citations to the placement named by
+    /// `notes`, then read the new field order before applying any edits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub move_fields: Vec<String>,
     /// The heading a new bibliography goes under, as the style's kind of list
     /// is usually called, in the document's language when Ibis speaks it.
     pub bibliography_heading: String,
@@ -461,12 +465,16 @@ fn refresh(
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
+    let mut move_fields = Vec::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Read::Citation { json, .. } = read else {
             cited.push(None);
             continue;
         };
+        if count == 0 && (field.note != 0) != notes {
+            move_fields.push(field.id.clone());
+        }
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
         let id = match id {
@@ -816,6 +824,7 @@ fn refresh(
         bibliography_heading: bibliography_heading(Some(&prefs.style), notes, language),
         prefs: prefs.xml,
         notes,
+        move_fields,
         edits,
         kept,
         unresolved,
