@@ -2136,13 +2136,13 @@ impl Reader {
             let page = params.page.unwrap_or_default();
             let effect = match result {
                 Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => return reader.apply_link(linked),
-                _ if matches!(action, Action::RestoreLink) => return,
                 Ok(Reply::Link { value }) if value.doc == doc => {
                     reader.linking.set(true);
                     link::present(reader.clone(), &window, *value).await;
                     reader.linking.set(false);
                     return;
                 }
+                _ if matches!(action, Action::RestoreLink) => return,
                 Ok(Reply::Effect { value }) => value,
                 Err(error)
                     if error

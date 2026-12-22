@@ -929,7 +929,6 @@ enum PickerWord {
     case previewLinkSearch
     case previewLinkTitle
     case previewLinkUnavailable
-    case previewLinkUnchecked
     case previewLoading
     case previewMatches
     case previewNextMatch
@@ -1966,7 +1965,6 @@ enum PickerWords {
             .previewLinkSearch: "ابحث في المراجع",
             .previewLinkTitle: "العنوان مطابق",
             .previewLinkUnavailable: "المكتبة المحددة غير متاحة. لا يزال بإمكانك استخدام المراجع المحفوظة في Ibis.",
-            .previewLinkUnchecked: "يتعذّر على Ibis التحقق من المرجع المحفوظ الآن. لا يزال الربط محفوظًا. أعد فتح المكتبة الأصلية للتحقق منه.",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
             .previewNextMatch: "النتيجة التالية",
@@ -2935,7 +2933,6 @@ enum PickerWords {
             .previewLinkSearch: "Search references",
             .previewLinkTitle: "Matching title",
             .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
-            .previewLinkUnchecked: "Ibis can’t check the saved reference right now. Your link is still saved. Reopen the original library to check it.",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
             .previewNextMatch: "Next Match",
@@ -3904,7 +3901,6 @@ enum PickerWords {
             .previewLinkSearch: "Buscar referencias",
             .previewLinkTitle: "Coincide el título",
             .previewLinkUnavailable: "La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.",
-            .previewLinkUnchecked: "Ibis no puede comprobar la referencia guardada en este momento. El vínculo sigue guardado. Vuelve a abrir la biblioteca original para comprobarlo.",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
             .previewNextMatch: "Coincidencia siguiente",
@@ -4873,7 +4869,6 @@ enum PickerWords {
             .previewLinkSearch: "参考文献を検索",
             .previewLinkTitle: "タイトルが一致",
             .previewLinkUnavailable: "選択したライブラリは利用できません。Ibis に保存した参考文献は引き続き使用できます。",
-            .previewLinkUnchecked: "現在、Ibis は保存済みの参考文献を確認できません。リンクは保存されています。確認するには元のライブラリを開き直してください。",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
             .previewNextMatch: "次の検索結果",
@@ -5842,7 +5837,6 @@ enum PickerWords {
             .previewLinkSearch: "搜索参考文献",
             .previewLinkTitle: "标题匹配",
             .previewLinkUnavailable: "所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。",
-            .previewLinkUnchecked: "Ibis 暂时无法核对已保存的参考文献。关联仍然保留。请重新打开原文献库以便核对。",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
             .previewNextMatch: "下一个匹配项",

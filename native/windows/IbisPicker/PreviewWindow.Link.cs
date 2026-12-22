@@ -13,9 +13,13 @@ public sealed partial class PreviewWindow
     {
         try
         {
-            if (await engine.ActionReply(opened.Doc, "restore-link", null, null, null, lifetime.Token)
-                is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
+            var reply = await engine.ActionReply(opened.Doc, "restore-link", null, null, null, lifetime.Token);
+            if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
+                return;
+            if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
                 ApplyLink(opened, linked);
+            else if (reply is PreviewWireReplyLink proposal && proposal.Value.Doc == opened.Doc)
+                await LinkToReference(opened, proposal.Value);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
     }

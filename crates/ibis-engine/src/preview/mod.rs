@@ -159,12 +159,6 @@ pub enum PreviewWork {
     },
 }
 
-pub enum LinkSource {
-    Libraries(Vec<ibis_core::contract::LibraryId>),
-    Unavailable,
-    Unchecked,
-}
-
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
     NoLink,
@@ -173,8 +167,9 @@ pub enum PreviewResult {
         labels: Option<Vec<Option<String>>>,
     },
     Link {
-        prior: Option<ItemRef>,
-        source: LinkSource,
+        prior: Option<String>,
+        notice: Option<(&'static str, String)>,
+        source: Option<Vec<ibis_core::contract::LibraryId>>,
         details: Option<Box<ibis_sources::pdf::PdfDetails>>,
         local: Option<Box<Engine>>,
         saved_at: Option<std::time::SystemTime>,
@@ -367,15 +362,15 @@ impl Document {
                 doc,
                 &settings,
                 engine,
-                library.as_ref(),
-                profile.as_deref(),
+                (library.as_ref(), profile.as_deref()),
                 cancel,
-                (!restore_only).then_some(|| {
+                restore_only,
+                || {
                     engine
                         .pdf_reader()?
                         .snapshot_details(self.snapshot.clone(), &stopped)
                         .ok()
-                }),
+                },
             )?;
             if need_labels && let PreviewResult::Restored { labels, .. } = &mut result {
                 *labels = Some(self.labels(engine, pages, &stopped));

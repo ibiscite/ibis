@@ -65,6 +65,8 @@ struct View {
     opening: u64,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
+    link_library: Option<crate::settings::LibrarySetting>,
+    link_profile: Option<String>,
     library_file: Option<PathBuf>,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
@@ -91,7 +93,7 @@ struct Selection {
 pub(crate) struct Shell {
     session: Option<PreviewSession>,
     views: HashMap<u64, (PreviewView, View)>,
-    pending: HashMap<u64, Pending>,
+    pending: BTreeMap<u64, Pending>,
     next: u64,
     ready: Arc<Mutex<Vec<u64>>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -453,29 +455,15 @@ impl Shell {
                     if info.source.reference.is_some() {
                         return view.linked(doc, cx.engine);
                     }
-                    let mut pending = self.pending.values().filter_map(|job| match &job.reply {
-                        ReplyTo::Link(request) if job.doc == doc => Some(request.action),
-                        _ => None,
-                    });
-                    if restore_only {
-                        if view.dialog.is_some() || pending.any(|action| matches!(action, Action::RestoreLink)) {
-                            return Ok(Reply::Empty {});
-                        }
-                    } else if pending.any(|action| !matches!(action, Action::RestoreLink)) {
-                        return Err(ErrorCode::BadInput.into());
-                    }
                     view.authorize(cx.engine)?;
                     if view.dialog.is_some() {
-                        return view.link_reply(doc);
+                        return if restore_only {
+                            Ok(Reply::Empty {})
+                        } else {
+                            view.link_reply(doc)
+                        };
                     }
-                    let work = PreviewWork::Link {
-                        doc: info.clone(),
-                        restore_only,
-                        need_labels: citing && view.labels.is_none(),
-                        settings: cx.settings.into(),
-                        library: view.link_library(cx.library),
-                        profile: cx.profile,
-                    };
+                    let work = view.link_work(info, cx.settings, restore_only);
                     self.session.as_mut().ok_or_else(unavailable)?.use_engine(cx.engine);
                     return self.start(doc, work, ReplyTo::Link(act));
                 }
@@ -580,14 +568,13 @@ impl Shell {
         }
         let explicit = open.library_file.map(PathBuf::from);
         let view_kind = crate::LibraryView::app(explicit.is_some());
-        let library = if item.is_some() && open.peek.is_none() {
-            explicit
-                .clone()
-                .map(crate::settings::LibrarySetting::Bibtex)
-                .or(cx.library.take())
-        } else {
-            None
-        };
+        let selected = explicit
+            .clone()
+            .map(crate::settings::LibrarySetting::Bibtex)
+            .or(cx.library.take());
+        let library = (item.is_some() && open.peek.is_none())
+            .then(|| selected.clone())
+            .flatten();
         let library_file = match &library {
             Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
             _ => None,
@@ -602,6 +589,8 @@ impl Shell {
             (
                 view,
                 View {
+                    link_library: selected,
+                    link_profile: cx.profile.clone(),
                     library_file: explicit,
                     ..View::default()
                 },
@@ -637,23 +626,41 @@ impl Shell {
         let (view, _) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
         let ready = self.ready.clone();
         let wake = self.wake.clone().ok_or(ErrorCode::BadInput)?;
-        let job = self
-            .session
-            .as_mut()
-            .ok_or_else(unavailable)?
-            .start_notifying(*view, 1, work, move |id| {
-                ready.recover_lock().push(id);
-                wake();
-            })
-            .map_err(|_| unavailable())?;
-        self.pending.insert(job.id, Pending { job, doc, reply });
-        Ok(Reply::Started { job: job.id })
+        let session = self.session.as_mut().ok_or_else(unavailable)?;
+        // Join the worker, but keep completion and cancellation per request.
+        let running = self
+            .pending
+            .values()
+            .find(|p| p.doc == doc && matches!(p.reply, ReplyTo::Link(_)) && session.pending(p.job));
+        let (id, job) = if matches!(reply, ReplyTo::Link(_))
+            && let Some(p) = running
+        {
+            if matches!(work, PreviewWork::Link { restore_only: true, .. }) {
+                return Ok(Reply::Empty {});
+            }
+            if self.pending.len() >= jobs::MAX_JOBS {
+                return Err(ErrorCode::ResourceLimit.into());
+            }
+            (session.next_id().map_err(|_| unavailable())?, p.job)
+        } else {
+            let job = session
+                .start_notifying(*view, 1, work, move |id| {
+                    ready.recover_lock().push(id);
+                    wake();
+                })
+                .map_err(|_| unavailable())?;
+            (job.id, job)
+        };
+        self.pending.insert(id, Pending { job, doc, reply });
+        Ok(Reply::Started { job: id })
     }
 
     fn cancel(&mut self, id: u64) {
         if let Some(pending) = self.pending.remove(&id) {
             self.cancelled.push(id);
-            if let Some(session) = &mut self.session {
+            if !self.pending.values().any(|p| p.job == pending.job)
+                && let Some(session) = &mut self.session
+            {
                 session.cancel(pending.job);
             }
             if matches!(pending.reply, ReplyTo::Open { .. }) {
@@ -696,11 +703,13 @@ impl Shell {
 
     pub(crate) fn ready(&mut self) -> Vec<u64> {
         let mut jobs = std::mem::take(&mut self.cancelled);
-        jobs.extend(
-            std::mem::take(&mut *self.ready.recover_lock())
-                .into_iter()
-                .filter(|id| self.pending.contains_key(id)),
-        );
+        for worker in std::mem::take(&mut *self.ready.recover_lock()) {
+            jobs.extend(
+                self.pending
+                    .iter()
+                    .filter_map(|(&id, p)| (p.job.id == worker).then_some(id)),
+            );
+        }
         jobs
     }
 
@@ -708,12 +717,12 @@ impl Shell {
         let Some(pending) = self.pending.remove(&id) else {
             return Ok(Reply::Cancelled {});
         };
-        let result = self
-            .session
-            .as_mut()
-            .ok_or_else(unavailable)?
-            .finish(pending.job)
-            .and_then(|reply| reply.result);
+        let session = self.session.as_mut().ok_or_else(unavailable)?;
+        let result = if matches!(pending.reply, ReplyTo::Link(_)) && !session.pending(pending.job) {
+            Ok(PreviewResult::NoLink)
+        } else {
+            session.finish(pending.job).and_then(|reply| reply.result)
+        };
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
             if peek.is_some_and(|revision| {
@@ -973,6 +982,20 @@ impl Shell {
             }
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
+                // Only the last waiter presents the dialog.
+                if matches!(reply, Reply::Link { .. }) && self.pending.values().any(|p| p.job == pending.job) {
+                    return Ok(Reply::Cancelled {});
+                }
+                if matches!(reply, Reply::Empty {}) && !matches!(act.action, Action::RestoreLink) {
+                    // Restore skipped the library and PDF because there was no saved link.
+                    let work = view.link_work(view.info.as_ref().ok_or(ErrorCode::NotFound)?, cx.settings, false);
+                    let Reply::Started { job } = self.start(pending.doc, work, ReplyTo::Link(act))? else {
+                        unreachable!()
+                    };
+                    let continuation = self.pending.remove(&job).ok_or_else(unavailable)?;
+                    self.pending.insert(id, continuation);
+                    return Ok(Reply::Started { job: id });
+                }
                 if matches!(reply, Reply::Linked { .. })
                     && matches!(
                         act.action,

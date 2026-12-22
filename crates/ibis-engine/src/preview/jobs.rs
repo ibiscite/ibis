@@ -11,7 +11,7 @@ use std::{
 };
 
 const MAX_VIEWS: usize = 16;
-const MAX_JOBS: usize = 32;
+pub(super) const MAX_JOBS: usize = 32;
 const WORKERS: usize = 2;
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 
@@ -109,6 +109,11 @@ impl PreviewSession {
         self.start_notifying(view, generation, work, |_| {})
     }
 
+    pub(super) fn next_id(&mut self) -> Result<u64, PreviewError> {
+        self.next = self.next.checked_add(1).ok_or(RenderError::Busy)?;
+        Ok(self.next)
+    }
+
     pub(super) fn start_notifying(
         &mut self,
         view: PreviewView,
@@ -116,6 +121,7 @@ impl PreviewSession {
         work: PreviewWork,
         ready: impl FnOnce(u64) + Send + 'static,
     ) -> Result<PreviewJob, PreviewError> {
+        let id = self.next_id()?;
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
         let opening = matches!(work, PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. });
         if opening {
@@ -126,12 +132,7 @@ impl PreviewSession {
         } else if current.generation != generation || current.document.is_none() {
             return Err(PreviewError::Stale);
         }
-        self.next = self.next.checked_add(1).ok_or(RenderError::Busy)?;
-        let job = PreviewJob {
-            view,
-            generation,
-            id: self.next,
-        };
+        let job = PreviewJob { view, generation, id };
         let cancel = Cancellation::default();
         let deadline = Instant::now()
             + if opening
@@ -165,12 +166,14 @@ impl PreviewSession {
         };
         let task = Task {
             priority,
-            // Link lookups only read the snapshot. They must not reserve the
-            // renderer while the library opens or prevent visible tiles.
-            revision: if opening || matches!(work, PreviewWork::Link { .. }) {
-                None
-            } else {
-                current.document.as_ref().map(|d| d.info.revision.clone())
+            // Across views, at most one worker may wait for a library.
+            resource: match work {
+                PreviewWork::Link { .. } => Some(Resource::Link),
+                _ if opening => None,
+                _ => current
+                    .document
+                    .as_ref()
+                    .map(|d| Resource::Renderer(d.info.revision.clone())),
             },
             cancel: cancel.clone(),
             run: Box::new(move || {
@@ -267,6 +270,10 @@ impl PreviewSession {
         Ok(PreviewResponse { job, result })
     }
 
+    pub(super) fn pending(&self, job: PreviewJob) -> bool {
+        self.jobs.contains_key(&job)
+    }
+
     pub fn cancel(&mut self, job: PreviewJob) -> bool {
         self.jobs.remove(&job).is_some()
     }
@@ -277,9 +284,15 @@ impl PreviewSession {
     }
 }
 
+#[derive(Clone, PartialEq)]
+enum Resource {
+    Renderer(Fingerprint),
+    Link,
+}
+
 struct Task {
     priority: u8,
-    revision: Option<Fingerprint>,
+    resource: Option<Resource>,
     cancel: Cancellation,
     run: Box<dyn FnOnce() + Send>,
 }
@@ -288,7 +301,7 @@ struct Task {
 struct Workers {
     waiting: VecDeque<Task>,
     active: usize,
-    busy: Vec<Fingerprint>,
+    busy: Vec<Resource>,
     outstanding: usize,
 }
 
@@ -343,21 +356,21 @@ impl Queue {
                 let next = workers
                     .waiting
                     .iter()
-                    .position(|item| item.revision.as_ref().is_none_or(|r| !workers.busy.contains(r)));
+                    .position(|item| item.resource.as_ref().is_none_or(|r| !workers.busy.contains(r)));
                 let Some(task) = next.and_then(|index| workers.waiting.remove(index)) else {
                     workers.active -= 1;
                     return;
                 };
-                if let Some(revision) = &task.revision {
-                    workers.busy.push(revision.clone());
+                if let Some(resource) = &task.resource {
+                    workers.busy.push(resource.clone());
                 }
                 task
             };
             if !task.cancel.is_cancelled() {
                 (task.run)();
             }
-            if let Some(revision) = task.revision {
-                self.0.recover_lock().busy.retain(|r| *r != revision);
+            if let Some(resource) = task.resource {
+                self.0.recover_lock().busy.retain(|r| *r != resource);
             }
         }
     }
@@ -365,6 +378,20 @@ impl Queue {
 
 #[cfg(test)]
 impl PreviewSession {
+    // Keep link work queued so a test can verify it leaves the renderer free.
+    pub(super) fn hold_links(&self) {
+        self.queue.0.recover_lock().active = WORKERS;
+    }
+
+    pub(super) fn run_links(&self) {
+        let mut workers = self.queue.0.recover_lock();
+        assert_eq!(workers.waiting.len(), 1);
+        assert!(matches!(workers.waiting[0].resource, Some(Resource::Link)));
+        workers.active = 1;
+        drop(workers);
+        self.queue.drain();
+    }
+
     pub(super) fn install_test_document(
         &mut self,
         view: PreviewView,
@@ -389,50 +416,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn restore_is_a_separate_job_that_does_not_reserve_the_renderer() {
-        let root = crate::test_support::scratch().unwrap();
-        let path = root.path().join("loose.pdf");
-        std::fs::write(&path, b"%PDF-1.7\nInvented").unwrap();
-        let engine = Engine::new().unwrap().without_file_watches();
-        let (source, revision, bytes) = engine
-            .preview_snapshot(PreviewTarget::File(path), &Cancellation::default())
-            .unwrap();
-        let pool = PreviewPool::new(PathBuf::new()).unwrap();
-        let mut session = pool.session(&engine);
-        let view = session.view().unwrap();
-        let info = Arc::new(PreviewDocument {
-            source,
-            revision: revision.clone(),
-            local: false,
-            pages: 1,
-            first: Err(RenderError::Page),
-            at: None,
-            hit: None,
-        });
-        session.install_test_document(view, 0, info.clone(), bytes);
-        // Hold the queue until after the caller can read the opened document.
-        pool.queue.0.recover_lock().active = WORKERS;
-        let job = session
-            .start(
-                view,
-                0,
-                PreviewWork::Link {
-                    doc: info,
-                    restore_only: true,
-                    need_labels: false,
-                    settings: root.path().join("settings.json"),
-                    library: None,
-                    profile: None,
-                },
-            )
-            .unwrap();
-        assert_eq!(session.document(view, 0).unwrap().revision, revision);
-        assert!(pool.queue.0.recover_lock().waiting[0].revision.is_none());
-        pool.queue.drain();
-        assert!(matches!(session.finish(job).unwrap().result, Ok(PreviewResult::NoLink)));
-    }
-
-    #[test]
     fn bound_includes_pending_replies_and_releases_on_drop() {
         let queue = Queue::default();
         let mut held: Vec<_> = (0..MAX_JOBS).map(|_| queue.reserve().unwrap()).collect();
@@ -444,7 +427,7 @@ mod tests {
     #[test]
     fn visible_work_overtakes_prefetch_and_cancelled_work_is_skipped() {
         let queue = Queue::default();
-        let busy = Fingerprint::of_bytes(b"busy");
+        let busy = Resource::Renderer(Fingerprint::of_bytes(b"busy"));
         // Keep drain under test control until all the requests are queued.
         {
             let mut workers = queue.0.recover_lock();
@@ -452,13 +435,13 @@ mod tests {
             workers.busy.push(busy.clone());
         }
         let (tx, rx) = mpsc::channel();
-        let push = |priority, name, revision| {
+        let push = |priority, name, resource| {
             let cancel = Cancellation::default();
             let send = tx.clone();
             queue
                 .push(Task {
                     priority,
-                    revision,
+                    resource,
                     cancel: cancel.clone(),
                     run: Box::new(move || send.send(name).unwrap()),
                 })

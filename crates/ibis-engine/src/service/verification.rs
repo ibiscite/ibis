@@ -179,6 +179,49 @@ struct Metadata<'a> {
     pages: Option<&'a Value>,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct ConfirmedWork {
+    pub title: String,
+    author: Option<String>,
+    year: Option<u16>,
+    doi: Option<String>,
+}
+
+impl ConfirmedWork {
+    pub(crate) fn read(record: &Record) -> Self {
+        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        Self {
+            title: data
+                .written_title
+                .map(ibis_core::model::strip_markup)
+                .unwrap_or_default(),
+            author: data.author,
+            year: data.year,
+            doi: data.doi,
+        }
+    }
+
+    pub(crate) fn matches(&self, record: &Record) -> bool {
+        use VerificationProblem::*;
+        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        let problems = data.problems(&Evidence {
+            title: Some(&self.title),
+            author: self.author.clone(),
+            year: self.year,
+            doi: self.doi.clone(),
+            ..Evidence::default()
+        });
+        // Dates can be corrected. A title edit needs support from the author or DOI.
+        if problems.contains(&DoiMismatch) {
+            return false;
+        }
+        let author = self.author.is_some() && self.author == data.author;
+        let doi = self.doi.is_some() && self.doi == data.doi;
+        let title = !self.title.is_empty() && data.title.is_some() && !problems.contains(&TitleMismatch);
+        title || author || doi && !problems.contains(&AuthorMismatch)
+    }
+}
+
 impl<'a> Metadata<'a> {
     fn read(get: impl Fn(&str) -> Option<&'a Value>, doi: Option<String>) -> Self {
         let mut authors = get("author")

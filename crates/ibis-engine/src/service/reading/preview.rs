@@ -197,9 +197,7 @@ fn reference_details(record: &ibis_core::contract::Record) -> (Option<String>, O
 }
 
 impl PreviewSource {
-    pub(crate) fn bind(&mut self, engine: &Engine, item: &ItemRef) -> Result<(), EngineError> {
-        let state = engine.state()?;
-        let parent = state.index.snapshot().get(item).ok_or(ErrorCode::NotFound)?;
+    pub(crate) fn bind(&mut self, parent: &ibis_core::contract::SnapshotObject) -> Result<(), EngineError> {
         let record = parent.object.as_record().ok_or(ErrorCode::BadInput)?;
         self.reference = Some(record.id.clone());
         self.cite = Some(parent.fingerprints.cite.clone());

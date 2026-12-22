@@ -140,8 +140,8 @@ final class PreviewReader: ObservableObject {
                     self.restoreTask = Task { [weak self] in
                         guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
                                                                selection: nil, in: document.doc),
-                              !Task.isCancelled, case .linked = reply else { return }
-                        self?.document?.applyLink(reply, in: document.doc)
+                              !Task.isCancelled else { return }
+                        _ = self?.handleLink(reply, in: document.doc)
                     }
                 }
             } catch {
@@ -389,6 +389,25 @@ final class PreviewReader: ObservableObject {
         }
     }
 
+    private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
+        guard document?.doc == doc else { return false }
+        if case .linked = reply {
+            document?.applyLink(reply, in: doc)
+            return true
+        }
+        guard case .link(let dialog) = reply, dialog.doc == doc.id else { return false }
+        if linking == nil {
+            linking = PreviewLinkState(dialog, request: { [client] params in
+                try await client.requestPreviewLink(params, document: doc)
+            }, finish: { [weak self] reply in
+                guard let self, self.document?.doc == doc else { return }
+                if let reply { self.document?.applyLink(reply, in: doc) }
+                self.linking = nil
+            })
+        }
+        return true
+    }
+
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false,
              at destination: Int? = nil) {
@@ -401,20 +420,7 @@ final class PreviewReader: ObservableObject {
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
-                if case .linked = reply {
-                    self.document?.applyLink(reply, in: document.doc)
-                    return
-                }
-                if case .link(let dialog) = reply, dialog.doc == document.doc.id {
-                    self.linking = PreviewLinkState(dialog, request: { params in
-                        try await client.requestPreviewLink(params, document: document.doc)
-                    }, finish: { [weak self] reply in
-                        guard let self, self.document?.doc == document.doc else { return }
-                        if let reply { self.document?.applyLink(reply, in: document.doc) }
-                        self.linking = nil
-                    })
-                    return
-                }
+                if self.handleLink(reply, in: document.doc) { return }
                 guard case .effect(let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false

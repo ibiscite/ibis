@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings::LibrarySetting;
 use ibis_sources::pdf::PdfDetails;
 use ibis_sources::pdf::{
     checked_details,
@@ -76,7 +77,9 @@ impl Fixture {
             .engine
             .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
             .unwrap();
+        let path = self.root.path().join("voyages.bib");
         View {
+            link_library: path.exists().then_some(LibrarySetting::Bibtex(path)),
             info: Some(Arc::new(PreviewDocument {
                 local: false,
                 source,
@@ -113,10 +116,10 @@ impl Fixture {
             view.info.clone().unwrap(),
             &self.settings,
             cx.engine,
-            view.link_library(cx.library.clone()).as_ref(),
-            None,
+            (view.link_library.as_ref(), None),
             &Cancellation::default(),
-            (!restore).then_some(|| Some(self.details.clone())),
+            restore,
+            || Some(self.details.clone()),
         )
         .unwrap();
         view.finish_link(1, cx, result).unwrap()
@@ -124,6 +127,24 @@ impl Fixture {
 
     fn begin(&self, view: &mut View) -> Box<PreviewLinkDialog> {
         dialog(self.prepare(view, &self.context(), false))
+    }
+
+    fn search(&self, view: &mut View, query: &str) -> Box<PreviewLinkDialog> {
+        dialog(self.send(view, Command::Search { query: query.into() }).unwrap())
+    }
+
+    fn confirm(&self, view: &mut View) -> ItemRef {
+        let reply = self.send(view, Command::Confirm {}).unwrap();
+        let Reply::Linked {
+            reference,
+            cite_enabled,
+            ..
+        } = reply
+        else {
+            panic!()
+        };
+        assert!(cite_enabled);
+        reference
     }
 
     fn send(&self, view: &mut View, command: Command) -> Result<Reply, EngineError> {
@@ -140,16 +161,22 @@ impl Fixture {
     fn restored(&self) -> View {
         let mut view = self.view();
         let fresh = Engine::new().unwrap().without_file_watches();
-        let file = self.root.path().join("voyages.bib");
-        let library = file.exists().then_some(crate::settings::LibrarySetting::Bibtex(file));
         let cx = Context {
             engine: &fresh,
-            library,
             ..self.context()
         };
         self.prepare(&mut view, &cx, true);
         assert!(view.info.as_ref().unwrap().attachment_current(&fresh).unwrap());
         view
+    }
+}
+
+fn copied(reply: Reply) -> String {
+    match reply {
+        Reply::Effect {
+            value: Effect::Copy { text, .. },
+        } => text,
+        _ => panic!("expected copied citation"),
     }
 }
 
@@ -176,7 +203,7 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
     assert_eq!(dialog(f.send(&mut view, Command::Previous {}).unwrap()).chosen, Some(0));
     let second = dialog(f.send(&mut view, Command::Choose { row: 1 }).unwrap());
     assert_eq!(second.chosen, Some(1));
-    let found = dialog(f.send(&mut view, Command::Search { query: "Grove".into() }).unwrap());
+    let found = f.search(&mut view, "Grove");
     let stale = PreviewLinkRequest {
         doc: 1,
         turn: second.turn,
@@ -204,14 +231,7 @@ fn one_title_match_keeps_place_selection_marks_and_printed_citation() {
     let proposal = f.begin(&mut view);
     assert_eq!(proposal.rows.len(), 1);
     assert_eq!(proposal.chosen, Some(0));
-    let Reply::Linked {
-        reference,
-        cite_enabled: true,
-        ..
-    } = f.send(&mut view, Command::Confirm {}).unwrap()
-    else {
-        panic!()
-    };
+    let reference = f.confirm(&mut view);
     assert_eq!(view.place, Some(PreviewPlace { page: 2, y: 317 }));
     let after = view.info.as_ref().unwrap();
     assert_eq!(before.source.place_key(), after.source.place_key());
@@ -219,12 +239,7 @@ fn one_title_match_keeps_place_selection_marks_and_printed_citation() {
     assert_eq!(after.source.reference.as_ref(), Some(&reference));
     let mut copy = Act::new(1, Action::CopyWithCitation);
     copy.selection = Some(9);
-    let Reply::Effect {
-        value: Effect::Copy { text, .. },
-    } = view.act(copy, &mut cx).unwrap()
-    else {
-        panic!()
-    };
+    let text = copied(view.act(copy, &mut cx).unwrap());
     assert!(
         text.contains("East wind") && text.contains("xiv") && text.contains("Vale"),
         "{text}"
@@ -270,32 +285,21 @@ fn create_once_and_link_again_without_copying_the_file() {
         f.begin(view);
         f.send(view, Command::Create {}).unwrap();
     }
-    let Reply::Linked { reference, .. } = f.send(&mut first, Command::Confirm {}).unwrap() else {
-        panic!()
-    };
+    let reference = f.confirm(&mut first);
     assert!(f.send(&mut other, Command::Confirm {}).is_err());
     let mut again = f.view();
-    let Reply::Linked { reference: same, .. } = f.prepare(&mut again, &f.context(), false) else {
-        panic!()
-    };
-    assert_eq!(reference, same);
+    let reply = f.prepare(&mut again, &f.context(), false);
+    assert!(matches!(reply, Reply::Linked {reference: same, ..} if same == reference));
     let local = LocalLibrary::open_in(f.root.path()).unwrap();
     assert_eq!(local.engine().snapshot().unwrap().objects().len(), 1);
     assert!(!local.root.join("pdf").exists());
-    assert_eq!(
-        local
-            .db
-            .query_row("SELECT COUNT(*) FROM reader_links", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
+    let count: i64 = local
+        .db
+        .query_row("SELECT COUNT(*) FROM reader_links", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
     for mut view in [first, f.restored()] {
-        let Reply::Effect {
-            value: Effect::Copy { text, .. },
-        } = view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap()
-        else {
-            panic!()
-        };
+        let text = copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
         assert!(text.contains("Vale") && text.contains("xiv"), "{text}");
     }
 }
@@ -358,12 +362,7 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
         Reply::Linked { doc: 1, .. }
     ));
     assert!(call(ShellMethod::PreviewLink, confirm).is_err());
-    let Reply::Effect {
-        value: Effect::Copy { text, .. },
-    } = call(ShellMethod::PreviewAct, cite).unwrap()
-    else {
-        panic!()
-    };
+    let text = copied(call(ShellMethod::PreviewAct, cite).unwrap());
     assert!(text.contains("xiv"));
 }
 
@@ -371,7 +370,7 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
 fn unavailable_source_leaves_local_search_and_creation_available() {
     let f = Fixture::new("@book{stale,title={Invented Tides}}");
     let mut view = f.view();
-    view.library_file = Some(f.root.path().join("missing.bib"));
+    view.link_library = Some(LibrarySetting::Bibtex(f.root.path().join("missing.bib")));
     let proposal = f.begin(&mut view);
     assert!(proposal.notice.is_some() && proposal.rows.is_empty() && proposal.create_enabled);
     f.send(&mut view, Command::Create {}).unwrap();
@@ -380,7 +379,7 @@ fn unavailable_source_leaves_local_search_and_creation_available() {
     };
     assert_eq!(title, "Invented Tides");
     let mut view = f.another_file();
-    view.library_file = Some(f.root.path().join("missing.bib"));
+    view.link_library = Some(LibrarySetting::Bibtex(f.root.path().join("missing.bib")));
     let proposal = f.begin(&mut view);
     assert_eq!(proposal.rows[0].title, "Invented Tides");
 }
@@ -390,9 +389,7 @@ impl Fixture {
         let mut view = self.view();
         self.begin(&mut view);
         self.send(&mut view, Command::Create {}).unwrap();
-        let Reply::Linked { reference, .. } = self.send(&mut view, Command::Confirm {}).unwrap() else {
-            panic!()
-        };
+        let reference = self.confirm(&mut view);
         (view, reference)
     }
 }
@@ -424,13 +421,30 @@ fn citations_and_search_read_the_current_local_record() {
     let f = Fixture::new("");
     let (mut view, item) = f.create();
     let mut restored = f.restored();
-    let mut another = f.another_file();
-    f.begin(&mut another);
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     let snapshot = local.engine().snapshot().unwrap();
+    f.engine
+        .publish_committed(&item.library, &snapshot, None, None)
+        .unwrap();
+
+    // A warm picker copy must not compete with the committed record.
+    let mut another = f.another_file();
+    let proposal = f.begin(&mut another);
+    assert_eq!(proposal.rows.len(), 1);
+    assert_eq!(proposal.rows[0].source, word("preview-link-local", &[]));
+    let index = |view: &View| {
+        let dialog = view.dialog.as_ref().unwrap();
+        dialog.local.as_ref().unwrap().snapshot().unwrap()
+    };
+    let initial = index(&another);
+    for query in ["T", "Ti", "Tides", ""] {
+        f.search(&mut another, query);
+        assert!(Arc::ptr_eq(&initial, &index(&another)));
+    }
+
     let row = snapshot.get(&item).unwrap();
     let mut fields = row.object.as_record().unwrap().csl.clone();
-    fields.insert("title".into(), "Revised Atlas".into());
+    fields.insert("title".into(), "Revised Tides".into());
     local
         .edit(&item, &row.fingerprints.full, fields, None)
         .unwrap()
@@ -440,16 +454,9 @@ fn citations_and_search_read_the_current_local_record() {
     let mut copy = Act::new(1, Action::CopyWithCitation);
     copy.selection = Some(9);
     assert!(restored.act(copy, &mut f.context()).is_err());
-    let rows = dialog(
-        f.send(
-            &mut another,
-            Command::Search {
-                query: "Revised".into(),
-            },
-        )
-        .unwrap(),
-    );
-    assert_eq!(rows.rows[0].title, "Revised Atlas");
+    let rows = f.search(&mut another, "Tides");
+    assert_eq!(rows.rows.len(), 1);
+    assert_eq!(rows.rows[0].title, "Revised Tides");
     let mut fresh = f.restored();
     local
         .decide(
@@ -462,7 +469,7 @@ fn citations_and_search_read_the_current_local_record() {
 }
 
 #[test]
-fn only_the_observed_missing_link_can_be_replaced() {
+fn only_an_intervening_write_prevents_replacement() {
     use crate::library::merge::Decision;
     let f = Fixture::new("@book{other,title={Invented Tides}}");
     let (_, old) = f.create();
@@ -470,32 +477,16 @@ fn only_the_observed_missing_link_can_be_replaced() {
     local
         .decide(&local.review().unwrap(), &old, Decision::Trash(true))
         .unwrap();
-    let mut view = f.restored();
-    assert!(view.info.as_ref().unwrap().source.reference.is_none());
-    let mut other = f.view();
-    f.begin(&mut view);
-    f.begin(&mut other);
-    f.send(&mut other, Command::Create {}).unwrap();
+    let (mut first, mut second) = (f.view(), f.view());
+    for view in [&mut first, &mut second] {
+        assert!(f.begin(view).notice.is_some());
+    }
     local
         .decide(&local.review().unwrap(), &old, Decision::Trash(false))
         .unwrap();
-    assert!(f.send(&mut view, Command::Confirm {}).is_err());
-    local
-        .decide(&local.review().unwrap(), &old, Decision::Trash(true))
-        .unwrap();
-    let Reply::Linked { reference, .. } = f.send(&mut view, Command::Confirm {}).unwrap() else {
-        panic!()
-    };
-    assert_ne!(reference, old);
-    assert!(f.send(&mut other, Command::Confirm {}).is_err());
-    assert_eq!(f.restored().info.unwrap().source.reference.as_ref(), Some(&reference));
-    fs::write(f.root.path().join("voyages.bib"), "@book{new,title={Something Else}}").unwrap();
-    f.engine
-        .open_file_id(&f.root.path().join("voyages.bib"), &Cancellation::default())
-        .unwrap();
-    let (_, new) = f.create();
-    assert_ne!(new, reference);
-    assert_eq!(f.restored().info.unwrap().source.reference.as_ref(), Some(&new));
+    f.send(&mut first, Command::Confirm {}).unwrap();
+    assert!(f.send(&mut second, Command::Confirm {}).is_err());
+    assert_ne!(f.restored().info.unwrap().source.reference.as_ref(), Some(&old));
 }
 
 #[test]
@@ -504,84 +495,112 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     let explicit = f.root.path().join("explicit.bib");
     fs::write(&explicit, "@book{chosen,title={Invented Tides},author={Vale, May}}").unwrap();
     let mut cx = f.context();
-    cx.library = Some(LibrarySetting::Bibtex(f.root.path().join("voyages.bib")));
+    cx.library = f.view().link_library;
     let mut shell = Shell::default();
     shell.subscribe(Arc::new(|| {}));
     let open = serde_json::json!({"target":{"kind":"file","path":f.file},"library_file":explicit});
-    shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap();
-    let (_, view) = shell.views.get_mut(&1).unwrap();
+    shell.call(ShellMethod::PreviewOpen, open, cx).unwrap();
+    let view = &mut shell.views.get_mut(&1).unwrap().1;
     // Supply the rendered file without depending on PDFium.
     view.info = f.view().info;
-    let info = view.info.as_ref().unwrap();
-    let loose = info.source.handle_key(&info.revision, view.library_file.as_deref());
-    assert_ne!(loose, info.source.handle_key(&info.revision, None));
-    let identity = info.source.identity.clone();
-    let rows = dialog(f.prepare(view, &cx, false));
-    assert_eq!(rows.rows.len(), 1);
-    let rows = dialog(f.send(view, Command::Search { query: "Vale".into() }).unwrap());
+    let handle = |view: &View| {
+        let info = view.info.as_ref().unwrap();
+        info.source.handle_key(&info.revision, view.library_file.as_deref())
+    };
+    let loose = handle(view);
+    assert_ne!(loose, handle(&f.view()));
+    assert_eq!(f.begin(view).rows.len(), 1);
+    let rows = f.search(view, "Vale");
     assert_eq!(rows.rows.len(), 1);
     assert!(rows.rows[0].byline.contains("May"));
-    let Reply::Linked { reference, .. } = f.send(view, Command::Confirm {}).unwrap() else {
-        panic!()
-    };
-    let linked = view.info.as_ref().unwrap();
-    assert_eq!(identity, linked.source.identity);
-    assert_eq!(
-        loose,
-        linked.source.handle_key(&linked.revision, view.library_file.as_deref())
-    );
-    assert_ne!(loose, linked.source.handle_key(&linked.revision, None));
-    let fresh = Engine::new().unwrap().without_file_watches();
-    cx.engine = &fresh;
+    let reference = f.confirm(view);
+    assert_eq!(loose, handle(view));
     view.info = f.view().info;
-    assert!(view.info.as_ref().unwrap().source.reference.is_none());
-    assert!(matches!(f.prepare(view, &cx, true), Reply::Linked { .. }));
-    let restored = view.info.as_ref().unwrap();
-    assert_eq!(
-        loose,
-        restored
-            .source
-            .handle_key(&restored.revision, view.library_file.as_deref())
-    );
-    assert_eq!(restored.source.reference.as_ref(), Some(&reference));
+    let fresh = Engine::new().unwrap().without_file_watches();
+    let cx = Context {
+        engine: &fresh,
+        ..f.context()
+    };
+    let reply = f.prepare(view, &cx, true);
+    assert!(matches!(reply, Reply::Linked { reference: id, .. } if id == reference));
+    assert_eq!(loose, handle(view));
+
+    // The next opening on the original engine has no library selection.
+    let open = serde_json::json!({"target":{"kind":"file","path":f.file}});
+    shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap();
+    let view = &mut shell.views.get_mut(&2).unwrap().1;
+    view.info = f.view().info;
+    let proposal = dialog(f.prepare(view, &f.context(), true));
+    assert!(proposal.notice.unwrap().contains("Invented Tides"));
+    assert!(proposal.create_enabled && proposal.rows.is_empty());
+    assert!(f.search(view, "Tides").rows.is_empty());
 }
 
 #[test]
-fn only_the_original_library_can_report_a_missing_reference() {
-    let f = Fixture::new("@book{a,title={Invented Tides}}");
-    let original = f.root.path().join("voyages.bib");
-    let other = f.root.path().join("other.bib");
-    fs::write(&other, "@book{b,title={Invented Tides}}").unwrap();
+fn restore_checks_the_work_even_when_the_key_survives() {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}");
     let mut view = f.view();
-    view.library_file = Some(original.clone());
     f.begin(&mut view);
-    let Reply::Linked { reference, .. } = f.send(&mut view, Command::Confirm {}).unwrap() else {
+    f.send(&mut view, Command::Confirm {}).unwrap();
+    let path = f.root.path().join("voyages.bib");
+    fs::write(
+        &path,
+        "@book{a,title={The Invented Tides},author={Vale, Ada},year={2025}}",
+    )
+    .unwrap();
+    assert!(f.restored().info.unwrap().source.reference.is_some());
+    for damaged in ["@book{a,title={Broken", "@book{a,title={First}}@book{a,title={Second}}"] {
+        fs::write(&path, format!("@book{{b,title={{Other}}}}\n{damaged}")).unwrap();
+        let view = f.restored();
+        let proposal = dialog(view.link_reply(1).unwrap());
+        assert_eq!(
+            proposal.notice,
+            Some(word("preview-link-missing", &[("title", "Invented Tides")]))
+        );
+        assert!(proposal.create_enabled);
+    }
+    for (doi, title) in [("first", "Invented Tides"), ("second", "Another Book")] {
+        let bib = format!("@book{{a,title={{Another Book}},author={{Tern, Kai}},doi={{10.5555/{doi}}}}}");
+        fs::write(&path, bib).unwrap();
+        let mut view = f.view();
+        let proposal = dialog(f.prepare(&mut view, &f.context(), true));
+        assert_eq!(proposal.notice, Some(word("preview-link-changed", &[("title", title)])));
+        f.search(&mut view, "Tern");
+        f.confirm(&mut view);
+        assert!(f.restored().info.unwrap().source.reference.is_some());
+    }
+}
+
+#[test]
+fn restored_links_follow_projected_files_and_local_merges() {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.send(&mut view, Command::Confirm {}).unwrap();
+    let owner = crate::settings::Owner::open(f.settings.clone());
+    owner
+        .change(|saved| {
+            saved.portable.library = view.link_library.clone();
+            Ok::<_, crate::settings::SettingsError>(())
+        })
+        .unwrap();
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut projected = f.view();
+    let Reply::Linked { reference, .. } = f.prepare(&mut projected, &f.context(), true) else {
         panic!()
     };
-    let fresh = Engine::new().unwrap().without_file_watches();
-    for file in [None, Some(other), Some(f.root.path().join("missing.bib"))] {
-        let mut view = f.view();
-        view.library_file = file;
-        let cx = Context {
-            engine: &fresh,
-            ..f.context()
-        };
-        assert!(matches!(f.prepare(&mut view, &cx, true), Reply::Empty {}));
-        let proposal = dialog(f.prepare(&mut view, &cx, false));
-        assert_eq!(proposal.notice, Some(word("preview-link-unchecked", &[])));
-        assert!(!proposal.create_enabled && !proposal.confirm_enabled && proposal.rows.is_empty());
-        let found = dialog(f.send(&mut view, Command::Search { query: "Tides".into() }).unwrap());
-        assert!(found.rows.is_empty());
-        assert!(f.send(&mut view, Command::Create {}).is_err());
-        assert!(f.send(&mut view, Command::Confirm {}).is_err());
-        assert_eq!(f.restored().info.unwrap().source.reference.as_ref(), Some(&reference));
-    }
-    fs::write(original, "@book{b,title={Invented Tides}}").unwrap();
-    f.engine
-        .open_file_id(&f.root.path().join("voyages.bib"), &Cancellation::default())
-        .unwrap();
-    let (_, new) = f.create();
-    assert_ne!(new, reference);
+    assert!(projected.info.unwrap().local);
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let mut other = f.another_file();
+    f.begin(&mut other);
+    f.send(&mut other, Command::Create {}).unwrap();
+    let retired = f.confirm(&mut other);
+    use crate::library::merge::Decision;
+    let redirect = Decision::Redirect(Some(reference.clone()));
+    local.decide(&local.review().unwrap(), &retired, redirect).unwrap();
+    let mut fresh = f.another_file();
+    let reply = f.prepare(&mut fresh, &f.context(), true);
+    assert!(matches!(reply, Reply::Linked { reference: item, .. } if item == reference));
 }
 
 #[test]
@@ -608,115 +627,63 @@ fn a_loose_file_outlives_library_edits_but_citation_checks_its_record() {
 }
 
 #[test]
-fn citations_finish_in_either_restore_order() {
+fn cite_joins_restore_and_gets_its_own_reply() {
     let f = Fixture::new("");
-    f.create();
-    for restore_first in [false, true] {
-        for action in [Action::Cite, Action::CiteSelection, Action::CopyWithCitation] {
-            let mut view = f.view();
-            if restore_first {
-                view.labels = Some(vec![Some("xiii".into()), Some("xiv".into())]);
-            } else {
-                // The first citation must also finish the normal page-label lookup.
-                view.labels = None;
-                view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
-            }
-            let pool = PreviewPool::new(PathBuf::new()).unwrap();
-            let mut session = pool.session(&f.engine);
-            let handle = session.view().unwrap();
-            session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
-            let mut shell = Shell::default();
-            shell.subscribe(Arc::new(|| {}));
-            shell.session = Some(session);
-            shell.views.insert(1, (handle, view));
-            let mut start = |act| {
-                let Reply::Started { job } = shell
-                    .call(ShellMethod::PreviewAct, serde_json::to_value(act).unwrap(), f.context())
-                    .unwrap()
-                else {
-                    panic!()
-                };
-                job
-            };
-            let restore = start(Act::new(1, Action::RestoreLink));
-            let mut act = Act::new(1, action);
-            act.page = Some(1);
-            if matches!(action, Action::Cite) {
-                act.from_page = Some(2);
-            } else {
-                act.selection = Some(9);
-            }
-            let cite = start(act);
-            if restore_first {
-                assert!(matches!(
-                    shell.finish(restore, &mut f.context()).unwrap(),
-                    Reply::Linked { .. }
-                ));
-            }
-            let Reply::Effect {
-                value: Effect::Copy { text, .. },
-            } = shell.finish(cite, &mut f.context()).unwrap()
-            else {
+    for action in [
+        Action::LinkReference,
+        Action::Cite,
+        Action::CiteSelection,
+        Action::CopyWithCitation,
+    ] {
+        let mut view = f.view();
+        view.labels = None;
+        view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
+        let pool = PreviewPool::new(PathBuf::new()).unwrap();
+        let mut session = pool.session(&f.engine);
+        let handle = session.view().unwrap();
+        session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+        let mut shell = Shell::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+        session.hold_links();
+        shell.session = Some(session);
+        shell.views.insert(1, (handle, view));
+        let mut start = |act| {
+            let params = serde_json::to_value(act).unwrap();
+            let Reply::Started { job } = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() else {
                 panic!()
             };
-            assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
-            assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
-            assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
-            if !restore_first {
-                assert!(matches!(
-                    shell.finish(restore, &mut f.context()).unwrap(),
-                    Reply::Linked { .. }
-                ));
-            }
+            job
+        };
+        let restore = start(Act::new(1, Action::RestoreLink));
+        let mut act = Act::new(1, action);
+        act.page = Some(1);
+        if matches!(action, Action::Cite) {
+            act.from_page = Some(2);
+        } else {
+            act.selection = Some(9);
         }
+        let cite = start(act);
+        let session = shell.session.as_ref().unwrap();
+        assert!(session.document(handle, 1).is_ok());
+        session.run_links();
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        assert_eq!(shell.ready(), [restore, cite]);
+        let restored = shell.finish(restore, &mut f.context()).unwrap();
+        let reply = shell.finish(cite, &mut f.context()).unwrap();
+        if matches!(action, Action::LinkReference) {
+            assert!(matches!(restored, Reply::Empty {}));
+            assert!(matches!(reply, Reply::Started { job } if job == cite));
+            rx.recv_timeout(OPEN_TIME).unwrap();
+            assert_eq!(shell.ready(), [cite]);
+            dialog(shell.finish(cite, &mut f.context()).unwrap());
+            f.create();
+            continue;
+        }
+        assert!(matches!(restored, Reply::Linked { .. }));
+        let text = copied(reply);
+        assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
+        assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
+        assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
     }
-}
-
-#[test]
-fn unchanged_searches_reuse_the_prepared_index() {
-    let f = Fixture::new("");
-    f.create();
-    let mut view = f.another_file();
-    f.begin(&mut view);
-    let snapshot = |view: &View| {
-        view.dialog
-            .as_ref()
-            .unwrap()
-            .local
-            .as_ref()
-            .unwrap()
-            .snapshot()
-            .unwrap()
-    };
-    let initial = snapshot(&view);
-    for query in ["T", "Ti", "Tides", ""] {
-        f.send(&mut view, Command::Search { query: query.into() }).unwrap();
-        assert!(Arc::ptr_eq(&initial, &snapshot(&view)));
-    }
-}
-
-#[test]
-fn committed_rows_replace_picker_copies_before_ranking() {
-    let f = Fixture::new("");
-    let (_, item) = f.create();
-    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
-    let snapshot = local.engine().snapshot().unwrap();
-    f.engine
-        .publish_committed(&item.library, &snapshot, None, None)
-        .unwrap();
-    let mut view = f.another_file();
-    let proposal = f.begin(&mut view);
-    assert_eq!(proposal.rows.len(), 1);
-    assert_eq!(proposal.rows[0].source, word("preview-link-local", &[]));
-    let row = snapshot.get(&item).unwrap();
-    let mut fields = row.object.as_record().unwrap().csl.clone();
-    fields.insert("title".into(), "Revised Tides".into());
-    local
-        .edit(&item, &row.fingerprints.full, fields, None)
-        .unwrap()
-        .published
-        .unwrap();
-    let found = dialog(f.send(&mut view, Command::Search { query: "Tides".into() }).unwrap());
-    assert_eq!(found.rows.len(), 1);
-    assert_eq!(found.rows[0].title, "Revised Tides");
 }

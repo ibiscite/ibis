@@ -617,6 +617,9 @@ impl<'a> Connection<'a> {
                     retry: false,
                     recovery_uri: None,
                 });
+            if matches!(reply, PreviewReply::Started { .. }) {
+                continue;
+            }
             events.push((
                 job,
                 Event::Preview {
@@ -659,10 +662,11 @@ impl<'a> Connection<'a> {
             .enabled(&self.settings)
             .then(|| PdfPlaces::beside(&self.settings));
         let saved = settings.then(|| self.owner().view());
-        let library = saved
-            .as_ref()
-            .filter(|_| self.source().is_none())
-            .and_then(|s| s.cites().ok()?.chosen().cloned());
+        let library = if self.preview_picker_open {
+            self.source().cloned()
+        } else {
+            saved.as_ref().and_then(|s| s.cites().ok()?.chosen().cloned())
+        };
         let profile = saved
             .as_ref()
             .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());

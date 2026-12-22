@@ -1,5 +1,5 @@
 use super::*;
-use crate::{library::store::LocalLibrary, settings::LibrarySetting};
+use crate::library::store::LocalLibrary;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
 use ibis_core::{
     contract::{Csl, SnapshotObject},
@@ -15,8 +15,9 @@ struct Candidate {
 }
 
 pub(super) struct Dialog {
-    prior: Option<ItemRef>,
-    source: LinkSource,
+    prior: Option<String>,
+    notice: Option<String>,
+    source: Option<Vec<ibis_core::contract::LibraryId>>,
     local: Option<Box<Engine>>,
     saved_at: Option<std::time::SystemTime>,
     draft: Csl,
@@ -29,20 +30,17 @@ pub(super) struct Dialog {
 }
 
 impl Dialog {
-    fn can_create(&self) -> bool {
-        !matches!(self.source, LinkSource::Unchecked) && !self.title.is_empty()
-    }
-
     fn search(&mut self, engine: &Engine, query: String) -> Result<(), EngineError> {
         if query.len() > 512 {
             return Err(ErrorCode::BadInput.into());
         }
         let mut rows = Vec::new();
         let mut titles = Vec::new();
-        let external = match &self.source {
-            LinkSource::Libraries(ids) if !ids.is_empty() => Some((engine, Some(ids))),
-            _ => None,
-        };
+        let external = self
+            .source
+            .as_ref()
+            .filter(|ids| !ids.is_empty())
+            .map(|ids| (engine, Some(ids)));
         let committed = self.local.as_deref().map(|engine| (engine, None));
         for (source, libraries) in external.into_iter().chain(committed) {
             let candidate = |object: &SnapshotObject, reason: Option<&str>| {
@@ -125,8 +123,20 @@ impl Dialog {
 }
 
 impl View {
-    pub(super) fn link_library(&self, default: Option<LibrarySetting>) -> Option<LibrarySetting> {
-        self.library_file.clone().map(LibrarySetting::Bibtex).or(default)
+    pub(super) fn link_work(
+        &self,
+        info: &Arc<PreviewDocument>,
+        settings: &std::path::Path,
+        restore_only: bool,
+    ) -> PreviewWork {
+        PreviewWork::Link {
+            doc: info.clone(),
+            restore_only,
+            need_labels: self.labels.is_none(),
+            settings: settings.into(),
+            library: self.link_library.clone(),
+            profile: self.link_profile.clone(),
+        }
     }
 
     pub(super) fn linked(&self, doc: u64, engine: &Engine) -> Result<Reply, EngineError> {
@@ -150,13 +160,11 @@ impl View {
         result: PreviewResult,
     ) -> Result<Reply, EngineError> {
         let info = self.authorize(cx.engine)?;
+        if self.dialog.is_some() {
+            return self.link_reply(doc);
+        }
         if let PreviewResult::Restored { doc: restored, labels } = result {
-            if self.dialog.is_some() {
-                return Ok(Reply::Empty {});
-            }
-            if info.source.reference.is_none() {
-                self.info = Some(restored);
-            }
+            self.info = Some(restored);
             if labels.is_some() {
                 self.labels = labels;
             }
@@ -167,6 +175,7 @@ impl View {
         }
         let PreviewResult::Link {
             prior,
+            notice,
             source,
             details,
             local,
@@ -180,6 +189,16 @@ impl View {
         let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
         let mut dialog = Dialog {
             prior,
+            notice: notice
+                .map(|(id, title)| {
+                    let title = if title.is_empty() {
+                        word("picker-native-untitled", &[])
+                    } else {
+                        title
+                    };
+                    word(id, &[("title", &title)])
+                })
+                .or_else(|| source.is_none().then(|| word("preview-link-unavailable", &[]))),
             local,
             source,
             saved_at,
@@ -193,12 +212,17 @@ impl View {
         };
         dialog.search(cx.engine, String::new())?;
         self.dialog = Some(Box::new(dialog));
+        self.link_turn += 1;
         self.link_reply(doc)
     }
 
-    pub(super) fn link_reply(&mut self, doc: u64) -> Result<Reply, EngineError> {
+    pub(super) fn link_reply(&self, doc: u64) -> Result<Reply, EngineError> {
         let dialog = self.dialog.as_ref().ok_or(ErrorCode::NotFound)?;
-        self.link_turn += 1;
+        let confirm = if dialog.create {
+            "preview-link-create-confirm"
+        } else {
+            "preview-link-confirm"
+        };
         Ok(Reply::Link {
             value: Box::new(PreviewLinkDialog {
                 doc,
@@ -210,24 +234,12 @@ impl View {
                     .unwrap_or_default(),
                 rows: dialog.rows.iter().map(|c| c.row.clone()).collect(),
                 chosen: dialog.chosen,
-                notice: match dialog.source {
-                    LinkSource::Libraries(_) => None,
-                    LinkSource::Unavailable => Some(word("preview-link-unavailable", &[])),
-                    LinkSource::Unchecked => Some(word("preview-link-unchecked", &[])),
-                },
-                empty: (dialog.rows.is_empty() && !matches!(dialog.source, LinkSource::Unchecked))
-                    .then(|| word("preview-link-empty", &[])),
+                notice: dialog.notice.clone(),
+                empty: dialog.rows.is_empty().then(|| word("preview-link-empty", &[])),
                 create_label: word("preview-link-create", &[("title", &dialog.title)]),
-                create_enabled: dialog.can_create(),
+                create_enabled: !dialog.title.is_empty(),
                 create_selected: dialog.create,
-                confirm_label: word(
-                    if dialog.create {
-                        "preview-link-create-confirm"
-                    } else {
-                        "preview-link-confirm"
-                    },
-                    &[],
-                ),
+                confirm_label: word(confirm, &[]),
                 confirm_enabled: dialog.create || dialog.chosen.is_some(),
                 cancel_label: word("preview-link-cancel", &[]),
             }),
@@ -247,7 +259,7 @@ impl View {
             }
             Command::Search { query } => {
                 let saved_at = LocalLibrary::saved_at(&crate::settings::library_root(cx.settings)?);
-                if saved_at != dialog.saved_at && !matches!(dialog.source, LinkSource::Unchecked) {
+                if saved_at != dialog.saved_at {
                     dialog.local = links::local_library(cx.settings)?;
                     dialog.saved_at = saved_at;
                 }
@@ -268,7 +280,7 @@ impl View {
                     dialog.create = false;
                 }
             }
-            Command::Create {} if dialog.can_create() => {
+            Command::Create {} if !dialog.title.is_empty() => {
                 dialog.create = true;
                 dialog.chosen = None;
             }
@@ -284,12 +296,13 @@ impl View {
                 };
                 let info = Arc::make_mut(self.info.as_mut().ok_or(ErrorCode::NotFound)?);
                 check_snapshot(&info.source)?;
-                links::save(cx.settings, info, cx.engine, dialog.prior.as_ref(), choice)?;
+                links::save(cx.settings, info, cx.engine, dialog.prior.as_deref(), choice)?;
                 self.dialog = None;
                 return self.linked(doc, cx.engine);
             }
             _ => return Err(ErrorCode::BadInput.into()),
         }
+        self.link_turn += 1;
         self.link_reply(doc)
     }
 }
