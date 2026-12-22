@@ -489,23 +489,25 @@ def check_obsidian(settings, window, out, appearance):
     press_row(settings, window, check.say("settings-obsidian"))
     states = {state: check.say(f"settings-obsidian-vault-{state}") for state in ("off", "on")}
 
-    def subtitle(name):
-        """The row's subtitle: its labels other than the vault's name."""
+    def subtitle_lines(name):
+        """The row's subtitle contains the vault path as well as its status."""
         row = next((node for node in check.walk(settings) if check.plain(node.name) == name
                     and node.getRole() == pyatspi.ROLE_LIST_ITEM and node.getState().contains(pyatspi.STATE_SHOWING)), None)
-        return "" if row is None else "\n".join(
+        return [] if row is None else "\n".join(
             check.plain(node.name) for node in check.walk(row)
-            if node.getRole() == pyatspi.ROLE_LABEL and check.plain(node.name) not in ("", name))
-    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "the vaults were not listed")
+            if node.getRole() == pyatspi.ROLE_LABEL and check.plain(node.name) not in ("", name)).splitlines()
+
+    check.wait(lambda: all(states["off"] in subtitle_lines(name) for name in ("Field Notes", "Thesis")),
+               "both vaults did not appear as not installed")
     settle()
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"])
     press_row(settings, window, "Thesis")
-    check.wait(lambda: subtitle("Thesis").startswith(states["on"]), "turning Thesis on did not install the plugin")
-    assert check.say("settings-obsidian-reopen") in subtitle("Thesis"), "no reopen note after setup"
+    check.wait(lambda: states["on"] in subtitle_lines("Thesis"), "turning Thesis on did not install the plugin")
+    assert check.say("settings-obsidian-reopen") in subtitle_lines("Thesis"), "no reopen note after setup"
     settle()
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"] + "-on")
     press_row(settings, window, "Thesis")
-    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "turning Thesis off did not remove the plugin")
+    check.wait(lambda: states["off"] in subtitle_lines("Thesis"), "turning Thesis off did not remove the plugin")
     print("Obsidian listed both vaults, set up Thesis, then took the plugin out again.")
 
 
