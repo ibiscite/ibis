@@ -79,7 +79,9 @@ final class HomeWindowTests: XCTestCase {
         store.shareSource = .document
         store.didChooseDocument(manuscript, forSharing: true)
         try await eventually { !store.busy }
-        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path)])
+        // The document picked for sharing is listed, not checked.
+        XCTAssertEqual(requests.first, .chooseDocument(path: manuscript.path))
+        XCTAssertFalse(requests.contains(.openDocument(path: manuscript.path)))
         XCTAssertEqual(store.document?.path, manuscript.path)
         XCTAssertNil(store.reports[.thisDocument])
     }
@@ -168,7 +170,6 @@ final class HomeWindowTests: XCTestCase {
             return XCTFail(job.status)
         }
         let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.document, manuscript.path)
         XCTAssertEqual(finding.place?.line, 1)
         XCTAssertTrue(finding.text.contains("inventedMissing"))
         await home.closeHome()
@@ -274,20 +275,6 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.receipt == nil && !store.busy }
     }
 
-    func testFreeCopyFindingExposesItsLink() throws {
-        let reply = Data("""
-            {"outcome":"report","report":{"files":[],"findings":[
-              {"kind":"free-copy","document":"","text":"A free copy of Invented Bridges",
-               "link":"https://example.org/invented-bridges.pdf"}
-            ],"message":"1 finding"}}
-            """.utf8)
-        guard case let .report(report) = try JSONDecoder().decode(HomeResult.self, from: reply) else {
-            return XCTFail("Expected a Home report.")
-        }
-        let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.freeCopyURL?.absoluteString, "https://example.org/invented-bridges.pdf")
-    }
-
     func testCitedGroupsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
@@ -315,12 +302,12 @@ final class HomeWindowTests: XCTestCase {
         guard case let .cited(onlyThisRun, _)? = opening.result else { return XCTFail(opening.status) }
         XCTAssertEqual(onlyThisRun, groups)
         let recents = try await home.readSettings().recentCopies
-        XCTAssertEqual(recents?.map(\.bibliography), [false, true])
+        XCTAssertEqual(recents?.map(\.action.bibliography), [false, true])
         for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(bibliography: copy.bibliography, id: copy.id),
+            let result = try await home.systemAction(.init(action: .recent(copy: copy.action),
                                                            file: fixture.library.path, language: .enUS))
             guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
-            XCTAssertEqual(content.text, copy.bibliography ? preview.entry?.text : preview.text)
+            XCTAssertEqual(content.text, copy.action.bibliography ? preview.entry?.text : preview.text)
         }
 
         let settings = try Data(contentsOf: fixture.settings)

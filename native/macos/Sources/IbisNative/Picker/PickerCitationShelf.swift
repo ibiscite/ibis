@@ -184,7 +184,7 @@ struct PickerCitationDetails: View {
                         .macTextStyle(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                     Toggle(store.title(.keepOrder), isOn: Binding(
-                        get: { store.state?.keepOrder == true }, set: store.keepOrder
+                        get: { store.state?.keepOrder == true }, set: { store.send(.keepOrder(on: $0)) }
                     ))
                     .toggleStyle(.checkbox)
                     .disabled(!store.canRun(.keepOrder))

@@ -463,12 +463,11 @@ final class PreviewReader: ObservableObject {
             alert.addButton(withTitle: PickerWords.text(.cancel))
             if alert.runModal() == .alertFirstButtonReturn && !pages.isEmpty { act(.exportPassages) }
         case .copy(let html, let rtf, let text):
-            let content = NSPasteboardItem()
-            content.setString(text, forType: .string)
-            if let html { content.setString(html, forType: .html) }
-            if let rtf { content.setData(Data(rtf.utf8), forType: .rtf) }
-            NSPasteboard.general.clearContents()
-            if NSPasteboard.general.writeObjects([content]) { status = word("copied") }
+            let token = ibis_native_begin()
+            let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
+                ibis_native_write(token, text, html, rtf, false, false) != 0
+            } } }
+            if copied { status = word("copied") }
         case .added:
             if connectedPicker() { citeAdded() }
         case .uri(let uri):

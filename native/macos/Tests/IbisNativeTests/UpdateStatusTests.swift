@@ -202,7 +202,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(status.channel, "stable")
         let frame = Data("""
             {"jsonrpc":"2.0","id":1,"result":{"available":false,"state":"never",
-            "text":"","restart":false,"checks":false,"channel":"stable"}}
+            "text":"","restart":false,"checks":false,"channel":"stable","interval_seconds":86400}}
             """.utf8)
         let reply = try EngineClient.reply(AppUpdatesMethod.self, id: 1, from: frame)
         status.applyPolicy(reply)
