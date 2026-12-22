@@ -21,7 +21,10 @@ method. When a citation style uses notes, Ibis creates Word footnotes.
   and COM through Windows PowerShell on Windows.
 - **The command line**, optional. `ibis word insert [--page PAGE] KEY...`,
   `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
-  front document with the app's libraries, or those named with `--file`.
+  front document. Refresh uses the references stored in the document.
+  To bring in corrections, name a library explicitly, for example
+  `ibis word refresh --zotero` or `ibis word refresh --file sources.bib`.
+  References missing from that library keep their stored details.
 
 `mac.mjs` and `windows.mjs` run the real Word check below. They call
 `ibis word` for insertion, bibliography, and refresh, and provide field-level
