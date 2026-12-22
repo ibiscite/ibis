@@ -201,6 +201,15 @@ public sealed partial class PickerWindow
                 if (shownState?.Revision == change.Revision && AppWindow.IsVisible && !InputPending)
                     ShowHighlightCard(shownState);
                 break;
+            case EventPicker { State: var state }:
+                // Its turn comes after the reply it follows. Input typed since then has its own reply.
+                Enqueue(_ =>
+                {
+                    if (!InputPending && !Practicing)
+                        ApplyReply(state, libraryRevision, inputRevision);
+                    return Task.CompletedTask;
+                });
+                break;
             case EventPeek { IncludePdf: false } peek when peekRequest is { } request && request.Revision == change.Revision &&
                 request.Item == peek.Item && shownState?.Screen.PeekTarget is { } row && CurrentPeek(request):
                 peekDetails = peek.Peek;

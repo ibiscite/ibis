@@ -88,13 +88,18 @@ test("one stream stays idle, delivers split frames and ignores superseded openin
   push({ kind: "opened", opening: opening("ready", 1, { revision: 3, query: "valé" }) }, 1);
   await new Promise(setImmediate);
   assert.deepEqual(shown, [{ revision: 3, query: "valé" }]);
-  await session.reopen();
-  push({ kind: "opened", opening: opening("ready", 1, { revision: 5 }) }, 2);
-  push({ kind: "word-suggestion", opening: 1 }, 3);
+  // The citation the rows left pending arrives by itself; an older one never replaces newer rows.
+  push({ kind: "picker", state: { revision: 4 } }, 2);
+  push({ kind: "picker", state: { revision: 2 } }, 3);
   await new Promise(setImmediate);
-  assert.equal(shown.length, 1);
+  assert.deepEqual(shown.map(({ revision }) => revision), [3, 4]);
+  await session.reopen();
+  push({ kind: "opened", opening: opening("ready", 1, { revision: 5 }) }, 4);
+  push({ kind: "word-suggestion", opening: 1 }, 5);
+  await new Promise(setImmediate);
+  assert.equal(shown.length, 2);
   assert.deepEqual(sent, ["library/open", "stream", "picker/act", "library/open"]);
-  push({ kind: "word-suggestion", opening: 3 }, 4);
+  push({ kind: "word-suggestion", opening: 3 }, 6);
   await new Promise(setImmediate);
   assert.equal(sent.filter(method => method === "picker/act").length, 2);
   assert.equal(shown.at(-1).revision, 4);

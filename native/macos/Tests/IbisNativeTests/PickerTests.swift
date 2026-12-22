@@ -552,7 +552,7 @@ final class PickerTests: XCTestCase {
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
-        // The store asks for the citation the rows left pending, unprompted.
+        // The engine sends the citation the rows left pending, unprompted.
         store.type("invented")
         try await eventually { store.settled && store.screen?.preview != nil }
         let first = try XCTUnwrap(store.screen?.preview?.text)

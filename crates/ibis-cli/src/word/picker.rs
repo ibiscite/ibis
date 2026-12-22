@@ -80,7 +80,7 @@ impl Shell {
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
                 match change["event"]["kind"].as_str() {
-                    Some("opened" | "word-suggestion") if change["session"].is_string() => {
+                    Some("opened" | "picker" | "word-suggestion") if change["session"].is_string() => {
                         change.as_object_mut()?.remove("session");
                         if notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err()) {
                             notify = None;
@@ -255,7 +255,6 @@ fn allowed(frame: &Value) -> bool {
                 | "highlight"
                 | "clear-search"
                 | "start-over"
-                | "preview"
                 | "add"
                 | "remove"
                 | "toggle-highlighted"
@@ -389,7 +388,7 @@ mod tests {
         let opened = call(
             1,
             "library/open",
-            json!({"app":null,"language":"en-US","presentation":{"word_pane":true}}),
+            json!({"app":null,"language":"en-US","rows_first":true,"presentation":{"word_pane":true}}),
         );
         assert!(opened["result"]["state"].is_object(), "{opened}");
         for method in ["changes/subscribe", "write/lookup"] {
@@ -409,7 +408,10 @@ mod tests {
         }
         assert!(matches!(changes.try_recv(), Err(mpsc::TryRecvError::Empty)));
         let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
-        assert!(typed["result"]["screen"]["preview"]["ticket"].is_string(), "{typed}");
+        assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
+        let cited = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        let ticket = &cited["event"]["state"]["screen"]["preview"]["ticket"];
+        assert!(ticket.is_string(), "{cited}");
         assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
         // A turn for a session with no engine asks the pane to open again.
         assert!(
@@ -448,7 +450,7 @@ mod tests {
         };
         assert_eq!(state["citation"], json!([]));
         assert_eq!(
-            call(5, "picker/act", json!({"intent":"preview"}))["result"]["citation"][0]["added"],
+            call(5, "picker/act", json!({"intent":"type","query":"lantern"}))["result"]["citation"][0]["added"],
             true
         );
         assert!(!profile.join("picker-draft.json").exists());

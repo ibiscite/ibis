@@ -125,6 +125,8 @@ pub struct PickerSession {
     entries: super::Entries,
     /// The next reply leaves a changed citation unformatted (`preview_pending`).
     defer_preview: bool,
+    /// The last reply did so, and its citation is still to be formatted.
+    pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
     last_shown: Option<PickerShownPreview>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
@@ -1929,6 +1931,7 @@ impl PickerSession {
                 (None, None)
             }
         };
+        self.owes_preview = pending;
         let mut status: Vec<PickerStatus> = self.problem.iter().cloned().collect();
         if let Some(found) = &self.found {
             status.extend(found.status.iter().cloned());

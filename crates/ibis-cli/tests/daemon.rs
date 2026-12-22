@@ -3272,6 +3272,81 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     engine.close();
 }
 
+/// The next citation pushed to a subscribed shell.
+fn pushed_picker(engine: &mut PrivateEngine) -> Value {
+    loop {
+        let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
+        assert_eq!(frame["method"], "ibis/changed", "{frame}");
+        let change = &frame["params"];
+        if change["event"]["kind"] == "picker" {
+            let state = &change["event"]["state"];
+            assert_eq!(change["revision"], state["revision"]);
+            return state.clone();
+        }
+    }
+}
+
+#[test]
+fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let open = json!({"file":library,"language":"en-US","rows_first":true,"app":"com.apple.TextEdit"});
+    engine.call("library/open", open);
+    engine.call("changes/subscribe", json!({}));
+    let rows = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    assert_eq!(rows["screen"]["preview_pending"], true);
+    assert!(rows["screen"]["preview"].is_null());
+    let first = pushed_picker(&mut engine);
+    assert_eq!(first["screen"]["preview_pending"], false);
+    assert_eq!(first["query"], "lantern");
+    assert!(first["revision"].as_u64() > rows["revision"].as_u64());
+    let stale = first["screen"]["preview"].clone();
+    assert!(!stale["text"].as_str().unwrap().is_empty());
+
+    // Input already waiting comes first: one citation, for the newest search.
+    for query in ["bridg", "bridge"] {
+        write_frame(
+            &mut engine.input,
+            &json!({"jsonrpc":"2.0","id":engine.next,"method":"picker/act","params":{"intent":"type","query":query}}),
+        )
+        .unwrap();
+        engine.next += 1;
+    }
+    let mut replies = 0;
+    while replies < 2 {
+        let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
+        assert_ne!(frame["params"]["event"]["kind"], "picker", "{frame}");
+        replies += usize::from(frame.get("id").is_some());
+    }
+    assert_eq!(pushed_picker(&mut engine)["query"], "bridge");
+
+    // Return on fresh rows formats its own citation, so nothing is left to send.
+    let rows = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let entered = engine.call(
+        "picker/act",
+        json!({"intent":"enter","seen":rows["highlight"],"run_action":false}),
+    );
+    assert_eq!(entered["deliver"], true);
+    assert_eq!(entered["screen"]["preview"]["text"], stale["text"]);
+    assert_ne!(entered["screen"]["preview"]["ticket"], stale["ticket"]);
+    std::thread::sleep(Duration::from_millis(100));
+    write_frame(
+        &mut engine.input,
+        &json!({"jsonrpc":"2.0","id":engine.next,"method":"picker/act","params":{"intent":"preview"}}),
+    )
+    .unwrap();
+    loop {
+        let frame = read_response_frame(&mut engine.output).unwrap().unwrap();
+        assert_ne!(frame["params"]["event"]["kind"], "picker", "{frame}");
+        if frame["id"] == engine.next {
+            break;
+        }
+    }
+    engine.close();
+}
+
 #[test]
 fn picker_announcements_name_citation_edits_once_per_occurrence() {
     let home = Home::new();

@@ -200,7 +200,9 @@ impl Notices {
                 }
                 return;
             }
-            Event::Peek { .. } | Event::Suggestion { .. } if scoped => Notice::Worker(Box::new(change)),
+            Event::Peek { .. } | Event::Suggestion { .. } | Event::Picker { .. } if scoped => {
+                Notice::Worker(Box::new(change))
+            }
             Event::Job { job } if scoped && job.id == change.revision => Notice::Job(job),
             Event::Opened { opening } if scoped && opening.revision == change.revision => {
                 let Ok(opening) = Arc::try_unwrap(opening) else { return };
@@ -231,7 +233,8 @@ impl Notices {
             | Event::Delivery { .. }
             | Event::Preview { .. }
             | Event::Peek { .. }
-            | Event::Suggestion { .. } => return,
+            | Event::Suggestion { .. }
+            | Event::Picker { .. } => return,
         };
         cursor.sequence = sequence;
         if !matches!(notice, Notice::Worker(_)) {

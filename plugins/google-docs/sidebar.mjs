@@ -125,7 +125,6 @@ function render(next) {
   get("preview").textContent = [screen.preview?.text || screen.shown_preview?.text,
     ...state.status.map(s => s.text), ...(screen.preview?.warnings ?? []).map(w => w.text),
     screen.notice?.text].filter(Boolean).join("\n");
-  if (screen.preview_pending && session?.idle()) act({ intent: "preview" }).catch(failed);
   return next;
 }
 
