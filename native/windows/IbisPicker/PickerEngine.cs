@@ -372,10 +372,6 @@ internal sealed class PickerEngine : IDisposable
             ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
             : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
 
-    /// <summary>The updater: an install downloads the new version, so it may take minutes.</summary>
-    public Task<UpdatesResult> UpdatesAsync(UpdatesRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.AppUpdates, request, cancellation);
-
     public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
 
