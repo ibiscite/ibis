@@ -46,48 +46,6 @@ impl Stream {
     pub fn request_picker_drag(&mut self, params: &<Drag as ShellRow>::Params) -> io::Result<<Drag as ShellRow>::Result> {
         self.call::<Drag>(params)
     }
-    pub fn request_preview_open(&mut self, params: &<PreviewOpen as ShellRow>::Params) -> io::Result<<PreviewOpen as ShellRow>::Result> {
-        self.call::<PreviewOpen>(params)
-    }
-    pub fn request_preview_page(&mut self, params: &<PreviewPage as ShellRow>::Params) -> io::Result<<PreviewPage as ShellRow>::Result> {
-        self.call::<PreviewPage>(params)
-    }
-    pub fn request_preview_outline(&mut self, params: &<PreviewOutline as ShellRow>::Params) -> io::Result<<PreviewOutline as ShellRow>::Result> {
-        self.call::<PreviewOutline>(params)
-    }
-    pub fn request_preview_tile(&mut self, params: &<PreviewTile as ShellRow>::Params) -> io::Result<<PreviewTile as ShellRow>::Result> {
-        self.call::<PreviewTile>(params)
-    }
-    pub fn request_preview_release(&mut self, params: &<PreviewRelease as ShellRow>::Params) -> io::Result<<PreviewRelease as ShellRow>::Result> {
-        self.call::<PreviewRelease>(params)
-    }
-    pub fn request_preview_text(&mut self, params: &<PreviewText as ShellRow>::Params) -> io::Result<<PreviewText as ShellRow>::Result> {
-        self.call::<PreviewText>(params)
-    }
-    pub fn request_preview_find(&mut self, params: &<PreviewFind as ShellRow>::Params) -> io::Result<<PreviewFind as ShellRow>::Result> {
-        self.call::<PreviewFind>(params)
-    }
-    pub fn request_preview_select(&mut self, params: &<PreviewSelect as ShellRow>::Params) -> io::Result<<PreviewSelect as ShellRow>::Result> {
-        self.call::<PreviewSelect>(params)
-    }
-    pub fn request_preview_act(&mut self, params: &<PreviewAct as ShellRow>::Params) -> io::Result<<PreviewAct as ShellRow>::Result> {
-        self.call::<PreviewAct>(params)
-    }
-    pub fn request_preview_place(&mut self, params: &<PreviewPlace as ShellRow>::Params) -> io::Result<<PreviewPlace as ShellRow>::Result> {
-        self.call::<PreviewPlace>(params)
-    }
-    pub fn request_preview_close(&mut self, params: &<PreviewClose as ShellRow>::Params) -> io::Result<<PreviewClose as ShellRow>::Result> {
-        self.call::<PreviewClose>(params)
-    }
-    pub fn request_preview_cancel(&mut self, params: &<PreviewCancel as ShellRow>::Params) -> io::Result<<PreviewCancel as ShellRow>::Result> {
-        self.call::<PreviewCancel>(params)
-    }
-    pub fn request_preview_keys(&mut self, params: &<PreviewKeys as ShellRow>::Params) -> io::Result<<PreviewKeys as ShellRow>::Result> {
-        self.call::<PreviewKeys>(params)
-    }
-    pub fn request_preview_words(&mut self, params: &<PreviewWords as ShellRow>::Params) -> io::Result<<PreviewWords as ShellRow>::Result> {
-        self.call::<PreviewWords>(params)
-    }
     pub fn request_picker_change_format(&mut self, params: &<ChangeFormat as ShellRow>::Params) -> io::Result<<ChangeFormat as ShellRow>::Result> {
         self.call::<ChangeFormat>(params)
     }
@@ -186,5 +144,52 @@ impl Stream {
     }
     pub fn request_home_cancel(&mut self, params: &<HomeCancel as ShellRow>::Params) -> io::Result<<HomeCancel as ShellRow>::Result> {
         self.call::<HomeCancel>(params)
+    }
+}
+
+#[allow(dead_code)]
+#[rustfmt::skip]
+impl crate::preview_client::Client {
+    pub async fn request_preview_open(&self, params: &<PreviewOpen as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewOpen as ShellRow>::Result> {
+        self.request::<PreviewOpen>(params, current).await
+    }
+    pub async fn request_preview_page(&self, params: &<PreviewPage as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewPage as ShellRow>::Result> {
+        self.request::<PreviewPage>(params, current).await
+    }
+    pub async fn request_preview_outline(&self, params: &<PreviewOutline as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewOutline as ShellRow>::Result> {
+        self.request::<PreviewOutline>(params, current).await
+    }
+    pub async fn request_preview_tile(&self, params: &<PreviewTile as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewTile as ShellRow>::Result> {
+        self.request::<PreviewTile>(params, current).await
+    }
+    pub async fn request_preview_release(&self, params: &<PreviewRelease as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewRelease as ShellRow>::Result> {
+        self.request::<PreviewRelease>(params, current).await
+    }
+    pub async fn request_preview_text(&self, params: &<PreviewText as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewText as ShellRow>::Result> {
+        self.request::<PreviewText>(params, current).await
+    }
+    pub async fn request_preview_find(&self, params: &<PreviewFind as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewFind as ShellRow>::Result> {
+        self.request::<PreviewFind>(params, current).await
+    }
+    pub async fn request_preview_select(&self, params: &<PreviewSelect as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewSelect as ShellRow>::Result> {
+        self.request::<PreviewSelect>(params, current).await
+    }
+    pub async fn request_preview_act(&self, params: &<PreviewAct as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewAct as ShellRow>::Result> {
+        self.request::<PreviewAct>(params, current).await
+    }
+    pub async fn request_preview_place(&self, params: &<PreviewPlace as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewPlace as ShellRow>::Result> {
+        self.request::<PreviewPlace>(params, current).await
+    }
+    pub async fn request_preview_close(&self, params: &<PreviewClose as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewClose as ShellRow>::Result> {
+        self.request::<PreviewClose>(params, current).await
+    }
+    pub async fn request_preview_cancel(&self, params: &<PreviewCancel as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewCancel as ShellRow>::Result> {
+        self.request::<PreviewCancel>(params, current).await
+    }
+    pub async fn request_preview_keys(&self, params: &<PreviewKeys as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewKeys as ShellRow>::Result> {
+        self.request::<PreviewKeys>(params, current).await
+    }
+    pub async fn request_preview_words(&self, params: &<PreviewWords as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewWords as ShellRow>::Result> {
+        self.request::<PreviewWords>(params, current).await
     }
 }

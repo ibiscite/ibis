@@ -729,48 +729,6 @@ extension EngineClient {
     func requestPickerDrag(_ request: PickerDragRequest) async throws -> PickerDragResult {
         try await sendRead(PickerDragMethod.self, request)
     }
-    func requestPreviewOpen(_ request: PreviewWireOpenRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewOpenMethod.self, request)
-    }
-    func requestPreviewPage(_ request: PreviewWirePageRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewPageMethod.self, request)
-    }
-    func requestPreviewOutline(_ request: PreviewWireDocRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewOutlineMethod.self, request)
-    }
-    func requestPreviewTile(_ request: PreviewWireTileRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewTileMethod.self, request)
-    }
-    func requestPreviewRelease(_ request: PreviewWireReleaseRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewReleaseMethod.self, request)
-    }
-    func requestPreviewText(_ request: PreviewWirePageRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewTextMethod.self, request)
-    }
-    func requestPreviewFind(_ request: PreviewWireFindRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewFindMethod.self, request)
-    }
-    func requestPreviewSelect(_ request: PreviewWireSelectRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewSelectMethod.self, request)
-    }
-    func requestPreviewAct(_ request: PreviewWireActRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewActMethod.self, request)
-    }
-    func requestPreviewPlace(_ request: PreviewWirePlaceRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewPlaceMethod.self, request)
-    }
-    func requestPreviewClose(_ request: PreviewWireDocRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewCloseMethod.self, request)
-    }
-    func requestPreviewCancel(_ request: PreviewWireJobRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewCancelMethod.self, request)
-    }
-    func requestPreviewKeys(_ request: PreviewWireCatalogueRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewKeysMethod.self, request)
-    }
-    func requestPreviewWords(_ request: PreviewWireCatalogueRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewWordsMethod.self, request)
-    }
     func requestPickerChangeFormat(_ request: PickerChangeFormatRequest) async throws -> PickerState {
         try await sendChange(PickerChangeFormatMethod.self, request)
     }
@@ -869,6 +827,51 @@ extension EngineClient {
     }
     func requestHomeCancel(_ request: HomeJobRequest) async throws -> HomeJobState {
         try await sendChange(HomeCancelMethod.self, request)
+    }
+}
+
+extension PreviewClient {
+    func requestPreviewOpen(_ params: PreviewWireOpenRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewOpenMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewPage(_ params: PreviewWirePageRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewPageMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewOutline(_ params: PreviewWireDocRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewOutlineMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewTile(_ params: PreviewWireTileRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewTileMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewRelease(_ params: PreviewWireReleaseRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewReleaseMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewText(_ params: PreviewWirePageRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewTextMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewFind(_ params: PreviewWireFindRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewFindMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewSelect(_ params: PreviewWireSelectRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewSelectMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewAct(_ params: PreviewWireActRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewActMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewPlace(_ params: PreviewWirePlaceRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewPlaceMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewClose(_ params: PreviewWireDocRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewCloseMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewCancel(_ params: PreviewWireJobRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewCancelMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewKeys(_ params: PreviewWireCatalogueRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewKeysMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewWords(_ params: PreviewWireCatalogueRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewWordsMethod.self, params, opening: opening, document: document)
     }
 }
 

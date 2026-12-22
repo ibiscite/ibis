@@ -261,9 +261,13 @@ fn main() -> ExitCode {
                     || target.starts_with(['.', '/'])
                     || target.to_ascii_lowercase().ends_with(".pdf")
                 {
-                    serde_json::json!({ "kind": "file", "path": path })
+                    ibis_engine::preview::contract::PreviewTargetRequest::File {
+                        path: path.to_string_lossy().into_owned(),
+                    }
                 } else {
-                    serde_json::json!({ "kind": "key", "key": target })
+                    ibis_engine::preview::contract::PreviewTargetRequest::Key {
+                        key: target.to_string(),
+                    }
                 };
                 picker.open_preview_target(app.upcast_ref(), target, None, page, find);
             } else if let [file] = args {
@@ -1041,7 +1045,7 @@ impl PickerApplication {
     fn open_preview_target(
         &self,
         app: &adw::Application,
-        target: serde_json::Value,
+        target: ibis_engine::preview::contract::PreviewTargetRequest,
         library: Option<String>,
         printed: Option<String>,
         find: Option<String>,

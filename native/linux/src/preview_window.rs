@@ -7,7 +7,11 @@ use ibis_core::contract::preview::{
     PreviewReply as Reply, PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
-use serde_json::{Value, json};
+use ibis_engine::preview::contract::{
+    PreviewActRequest, PreviewAction as Action, PreviewCatalogueRequest, PreviewDocRequest, PreviewFindMode,
+    PreviewFindRequest, PreviewOpenRequest, PreviewPageRequest, PreviewPlaceRequest, PreviewPoint,
+    PreviewReleaseRequest, PreviewReview, PreviewSelectRequest, PreviewSelectionMode, PreviewTargetRequest,
+};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -157,7 +161,7 @@ fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
 pub fn peek(
     slot: &gtk::Box,
     client: Client,
-    target: Value,
+    target: PreviewTargetRequest,
     library: Option<String>,
     revision: u64,
     expand: impl Fn(Option<PreviewAnchor>) + 'static,
@@ -170,9 +174,14 @@ pub fn peek(
         glib::timeout_future(std::time::Duration::from_millis(300)).await;
         let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
         let result = client
-            .request(
-                "preview/open",
-                json!({"target":target,"library_file":library,"peek":revision}),
+            .request_preview_open(
+                &PreviewOpenRequest {
+                    target,
+                    library_file: library,
+                    peek: Some(revision),
+                    handoff: None,
+                    printed: None,
+                },
                 current,
             )
             .await;
@@ -218,7 +227,7 @@ pub fn peek(
             Some(meta) => Some(meta),
             None => match lease
                 .client
-                .request("preview/page", json!({"doc":lease.doc,"page":page}), current)
+                .request_preview_page(&PreviewPageRequest { doc: lease.doc, page }, current)
                 .await
             {
                 Ok(Reply::Page { value }) => Some(value),
@@ -246,15 +255,15 @@ pub fn peek(
         };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         for (label, action) in [
-            ("preview-cite-page", "cite"),
-            ("preview-open-in", "open"),
-            ("preview-open-zotero", "zotero"),
+            ("preview-cite-page", Action::Cite),
+            ("preview-open-in", Action::Open),
+            ("preview-open-zotero", Action::Zotero),
         ] {
-            if action == "zotero" && !opened.zotero {
+            if matches!(action, Action::Zotero) && !opened.zotero {
                 continue;
             }
             let button = gtk::Button::with_label(&word(label));
-            if action == "cite" {
+            if matches!(action, Action::Cite) {
                 button.set_sensitive(opened.reference.is_some());
             }
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
@@ -265,7 +274,13 @@ pub fn peek(
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
                     let effect = lease
                         .client
-                        .act(json!({ "doc": lease.doc, "action": action, "page": page }), current)
+                        .act(
+                            PreviewActRequest {
+                                page: Some(page),
+                                ..PreviewActRequest::new(lease.doc, action)
+                            },
+                            current,
+                        )
                         .await;
                     let Some(parent) = slot
                         .upgrade()
@@ -281,7 +296,7 @@ pub fn peek(
                         Ok(Effect::Uri { uri }) => {
                             gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
-                        Ok(Effect::None {}) if action == "zotero" => {
+                        Ok(Effect::None {}) if matches!(action, Action::Zotero) => {
                             if let Some(button) = button.upgrade() {
                                 button.set_label(&word("preview-error-unavailable"));
                                 button.set_sensitive(false);
@@ -346,7 +361,7 @@ async fn read_shortcuts(client: &Client) -> Vec<Shortcut> {
     if let Some(shortcuts) = PREVIEW_SHORTCUTS.with(|slot| slot.borrow().clone()) {
         return shortcuts;
     }
-    let Ok(Reply::Keys { shortcuts }) = client.request("preview/keys", json!({}), || true).await else {
+    let Ok(Reply::Keys { shortcuts }) = client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await else {
         return Vec::new();
     };
     PREVIEW_SHORTCUTS.with(|slot| slot.replace(Some(shortcuts.clone())));
@@ -419,7 +434,9 @@ pub fn choose_file(app: &adw::Application) {
             open(
                 &owner,
                 Client::standalone(),
-                json!({ "kind": "file", "path": path }),
+                PreviewTargetRequest::File {
+                    path: path.to_string_lossy().into_owned(),
+                },
                 None,
                 Location::default(),
                 || {},
@@ -459,7 +476,7 @@ pub struct Location {
 pub fn open(
     app: &adw::Application,
     client: Client,
-    target: Value,
+    target: PreviewTargetRequest,
     library_file: Option<String>,
     Location { printed, query, anchor }: Location,
     picker_updated: impl Fn() + 'static,
@@ -662,8 +679,8 @@ pub fn open(
     });
     reader.connect(reader.back.clone(), |reader| reader.history(true));
     reader.connect(reader.forward.clone(), |reader| reader.history(false));
-    reader.connect(reader.cite.clone(), |reader| reader.act("cite", None));
-    reader.connect(reader.zotero.clone(), |reader| reader.act("zotero", None));
+    reader.connect(reader.cite.clone(), |reader| reader.act(Action::Cite, None));
+    reader.connect(reader.zotero.clone(), |reader| reader.act(Action::Zotero, None));
     let tools = column();
     let popover = gtk::Popover::builder().child(&tools).build();
     let menu = gtk::MenuButton::builder()
@@ -672,7 +689,10 @@ pub fn open(
         .build();
     menu.update_property(&[gtk::accessible::Property::Label(&word("preview-window"))]);
     header.pack_end(&menu);
-    for (key, action) in [("preview-page-text", "read-page"), ("preview-passages", "passages")] {
+    for (key, action) in [
+        ("preview-page-text", Action::ReadPage),
+        ("preview-passages", Action::Passages),
+    ] {
         let control = gtk::Button::with_label(&word(key));
         tools.append(&control);
         let popover = popover.downgrade();
@@ -683,7 +703,7 @@ pub fn open(
             reader.act(action, None);
         });
     }
-    reader.connect(share, |reader| reader.act("share", None));
+    reader.connect(share, |reader| reader.act(Action::Share, None));
     reader.connect(print, |reader| reader.print());
     reader.connect(find_button, |reader| reader.show_find());
     reader.connect(go_to, |reader| reader.go_to_page());
@@ -693,7 +713,7 @@ pub fn open(
         reader.materialize();
         reader.schedule_tiles();
     });
-    reader.connect(handoff, |reader| reader.act("open", None));
+    reader.connect(handoff, |reader| reader.act(Action::Open, None));
     reader.connect(previous, |reader| reader.step_match(-1));
     reader.connect(next, |reader| reader.step_match(1));
     reader.connect(previous_page, |reader| reader.step_page(-1));
@@ -706,13 +726,13 @@ pub fn open(
         }
     });
     for (key, action) in [
-        ("preview-copy-selection", "copy"),
-        ("preview-copy-with-citation", "copy-with-citation"),
-        ("preview-cite-selection", "cite-selection"),
-        ("preview-share", "share"),
+        ("preview-copy-selection", Action::Copy),
+        ("preview-copy-with-citation", Action::CopyWithCitation),
+        ("preview-cite-selection", Action::CiteSelection),
+        ("preview-share", Action::Share),
     ] {
         let button = gtk::Button::with_label(&word(key));
-        if matches!(action, "copy-with-citation" | "cite-selection") {
+        if matches!(action, Action::CopyWithCitation | Action::CiteSelection) {
             reader
                 .cite
                 .bind_property("sensitive", &button, "sensitive")
@@ -781,9 +801,13 @@ pub fn open(
             let place = alive.place.get();
             glib::spawn_future_local(async move {
                 let _ = client
-                    .request(
-                        "preview/place",
-                        json!({ "doc": doc, "page": place.page, "y": place.y }),
+                    .request_preview_place(
+                        &PreviewPlaceRequest {
+                            doc,
+                            page: place.page,
+                            y: Some(place.y),
+                            printed: None,
+                        },
                         || true,
                     )
                     .await;
@@ -801,7 +825,7 @@ pub fn open(
 impl Reader {
     fn load(
         self: &Rc<Self>,
-        target: Value,
+        target: PreviewTargetRequest,
         library_file: Option<String>,
         printed: Option<String>,
         query: Option<String>,
@@ -814,9 +838,14 @@ impl Reader {
         glib::spawn_future_local(async move {
             let result = reader
                 .client
-                .request(
-                    "preview/open",
-                    json!({ "target": target, "library_file": library_file, "printed": printed,"peek":anchor.as_ref().map(|a|a.0),"handoff":anchor.as_ref().map(|a|&a.1) }),
+                .request_preview_open(
+                    &PreviewOpenRequest {
+                        target: target.clone(),
+                        library_file: library_file.clone(),
+                        printed: printed.clone(),
+                        peek: anchor.as_ref().map(|a| a.0),
+                        handoff: anchor.as_ref().map(|a| a.1.clone()),
+                    },
                     || reader.open.get(),
                 )
                 .await;
@@ -903,7 +932,7 @@ impl Reader {
             reader.reset_flow(opened.anchor.place);
             reader.populate_contents();
             reader.saved.borrow_mut().clear();
-            reader.send_action(json!({"doc":opened.doc,"action":"passages"}), true);
+            reader.send_action(PreviewActRequest::new(opened.doc, Action::Passages), true);
             if let Some(quote) = opened.anchor.quote {
                 reader.say(&quote);
             }
@@ -953,9 +982,13 @@ impl Reader {
         loop {
             let reply = self
                 .client
-                .request(
-                    "preview/find",
-                    json!({ "doc": doc, "query": label, "mode": "printed-page", "from": from }),
+                .request_preview_find(
+                    &PreviewFindRequest {
+                        doc,
+                        query: label.to_owned(),
+                        mode: PreviewFindMode::PrintedPage,
+                        from: Some(from),
+                    },
                     current,
                 )
                 .await?;
@@ -1137,9 +1170,9 @@ impl Reader {
                     reader.zoom.set(1.0);
                     reader.reset_flow(reader.place.get());
                 }
-                Some("cite-page") if reader.cite.is_sensitive() => reader.act("cite", None),
+                Some("cite-page") if reader.cite.is_sensitive() => reader.act(Action::Cite, None),
                 Some("cite-through-page") if reader.cite.is_sensitive() => {
-                    reader.act_with_range("cite", None, reader.cited_page.get());
+                    reader.act_with_range(Action::Cite, None, reader.cited_page.get());
                 }
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("back") => reader.history(true),
@@ -1241,7 +1274,7 @@ impl Reader {
             };
             let Ok(Reply::Page { value: meta }) = reader
                 .client
-                .request("preview/page", json!({ "doc": doc, "page": number }), current)
+                .request_preview_page(&PreviewPageRequest { doc, page: number }, current)
                 .await
             else {
                 return;
@@ -1272,7 +1305,7 @@ impl Reader {
         glib::spawn_future_local(async move {
             let Ok(Reply::Outline { value: outline }) = reader
                 .client
-                .request("preview/outline", json!({ "doc": doc }), || reader.open.get())
+                .request_preview_outline(&PreviewDocRequest { doc }, || reader.open.get())
                 .await
             else {
                 return;
@@ -1448,7 +1481,7 @@ impl Reader {
                 };
                 let result = reader
                     .client
-                    .request("preview/page", json!({ "doc": doc, "page": number }), current)
+                    .request_preview_page(&PreviewPageRequest { doc, page: number }, current)
                     .await;
                 if reader.flow.borrow().epoch != epoch {
                     return;
@@ -1544,7 +1577,7 @@ impl Reader {
             };
             let text = reader
                 .client
-                .request("preview/text", json!({ "doc": doc, "page": number }), current)
+                .request_preview_text(&PreviewPageRequest { doc, page: number }, current)
                 .await;
             if current()
                 && let Ok(Reply::Text { value: text }) = text
@@ -1669,9 +1702,13 @@ impl Reader {
             glib::spawn_future_local(async move {
                 let _: std::io::Result<Reply> = reader
                     .client
-                    .request(
-                        "preview/place",
-                        json!({ "doc": doc, "page": place.page, "y": reader.place.get().y }),
+                    .request_preview_place(
+                        &PreviewPlaceRequest {
+                            doc,
+                            page: place.page,
+                            y: Some(reader.place.get().y),
+                            printed: None,
+                        },
                         || {
                             reader.open.get()
                                 && reader.scroll_revision.get() == scroll
@@ -1748,9 +1785,13 @@ impl Reader {
             while current() {
                 let found = reader
                     .client
-                    .request(
-                        "preview/find",
-                        json!({ "doc": doc, "query": query, "mode": "text", "from": from }),
+                    .request_preview_find(
+                        &PreviewFindRequest {
+                            doc,
+                            query: query.clone(),
+                            mode: PreviewFindMode::Text,
+                            from: Some(from),
+                        },
                         current,
                     )
                     .await;
@@ -1848,12 +1889,21 @@ impl Reader {
             };
             let result = reader
                 .client
-                .request(
-                    "preview/select",
-                    json!({
-                        "doc": doc, "from": { "page": anchor.0, "x": anchor.1, "y": anchor.2 },
-                        "to": { "page": page, "x": to.0, "y": to.1 }, "mode": if region { "region" } else { "text" },
-                    }),
+                .request_preview_select(
+                    &PreviewSelectRequest {
+                        doc,
+                        from: PreviewPoint {
+                            page: anchor.0,
+                            x: anchor.1,
+                            y: anchor.2,
+                        },
+                        to: PreviewPoint { page, x: to.0, y: to.1 },
+                        mode: if region {
+                            PreviewSelectionMode::Region
+                        } else {
+                            PreviewSelectionMode::Text
+                        },
+                    },
                     current,
                 )
                 .await;
@@ -1867,33 +1917,38 @@ impl Reader {
         });
     }
 
-    fn act(self: &Rc<Self>, action: &'static str, selection: Option<u64>) {
+    fn act(self: &Rc<Self>, action: Action, selection: Option<u64>) {
         self.act_with_range(action, selection, None);
     }
 
-    fn act_with_range(self: &Rc<Self>, action: &'static str, selection: Option<u64>, from_page: Option<u32>) {
+    fn act_with_range(self: &Rc<Self>, action: Action, selection: Option<u64>, from_page: Option<u32>) {
         self.act_at(action, selection, from_page, self.place.get().page);
     }
 
-    fn act_at(self: &Rc<Self>, action: &'static str, selection: Option<u64>, from_page: Option<u32>, page: u32) {
+    fn act_at(self: &Rc<Self>, action: Action, selection: Option<u64>, from_page: Option<u32>, page: u32) {
         let Some(doc) = self.doc.get() else { return };
         self.send_action(
-            json!({ "doc": doc, "action": action, "page": page, "selection": selection, "from_page": from_page }),
+            PreviewActRequest {
+                page: Some(page),
+                selection,
+                from_page,
+                ..PreviewActRequest::new(doc, action)
+            },
             false,
         );
     }
 
-    fn send_action(self: &Rc<Self>, params: Value, quiet: bool) {
+    fn send_action(self: &Rc<Self>, params: PreviewActRequest, quiet: bool) {
         let Some(doc) = self.doc.get() else { return };
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || reader.open.get() && reader.doc.get() == Some(doc);
-            let result = reader.client.request("preview/act", params.clone(), current).await;
+            let result = reader.client.request_preview_act(&params, current).await;
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
-            let action = params["action"].as_str().unwrap_or_default();
-            let page = params["page"].as_u64().unwrap_or_default() as u32;
+            let action = params.action;
+            let page = params.page.unwrap_or_default();
             let effect = match result {
                 Ok(Reply::Effect { value }) => value,
                 Ok(Reply::Failure { error, .. }) => return reader.say(&word(&error)),
@@ -1903,7 +1958,7 @@ impl Reader {
                 Effect::Print { lease, .. } => {
                     let _ = reader
                         .client
-                        .request("preview/release", json!({"doc":doc,"lease":lease}), || true)
+                        .request_preview_release(&PreviewReleaseRequest { doc, lease }, || true)
                         .await;
                     reader.say(&word("preview-error-print"));
                 }
@@ -1924,19 +1979,19 @@ impl Reader {
                             dialog.add_response("export", &word("preview-export-passages"));
                         }
                         if dialog.choose_future(Some(&window)).await == "export" && current() {
-                            reader.act("export-passages", None);
+                            reader.act(Action::ExportPassages, None);
                         }
                     }
                 }
                 Effect::Copy { text, html, rtf } => {
-                    if action == "cite" {
+                    if matches!(action, Action::Cite) {
                         reader.cited_page.set(Some(page));
                     }
                     copy(&window.clipboard(), &text, html, rtf);
                     reader.say(&word("preview-copied"));
                 }
                 Effect::Added {} => {
-                    if action == "cite" {
+                    if matches!(action, Action::Cite) {
                         reader.cited_page.set(Some(page));
                     }
                     (reader.picker_updated)();
@@ -1946,7 +2001,7 @@ impl Reader {
                 }
                 Effect::File { path, name } => reader.share(&window, &path, &name),
                 Effect::Ask { page: unknown } => reader.ask(&window, unknown, params),
-                Effect::None {} if action == "zotero" => {
+                Effect::None {} if matches!(action, Action::Zotero) => {
                     reader.zotero.set_visible(false);
                     reader.say(&word("preview-error-unavailable"));
                 }
@@ -1998,20 +2053,27 @@ impl Reader {
             if dialog.choose_future(Some(&window)).await != "save" || reader.doc.get() != Some(doc) {
                 return;
             }
-            let mut params = json!({"doc":doc,"action":"highlight","selection":id,"note":note.text().as_str()});
+            let mut params = PreviewActRequest {
+                selection: Some(id),
+                note: Some(note.text().to_string()),
+                ..PreviewActRequest::new(doc, Action::Highlight)
+            };
             if let Some((buffer, scan)) = buffer {
                 let Some((start, end)) = buffer.selection_bounds() else {
                     return;
                 };
                 let units = |iter: &gtk::TextIter| buffer.text(&buffer.start_iter(), iter, true).encode_utf16().count();
                 let correction = scan.then(|| buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string());
-                params["review"] = json!({"start":units(&start),"end":units(&end),"correction":correction});
+                let (Ok(start), Ok(end)) = (units(&start).try_into(), units(&end).try_into()) else {
+                    return;
+                };
+                params.review = Some(PreviewReview { start, end, correction });
             }
             reader.send_action(params, true);
         });
     }
 
-    fn ask(self: &Rc<Self>, window: &adw::ApplicationWindow, page: u32, params: Value) {
+    fn ask(self: &Rc<Self>, window: &adw::ApplicationWindow, page: u32, params: PreviewActRequest) {
         let prompt = word_with("preview-enter-printed-page", &[("page", &page.to_string())]);
         let row = gtk::Box::builder()
             .spacing(design::GAP_RELATED)
@@ -2045,9 +2107,13 @@ impl Reader {
             glib::spawn_future_local(async move {
                 let remembered: std::io::Result<Reply> = reader
                     .client
-                    .request(
-                        "preview/place",
-                        json!({ "doc": doc, "page": page, "printed": printed }),
+                    .request_preview_place(
+                        &PreviewPlaceRequest {
+                            doc,
+                            page,
+                            y: None,
+                            printed: Some(printed.to_string()),
+                        },
                         || reader.open.get(),
                     )
                     .await;
@@ -2124,9 +2190,13 @@ impl Reader {
         settings.unset("page-ranges");
         let effect = self
             .client
-            .act(json!({"doc": doc, "action": "print", "print_pages": pages}), || {
-                self.open.get()
-            })
+            .act(
+                PreviewActRequest {
+                    print_pages: pages,
+                    ..PreviewActRequest::new(doc, Action::Print)
+                },
+                || self.open.get(),
+            )
             .await
             .map_err(|_| failed())?;
         let Effect::Print { path, lease } = effect else {
@@ -2141,7 +2211,7 @@ impl Reader {
         };
         let _ = self
             .client
-            .request("preview/release", json!({"doc":doc,"lease":lease}), || true)
+            .request_preview_release(&PreviewReleaseRequest { doc, lease }, || true)
             .await;
         result
     }
