@@ -4,7 +4,8 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh smoke    build, then open the picker, search and cite for real
+#   scripts/dev.sh try      Windows: build and cite in Notepad from a new profile
+#   scripts/dev.sh smoke    Mac and Linux: build, open the picker, search and cite
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
@@ -150,11 +151,10 @@ case "$system:$command" in
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
-  windows:check|windows:smoke)
+  windows:try)
+    exec "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
+  windows:check)
     bash scripts/dev.sh build
-    if [[ $command == smoke ]]; then
-      exec python native/windows/qualification/check-picker.py "$windows_app"
-    fi
     dotnet run --project native/windows/ContractTests
     exec python -c '
 import subprocess, sys

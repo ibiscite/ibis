@@ -4364,7 +4364,9 @@ impl Picker {
                             if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {
-                                picker.search.announce(&receipt.text, gtk::AccessibleAnnouncementPriority::Medium);
+                                picker
+                                    .search
+                                    .announce(&receipt.text, gtk::AccessibleAnnouncementPriority::Medium);
                             }
                         }
                         if let Some(stream) = stream {
