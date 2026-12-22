@@ -640,10 +640,16 @@ impl<'a> Libraries<'a> {
                     || args.get_flag("app-libraries")
             });
         own.then(|| {
-            current_library()
+            let current = current_library();
+            let read = current.is_some();
+            let mut answer = current
                 .map_or_else(ibis_engine::library::store::LocalLibrary::open, Ok)?
                 .engine()
-                .document_fields(request, &Cancellation::default())
+                .document_fields(request, &Cancellation::default())?;
+            if let ibis_engine::FieldsResult::Refreshed(answer) = &mut answer {
+                answer.outdated = !read;
+            }
+            Ok(answer)
         })
     }
 

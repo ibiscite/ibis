@@ -171,6 +171,7 @@ async function listDocument(result) {
     });
   }
   if (!result) return;
+  if (result.outdated) return tell(words.libraryKept);
   if (result.unresolved) return tell(words.embeddedKept);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));

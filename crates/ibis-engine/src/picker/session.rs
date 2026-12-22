@@ -147,7 +147,6 @@ pub struct PickerSession {
     notice_prompt: Option<NoticePrompt>,
     notices: notice::Notices,
     pub(super) assistant_notice: Option<PickerNotice>,
-    pub(super) shown_output: Option<Fingerprint>,
     choices: PickerChoices,
     surface: surface::Surface,
     online: online::Online,
@@ -2122,10 +2121,6 @@ impl PickerSession {
             &self.notice_memory,
         );
         self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
-        self.shown_output = notice
-            .as_ref()
-            .and_then(|notice| notice.assistant_output.as_ref())
-            .map(|output| output.id.clone());
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
