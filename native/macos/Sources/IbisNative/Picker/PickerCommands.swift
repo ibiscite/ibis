@@ -72,7 +72,7 @@ extension PickerStore {
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: toggleHighlighted()
-        case .page: edit(action(command)?.editItem)
+        case .page: edit(focusedEdit ?? action(command)?.editTarget)
         case .citationDetails: openCitationDetails()
         case .peek:
             togglePeek()
@@ -106,7 +106,7 @@ extension PickerStore {
         case .settings: panel?.openSettings?()
         case .actions:
             if inPalette { send(.closePalette) }
-            else { send(.openPalette) }
+            else { send(.openPalette(target: focusedEdit)) }
             focusSearch()
         case .keyboardHelp: keyboardHelpOpen.toggle()
         case .practice: startPractice()
@@ -233,12 +233,12 @@ extension PickerStore {
             guard let action = self.action(id), action.enabled else { return nil }
             let label = id == .toggle && screen?.rowMenuTarget != item
                 ? PickerWords.text(isAdded(item) ? .remove : .add) : action.label
-            if id == .page && entry(item) == nil { return nil }
+            if id == .page && action.editTarget?.item != item { return nil }
             return (label, { [weak self] in
                 guard let self, current() else { return }
                 switch id {
                 case .toggle: self.toggle(item)
-                case .page: self.edit(item)
+                case .page: self.edit(action.editTarget)
                 case .peek: self.togglePeek(item)
                 default: self.run(id)
                 }
@@ -318,7 +318,7 @@ extension PickerStore {
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
         case .editLocator, .editCitation:
-            if let target { edit(target) } else { edit() }
+            if let target { edit(target) } else { edit(action(.page)?.editTarget) }
         case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
         case .allowScreenRecording: allowScreenRecording()

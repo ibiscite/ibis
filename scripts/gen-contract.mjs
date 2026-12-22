@@ -169,7 +169,7 @@ export function pickerAdjacentInputs(types, inputs) {
 
 export function wordPickerInputs(types, inputs) {
   function equal(type, path) {
-    if (type.kind === "ref" && type.name === "ItemRef") {
+    if (type.kind === "ref" && ["PickerEditTarget", "ItemRef"].includes(type.name)) {
       const { fields } = types.find(({ name }) => name === type.name).shape;
       return fields.map(({ type, wire }) => equal(type, `${path}.${wire}`)).join(" && ");
     }

@@ -38,11 +38,11 @@ use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, DestinationSend, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
-    PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
-    PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
-    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
-    PickerState, PickerStayRule, TrayLibraryCommand,
+    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
+    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
+    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
+    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1300,7 +1300,7 @@ enum Input {
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
-    EditReference(ItemRef, Option<u64>),
+    EditReference(PickerEditTarget),
     StartPractice,
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
@@ -3242,16 +3242,27 @@ impl Picker {
         if self.practice.get() {
             return;
         }
+        let target = self.focused_citation();
         self.format.dismiss();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
         let intent = if self.palette.borrow().is_some() {
             PickerIntent::ClosePalette
         } else {
-            PickerIntent::OpenPalette
+            PickerIntent::OpenPalette { target }
         };
+        self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
         self.enqueue(Input::Edit(intent));
+    }
+
+    fn focused_citation(&self) -> Option<PickerEditTarget> {
+        if !self.references_shown.get() {
+            return None;
+        }
+        self.entries
+            .borrow()
+            .get(self.details_selection.get())
+            .map(|entry| entry.edit_target.clone())
     }
 
     fn cancel_return(&self) {
@@ -3505,15 +3516,16 @@ impl Picker {
                     self.applying_query.set(false);
                     Turn::PracticeOpen
                 }
-                Input::EditReference(item, occurrence) => {
-                    let Some(index) = self
+                Input::EditReference(target) => {
+                    let index = target.index;
+                    if !self
                         .entries
                         .borrow()
-                        .iter()
-                        .position(|entry| entry.row.id == item && entry.occurrence == occurrence)
-                    else {
+                        .get(index)
+                        .is_some_and(|entry| entry.edit_target == target)
+                    {
                         continue;
-                    };
+                    }
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
                         ticket: preview.ticket.clone(),
                         content_hash: preview.content_hash.clone(),
@@ -3526,18 +3538,18 @@ impl Picker {
                 }
                 Input::Command(command) => match command {
                     PickerActionId::Page => {
-                        if self.close_details() {
+                        let focused = self.focused_citation();
+                        if focused.is_none() && self.close_details() {
                             continue;
                         }
-                        let actions = self.row_actions.borrow();
-                        let target = actions
-                            .iter()
-                            .find(|action| action.id == command)
-                            .and_then(|action| action.edit_item.as_ref());
-                        if let Some(entry) = self.entries.borrow().iter().find(|entry| Some(&entry.row.id) == target) {
-                            self.pending
-                                .borrow_mut()
-                                .push_front(Input::EditReference(entry.row.id.clone(), entry.occurrence));
+                        if let Some(target) = focused.or_else(|| {
+                            self.row_actions
+                                .borrow()
+                                .iter()
+                                .find(|action| action.id == command)
+                                .and_then(|action| action.edit_target.clone())
+                        }) {
+                            self.pending.borrow_mut().push_front(Input::EditReference(target));
                         }
                         continue;
                     }
@@ -5314,13 +5326,6 @@ impl Picker {
                 feedback: NoticeFeedback::Answered,
             }));
         }
-        if notice.command == Some(PickerActionId::Page)
-            && let Some(status) = notice.status
-            && let Some(item) = status.item
-        {
-            self.enqueue(Input::EditReference(item, status.occurrence));
-            return;
-        }
         match notice.command {
             // Answered above; running it again would answer twice.
             Some(PickerActionId::RespondToNotice) | None => {}
@@ -6014,7 +6019,7 @@ impl Picker {
         }
         let shelf = self.shelf.borrow().clone();
         match shelf {
-            Some(PickerShelf::Edit { item, occurrence }) => self.enqueue(Input::EditReference(item, occurrence)),
+            Some(PickerShelf::Edit { target }) => self.enqueue(Input::EditReference(target)),
             Some(PickerShelf::References {}) => self.show_references(0),
             None => {}
         }
@@ -6036,7 +6041,7 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |item, occurrence| picker.enqueue(Input::EditReference(item, occurrence))
+                move |target| picker.enqueue(Input::EditReference(target))
             ),
             glib::clone!(
                 #[weak(rename_to = picker)]
@@ -6150,7 +6155,7 @@ impl Picker {
                 }
             ),
         );
-        if let Some(occurrence) = entry.occurrence.filter(|_| entries.len() == 1) {
+        if let Some(occurrence) = entry.edit_target.occurrence.filter(|_| entries.len() == 1) {
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
             if let Some(label) = self.repeat_reference.borrow().as_deref() {
                 let repeat = gtk::Button::with_label(label);
@@ -6616,8 +6621,12 @@ fn runs_from_empty(id: PickerActionId) -> bool {
 fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
-        .and_then(|entry| entry.occurrence)
-        .and_then(|id| entries.iter().position(|entry| entry.occurrence == Some(id)))
+        .and_then(|entry| entry.edit_target.occurrence)
+        .and_then(|id| {
+            entries
+                .iter()
+                .position(|entry| entry.edit_target.occurrence == Some(id))
+        })
         .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }
 
@@ -6735,7 +6744,12 @@ mod tests {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
-            occurrence: Some(id),
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(id),
+            },
             note: None,
         };
         let before = [entry(7), entry(9), entry(12)];
@@ -6775,7 +6789,7 @@ mod tests {
         picker.run_command(PickerActionId::Actions);
         assert!(matches!(
             picker.pending.borrow().back(),
-            Some(Input::Edit(PickerIntent::OpenPalette))
+            Some(Input::Edit(PickerIntent::OpenPalette { target: None }))
         ));
         picker.run_command(PickerActionId::Library);
         assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
@@ -6816,7 +6830,12 @@ mod tests {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
-            occurrence: Some(42),
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(42),
+            },
             note: None,
         };
         let item = entry.row.id.clone();
@@ -6848,17 +6867,11 @@ mod tests {
             .into_iter()
             .zip([CitationForm::AuthorOnly, CitationForm::YearOnly])
         {
-            let PickerIntent::Details {
-                item: actual,
-                details,
-                occurrence,
-                ..
-            } = intent
-            else {
+            let PickerIntent::Details { target, details, .. } = intent else {
                 panic!("expected citation details")
             };
-            assert_eq!(actual, item);
-            assert_eq!(occurrence, Some(42));
+            assert_eq!(target, entry.edit_target);
+            assert_eq!(target.item, item);
             assert_eq!(details.form, Some(expected));
         }
     }

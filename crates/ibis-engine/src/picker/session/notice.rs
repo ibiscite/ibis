@@ -251,7 +251,7 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
             .into_iter()
             .chain(feature_tip(*action))
             .collect(),
-        PickerIntent::OpenPalette => vec![CommandsTip],
+        PickerIntent::OpenPalette { .. } => vec![CommandsTip],
         PickerIntent::Type { query } if super::accepts_query(query) && palette_input(query).is_some() => {
             vec![CommandsTip]
         }
@@ -914,7 +914,7 @@ mod tests {
         let all = |_| true;
         assert_eq!(memory.choose_daily_tip(100, all), Some(CommandsTip));
         // Using the feature retires its tip; nothing replaces it that day.
-        for prompt in learned(&ibis_core::contract::picker::PickerIntent::OpenPalette) {
+        for prompt in learned(&ibis_core::contract::picker::PickerIntent::OpenPalette { target: None }) {
             memory.retire(prompt);
         }
         assert_eq!(memory.choose_daily_tip(100, all), None);

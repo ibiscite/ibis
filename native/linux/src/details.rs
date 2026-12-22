@@ -2,8 +2,8 @@ use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::glib;
-use ibis_core::contract::picker::{PickerEntry, PickerForm, PickerIntent, PickerLocator};
-use ibis_core::contract::{CitationForm, ItemRef, Locator};
+use ibis_core::contract::picker::{PickerEditTarget, PickerEntry, PickerForm, PickerIntent, PickerLocator};
+use ibis_core::contract::{CitationForm, Locator};
 use std::rc::Rc;
 
 /// Reserve the buttons' width so the byline stays in place when the actions are revealed.
@@ -40,7 +40,7 @@ pub fn references(
     entries: &[PickerEntry],
     repeat_reference: Option<&str>,
     show_type: bool,
-    edit: impl Fn(ItemRef, Option<u64>) + 'static,
+    edit: impl Fn(PickerEditTarget) + 'static,
     send: impl Fn(PickerIntent) + 'static,
 ) -> gtk::ListBox {
     let edit = Rc::new(edit);
@@ -60,7 +60,7 @@ pub fn references(
         list.append(&row);
 
         let item = entry.row.id.clone();
-        let occurrence = entry.occurrence;
+        let occurrence = entry.edit_target.occurrence;
         let remove = occurrence.map(|occurrence| {
             let item = item.clone();
             let send = Rc::clone(&send);
@@ -81,8 +81,8 @@ pub fn references(
         }
 
         let edit_row = Rc::clone(&edit);
-        let edit_item = item.clone();
-        row.connect_activate(move |_| edit_row(edit_item.clone(), occurrence));
+        let target = entry.edit_target.clone();
+        row.connect_activate(move |_| edit_row(target.clone()));
         let earlier = index > 0 && entries[index - 1].added;
         let later = entries.get(index + 1).is_some_and(|entry| entry.added);
         let move_item = {
@@ -101,6 +101,7 @@ pub fn references(
 
         let repeat_reference = repeat_reference.map(str::to_owned);
         let menu = {
+            let target = entry.edit_target.clone();
             let edit = Rc::clone(&edit);
             let send = Rc::clone(&send);
             let move_item = move_item.clone();
@@ -110,9 +111,9 @@ pub fn references(
                 popover.set_parent(row);
                 let buttons = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 let edit = Rc::clone(&edit);
-                let item = item.clone();
+                let target = target.clone();
                 menu_button(&buttons, &popover, &word("picker-native-edit-page"), move || {
-                    edit(item.clone(), occurrence)
+                    edit(target.clone())
                 });
                 if let Some(occurrence) = occurrence {
                     if let Some(label) = &repeat_reference {
@@ -267,8 +268,7 @@ pub fn editor(
         .map(|option| (option.term, option.name.clone()))
         .collect();
     let forms: Vec<_> = forms.iter().map(|option| option.form).collect();
-    let item = entry.row.id.clone();
-    let occurrence = entry.occurrence;
+    let target = entry.edit_target.clone();
     let saved = entry.details.clone();
     let changed = Rc::new(gtk::glib::clone!(
         #[weak]
@@ -296,8 +296,7 @@ pub fn editor(
                 details.form = (*form != CitationForm::Normal).then_some(*form);
             }
             send(PickerIntent::Details {
-                item: item.clone(),
-                occurrence,
+                target: target.clone(),
                 details,
                 keep_search: None,
             });
