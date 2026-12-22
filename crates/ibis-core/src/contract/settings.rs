@@ -5,7 +5,7 @@ use super::{Fingerprint, language::interface_languages};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Sidebar pages in display order.
+/// Sidebar page identifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsPageId {
@@ -17,25 +17,6 @@ pub enum SettingsPageId {
     Shortcuts,
     Ai,
     About,
-    Picker,
-    Permissions,
-    Advanced,
-}
-
-impl SettingsPageId {
-    pub const ALL: [Self; 11] = [
-        Self::General,
-        Self::Libraries,
-        Self::Citing,
-        Self::Editors,
-        Self::Sync,
-        Self::Shortcuts,
-        Self::Ai,
-        Self::About,
-        Self::Picker,
-        Self::Permissions,
-        Self::Advanced,
-    ];
 }
 
 macro_rules! settings_rows {
@@ -280,7 +261,7 @@ impl OnlineService {
 /// Rows stay in wire order, which is also their order in settings.json.
 /// Each row gives the wire variant, saved field, type and switch default
 /// or choice style, then the label, help line (optionally a longer tooltip),
-/// search words, capability and optional enabling switch.
+/// search words, capability, optional systems and optional enabling switch.
 /// Recovery excludes Online Actions. Only the full table inserts it after Paste.
 #[macro_export]
 macro_rules! preference_table {
@@ -296,10 +277,10 @@ macro_rules! preference_table {
     };
     (@rows $then:ident, $($online:tt)*) => {
         $then! {
-            Appearance appearance: Appearance(Segmented) {
+            Appearance appearance: Appearance(Menu) {
                 "look-appearance", "look-appearance-description",
                 ["settings-appearance-words"], PickerAppearance },
-            Accent accent: Accent(Menu) {
+            Accent accent: Accent(Segmented) {
                 "settings-accent", "settings-accent-line",
                 [], Always },
             MonochromeMenuBar monochrome_menu_bar: bool(true) {
@@ -308,7 +289,7 @@ macro_rules! preference_table {
             InterfaceLanguage interface_language: InterfaceLanguage(Menu) {
                 "settings-interface-language", "settings-interface-language-line",
                 [], Always },
-            BibliographyFormat bibliography_format: BibliographyFormat(Menu) {
+            BibliographyFormat bibliography_format: BibliographyFormat(Segmented) {
                 "settings-bibliography-format", "settings-bibliography-format-line",
                 [], Always },
             RecentCitations recent_citations: bool(true) {
@@ -317,13 +298,14 @@ macro_rules! preference_table {
             LearnSearch learn_search: bool(true) {
                 "settings-learn-search", "settings-learn-search-line",
                 [], Always },
+            // The Mac offers Spotlight per library instead.
             SearchLibrary search_library: bool(true) {
                 "settings-library-include", "settings-library-include-line",
-                [], Always },
-            Density density: Density(Menu) {
+                [], Always on [Windows, Linux] },
+            Density density: Density(Segmented) {
                 "picker-native-density", "general-rows-description",
                 ["settings-density-words"], Always },
-            TextSize text_size: TextSize(Segmented) {
+            TextSize text_size: TextSize(Menu) {
                 "look-text-size", "look-text-size-line" => "look-text-size-description",
                 ["shortcuts-action-text-size", "settings-text-size-words"], PickerAppearance },
             RowAuthors row_authors: bool(true) {
