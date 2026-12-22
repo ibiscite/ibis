@@ -891,6 +891,13 @@ public sealed partial class PickerWindow : Window
 
         // The engine publishes the outcome on the delivery stream. A hidden
         // picker must never forward the citation or target to a tray balloon.
+        if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
+            (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
+        {
+            FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(
+                    AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.CurrentThenMostRecent,
+                    delivered.Text, "Delivery");
+        }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
             Enqueue(ReadSetupSettings);

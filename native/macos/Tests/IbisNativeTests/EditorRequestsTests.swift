@@ -37,7 +37,7 @@ final class EditorRequestsTests: XCTestCase {
             XCTAssertEqual(id, request)
             ended.fulfill()
         })
-        listener.start()
+        listener.start(sync: { _ in XCTFail("An unpaired profile has no sync work") })
         defer { listener.stop() }
 
         let config = URLSessionConfiguration.ephemeral

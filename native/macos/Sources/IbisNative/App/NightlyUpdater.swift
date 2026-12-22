@@ -6,7 +6,7 @@ import UserNotifications
 /// Sparkle owns verification and replacement. The app decides when replacing
 /// the running process interrupts nobody (`StagedUpdate`).
 @MainActor
-final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserNotificationCenterDelegate {
+final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     private let bundle: Bundle
     private let feed: String
     private let staged: StagedUpdate
@@ -15,8 +15,6 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
     private var policy: UpdatesResult?
     private var started = false
     private var checkingManually = false
-    private var openSettings: () -> Void = {}
-    private static let notificationID = "ibis.update"
     /// What the updater is doing, for Settings, the menus and the picker's notice.
     private(set) lazy var status = UpdateStatus(
         phase: .idle(lastChecked: updater.lastUpdateCheckDate), automatic: false,
@@ -73,10 +71,8 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
         return NSAttributedString(string: lines.joined(separator: "\n"))
     }
 
-    func start(engine: EngineClient, openSettings: @escaping () -> Void) {
+    func start(engine: EngineClient) {
         self.engine = engine
-        self.openSettings = openSettings
-        UNUserNotificationCenter.current().delegate = self
         loadPolicy(.read)
     }
 
@@ -206,24 +202,14 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserN
             content.title = PickerWords.text(.updateOfferTitle)
             content.body = staged.isStaged ? PickerWords.text(.noticeRestartAction)
                 : PickerWords.text(.updateOfferBody)
-            try? await center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: AppUpdates.notificationID, content: content, trigger: nil))
         }
     }
 
     private func clearAlert() {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
-        center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        let identifier = response.notification.request.identifier
-        let action = response.actionIdentifier
-        await MainActor.run {
-            guard identifier == Self.notificationID, action == UNNotificationDefaultActionIdentifier else { return }
-            openSettings()
-        }
+        center.removePendingNotificationRequests(withIdentifiers: [AppUpdates.notificationID])
+        center.removeDeliveredNotifications(withIdentifiers: [AppUpdates.notificationID])
     }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {

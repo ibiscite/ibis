@@ -155,6 +155,7 @@ pub struct Owner {
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
     pub(crate) updates: crate::updates::Scheduler,
+    pub sync: crate::sync::health::Review,
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -486,6 +487,7 @@ impl Owner {
             writes: Arc::default(),
             reset: Mutex::default(),
             updates: Default::default(),
+            sync: Default::default(),
         }
     }
 

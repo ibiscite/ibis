@@ -55,5 +55,9 @@ final class EngineRelayTests: XCTestCase {
         XCTAssertFalse(cursor.accept(foreign))
         XCTAssertTrue(cursor.accept(current))
         XCTAssertFalse(cursor.accept(current))
+        XCTAssertFalse(cursor.accept(Change(epoch: 7, event: .syncAttention(needed: true), revision: 12,
+                                            sequence: 12, session: nil)))
+        XCTAssertTrue(cursor.accept(Change(epoch: 7, event: .syncAttention(needed: true), revision: 12,
+                                           sequence: 12, session: "picker")))
     }
 }

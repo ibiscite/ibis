@@ -99,35 +99,10 @@ final class LoginItemTests: XCTestCase {
         item.setEnabled(true)
         XCTAssertEqual(item.status, .off)
         XCTAssertTrue(item.refused)
-        let outcomes = SettingsRecommendedState(customisedText: "Customised", loginOff: .off,
-                                                loginOn: .customised, loginUnconfirmed: .customised)
-        XCTAssertEqual(item.recommendedState(outcomes), .customised)
-    }
-
-    @MainActor
-    func testFirstRunTurnsLoginOnOnceAndThenLeavesTheChoiceToMacOS() {
-        var actual = SMAppService.Status.notFound
-        var registrations = 0
-        let item = LoginItem(readStatus: { actual }, register: {
-            registrations += 1
-            actual = .enabled
-        }, unregister: { actual = .notRegistered })
-        let defaults = TestDefaults()
-
-        item.applyDefaultOnce(defaults: defaults)
-        XCTAssertEqual(item.status, .on)
-
-        // Turned off later, it stays off across launches.
-        item.setEnabled(false)
-        item.applyDefaultOnce(defaults: defaults)
-        XCTAssertEqual(item.status, .off)
-        XCTAssertEqual(registrations, 1)
     }
 
     @MainActor
     func testResetRestoresOpenAtLoginDefault() {
-        let outcomes = SettingsRecommendedState(customisedText: "Customised", loginOff: .customised,
-                                                loginOn: .on, loginUnconfirmed: .customised)
         var actual = SMAppService.Status.notRegistered
         let item = LoginItem(readStatus: { actual }, register: { actual = .enabled }, unregister: {
             XCTFail("Reset should enable Open at Login.")
@@ -135,15 +110,12 @@ final class LoginItemTests: XCTestCase {
 
         item.refresh()
         XCTAssertTrue(item.canResetToDefault)
-        XCTAssertEqual(item.recommendedState(outcomes), .customised)
         item.resetToDefault()
         XCTAssertEqual(item.status, .on)
-        XCTAssertEqual(item.recommendedState(outcomes), .on)
         XCTAssertFalse(item.canResetToDefault)
 
         actual = .requiresApproval
         item.refresh()
         XCTAssertFalse(item.canResetToDefault)
-        XCTAssertEqual(item.recommendedState(outcomes), .customised)
     }
 }

@@ -11,27 +11,47 @@ public partial class App : Application
     private readonly bool startup;
     private readonly string? activationPipe;
     private readonly PickerLaunch? launch;
-    private AppNotificationManager? updateNotifications;
+    private AppNotificationManager? notifications;
 
-    internal void NotifyUpdate()
+    internal void Notify(bool sync)
     {
         try
         {
-            if (updateNotifications is { } manager)
-                SettingsUpdates.Notify(manager);
+            if (notifications is { } manager)
+                SettingsUpdates.Notify(manager, sync);
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
-            // Settings and the tray retain the update offer.
+            // The in-app review remains available if alerts are denied.
         }
     }
 
-    private bool RegisterUpdateNotifications(PickerWindow window)
+    internal async Task ClearSyncAlert()
     {
+        try
+        {
+            if (notifications is { } manager)
+                await manager.RemoveByTagAsync("sync");
+        }
+        catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
+        {
+        }
+    }
+
+    internal static Action? Destination(string argument, Action updates, Action sync) => argument switch
+    {
+        "action=updates" => updates,
+        "action=sync" => sync,
+        _ => null,
+    };
+
+    private Action? RegisterNotifications(PickerWindow window)
+    {
+
         void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
-            if (SettingsUpdates.OpensSettings(args.Argument))
-                window.DispatcherQueue.TryEnqueue(window.ShowUpdateSettings);
+            if (Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) is { } open)
+                window.DispatcherQueue.TryEnqueue(() => open());
         }
 
         try
@@ -47,10 +67,10 @@ public partial class App : Application
                 manager.NotificationInvoked -= Invoked;
                 throw;
             }
-            updateNotifications = manager;
+            notifications = manager;
             window.Closed += (_, _) =>
             {
-                updateNotifications = null;
+                notifications = null;
                 manager.NotificationInvoked -= Invoked;
                 try
                 {
@@ -63,11 +83,11 @@ public partial class App : Application
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             return activation.Kind == ExtendedActivationKind.AppNotification
                 && activation.Data is AppNotificationActivatedEventArgs args
-                && SettingsUpdates.OpensSettings(args.Argument);
+                ? Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) : null;
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
-            return false;
+            return null;
         }
     }
 
@@ -267,9 +287,8 @@ public partial class App : Application
                 request => dispatcher.TryEnqueue(() => Dispatch(request)), listening.Token);
             window.Closed += (_, _) => listening.Cancel();
         }
-        bool openedFromUpdate = RegisterUpdateNotifications(window);
-        if (openedFromUpdate)
-            window.ShowUpdateSettings();
+        if (RegisterNotifications(window) is { } open)
+            open();
         else if (launch is not null || !startup)
             Dispatch(launch);
         if (Environment.GetEnvironmentVariable("IBIS_CONFIRM_START") == "1")

@@ -460,7 +460,7 @@ public sealed partial class PickerWindow
         // which pending works to stage and whether to clear the field.
         if (inSearch && Search.Text.Trim().Length > 0 &&
             ((shownState?.Screen.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed)) ||
-             (pressed == "Tab" && InputPending && !Practicing && palette is null && shownState?.Query != Search.Text)))
+             (pressed == "Tab" && InputPending && palette is null && shownState?.Query != Search.Text)))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);

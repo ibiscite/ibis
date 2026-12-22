@@ -2,6 +2,7 @@ import AppKit
 
 @MainActor
 final class AppUpdates {
+    static let notificationID = "ibis.update"
     private let picker: () -> (PickerPanel, PickerStore)?
     private let isIdle: () -> Bool
 
@@ -29,8 +30,8 @@ final class AppUpdates {
         return .current(staged: updater.isStaged)
     }
 
-    func start(engine: EngineClient, openSettings: @escaping () -> Void) {
-        updater?.start(engine: engine, openSettings: openSettings)
+    func start(engine: EngineClient) {
+        updater?.start(engine: engine)
     }
     #else
     var restarting: Bool { false }
@@ -39,7 +40,7 @@ final class AppUpdates {
     var releaseNotes: NSAttributedString? { nil }
     var diagnostics: UpdateFacts? { nil }
 
-    func start(engine: EngineClient, openSettings: @escaping () -> Void) {}
+    func start(engine: EngineClient) {}
     #endif
 }
 

@@ -19,7 +19,7 @@ final class PickerStore: ObservableObject {
         case referenceRow(ItemRef), noticeAction(PickerCommand), trailingRowAction
         case citationQuote, citationText, citationDisclosure, referenceTitle(ItemRef), referenceActions(ItemRef)
         case recoveryAction(String)
-        case addedMark(ItemRef), systemSelection, sidebarIcon(String), welcomeSelection, welcomeAppIcon
+        case addedMark(ItemRef), systemSelection, sidebarIcon(String)
         /// A part the review shots measure against the picker's columns.
         case measure(String)
     }
@@ -403,7 +403,7 @@ final class PickerStore: ObservableObject {
     func copyText(_ text: String, receipt: String = PickerWords.text(.copiedPaste)) -> Bool {
         guard withUtf8(text, { ibis_native_copy_text($0) }) else { return false }
         if showCopyReceipt {
-            didReceiveDelivery?(receipt, .copied(reason: nil), showCopiedText ? text : nil)
+            NoticeHUD.announce(showCopiedText ? receipt + " " + text : receipt)
         }
         return true
     }
@@ -1471,7 +1471,7 @@ final class PickerStore: ObservableObject {
     }
 
     func add() {
-        guard !isSearchingScreen, !practicing, editing == nil, !inPalette else { return }
+        guard !isSearchingScreen, editing == nil, !inPalette else { return }
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         // Until the engine clears the field, typing starts the next search.
@@ -1829,7 +1829,11 @@ final class PickerStore: ObservableObject {
                     }
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
                     if !willReopen && result.show {
-                        didReceiveDelivery?(result.text, result.effect, nil)
+                        if result.needsAttention {
+                            didReceiveDelivery?(result.text, result.effect, nil)
+                        } else {
+                            NoticeHUD.announce(result.text)
+                        }
                     }
                     didDeliver?()
                     if result.fix == .allowPaste {

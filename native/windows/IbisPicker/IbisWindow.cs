@@ -34,12 +34,22 @@ public sealed partial class IbisWindow : Window
     private bool canCancel;
     private CancellationTokenSource? cancelJob;
 
+    internal void BindSyncReview(Action review, bool pending)
+    {
+        SyncReview.Click += (_, _) => review();
+        SetSyncPending(pending);
+    }
+
+    internal void SetSyncPending(bool pending) =>
+        SyncReview.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+
     internal IbisWindow()
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text("app"));
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
+        SyncReview.Content = SettingsDeclaration.Text("syncAlertTitle");
         Navigation.Loaded += WindowLoaded;
         Navigation.SelectionChanged += NavigationSelectionChanged;
         Closed += (_, _) =>

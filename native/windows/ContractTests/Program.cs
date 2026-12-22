@@ -101,6 +101,11 @@ try
             await daemon.WaitForExitAsync();
         }
     }
+    var sync = await engine.SettingsDetailAsync(new(new SettingsDetailTargetLibrarySync(home.FullName)), token);
+    if (!sync.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+            .OfType<SettingsDetailControlButton>().Any(button =>
+                button.Action is SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }))
+        throw new Exception("The sync review must request its own folder picker.");
     var snapshot = await engine.SubscribeAsync(null, token);
     if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
         throw new Exception("Expected the initial picker settings.");
@@ -308,22 +313,23 @@ static async Task CheckPickerReplies()
         throw new Exception("Lost the backup identity.");
     Reject<SettingsBackupFolder>(backup.Replace("identity", "missing"));
 
-    const string login = """
-        {"login_unconfirmed":"customised","login_on":"on","customised_text":"Changed","login_off":"off"}
+    const string history = """
+        {"operation":"set","key":"recent_citations","value":false}
         """;
-    if (Read<SettingsRecommendedState>(login) is not { LoginOff: RecommendedState.Off,
-        LoginOn: RecommendedState.On, LoginUnconfirmed: RecommendedState.Customised })
-        throw new Exception("Lost a login choice.");
-    Reject<SettingsRecommendedState>(login.Replace("customised", "future"));
-    Reject<SettingsRecommendedState>(login.Replace("login_unconfirmed", "missing"));
+    if (Read<SettingsChangeRequest>(history) is not SettingsChangeRequestSet
+        { Key: SettingsPreference.RecentCitations, Value: PreferenceValueBoolean { Value: false } })
+        throw new Exception("Lost the individual citation history choice.");
+    Reject<SettingsChangeRequest>(history.Replace("recent_citations", "future"));
+    Reject<SettingsChangeRequest>(history.Replace("value", "missing"));
 
     const string receipt = """
-        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true}
+        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"needs_attention":false}
         """;
-    if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, Effect: DeliveryEffectCopied })
+    if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, NeedsAttention: false, Effect: DeliveryEffectCopied })
         throw new Exception("Lost copied text or login eligibility.");
     Reject<DeliveryReceipt>(receipt.Replace("copied", "future"));
     Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
+    Reject<DeliveryReceipt>(receipt.Replace("needs_attention", "missing"));
     Reject<DeliveryReceipt>(receipt[..^1]);
 
     foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
@@ -336,6 +342,12 @@ static async Task CheckPickerReplies()
 
 static void CheckTaggedReplies()
 {
+    const string sync = """
+        {"epoch":1,"session":"desktop","sequence":9,"revision":9,"event":{"needed":true,"kind":"sync-attention"}}
+        """;
+    if (JsonSerializer.Deserialize(sync, EngineReader.For<Change>())?.Event is not EventSyncAttention { Needed: true })
+        throw new Exception("Missing sync review signal.");
+
     // Exercise the generated reader directly, including an array of findings with its own tag.
     static string Report(string outcome, string fix) => $$$"""
         {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{

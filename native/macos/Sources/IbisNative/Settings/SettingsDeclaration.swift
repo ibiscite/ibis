@@ -122,24 +122,15 @@ struct HelpItem: Hashable, Sendable {
     let label: String
 }
 struct Onboarding: Hashable, Sendable {
-    let change: String
-    let create: String
     let demo: Demo
     let done: String
-    let facts: [OnboardingFact]
     let file: String
-    let finish: String
-    let helloFound: String
     let home: String
     let integrations: [SettingsRow]
     let integrationsTitle: String
-    let keep: [OnboardingTip]
     let library: SettingsRow
     let moves: [OnboardingTip]
-    let open: String
-    let parts: [OnboardingPartWords]
-    let readyHelp: String
-    let recommended: SettingsRecommended
+    let quickSettings: [SettingsRow]
     let sample: String
     let shortcut: SettingsRow
     let skipPractice: String
@@ -148,50 +139,19 @@ struct Onboarding: Hashable, Sendable {
     let tryDoneButton: String
     let tryOpen: String
     let trySentence: String
-    let tryStepButton: String
-    let trySteps: [String]
     let writing: [OnboardingWriting]
     let writingFooter: String
-    let zotero: String
-    let zoteroFound: String
-    let zoteroOpening: String
-    let zoteroWeb: String
-    let zoteroWebLine: String
-}
-struct OnboardingFact: Hashable, Sendable {
-    let id: OnboardingFactId
-    let line: String
-    let title: String
-}
-enum OnboardingFactId: String, Hashable, Sendable {
-    case library = "library"
-    case anywhere = "anywhere"
-    case local = "local"
-}
-enum OnboardingPart: String, Hashable, Sendable {
-    case setUp = "set-up"
-    case practice = "practice"
-    case yours = "yours"
-}
-struct OnboardingPartWords: Hashable, Sendable {
-    let id: OnboardingPart
-    let title: String
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
     let line: String
-    let part: OnboardingPart
-    let skippable: Bool
+    let next: String
     let title: String
 }
 enum OnboardingStepId: String, Hashable, Sendable {
-    case hello = "hello"
     case library = "library"
     case practice = "practice"
-    case moves = "moves"
     case writing = "writing"
-    case settings = "settings"
-    case ready = "ready"
 }
 struct OnboardingTip: Hashable, Sendable {
     let command: PickerActionId
@@ -202,6 +162,7 @@ struct OnboardingTip: Hashable, Sendable {
 struct OnboardingWriting: Hashable, Sendable {
     let example: String?
     let id: WritingPlace
+    let keyFormat: String?
     let line: String?
     let title: String
 }
@@ -251,9 +212,6 @@ enum SettingsCapability: String, Hashable, Sendable {
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
     case segmented = "segmented"
-    case swatches = "swatches"
-    case thumbnails = "thumbnails"
-    case samples = "samples"
 }
 enum SettingsCondition: Hashable, Sendable {
     case on(key: SettingsPreference)
@@ -290,13 +248,6 @@ enum SettingsNative: String, Hashable, Sendable {
 struct SettingsOption: Hashable, Sendable {
     let id: String
     let label: String
-}
-struct SettingsRecommended: Hashable, Sendable {
-    let extras: [SettingsRow]
-    let extrasTitle: String
-    let line: String
-    let rows: [SettingsRow]
-    let title: String
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
@@ -350,7 +301,6 @@ struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
     let groups: [SettingsGroup]
     let id: SettingsPageId
-    let parent: SettingsPageId?
     let reset: String
     let symbol: String
     let title: String
@@ -446,7 +396,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "light", label: "look-light"),
                                     SettingsOption(id: "dark", label: "look-dark")
                                 ],
-                                style: .thumbnails
+                                style: .menu
                             ),
                             enabledWhen: nil,
                             help: "look-appearance-description",
@@ -466,7 +416,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "system", label: "look-system"),
                                     SettingsOption(id: "ibis", label: "settings-accent-ibis")
                                 ],
-                                style: .swatches
+                                style: .segmented
                             ),
                             enabledWhen: nil,
                             help: "settings-accent-line",
@@ -487,7 +437,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "default", label: "look-default-text"),
                                     SettingsOption(id: "larger", label: "look-larger-text")
                                 ],
-                                style: .samples
+                                style: .menu
                             ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
@@ -507,7 +457,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "comfortable", label: "general-density-comfortable"),
                                     SettingsOption(id: "compact", label: "general-density-compact")
                                 ],
-                                style: .thumbnails
+                                style: .segmented
                             ),
                             enabledWhen: nil,
                             help: "general-rows-description",
@@ -528,7 +478,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "standard", label: "settings-picker-standard"),
                                     SettingsOption(id: "large", label: "settings-picker-large")
                                 ],
-                                style: .segmented
+                                style: .menu
                             ),
                             enabledWhen: nil,
                             help: "settings-picker-size-line",
@@ -726,53 +676,6 @@ enum SettingsDeclaration {
                     title: "settings-privacy"
                 ),
                 SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "backup",
-                    rows: [
-                        SettingsRow(
-                            binding: .detailLink,
-                            capability: .always,
-                            control: .detail(button: nil, target: .backupFolder),
-                            enabledWhen: nil,
-                            help: "settings-backup-folder-line",
-                            helpLine: "settings-backup-folder-short",
-                            id: .backupFolder,
-                            label: "settings-backup-folder",
-                            searchWords: ["settings-backup-folder-words"],
-                            settingsKey: "backup_folder",
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .detail(button: "settings-import-button", target: .`import`),
-                            enabledWhen: nil,
-                            help: "settings-import-line",
-                            helpLine: "settings-import-line",
-                            id: .importSettings,
-                            label: "settings-import",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .detail(button: "settings-export-button", target: .export),
-                            enabledWhen: nil,
-                            help: "settings-export-line",
-                            helpLine: "settings-export-line",
-                            id: .exportSettings,
-                            label: "settings-export",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        )
-                    ],
-                    title: "settings-backup"
-                ),
-                SettingsGroup(
                     collapsed: true,
                     footer: nil,
                     id: "more",
@@ -860,7 +763,6 @@ enum SettingsDeclaration {
                 )
             ],
             id: .general,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "gearshape",
             title: "settings-general"
@@ -878,15 +780,11 @@ enum SettingsDeclaration {
                             capability: .always,
                             control: .library,
                             enabledWhen: nil,
-                            help: "picker-native-settings-library-description",
-                            helpLine: "picker-native-settings-library-description",
+                            help: "settings-source-status",
+                            helpLine: "settings-source-status",
                             id: .library,
                             label: "picker-library-region",
-                            searchWords: [
-                                "picker-find-source-unnamed",
-                                "picker-native-settings-replace-library",
-                                "palette-words-choose-source"
-                            ],
+                            searchWords: [],
                             settingsKey: "library",
                             target: nil
                         ),
@@ -917,6 +815,27 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .detailLink,
+                            capability: .always,
+                            control: .detail(button: nil, target: .librarySync(folder: nil)),
+                            enabledWhen: nil,
+                            help: "settings-library-sync-line",
+                            helpLine: "settings-library-sync-line",
+                            id: .librarySync,
+                            label: "settings-library-sync",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        )
+                    ],
+                    title: "settings-library-source"
+                ),
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "online",
+                    rows: [
+                        SettingsRow(
                             binding: .preference(key: .onlineActions),
                             capability: .always,
                             control: .toggle(default: true),
@@ -928,15 +847,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-online-actions-words"],
                             settingsKey: "online_actions",
                             target: nil
-                        )
-                    ],
-                    title: "settings-library-source"
-                ),
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "online",
-                    rows: [
+                        ),
                         SettingsRow(
                             binding: .control,
                             capability: .always,
@@ -1028,7 +939,6 @@ enum SettingsDeclaration {
                 )
             ],
             id: .libraries,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "books.vertical",
             title: "settings-libraries"
@@ -1291,81 +1201,6 @@ enum SettingsDeclaration {
                     title: "settings-picker-behaviour"
                 ),
                 SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "writing",
-                    rows: [
-                        SettingsRow(
-                            binding: .action(key: .openPage),
-                            capability: .wordPane,
-                            control: .action(button: "settings-connection-open"),
-                            enabledWhen: nil,
-                            help: "settings-word-line",
-                            helpLine: "settings-word-line",
-                            id: .connectionWord,
-                            label: "settings-word-title",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: .word
-                        ),
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .integration(app: .obsidian),
-                            enabledWhen: nil,
-                            help: "settings-obsidian-help",
-                            helpLine: "settings-obsidian-footer",
-                            id: .obsidianVaults,
-                            label: "settings-obsidian",
-                            searchWords: ["settings-obsidian-words"],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .integration(app: .libreOffice),
-                            enabledWhen: nil,
-                            help: "settings-libreoffice-help",
-                            helpLine: "settings-libreoffice-line",
-                            id: .connectionLibreOffice,
-                            label: "settings-libreoffice",
-                            searchWords: ["settings-libreoffice-words"],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .openLink(
-                                url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
-                            ),
-                            capability: .always,
-                            control: .action(button: "settings-google-docs-add"),
-                            enabledWhen: nil,
-                            help: "settings-google-docs-line",
-                            helpLine: "settings-google-docs-line",
-                            id: .connectionGoogleDocs,
-                            label: "settings-google-docs",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .openPage),
-                            capability: .always,
-                            control: .action(button: "settings-connection-open"),
-                            enabledWhen: nil,
-                            help: "citations-editor-line",
-                            helpLine: "citations-editor-line",
-                            id: .connectionEditors,
-                            label: "settings-editor-title",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: .editors
-                        )
-                    ],
-                    title: "settings-connection-writing"
-                ),
-                SettingsGroup(
                     collapsed: true,
                     footer: nil,
                     id: "more",
@@ -1452,7 +1287,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "magnifier", label: "settings-search-icon-magnifier"),
                                     SettingsOption(id: "none", label: "settings-search-icon-none")
                                 ],
-                                style: .segmented
+                                style: .menu
                             ),
                             enabledWhen: nil,
                             help: "settings-search-icon-line",
@@ -1533,10 +1368,170 @@ enum SettingsDeclaration {
                 )
             ],
             id: .citing,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "quote.opening",
             title: "settings-citing"
+        ),
+        SettingsPage(
+            changedMarker: "settings-changed",
+            groups: [
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "writing",
+                    rows: [
+                        SettingsRow(
+                            binding: .control,
+                            capability: .wordPane,
+                            control: .integration(app: .word),
+                            enabledWhen: nil,
+                            help: "settings-word-help",
+                            helpLine: "settings-word-line",
+                            id: .wordPane,
+                            label: "settings-word",
+                            searchWords: ["settings-word-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .wordFields),
+                            capability: .wordPane,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-word-fields-line",
+                            helpLine: "settings-word-fields-line",
+                            id: .wordFields,
+                            label: "settings-word-fields",
+                            searchWords: ["settings-word-fields-words"],
+                            settingsKey: "word_fields",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .integration(app: .obsidian),
+                            enabledWhen: nil,
+                            help: "settings-obsidian-help",
+                            helpLine: "settings-obsidian-footer",
+                            id: .obsidianVaults,
+                            label: "settings-obsidian",
+                            searchWords: ["settings-obsidian-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .integration(app: .libreOffice),
+                            enabledWhen: nil,
+                            help: "settings-libreoffice-help",
+                            helpLine: "settings-libreoffice-line",
+                            id: .connectionLibreOffice,
+                            label: "settings-libreoffice",
+                            searchWords: ["settings-libreoffice-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .openLink(
+                                url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                            ),
+                            capability: .always,
+                            control: .action(button: "settings-google-docs-add"),
+                            enabledWhen: nil,
+                            help: "settings-google-docs-line",
+                            helpLine: "settings-google-docs-line",
+                            id: .connectionGoogleDocs,
+                            label: "settings-google-docs",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        )
+                    ],
+                    title: nil
+                ),
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "editor",
+                    rows: [
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .editorEndpoint,
+                            enabledWhen: nil,
+                            help: "citations-editor-description",
+                            helpLine: "settings-permission-editor-line",
+                            id: .editorEndpoint,
+                            label: "citations-editor",
+                            searchWords: ["citations-editor-words"],
+                            settingsKey: "editor_endpoint",
+                            target: nil
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .editors,
+            reset: "settings-reset-page",
+            symbol: "puzzlepiece.extension",
+            title: "settings-editor-title"
+        ),
+        SettingsPage(
+            changedMarker: "settings-changed",
+            groups: [
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "backup",
+                    rows: [
+                        SettingsRow(
+                            binding: .detailLink,
+                            capability: .always,
+                            control: .detail(button: nil, target: .backupFolder),
+                            enabledWhen: nil,
+                            help: "settings-backup-folder-line",
+                            helpLine: "settings-backup-folder-short",
+                            id: .backupFolder,
+                            label: "settings-backup-folder",
+                            searchWords: ["settings-backup-folder-words"],
+                            settingsKey: "backup_folder",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: "settings-import-button", target: .`import`),
+                            enabledWhen: nil,
+                            help: "settings-import-line",
+                            helpLine: "settings-import-line",
+                            id: .importSettings,
+                            label: "settings-import",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: "settings-export-button", target: .export),
+                            enabledWhen: nil,
+                            help: "settings-export-line",
+                            helpLine: "settings-export-line",
+                            id: .exportSettings,
+                            label: "settings-export",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        )
+                    ],
+                    title: "settings-backup"
+                )
+            ],
+            id: .sync,
+            reset: "settings-reset-page",
+            symbol: "arrow.triangle.2.circlepath",
+            title: "settings-sync"
         ),
         SettingsPage(
             changedMarker: "settings-changed",
@@ -2254,7 +2249,6 @@ enum SettingsDeclaration {
                 )
             ],
             id: .shortcuts,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "keyboard",
             title: "settings-shortcuts"
@@ -2311,7 +2305,6 @@ enum SettingsDeclaration {
                 )
             ],
             id: .ai,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "sparkles",
             title: "settings-ai-apps"
@@ -2410,85 +2403,9 @@ enum SettingsDeclaration {
                 )
             ],
             id: .about,
-            parent: nil,
             reset: "settings-reset-page",
             symbol: "info.circle",
             title: "settings-about-title"
-        ),
-        SettingsPage(
-            changedMarker: "settings-changed",
-            groups: [
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "word",
-                    rows: [
-                        SettingsRow(
-                            binding: .control,
-                            capability: .wordPane,
-                            control: .integration(app: .word),
-                            enabledWhen: nil,
-                            help: "settings-word-help",
-                            helpLine: "settings-word-line",
-                            id: .wordPane,
-                            label: "settings-word",
-                            searchWords: ["settings-word-words"],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .preference(key: .wordFields),
-                            capability: .wordPane,
-                            control: .toggle(default: true),
-                            enabledWhen: nil,
-                            help: "settings-word-fields-line",
-                            helpLine: "settings-word-fields-line",
-                            id: .wordFields,
-                            label: "settings-word-fields",
-                            searchWords: ["settings-word-fields-words"],
-                            settingsKey: "word_fields",
-                            target: nil
-                        )
-                    ],
-                    title: nil
-                )
-            ],
-            id: .word,
-            parent: .citing,
-            reset: "settings-reset-page",
-            symbol: "puzzlepiece.extension",
-            title: "settings-word-title"
-        ),
-        SettingsPage(
-            changedMarker: "settings-changed",
-            groups: [
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "editor",
-                    rows: [
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .editorEndpoint,
-                            enabledWhen: nil,
-                            help: "citations-editor-description",
-                            helpLine: "settings-permission-editor-line",
-                            id: .editorEndpoint,
-                            label: "citations-editor",
-                            searchWords: ["citations-editor-words"],
-                            settingsKey: "editor_endpoint",
-                            target: nil
-                        )
-                    ],
-                    title: nil
-                )
-            ],
-            id: .editors,
-            parent: .citing,
-            reset: "settings-reset-page",
-            symbol: "puzzlepiece.extension",
-            title: "settings-editor-title"
         ),
     ]
     static let generalPage = pages[0]
@@ -2510,22 +2427,20 @@ enum SettingsDeclaration {
     static let clearHistory = pages[0].groups[3].rows[2]
     static let learnSearch = pages[0].groups[3].rows[3]
     static let clearSearchHistory = pages[0].groups[3].rows[4]
-    static let backupFolder = pages[0].groups[4].rows[0]
-    static let importSettings = pages[0].groups[4].rows[1]
-    static let exportSettings = pages[0].groups[4].rows[2]
-    static let settingsFile = pages[0].groups[5].rows[0]
-    static let installCli = pages[0].groups[5].rows[1]
-    static let copyDiagnostics = pages[0].groups[5].rows[2]
-    static let resetSettings = pages[0].groups[5].rows[3]
-    static let repairIbis = pages[0].groups[5].rows[4]
-    static let removeIbis = pages[0].groups[5].rows[5]
+    static let settingsFile = pages[0].groups[4].rows[0]
+    static let installCli = pages[0].groups[4].rows[1]
+    static let copyDiagnostics = pages[0].groups[4].rows[2]
+    static let resetSettings = pages[0].groups[4].rows[3]
+    static let repairIbis = pages[0].groups[4].rows[4]
+    static let removeIbis = pages[0].groups[4].rows[5]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let zoteroWeb = pages[1].groups[0].rows[2]
-    static let onlineActions = pages[1].groups[0].rows[3]
-    static let onlineServices = pages[1].groups[1].rows[0]
-    static let unpaywallEmail = pages[1].groups[1].rows[1]
+    static let librarySync = pages[1].groups[0].rows[3]
+    static let onlineActions = pages[1].groups[1].rows[0]
+    static let onlineServices = pages[1].groups[1].rows[1]
+    static let unpaywallEmail = pages[1].groups[1].rows[2]
     static let keptBib = pages[1].groups[2].rows[0]
     static let importPreflight = pages[1].groups[2].rows[1]
     static let reloadLibrary = pages[1].groups[2].rows[2]
@@ -2547,93 +2462,92 @@ enum SettingsDeclaration {
     static let doubleClickSends = pages[2].groups[3].rows[0]
     static let commandsInSearch = pages[2].groups[3].rows[1]
     static let previewPanel = pages[2].groups[3].rows[2]
-    static let connectionWord = pages[2].groups[4].rows[0]
-    static let obsidianVaults = pages[2].groups[4].rows[1]
-    static let connectionLibreOffice = pages[2].groups[4].rows[2]
-    static let connectionGoogleDocs = pages[2].groups[4].rows[3]
-    static let connectionEditors = pages[2].groups[4].rows[4]
-    static let giveBackClipboard = pages[2].groups[5].rows[0]
-    static let bibliographyFormat = pages[2].groups[5].rows[1]
-    static let pinnedStyles = pages[2].groups[5].rows[2]
-    static let customStyles = pages[2].groups[5].rows[3]
-    static let citationLocale = pages[2].groups[5].rows[4]
-    static let searchIcon = pages[2].groups[5].rows[5]
-    static let rememberSearch = pages[2].groups[5].rows[6]
-    static let smallSurprises = pages[2].groups[5].rows[7]
-    static let showTips = pages[2].groups[5].rows[8]
-    static let showCopyReceipt = pages[2].groups[5].rows[9]
-    static let showCopiedText = pages[2].groups[5].rows[10]
-    static let shortcutsPage = pages[3]
-    static let keyPage = pages[3].groups[0].rows[0]
-    static let keyFormat = pages[3].groups[0].rows[1]
-    static let keyCopy = pages[3].groups[0].rows[2]
-    static let keyDeliverBibliography = pages[3].groups[0].rows[3]
-    static let keyCitationDetails = pages[3].groups[0].rows[4]
-    static let keyUndo = pages[3].groups[0].rows[5]
-    static let keyRedo = pages[3].groups[0].rows[6]
-    static let keyReopenLast = pages[3].groups[0].rows[7]
-    static let keyClearSearch = pages[3].groups[1].rows[0]
-    static let keySearchFromScreen = pages[3].groups[1].rows[1]
-    static let keyRespondToNotice = pages[3].groups[1].rows[2]
-    static let keyDismissNotice = pages[3].groups[1].rows[3]
-    static let keyOpenSource = pages[3].groups[2].rows[0]
-    static let keyLocateLibrary = pages[3].groups[2].rows[1]
-    static let keyChooseLibrary = pages[3].groups[2].rows[2]
-    static let keyReload = pages[3].groups[2].rows[3]
-    static let keyAddReference = pages[3].groups[2].rows[4]
-    static let keyQuickLookPdf = pages[3].groups[2].rows[5]
-    static let keyPeek = pages[3].groups[3].rows[0]
-    static let keyLargerText = pages[3].groups[3].rows[1]
-    static let keySmallerText = pages[3].groups[3].rows[2]
-    static let keyResetTextSize = pages[3].groups[3].rows[3]
-    static let keyActions = pages[3].groups[4].rows[0]
-    static let keySettings = pages[3].groups[4].rows[1]
-    static let keyKeyboardHelp = pages[3].groups[4].rows[2]
-    static let keyWhyFormat = pages[3].groups[5].rows[0]
-    static let keyKeepOrder = pages[3].groups[5].rows[1]
-    static let keyReferenceList = pages[3].groups[5].rows[2]
-    static let keyStartOver = pages[3].groups[5].rows[3]
-    static let keySortRelevance = pages[3].groups[5].rows[4]
-    static let keySortYear = pages[3].groups[5].rows[5]
-    static let keySortDateAdded = pages[3].groups[5].rows[6]
-    static let keyCitedSinceOpening = pages[3].groups[5].rows[7]
-    static let keyLookupOnline = pages[3].groups[5].rows[8]
-    static let keyRetractionCheck = pages[3].groups[5].rows[9]
-    static let keyFindFreeCopy = pages[3].groups[5].rows[10]
-    static let keyDeadLinkCheck = pages[3].groups[5].rows[11]
-    static let keyArchiveLink = pages[3].groups[5].rows[12]
-    static let keySaveArchiveLink = pages[3].groups[5].rows[13]
-    static let keyCopyOnlineResult = pages[3].groups[5].rows[14]
-    static let keyWordBibliography = pages[3].groups[5].rows[15]
-    static let keyWordRefresh = pages[3].groups[5].rows[16]
-    static let keyWordRestyle = pages[3].groups[5].rows[17]
-    static let keyLargerPicker = pages[3].groups[5].rows[18]
-    static let keyKeepOpen = pages[3].groups[5].rows[19]
-    static let keyResetPosition = pages[3].groups[5].rows[20]
-    static let keyOpenIbisWindow = pages[3].groups[5].rows[21]
-    static let keyShareReferences = pages[3].groups[5].rows[22]
-    static let keyVerifyCitations = pages[3].groups[5].rows[23]
-    static let keyPractice = pages[3].groups[5].rows[24]
-    static let resetPickerKeys = pages[3].groups[5].rows[25]
-    static let aiPage = pages[4]
-    static let pauseAi = pages[4].groups[0].rows[0]
-    static let aiApps = pages[4].groups[0].rows[1]
-    static let aiPermission = pages[4].groups[0].rows[2]
-    static let aboutPage = pages[5]
-    static let aboutVersion = pages[5].groups[0].rows[0]
-    static let aboutLicence = pages[5].groups[1].rows[0]
-    static let openSourceLicences = pages[5].groups[1].rows[1]
-    static let aboutLinks = pages[5].groups[2].rows[0]
-    static let aboutDiagnostics = pages[5].groups[2].rows[1]
-    static let wordPage = pages[6]
-    static let wordPane = pages[6].groups[0].rows[0]
-    static let wordFields = pages[6].groups[0].rows[1]
-    static let editorsPage = pages[7]
-    static let editorEndpoint = pages[7].groups[0].rows[0]
+    static let giveBackClipboard = pages[2].groups[4].rows[0]
+    static let bibliographyFormat = pages[2].groups[4].rows[1]
+    static let pinnedStyles = pages[2].groups[4].rows[2]
+    static let customStyles = pages[2].groups[4].rows[3]
+    static let citationLocale = pages[2].groups[4].rows[4]
+    static let searchIcon = pages[2].groups[4].rows[5]
+    static let rememberSearch = pages[2].groups[4].rows[6]
+    static let smallSurprises = pages[2].groups[4].rows[7]
+    static let showTips = pages[2].groups[4].rows[8]
+    static let showCopyReceipt = pages[2].groups[4].rows[9]
+    static let showCopiedText = pages[2].groups[4].rows[10]
+    static let editorsPage = pages[3]
+    static let wordPane = pages[3].groups[0].rows[0]
+    static let wordFields = pages[3].groups[0].rows[1]
+    static let obsidianVaults = pages[3].groups[0].rows[2]
+    static let connectionLibreOffice = pages[3].groups[0].rows[3]
+    static let connectionGoogleDocs = pages[3].groups[0].rows[4]
+    static let editorEndpoint = pages[3].groups[1].rows[0]
+    static let syncPage = pages[4]
+    static let backupFolder = pages[4].groups[0].rows[0]
+    static let importSettings = pages[4].groups[0].rows[1]
+    static let exportSettings = pages[4].groups[0].rows[2]
+    static let shortcutsPage = pages[5]
+    static let keyPage = pages[5].groups[0].rows[0]
+    static let keyFormat = pages[5].groups[0].rows[1]
+    static let keyCopy = pages[5].groups[0].rows[2]
+    static let keyDeliverBibliography = pages[5].groups[0].rows[3]
+    static let keyCitationDetails = pages[5].groups[0].rows[4]
+    static let keyUndo = pages[5].groups[0].rows[5]
+    static let keyRedo = pages[5].groups[0].rows[6]
+    static let keyReopenLast = pages[5].groups[0].rows[7]
+    static let keyClearSearch = pages[5].groups[1].rows[0]
+    static let keySearchFromScreen = pages[5].groups[1].rows[1]
+    static let keyRespondToNotice = pages[5].groups[1].rows[2]
+    static let keyDismissNotice = pages[5].groups[1].rows[3]
+    static let keyOpenSource = pages[5].groups[2].rows[0]
+    static let keyLocateLibrary = pages[5].groups[2].rows[1]
+    static let keyChooseLibrary = pages[5].groups[2].rows[2]
+    static let keyReload = pages[5].groups[2].rows[3]
+    static let keyAddReference = pages[5].groups[2].rows[4]
+    static let keyQuickLookPdf = pages[5].groups[2].rows[5]
+    static let keyPeek = pages[5].groups[3].rows[0]
+    static let keyLargerText = pages[5].groups[3].rows[1]
+    static let keySmallerText = pages[5].groups[3].rows[2]
+    static let keyResetTextSize = pages[5].groups[3].rows[3]
+    static let keyActions = pages[5].groups[4].rows[0]
+    static let keySettings = pages[5].groups[4].rows[1]
+    static let keyKeyboardHelp = pages[5].groups[4].rows[2]
+    static let keyWhyFormat = pages[5].groups[5].rows[0]
+    static let keyKeepOrder = pages[5].groups[5].rows[1]
+    static let keyReferenceList = pages[5].groups[5].rows[2]
+    static let keyStartOver = pages[5].groups[5].rows[3]
+    static let keySortRelevance = pages[5].groups[5].rows[4]
+    static let keySortYear = pages[5].groups[5].rows[5]
+    static let keySortDateAdded = pages[5].groups[5].rows[6]
+    static let keyCitedSinceOpening = pages[5].groups[5].rows[7]
+    static let keyLookupOnline = pages[5].groups[5].rows[8]
+    static let keyRetractionCheck = pages[5].groups[5].rows[9]
+    static let keyFindFreeCopy = pages[5].groups[5].rows[10]
+    static let keyDeadLinkCheck = pages[5].groups[5].rows[11]
+    static let keyArchiveLink = pages[5].groups[5].rows[12]
+    static let keySaveArchiveLink = pages[5].groups[5].rows[13]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[14]
+    static let keyWordBibliography = pages[5].groups[5].rows[15]
+    static let keyWordRefresh = pages[5].groups[5].rows[16]
+    static let keyWordRestyle = pages[5].groups[5].rows[17]
+    static let keyLargerPicker = pages[5].groups[5].rows[18]
+    static let keyKeepOpen = pages[5].groups[5].rows[19]
+    static let keyResetPosition = pages[5].groups[5].rows[20]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[21]
+    static let keyShareReferences = pages[5].groups[5].rows[22]
+    static let keyVerifyCitations = pages[5].groups[5].rows[23]
+    static let keyPractice = pages[5].groups[5].rows[24]
+    static let resetPickerKeys = pages[5].groups[5].rows[25]
+    static let aiPage = pages[6]
+    static let pauseAi = pages[6].groups[0].rows[0]
+    static let aiApps = pages[6].groups[0].rows[1]
+    static let aiPermission = pages[6].groups[0].rows[2]
+    static let aboutPage = pages[7]
+    static let aboutVersion = pages[7].groups[0].rows[0]
+    static let aboutLicence = pages[7].groups[1].rows[0]
+    static let openSourceLicences = pages[7].groups[1].rows[1]
+    static let aboutLinks = pages[7].groups[2].rows[0]
+    static let aboutDiagnostics = pages[7].groups[2].rows[1]
 
     static let onboarding = Onboarding(
-        change: "settings-welcome-change",
-        create: "settings-welcome-create",
         demo: Demo(
             chooseLibraryCopy: "demo-choose-library-copy",
             cite: "demo-cite",
@@ -2888,26 +2802,7 @@ enum SettingsDeclaration {
             wordUnavailable: "demo-word-unavailable"
         ),
         done: "settings-welcome-done",
-        facts: [
-            OnboardingFact(
-                id: .library,
-                line: "settings-welcome-fact-library-line",
-                title: "settings-welcome-fact-library"
-            ),
-            OnboardingFact(
-                id: .anywhere,
-                line: "settings-welcome-fact-anywhere-line",
-                title: "settings-welcome-fact-anywhere"
-            ),
-            OnboardingFact(
-                id: .local,
-                line: "settings-welcome-fact-local-line",
-                title: "settings-welcome-fact-local"
-            )
-        ],
         file: "settings-welcome-file",
-        finish: "settings-welcome-finish",
-        helloFound: "settings-welcome-hello-found",
         home: "settings-welcome-home-mac",
         integrations: [
             SettingsRow(
@@ -2966,20 +2861,6 @@ enum SettingsDeclaration {
             )
         ],
         integrationsTitle: "settings-connection-writing",
-        keep: [
-            OnboardingTip(
-                command: .actions,
-                keys: "⌘K",
-                line: "settings-welcome-tip-commands-line",
-                title: "settings-welcome-tip-commands"
-            ),
-            OnboardingTip(
-                command: .reopenLast,
-                keys: "⌘E",
-                line: "settings-welcome-tip-again-line",
-                title: "settings-welcome-tip-again"
-            )
-        ],
         library: SettingsRow(
             binding: .control,
             capability: .always,
@@ -3023,139 +2904,47 @@ enum SettingsDeclaration {
                 title: "settings-welcome-tip-commands"
             )
         ],
-        open: "picker-native-open",
-        parts: [
-            OnboardingPartWords(id: .setUp, title: "onboarding-part-set-up"),
-            OnboardingPartWords(id: .practice, title: "onboarding-part-practice"),
-            OnboardingPartWords(id: .yours, title: "onboarding-part-yours")
+        quickSettings: [
+            SettingsRow(
+                binding: .native(key: .loginItem),
+                capability: .loginItem,
+                control: .toggle(default: false),
+                enabledWhen: nil,
+                help: "general-login-description",
+                helpLine: "general-login-description",
+                id: .loginItem,
+                label: "general-login-label",
+                searchWords: ["settings-startup-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .preference(key: .recentCitations),
+                capability: .always,
+                control: .toggle(default: true),
+                enabledWhen: nil,
+                help: "settings-recent-citations-line",
+                helpLine: "settings-recent-citations-line",
+                id: .recentCitations,
+                label: "settings-recent-citations",
+                searchWords: [],
+                settingsKey: "recent_citations",
+                target: nil
+            ),
+            SettingsRow(
+                binding: .preference(key: .onlineActions),
+                capability: .always,
+                control: .toggle(default: true),
+                enabledWhen: nil,
+                help: "settings-online-actions-help",
+                helpLine: "settings-permission-online-line",
+                id: .onlineActions,
+                label: "settings-online-actions",
+                searchWords: ["settings-online-actions-words"],
+                settingsKey: "online_actions",
+                target: nil
+            )
         ],
-        readyHelp: "settings-welcome-ready-help",
-        recommended: SettingsRecommended(
-            extras: [
-                SettingsRow(
-                    binding: .control,
-                    capability: .always,
-                    control: .detail(button: nil, target: .onlineServices),
-                    enabledWhen: nil,
-                    help: "settings-online-services-help",
-                    helpLine: "recommended-why-services",
-                    id: .onlineServices,
-                    label: "settings-online-services",
-                    searchWords: ["settings-online-services-words"],
-                    settingsKey: nil,
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .rowDoi),
-                    capability: .always,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "settings-row-doi-line",
-                    helpLine: "recommended-why-rows",
-                    id: .rowDoi,
-                    label: "settings-row-doi",
-                    searchWords: [],
-                    settingsKey: "row_doi",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .rowTags),
-                    capability: .always,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "settings-row-tags-line",
-                    helpLine: "recommended-why-rows",
-                    id: .rowTags,
-                    label: "settings-row-tags",
-                    searchWords: [],
-                    settingsKey: "row_tags",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .rememberSearch),
-                    capability: .always,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "settings-remember-search-line",
-                    helpLine: "recommended-why-remember",
-                    id: .rememberSearch,
-                    label: "settings-remember-search",
-                    searchWords: ["settings-remember-search-words"],
-                    settingsKey: "remember_search",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .previewPanel),
-                    capability: .previewPanel,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "settings-preview-panel-line",
-                    helpLine: "recommended-why-preview",
-                    id: .previewPanel,
-                    label: "settings-preview-panel",
-                    searchWords: ["settings-preview-panel-words"],
-                    settingsKey: "preview_panel",
-                    target: nil
-                )
-            ],
-            extrasTitle: "recommended-extras",
-            line: "recommended-line",
-            rows: [
-                SettingsRow(
-                    binding: .preference(key: .onlineActions),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-online-actions-help",
-                    helpLine: "recommended-why-online",
-                    id: .onlineActions,
-                    label: "settings-online-actions",
-                    searchWords: ["settings-online-actions-words"],
-                    settingsKey: "online_actions",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .recentCitations),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-recent-citations-line",
-                    helpLine: "recommended-why-recent",
-                    id: .recentCitations,
-                    label: "settings-recent-citations",
-                    searchWords: [],
-                    settingsKey: "recent_citations",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .learnSearch),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-learn-search-line",
-                    helpLine: "recommended-why-learn",
-                    id: .learnSearch,
-                    label: "settings-learn-search",
-                    searchWords: [],
-                    settingsKey: "learn_search",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .native(key: .loginItem),
-                    capability: .loginItem,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "general-login-description",
-                    helpLine: "recommended-why-login",
-                    id: .loginItem,
-                    label: "general-login-label",
-                    searchWords: ["settings-startup-words"],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ],
-            title: "recommended-title"
-        ),
         sample: "setup-samples",
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
@@ -3173,103 +2962,66 @@ enum SettingsDeclaration {
         skipPractice: "settings-welcome-skip-practice",
         steps: [
             OnboardingStep(
-                id: .hello,
-                line: "about-mission",
-                part: .setUp,
-                skippable: false,
-                title: "onboarding-title"
-            ),
-            OnboardingStep(
                 id: .library,
                 line: "settings-welcome-library-line",
-                part: .setUp,
-                skippable: false,
+                next: "settings-welcome-try-citation",
                 title: "settings-welcome-setup"
             ),
             OnboardingStep(
                 id: .practice,
                 line: "settings-welcome-try-line",
-                part: .practice,
-                skippable: true,
+                next: "onboarding-next",
                 title: "settings-welcome-try-title"
-            ),
-            OnboardingStep(
-                id: .moves,
-                line: "settings-welcome-moves-line",
-                part: .practice,
-                skippable: true,
-                title: "settings-welcome-moves-title"
             ),
             OnboardingStep(
                 id: .writing,
                 line: "settings-welcome-writing-line",
-                part: .yours,
-                skippable: false,
+                next: "settings-welcome-finish",
                 title: "settings-welcome-writing-title"
-            ),
-            OnboardingStep(
-                id: .settings,
-                line: "settings-welcome-settings-line",
-                part: .yours,
-                skippable: false,
-                title: "settings-welcome-settings-title"
-            ),
-            OnboardingStep(
-                id: .ready,
-                line: "settings-welcome-ready-line",
-                part: .yours,
-                skippable: false,
-                title: "settings-welcome-ready-title"
             )
         ],
         title: "onboarding-title",
         tryDoneButton: "settings-welcome-try-again",
         tryOpen: "settings-welcome-try-open",
         trySentence: "settings-welcome-paste-sentence",
-        tryStepButton: "settings-welcome-try-step-button",
-        trySteps: [
-            "settings-welcome-try-step-open",
-            "settings-welcome-try-step-type",
-            "settings-welcome-try-step-return"
-        ],
         writing: [
             OnboardingWriting(
                 example: "\\cite{key}",
                 id: .latex,
+                keyFormat: "cite",
                 line: nil,
                 title: "settings-welcome-writing-latex"
             ),
             OnboardingWriting(
                 example: "[@key]",
                 id: .markdown,
+                keyFormat: "pandoc",
                 line: nil,
                 title: "settings-welcome-writing-markdown"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .word,
+                keyFormat: nil,
                 line: "settings-welcome-writing-word-line",
                 title: "settings-welcome-writing-word"
             ),
             OnboardingWriting(
                 example: "(García, 2021)",
                 id: .googleDocs,
+                keyFormat: nil,
                 line: nil,
                 title: "settings-welcome-writing-google-docs"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .anywhere,
+                keyFormat: nil,
                 line: "settings-welcome-writing-anywhere-line",
                 title: "settings-welcome-writing-anywhere"
             )
         ],
-        writingFooter: "settings-welcome-writing-footer",
-        zotero: "picker-use-zotero",
-        zoteroFound: "settings-welcome-zotero-found",
-        zoteroOpening: "settings-welcome-zotero-opening",
-        zoteroWeb: "settings-zotero-web-welcome",
-        zoteroWebLine: "settings-zotero-web-welcome-line"
+        writingFooter: "settings-welcome-writing-footer"
     )
 
     static let help: [HelpItem] = [
@@ -3357,7 +3109,6 @@ enum SettingsDeclaration {
         "citations-editor-copied": .citationsEditorCopied,
         "citations-editor-copy": .citationsEditorCopy,
         "citations-editor-description": .citationsEditorDescription,
-        "citations-editor-line": .citationsEditorLine,
         "citations-editor-words": .citationsEditorWords,
         "demo-ai-answer": .demoAiAnswer,
         "demo-ai-ask": .demoAiAsk,
@@ -3515,10 +3266,8 @@ enum SettingsDeclaration {
         "look-text-size-line": .lookTextSizeLine,
         "look-text-smaller": .lookTextSmaller,
         "onboarding-back": .onboardingBack,
+        "onboarding-card-close": .onboardingCardClose,
         "onboarding-next": .onboardingNext,
-        "onboarding-part-practice": .onboardingPartPractice,
-        "onboarding-part-set-up": .onboardingPartSetUp,
-        "onboarding-part-yours": .onboardingPartYours,
         "onboarding-progress": .onboardingProgress,
         "onboarding-title": .onboardingTitle,
         "onboarding-try-shortcut": .onboardingTryShortcut,
@@ -3579,24 +3328,12 @@ enum SettingsDeclaration {
         "picker-sort-by-relevance": .pickerSortByRelevance,
         "picker-sort-by-year": .pickerSortByYear,
         "picker-undo": .pickerUndo,
-        "picker-use-zotero": .pickerUseZotero,
         "picker-why-format": .pickerWhyFormat,
         "picker-word-bibliography": .pickerWordBibliography,
         "picker-word-done": .pickerWordDone,
         "picker-word-not-done": .pickerWordNotDone,
         "picker-word-refresh": .pickerWordRefresh,
         "picker-word-restyle": .pickerWordRestyle,
-        "recommended-extras": .recommendedExtras,
-        "recommended-line": .recommendedLine,
-        "recommended-title": .recommendedTitle,
-        "recommended-why-learn": .recommendedWhyLearn,
-        "recommended-why-login": .recommendedWhyLogin,
-        "recommended-why-online": .recommendedWhyOnline,
-        "recommended-why-preview": .recommendedWhyPreview,
-        "recommended-why-recent": .recommendedWhyRecent,
-        "recommended-why-remember": .recommendedWhyRemember,
-        "recommended-why-rows": .recommendedWhyRows,
-        "recommended-why-services": .recommendedWhyServices,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-creator": .settingsAboutCreator,
         "settings-about-licence": .settingsAboutLicence,
@@ -3635,6 +3372,7 @@ enum SettingsDeclaration {
         "settings-citing-formats": .settingsCitingFormats,
         "settings-clear-history": .settingsClearHistory,
         "settings-clear-history-line": .settingsClearHistoryLine,
+        "settings-clear-query": .settingsClearQuery,
         "settings-clear-search-history": .settingsClearSearchHistory,
         "settings-clear-search-history-line": .settingsClearSearchHistoryLine,
         "settings-commands-in-search": .settingsCommandsInSearch,
@@ -3710,6 +3448,8 @@ enum SettingsDeclaration {
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
+        "settings-library-sync": .settingsLibrarySync,
+        "settings-library-sync-line": .settingsLibrarySyncLine,
         "settings-libreoffice": .settingsLibreoffice,
         "settings-libreoffice-help": .settingsLibreofficeHelp,
         "settings-libreoffice-line": .settingsLibreofficeLine,
@@ -3717,6 +3457,7 @@ enum SettingsDeclaration {
         "settings-licence-no-text": .settingsLicenceNoText,
         "settings-licences-empty": .settingsLicencesEmpty,
         "settings-licences-search": .settingsLicencesSearch,
+        "settings-matching": .settingsMatching,
         "settings-monochrome-menu-bar": .settingsMonochromeMenuBar,
         "settings-monochrome-menu-bar-line": .settingsMonochromeMenuBarLine,
         "settings-monochrome-menu-bar-words": .settingsMonochromeMenuBarWords,
@@ -3835,9 +3576,11 @@ enum SettingsDeclaration {
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
+        "settings-source-status": .settingsSourceStatus,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
         "settings-surprises-words": .settingsSurprisesWords,
+        "settings-sync": .settingsSync,
         "settings-text-size-words": .settingsTextSizeWords,
         "settings-tips-words": .settingsTipsWords,
         "settings-tool-installed": .settingsToolInstalled,
@@ -3870,43 +3613,16 @@ enum SettingsDeclaration {
         "settings-use-found": .settingsUseFound,
         "settings-view-licence": .settingsViewLicence,
         "settings-view-licences": .settingsViewLicences,
-        "settings-welcome-change": .settingsWelcomeChange,
-        "settings-welcome-create": .settingsWelcomeCreate,
-        "settings-welcome-create-line": .settingsWelcomeCreateLine,
+        "settings-welcome-connect": .settingsWelcomeConnect,
         "settings-welcome-done": .settingsWelcomeDone,
-        "settings-welcome-fact-anywhere": .settingsWelcomeFactAnywhere,
-        "settings-welcome-fact-anywhere-line": .settingsWelcomeFactAnywhereLine,
-        "settings-welcome-fact-library": .settingsWelcomeFactLibrary,
-        "settings-welcome-fact-library-line": .settingsWelcomeFactLibraryLine,
-        "settings-welcome-fact-local": .settingsWelcomeFactLocal,
-        "settings-welcome-fact-local-line": .settingsWelcomeFactLocalLine,
         "settings-welcome-file": .settingsWelcomeFile,
-        "settings-welcome-file-line": .settingsWelcomeFileLine,
-        "settings-welcome-filename": .settingsWelcomeFilename,
         "settings-welcome-finish": .settingsWelcomeFinish,
-        "settings-welcome-get-started": .settingsWelcomeGetStarted,
-        "settings-welcome-hello-found": .settingsWelcomeHelloFound,
         "settings-welcome-home-mac": .settingsWelcomeHomeMac,
-        "settings-welcome-library-footer": .settingsWelcomeLibraryFooter,
+        "settings-welcome-library-button": .settingsWelcomeLibraryButton,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
-        "settings-welcome-moves-line": .settingsWelcomeMovesLine,
-        "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
-        "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
-        "settings-welcome-ready-help": .settingsWelcomeReadyHelp,
-        "settings-welcome-ready-line": .settingsWelcomeReadyLine,
-        "settings-welcome-ready-title": .settingsWelcomeReadyTitle,
-        "settings-welcome-recommended": .settingsWelcomeRecommended,
-        "settings-welcome-sample-line": .settingsWelcomeSampleLine,
-        "settings-welcome-settings-line": .settingsWelcomeSettingsLine,
-        "settings-welcome-settings-title": .settingsWelcomeSettingsTitle,
         "settings-welcome-setup": .settingsWelcomeSetup,
-        "settings-welcome-shortcut-card-done": .settingsWelcomeShortcutCardDone,
-        "settings-welcome-shortcut-change": .settingsWelcomeShortcutChange,
         "settings-welcome-skip-practice": .settingsWelcomeSkipPractice,
-        "settings-welcome-start": .settingsWelcomeStart,
-        "settings-welcome-tip-again": .settingsWelcomeTipAgain,
-        "settings-welcome-tip-again-line": .settingsWelcomeTipAgainLine,
         "settings-welcome-tip-commands": .settingsWelcomeTipCommands,
         "settings-welcome-tip-commands-line": .settingsWelcomeTipCommandsLine,
         "settings-welcome-tip-format": .settingsWelcomeTipFormat,
@@ -3916,12 +3632,9 @@ enum SettingsDeclaration {
         "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
         "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
+        "settings-welcome-try-citation": .settingsWelcomeTryCitation,
         "settings-welcome-try-line": .settingsWelcomeTryLine,
         "settings-welcome-try-open": .settingsWelcomeTryOpen,
-        "settings-welcome-try-step-button": .settingsWelcomeTryStepButton,
-        "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
-        "settings-welcome-try-step-return": .settingsWelcomeTryStepReturn,
-        "settings-welcome-try-step-type": .settingsWelcomeTryStepType,
         "settings-welcome-try-title": .settingsWelcomeTryTitle,
         "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
@@ -3933,8 +3646,6 @@ enum SettingsDeclaration {
         "settings-welcome-writing-title": .settingsWelcomeWritingTitle,
         "settings-welcome-writing-word": .settingsWelcomeWritingWord,
         "settings-welcome-writing-word-line": .settingsWelcomeWritingWordLine,
-        "settings-welcome-zotero-found": .settingsWelcomeZoteroFound,
-        "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
         "settings-word-fields": .settingsWordFields,
         "settings-word-fields-line": .settingsWordFieldsLine,
@@ -3944,7 +3655,6 @@ enum SettingsDeclaration {
         "settings-word-needed": .settingsWordNeeded,
         "settings-word-remove": .settingsWordRemove,
         "settings-word-set-up": .settingsWordSetUp,
-        "settings-word-title": .settingsWordTitle,
         "settings-word-words": .settingsWordWords,
         "settings-zotero-profile": .settingsZoteroProfile,
         "settings-zotero-profile-default": .settingsZoteroProfileDefault,
@@ -3952,12 +3662,11 @@ enum SettingsDeclaration {
         "settings-zotero-web": .settingsZoteroWeb,
         "settings-zotero-web-row-line": .settingsZoteroWebRowLine,
         "settings-zotero-web-set-up": .settingsZoteroWebSetUp,
-        "settings-zotero-web-welcome": .settingsZoteroWebWelcome,
-        "settings-zotero-web-welcome-line": .settingsZoteroWebWelcomeLine,
         "setup-open-without-shortcut": .setupOpenWithoutShortcut,
         "setup-sample-title": .setupSampleTitle,
         "setup-samples": .setupSamples,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
+        "shortcuts-configure": .shortcutsConfigure,
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,

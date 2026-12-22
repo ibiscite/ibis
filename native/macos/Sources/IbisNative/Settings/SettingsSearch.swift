@@ -6,10 +6,6 @@ extension SettingsPane {
     /// The panes in the declaration's order; a pane appears once the engine declares it.
     static var allCases: [Self] { SettingsDeclaration.pages.map(\.id) }
 
-    var parent: Self? { page.parent }
-
-    var root: Self { parent?.root ?? self }
-
     var page: SettingsPage { SettingsDeclaration.pages.first { $0.id == self }! }
 
     var title: String { SettingsDeclaration.text(page.title) }

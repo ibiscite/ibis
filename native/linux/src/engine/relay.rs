@@ -213,11 +213,14 @@ impl Notices {
                 cursor.sequence = sequence;
                 return;
             }
-            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } if scoped => {
+            Event::Editor { .. } | Event::AiAdditions { .. } | Event::Update { .. } | Event::SyncAttention { .. }
+                if scoped =>
+            {
                 Notice::Worker(Box::new(change))
             }
             Event::Editor { .. }
             | Event::AiAdditions { .. }
+            | Event::SyncAttention { .. }
             | Event::Update { .. }
             | Event::WordSuggestion { .. }
             | Event::Job { .. }
