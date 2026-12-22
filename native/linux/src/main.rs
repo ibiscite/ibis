@@ -721,18 +721,31 @@ impl PickerApplication {
         let surface = window.upcast_ref::<gtk::Window>().surface();
         let state = Rc::downgrade(self);
         let app = app.downgrade();
+        // The desktop's question takes the focus; that is no click away.
+        let asking = self.window.borrow().as_ref().map(|window| Rc::clone(&window.picker));
+        if let Some(picker) = &asking {
+            picker.outside.set(picker.outside.get() + 1);
+        }
+        let asking = Cell::new(asking);
+        let answered = move || {
+            if let Some(picker) = asking.take() {
+                picker.outside.set(picker.outside.get().saturating_sub(1));
+            }
+        };
         glib::spawn_future_local(async move {
             let parent = match surface {
                 Some(surface) => shortcut::Parent::export(surface).await,
                 None => None,
             };
             let Some(parent) = parent else {
+                answered();
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
                     state.update_shortcut(&app, None, word("shortcuts-parent-unavailable"));
                 }
                 return;
             };
             let Ok(mut updates) = shortcut::start(application_id(), &parent) else {
+                answered();
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
                     state.update_shortcut(&app, None, word("shortcuts-failed"));
                 }
@@ -744,6 +757,7 @@ impl PickerApplication {
                     break;
                 };
                 if !matches!(update, Ok(Event::WaitingForApproval)) {
+                    answered();
                     parent.take();
                 }
                 match update {
