@@ -138,11 +138,10 @@ impl Content {
                             section.set_title(&title);
                         }
                         for row in group.rows {
-                            let row = content.row(row);
+                            let row = content.row(row, &section);
                             if let Some(logo) = logo.take() {
                                 row.add_prefix(&logo);
                             }
-                            section.add(&row);
                         }
                         rows.append(&section);
                     }
@@ -159,7 +158,7 @@ impl Content {
         }
     }
 
-    fn row(self: &Rc<Self>, mut row: SettingsDetailRow) -> adw::ActionRow {
+    fn row(self: &Rc<Self>, mut row: SettingsDetailRow, section: &adw::PreferencesGroup) -> adw::ActionRow {
         // GNOME puts the main action last, at the end of the row.
         row.controls
             .sort_by_key(|control| matches!(control, Control::Button { main: true, .. }));
@@ -192,6 +191,7 @@ impl Content {
                     .build(),
             );
         }
+        let mut entry = None;
         for control in row.controls {
             match control {
                 Control::Button {
@@ -265,53 +265,35 @@ impl Content {
                     card.add_suffix(&choice);
                 }
                 Control::SecretEntry {
-                    placeholder,
-                    label,
-                    purpose,
+                    placeholder, purpose, ..
                 } => {
-                    let field = gtk::PasswordEntry::builder()
-                        .placeholder_text(&placeholder)
-                        .show_peek_icon(true)
-                        .valign(gtk::Align::Center)
+                    let field = adw::PasswordEntryRow::builder()
+                        .title(&placeholder)
+                        .use_markup(false)
+                        .show_apply_button(true)
                         .build();
+                    field
+                        .upcast_ref::<gtk::Widget>()
+                        .update_property(&[gtk::accessible::Property::Description(&row.label)]);
                     field.connect_unmap(|field| field.set_text(""));
-                    field.set_width_chars(24);
-                    field.update_property(&[gtk::accessible::Property::Label(&row.label)]);
-                    let button = gtk::Button::with_label(&label);
-                    button.set_valign(gtk::Align::Center);
-                    button.set_sensitive(false);
-                    let ready = button.downgrade();
-                    field.connect_changed(move |field| {
-                        if let Some(button) = ready.upgrade() {
-                            button.set_sensitive(!field.text().trim().is_empty());
-                        }
-                    });
                     let content = Rc::downgrade(self);
-                    let send = Rc::new(move |field: &gtk::PasswordEntry| {
+                    field.connect_apply(move |field| {
                         let text = field.text().trim().to_owned();
-                        if text.is_empty() {
-                            return;
-                        }
                         field.set_text("");
-                        if let Some(content) = content.upgrade() {
+                        if let Some(content) = content.upgrade().filter(|_| !text.is_empty()) {
                             content.perform(Effect::Change {
                                 request: ibis_core::contract::settings::SettingsChangeRequest::Enter { purpose, text },
                                 return_to_parent: false,
                             });
                         }
                     });
-                    let pressed = field.downgrade();
-                    let on_click = send.clone();
-                    button.connect_clicked(move |_| {
-                        if let Some(field) = pressed.upgrade() {
-                            on_click(&field);
-                        }
-                    });
-                    field.connect_activate(move |field| send(field));
-                    card.add_suffix(&field);
-                    card.add_suffix(&button);
+                    entry = Some(field);
                 }
             }
+        }
+        section.add(&card);
+        if let Some(entry) = entry {
+            section.add(&entry);
         }
         card
     }

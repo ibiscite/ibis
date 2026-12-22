@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 pub(super) fn trial(http: &Http, registry: Registry, id: &str) -> Result<Value, EngineError> {
     let mut item = match registry {
         Registry::ClinicalTrialsGov => {
-            let url = http.endpoint(&format!("https://clinicaltrials.gov/api/v2/studies/{id}"))?;
+            // A whole study with results passes the reply limit.
+            let url = http.endpoint(&format!(
+                "https://clinicaltrials.gov/api/v2/studies/{id}?fields=NCTId%7CBriefTitle%7COfficialTitle%7COrgFullName%7CStudyFirstPostDate"
+            ))?;
             let study = metadata(http, &url, JSON)?;
             let protocol = &study["protocolSection"];
             let fields = &protocol["identificationModule"];

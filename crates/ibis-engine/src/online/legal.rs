@@ -197,6 +197,13 @@ pub(super) fn federal_register(http: &super::Http, number: &str) -> Result<Value
     )
 }
 
+/// Volume, reporter and page alone, as in 347 U.S. 483 or 89 FR 6968: too
+/// little to save a record from, and a phrase search finds unrelated works.
+pub(super) fn is_bare(text: &str) -> bool {
+    reported_case(text).is_some_and(|(_, name, _)| name.is_none())
+        || reporter(text).is_some_and(|(_, series, _)| matches!(series, "FR" | "Fed. Reg."))
+}
+
 /// Only known reporter abbreviations can cross the network boundary. The
 /// local import parser also accepts unfamiliar reporters and longer labels.
 pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<u16>)> {
