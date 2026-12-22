@@ -3,7 +3,7 @@
 use ibis_engine::{Cancellation, CheckRequest, CheckResult, Engine};
 use ibis_sources::document::{CHILD_ARGUMENT, Refusal};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 #[test]
 fn the_engine_checks_a_manuscript_through_the_child() {

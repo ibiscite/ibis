@@ -2,7 +2,7 @@ use super::fixtures::*;
 use ibis_sources::pdf::render::*;
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
 };
 
 fn probe(bytes: &[u8], library: Option<&Path>) -> Reply {
