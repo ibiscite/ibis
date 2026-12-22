@@ -3836,6 +3836,7 @@ picker-native-screen-capture-unavailable = لم تسمح بيئة سطح الم�
 picker-native-screen-reader-missing = لقراءة النص على الشاشة، ثبّت Tesseract (حزمة tesseract-ocr) ثم حاول مجددًا.
 picker-native-screen-area = اسحب فوق النص المراد قراءته. اضغط Esc للإلغاء.
 picker-native-repeat-reference = استشهد بهذا المرجع مجددًا
+picker-reference-already-added = هذا العمل موجود بالفعل في الاستشهاد. اختر «{ picker-native-repeat-reference }» لإضافته مرة أخرى.
 picker-native-paste-reference-bibtex = الصق BibTeX للمراجع المستشهد بها
 picker-native-copy-reference-bibtex = انسخ BibTeX للمراجع المستشهد بها
 picker-delivery-sent-to-app = { $named ->

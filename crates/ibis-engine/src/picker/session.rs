@@ -1085,8 +1085,9 @@ impl PickerSession {
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
                 {
                     let row = entry.row.clone();
+                    let details = self.typed_details(&row.id);
                     self.save_undo();
-                    self.stage(row, PickerDetails::default());
+                    self.stage(row, details);
                     self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
@@ -1436,10 +1437,25 @@ impl PickerSession {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
             return Ok(());
         }
-        if pending.is_empty() && self.highlight.is_none() {
-            return Ok(());
-        }
-        if !pending.is_empty() {
+        if pending.is_empty() {
+            if self.highlight.is_none() {
+                return Ok(());
+            }
+            if !self.reference_query().trim().is_empty()
+                && self
+                    .highlight
+                    .as_ref()
+                    .is_some_and(|id| self.added_index(id, None).is_some())
+                && self.can_repeat(self.format().as_deref())
+            {
+                self.set_remark(crate::catalogue::say(
+                    self.language,
+                    "picker-reference-already-added",
+                    &[],
+                ));
+                return Ok(());
+            }
+        } else {
             self.save_undo();
         }
         for (row, details) in pending {
