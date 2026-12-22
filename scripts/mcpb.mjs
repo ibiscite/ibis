@@ -8,7 +8,7 @@
 // macOS can bundle one architecture or combine two into a universal binary.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
@@ -80,8 +80,14 @@ export function bundle(out, version, archives) {
     const binaries = archives.map((archive, index) => {
       const into = join(work, `cli-${index}`);
       mkdirSync(into, { recursive: true });
-      // Git Bash tar interprets a drive letter in the archive argument as a remote host.
-      execFileSync("tar", ["-xzf", basename(archive), "-C", into], { cwd: dirname(resolve(archive)) });
+      // Keep Windows paths out of tar's arguments. Git Bash tar interprets
+      // drive letters as hosts and backslashes in -C as escapes.
+      const input = openSync(archive, "r");
+      try {
+        execFileSync("tar", ["-xzf", "-"], { cwd: into, stdio: [input, "ignore", "inherit"] });
+      } finally {
+        closeSync(input);
+      }
       return into;
     });
     mkdirSync(content, { recursive: true });
