@@ -18,7 +18,7 @@ class PluginChecks(unittest.TestCase):
 
     def test_sidebar_changes_run_only_google_docs(self, _crates):
         steps, devices = verify.plan(["plugins/google-docs/sidebar.mjs"], "linux")
-        self.assertEqual([name for name, _ in steps], ["design boundaries", "plugin tests"])
+        self.assertEqual([name for name, _ in steps], ["plugin tests"])
         self.assertEqual(steps[-1][1][-1], "plugins::google_docs")
         self.assertTrue(any("Google Docs" in device for device in devices))
 
