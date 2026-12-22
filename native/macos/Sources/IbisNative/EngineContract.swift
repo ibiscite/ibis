@@ -3671,7 +3671,6 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let html: String?
     let plan: DeliveryPlan
     let projectAppend: ProjectAppendUndo?
-    let projectNotice: String?
     let rtf: String?
     let text: String
     let word: PickerWordCitation?
@@ -3683,7 +3682,6 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
         case html = "html"
         case plan = "plan"
         case projectAppend = "project_append"
-        case projectNotice = "project_notice"
         case rtf = "rtf"
         case text = "text"
         case word = "word"

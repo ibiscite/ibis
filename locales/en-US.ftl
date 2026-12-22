@@ -3678,10 +3678,6 @@ app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
-# Native macOS Library window.
-library-window-passage-changed = This PDF or passage has changed. Search again to find it.
-library-window-reference-changed = This reference has changed. Find it in the picker and open it again.
-
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
 picker-native-panel = Ibis, citation picker

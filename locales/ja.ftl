@@ -2672,10 +2672,6 @@ app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
-# Native macOS Library window.
-library-window-passage-changed = PDFまたは該当箇所が変更されました。検索し直してください。
-library-window-reference-changed = この参考文献が変更されました。ピッカーで探して、もう一度開いてください。
-
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
 picker-native-panel = Ibisの引用ピッカー

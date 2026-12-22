@@ -2076,7 +2076,6 @@ final class PickerStore: ObservableObject {
         return provider
     }
 
-    func libraryReader() -> LibraryEngine { engine.libraryReader(file: file) }
 
     /// A library file opens as in the chooser. The engine reads a dropped PDF.
     func dropFile(_ file: URL) -> Bool {

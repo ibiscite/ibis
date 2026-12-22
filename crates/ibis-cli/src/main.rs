@@ -3,9 +3,8 @@ mod crash;
 mod render;
 mod stdio;
 
-use ibis_core::contract::{Envelope, ErrorCode, ExitCode, Language};
+use ibis_core::contract::{Envelope, ErrorCode, ExitCode};
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -100,31 +99,6 @@ fn main() -> std::process::ExitCode {
         termination.exit(status);
         #[cfg(not(unix))]
         return std::process::ExitCode::from(status);
-    }
-    if let [_, mode, tag, file @ ..] = arguments.as_slice()
-        && file.len() <= 1
-        && matches!(mode.to_str(), Some("__library_stdio" | "__library_daemon"))
-    {
-        let language = Language::negotiate(tag.to_str());
-        let file = file.first().map(PathBuf::from);
-        if mode == "__library_daemon" {
-            let status = match ibis::daemon::library_relay(language, file.clone()) {
-                Ok(true) => ExitCode::Ok.value(),
-                Ok(false) => guarded(io::stdout(), false, |output| stdio::run_library(language, file, output)),
-                Err(_) => ExitCode::Internal.value(),
-            };
-            #[cfg(unix)]
-            termination.exit(status);
-            #[cfg(not(unix))]
-            return std::process::ExitCode::from(status);
-        }
-        if mode == "__library_stdio" {
-            let status = guarded(io::stdout(), false, |output| stdio::run_library(language, file, output));
-            #[cfg(unix)]
-            termination.exit(status);
-            #[cfg(not(unix))]
-            return std::process::ExitCode::from(status);
-        }
     }
     // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
     if matches!(

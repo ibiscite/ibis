@@ -1,5 +1,5 @@
 //! Same-user connections to the warm engine. The handshake precedes all RPC.
-use ibis_core::contract::{Fingerprint, Language};
+use ibis_core::contract::Fingerprint;
 use ibis_engine::{Cancellation, Deadline, protocol};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -12,7 +12,6 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub(crate) mod mcp;
 pub(crate) mod picker;
-mod reading;
 
 #[cfg(unix)]
 #[path = "daemon/unix.rs"]
@@ -119,7 +118,6 @@ enum Mode {
     Cli,
     /// A picker: search through Copy, and a paste while holding the delivery fence.
     Picker,
-    Reading(reading::Selection),
 }
 
 /// The daemon reads the mode only once the builds match, so a client that
@@ -205,16 +203,6 @@ impl Endpoint {
     pub fn connect(&self, program: &Path) -> io::Result<Connection> {
         self.0.prepare()?;
         self.open(&Mode::Rpc, &Build::of(Some(program)))
-    }
-
-    /// Open the same reading session as the native adapter in cross-platform tests.
-    #[doc(hidden)]
-    pub fn connect_reading(&self, program: &Path, language: Language, file: Option<PathBuf>) -> io::Result<Connection> {
-        self.0.prepare()?;
-        self.open(
-            &Mode::Reading(reading::Selection { language, file }),
-            &Build::of(Some(program)),
-        )
     }
 
     pub(super) fn client() -> io::Result<Connection> {
@@ -783,14 +771,6 @@ fn serve(
             let engine = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
             crate::server::serve(engine, framed.reader, framed.writer).map_err(frame_error)
         }
-        Mode::Reading(selection) => reading::serve(
-            host.cli_engine(),
-            selection,
-            &host.picker_checks,
-            framed.reader,
-            framed.writer,
-        )
-        .map_err(frame_error),
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
@@ -814,60 +794,6 @@ fn serve(
 /// people and tests that need to see which engine answers.
 pub fn status() -> io::Result<Status> {
     Ok(Endpoint::current()?.connect_or_start(Mode::Rpc)?.status)
-}
-
-/// The same Library session on private streams when the daemon is unavailable.
-pub fn reading_stdio(
-    language: Language,
-    file: Option<PathBuf>,
-    reader: impl io::BufRead,
-    writer: impl Write + Send,
-) -> io::Result<()> {
-    ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
-    reading::serve(
-        crate::headless::engine(),
-        reading::Selection { language, file },
-        &ibis_engine::picker::connection::Checks::default(),
-        reader,
-        writer,
-    )
-    .map_err(frame_error)
-}
-
-/// A Library view's stream relayed byte for byte to the warm daemon. `Ok(false)`
-/// means no daemon could be reached, so the caller serves the view itself.
-pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bool> {
-    let selection = reading::Selection { language, file };
-    let connection = Endpoint::current().and_then(|endpoint| {
-        drop(endpoint.connect_or_start(Mode::Rpc)?);
-        endpoint.open(&Mode::Reading(selection), Build::here())
-    });
-    let Connection {
-        framed: Framed { mut reader, mut writer },
-        ..
-    } = match connection {
-        Ok(connection) => connection,
-        // No daemon, a full one, or another build's: the caller opens its own engine.
-        Err(_) => return Ok(false),
-    };
-    std::thread::Builder::new()
-        .name("ibis-library-relay".into())
-        .spawn(move || {
-            // The view closing its end ends the relay; nothing it asked is still owed.
-            let _ = io::copy(&mut io::stdin().lock(), &mut writer);
-            std::process::exit(0);
-        })?;
-    let mut stdout = io::stdout().lock();
-    loop {
-        let chunk = io::BufRead::fill_buf(&mut reader)?;
-        if chunk.is_empty() {
-            return Ok(true);
-        }
-        stdout.write_all(chunk)?;
-        stdout.flush()?;
-        let read = chunk.len();
-        io::BufRead::consume(&mut reader, read);
-    }
 }
 
 /// A picker shell's engine on its standard streams: the warm daemon over its
