@@ -67,7 +67,7 @@ export async function copyText(text, denied) {
 }
 
 /** Map browser keys to the edits offered by the picker. */
-export function pickerEdit(event, screen, text) {
+export function pickerEdit(event, screen, text, query) {
   if (event.isComposing || event.keyCode === 229) return null;
   const key = event.key === "Enter" ? "Return" : event.key;
   function pressed(chord) {
@@ -76,7 +76,7 @@ export function pickerEdit(event, screen, text) {
     return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
       && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
   }
-  if (text?.trim() && pressed(screen?.typed_add)) return "add";
+  if (text?.trim() && pressed(text === query ? screen?.typed_add : screen?.pending_typed_add)) return "add";
   const toggle = screen?.actions.find(({ id }) => id === "toggle");
   if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
   return null;

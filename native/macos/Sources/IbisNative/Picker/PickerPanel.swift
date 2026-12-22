@@ -699,9 +699,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,
             // and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
-                if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   store.screen?.typedAdd != nil || (store.libraryReady &&
-                       !store.inPalette && store.state?.query != store.query) {
+                let binding = store.query == store.state?.query ? store.screen?.typedAdd : store.screen?.pendingTypedAdd
+                if binding != nil, !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     if !event.isARepeat { store.add() }
                     return true
                 }

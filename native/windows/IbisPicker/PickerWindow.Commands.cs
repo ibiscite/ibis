@@ -441,7 +441,8 @@ public sealed partial class PickerWindow
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
         }
-        if (inSearch && screen?.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed))
+        var typedAdd = Search.Text == shownState?.Query ? screen?.TypedAdd : screen?.PendingTypedAdd;
+        if (inSearch && !string.IsNullOrWhiteSpace(Search.Text) && typedAdd is not null && PickerKeys.Has([typedAdd], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);

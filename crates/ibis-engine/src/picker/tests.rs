@@ -3109,6 +3109,23 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 }
 
 #[test]
+fn tab_behind_a_search_stages_only_the_new_match() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["", "missing", "vale"] {
+        let old = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(old.screen.pending_typed_add.unwrap().key, crate::keys::TYPED_ADD);
+    }
+    act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(added.citation.len(), 1);
+    assert!(added.citation[0].added);
+    assert_eq!(added.citation[0].row.id, ids(&engine).1);
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(palette.screen.pending_typed_add.is_none());
+}
+
+#[test]
 fn tab_adds_pending_references_even_when_there_is_no_highlight() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

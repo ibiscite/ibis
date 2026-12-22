@@ -848,6 +848,10 @@ pub struct PickerScreen {
     /// When the settled search has no match, the key moves focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_add: Option<PickerKeyChord>,
+    /// Use this binding instead while the committed, nonblank search field
+    /// differs from the reply's query. Queue Add after Type, never by row id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
     pub expanded: bool,
     pub keys: Vec<PickerKey>,

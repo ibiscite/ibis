@@ -10,7 +10,7 @@ test("Tab stages a completed search and Shift+Return only toggles a highlighted 
   const screen = { typed_add: { key: "Tab", modifiers: [] }, actions: [toggle] };
   const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
   const enter = { ...tab, key: "Enter" };
-  assert.equal(pickerEdit(tab, screen, "vale p12;"), "add");
+  assert.equal(pickerEdit(tab, screen, "vale p12;", "vale p12;"), "add");
   assert.equal(pickerEdit(tab, screen, " "), null);
   assert.equal(pickerEdit(tab, { actions: [] }, "missing"), null);
   assert.equal(pickerEdit({ ...tab, shiftKey: true }, screen, "vale"), null);
@@ -18,6 +18,31 @@ test("Tab stages a completed search and Shift+Return only toggles a highlighted 
   assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale;"), "disabled");
   toggle.enabled = true;
   assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale; fen"), "toggle-highlighted");
+});
+
+test("Tab while a search is delayed stages just the new result once", async () => {
+  const delay = Promise.withResolvers();
+  const staged = [];
+  let highlight = "vale";
+  const screen = { actions: [], pending_typed_add: { key: "Tab", modifiers: [] } };
+  const session = pickerSession(() => ({}), async (_, { frame }) => {
+    if (frame.method === "library/open") return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
+    if (frame.params.intent === "type") {
+      await delay.promise;
+      highlight = frame.params.query;
+    } else if (frame.params.intent === "add") staged.push(highlight);
+    return { jsonrpc: "2.0", id: frame.id, result: { revision: frame.id } };
+  }, "unavailable");
+  await session.open();
+  const search = session.type("fen");
+  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  assert.equal(pickerEdit(tab, screen, "fen", "missing"), "add");
+  assert.equal(pickerEdit(tab, screen, "missing", "missing"), null);
+  assert.equal(pickerEdit(tab, screen, " ", "missing"), null);
+  const add = session.act({ intent: "add" });
+  delay.resolve();
+  await Promise.all([search, add]);
+  assert.deepEqual(staged, ["fen"]);
 });
 
 const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
