@@ -1203,6 +1203,7 @@ dependencies = [
  "percent-encoding",
  "quick-xml",
  "regex",
+ "rusqlite",
  "rustix",
  "schemars",
  "serde",
