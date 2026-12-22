@@ -3692,3 +3692,80 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     assert!(state.suggestion.is_none());
     assert!(!state.deliver);
 }
+
+#[test]
+fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_its_words() {
+    use crate::library::store::LocalLibrary;
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    use crate::{method::ShellMethod, settings};
+    use std::sync::{Arc, mpsc};
+
+    let home = crate::test_support::TestHome::new().unwrap();
+    let file = home.path().join("invented.bib");
+    let original = "@book{reef,title={Invented Tides},year={2020},file={reef.pdf}}\n@book{atlas,title={Kept Atlas}}\n";
+    std::fs::write(&file, original).unwrap();
+    std::fs::write(home.path().join("reef.pdf"), b"%PDF-1.4\ninvented").unwrap();
+    let path = home.path().join("settings.json");
+    let owner = Arc::new(settings::Owner::open(path.clone()));
+    owner
+        .change(|saved| {
+            saved.portable.library = Some(settings::LibrarySetting::Bibtex(file.clone()));
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    let (send, loaded) = mpsc::channel();
+    let services = Services {
+        engine: &|| Ok(Engine::new()?.without_file_watches()),
+        settings: &|_| owner.clone(),
+        histories: &Histories::default(),
+        problems: &crate::diagnostics::Problems::default(),
+        checks: &Checks::default(),
+        wake_changes: Arc::new(|| {}),
+        library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+    };
+    let mut picker = Connection::new(services, Access::Private { paste: false }, path).unwrap();
+    let call = |picker: &mut Connection, method, args| match picker
+        .answer(method, &args, std::time::Instant::now(), |_| unreachable!())
+        .unwrap()
+    {
+        Turned::Reply(reply) => reply.unwrap(),
+        _ => unreachable!(),
+    };
+    let find = |picker: &mut Connection, query: &str| {
+        call(picker, ShellMethod::Open, json!({"language":"en-US"}));
+        let state: PickerState = serde_json::from_value(call(
+            picker,
+            ShellMethod::Act,
+            json!(PickerIntent::Type { query: query.into() }),
+        ))
+        .unwrap();
+        let rows = state.screen.sections.into_iter().flat_map(|section| section.rows);
+        rows.map(|row| (row.id, row.title)).collect::<Vec<_>>()
+    };
+    call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}));
+    picker
+        .complete_library(loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap())
+        .unwrap();
+    let before = find(&mut picker, "tides");
+    assert_eq!(before[0].1, "Invented Tides");
+
+    let mut library = LocalLibrary::open_in(home.path()).unwrap();
+    let edit = |library: &mut LocalLibrary, title: &str| {
+        library.refresh().unwrap();
+        let snapshot = library.engine().snapshot().unwrap();
+        let row = snapshot.get(&before[0].0).unwrap();
+        let mut fields = row.object.as_record().unwrap().csl.clone();
+        fields.insert("title".into(), json!(title));
+        library
+            .edit(&before[0].0, &row.fingerprints.full, fields, None)
+            .unwrap()
+            .published
+            .unwrap();
+    };
+    edit(&mut library, "Lantern Almanac");
+    let after = find(&mut picker, "lantern almanac");
+    assert_eq!(after[0], (before[0].0.clone(), "Lantern Almanac".into()));
+    edit(&mut library, "Harbour Ledger");
+    assert_eq!(find(&mut picker, "harbour ledger")[0].1, "Harbour Ledger");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+}

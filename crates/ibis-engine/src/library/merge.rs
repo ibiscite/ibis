@@ -517,7 +517,11 @@ pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Resu
 }
 
 fn inspect(db: &Connection, id: &LibraryId) -> Result<Review> {
-    let mut review = Review::collect(db, &read_objects(db, id)?)?;
+    review_objects(db, id, &read_objects(db, id)?)
+}
+
+pub(crate) fn review_objects(db: &Connection, id: &LibraryId, objects: &[LibraryObject]) -> Result<Review> {
+    let mut review = Review::collect(db, objects)?;
     let mut stmt = db.prepare("SELECT id,history FROM objects").map_err(unavailable)?;
     let mut rows = stmt.query([]).map_err(unavailable)?;
     while let Some(row) = rows.next().map_err(unavailable)? {

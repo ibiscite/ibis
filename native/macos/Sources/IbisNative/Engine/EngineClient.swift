@@ -147,24 +147,17 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func homeBrowse(_ language: Language, query: HomeLibraryQuery) async throws -> HomeLibraryView {
+    func homeBrowse(_ language: Language, query: HomeLibraryQuery, selectAll: Bool = false) async throws -> HomeLibraryView {
         try await onQueue {
-            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query), restoring: false)
+            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query, selectAll: selectAll), restoring: false)
         }
     }
 
     /// The Library page's account of the library: a quick read, never a window job.
-    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeSourceQuery?) async throws -> HomeLibraryOverview {
+    func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
         try await onQueue {
             try self.read(HomeOverviewMethod.self,
-                          HomeOverviewRequest(browse: browse, language: language, libraryFile: libraryFile?.path), restoring: false)
-        }
-    }
-
-    func homeLibrary(_ request: HomeLibraryRequest) async throws -> HomeLibraryPage {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(HomeLibraryMethod.self, request, on: link)
+                          HomeOverviewRequest(language: language, libraryFile: libraryFile?.path), restoring: false)
         }
     }
 

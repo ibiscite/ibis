@@ -24,11 +24,8 @@ final class HomeStore: ObservableObject {
     /// The configured library's file tools, also available from Cited.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
-    @Published private(set) var libraryPage: HomeLibraryPage?
-    @Published var libraryValues: [String] = []
-    @Published var editorSelection: Set<String> = []
-    @Published private(set) var libraryBusy = false
-    private var editorTask: Task<Void, Never>?
+    @Published private(set) var libraryRows: [HomeLibraryRow] = []
+    @Published private(set) var chosen: [ItemRef: HomeLibraryItem] = [:]
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -270,6 +267,8 @@ final class HomeStore: ObservableObject {
         case .cited:
             guard scopes.indices.contains(scope) else { shareDraft(label: words.currentDraft); return }
             beginShare(.selection(items: citedItems), title: scopes[scope].title)
+        case .library where !chosen.isEmpty:
+            beginShare(.selection(items: selectedItems.map(\.item)), title: words.chosenReferences)
         case .library, .addedByAi:
             shareDraft(label: words.currentDraft)
         }
@@ -307,7 +306,6 @@ final class HomeStore: ObservableObject {
         task?.cancel()
         libraryTask?.cancel()
         overviewTask?.cancel()
-        editorTask?.cancel()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
@@ -318,8 +316,8 @@ final class HomeStore: ObservableObject {
             readOverview()
             run(citedSinceOpening ? .citedSinceOpening : .cited)
         case .library:
-            readLibrary()
             readOverview()
+            readLibrary()
         case .thisDocument: break
         case .addedByAi: break
         }
@@ -393,7 +391,9 @@ final class HomeStore: ObservableObject {
         run(.libraryChange(change: change), in: .library)
     }
 
-    struct LibraryFilters {
+    struct LibraryFilters: Equatable {
+        var source: String?
+        var year: String?
         var collection: String?
         var pdf: HomeLibraryPdf?
         var query = ""
@@ -403,6 +403,8 @@ final class HomeStore: ObservableObject {
         init() {}
 
         init(_ query: HomeLibraryQuery) {
+            source = query.source
+            year = query.year
             collection = query.collection
             pdf = query.pdf
             self.query = query.query
@@ -410,9 +412,9 @@ final class HomeStore: ObservableObject {
             trash = query.trash
         }
 
-        func request(savedSearch: String? = nil, selected: ItemRef? = nil) -> HomeLibraryQuery {
-            HomeLibraryQuery(collection: collection, pdf: pdf, query: query,
-                             savedSearch: savedSearch, selected: selected, sort: sort, trash: trash)
+        func request(savedSearch: String? = nil, selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
+            HomeLibraryQuery(collection: collection, offset: offset, pdf: pdf, query: query,
+                             savedSearch: savedSearch, selected: selected, sort: sort, source: source, trash: trash, year: year)
         }
     }
 
@@ -424,6 +426,7 @@ final class HomeStore: ObservableObject {
     }
 
     func setLibraryFilter<Value>(_ key: WritableKeyPath<LibraryFilters, Value>, to value: Value) {
+        if (key as AnyKeyPath) != \LibraryFilters.sort { resetSelection() }
         var filters = displayedLibraryFilters
         filters[keyPath: key] = value
         libraryFilters = filters
@@ -433,29 +436,80 @@ final class HomeStore: ObservableObject {
 
     func selectLibrarySearch(_ id: String?) {
         guard librarySavedSearch != id else { return }
+        resetSelection()
         librarySavedSearch = id
         readLibrary()
     }
 
-    func selectLibraryItem(_ item: ItemRef) {
-        showingLibraryDetail = true
-        guard librarySelection != item else { return }
-        librarySelection = item
+    private func resetSelection() {
+        chosen = [:]
+        librarySelection = nil
+        showingLibraryDetail = false
+    }
+
+    func clearFilters() {
+        resetSelection()
+        libraryFilters = LibraryFilters()
+        librarySavedSearch = nil
         readLibrary()
     }
 
-    private func readLibrary() {
+    var selectedItems: [HomeLibraryItem] {
+        chosen.values.sorted { $0.item.key < $1.item.key }
+    }
+
+    func selectLibraryItems(_ selection: Set<ItemRef>) {
+        guard selection != Set(chosen.keys) else { return }
+        var next = chosen.filter { selection.contains($0.key) }
+        for row in libraryRows where selection.contains(row.item) && next[row.item] == nil {
+            next[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
+        }
+        chosen = next
+        librarySelection = selection.count == 1 ? selection.first : nil
+        showingLibraryDetail = librarySelection != nil
+        if librarySelection != nil { readLibrary() }
+    }
+
+    func selectAllLibraryItems() { readLibrary(all: true) }
+
+    func moreLibraryItems() {
+        guard !libraryLoading, let library, libraryRows.count < library.total else { return }
+        readLibrary(more: true)
+    }
+
+    private func readLibrary(more: Bool = false, all: Bool = false) {
         guard model != nil else { return }
         libraryTask?.cancel()
-        let query = libraryFilters.request(savedSearch: librarySavedSearch, selected: librarySelection)
+        var prior = library.map { LibraryFilters($0.query) }
+        prior?.sort = displayedLibraryFilters.sort
+        let loaded = more || prior == displayedLibraryFilters ? libraryRows.count : 0
+        let filters = libraryFilters
+        let saved = librarySavedSearch
+        let selected = librarySelection
+        let query = filters.request(savedSearch: saved, selected: selected, offset: more ? UInt64(loaded) : 0)
         libraryLoading = true
         libraryTask = Task { [weak self, engine] in
             do {
-                let library = try await engine.homeBrowse(PickerWords.language, query: query)
-                guard !Task.isCancelled else { return }
-                self?.library = library
-                self?.libraryReadError = nil
-                self?.libraryLoading = false
+                let result = try await engine.homeBrowse(PickerWords.language, query: query, selectAll: all)
+                try Task.checkCancellation()
+                if all, let self {
+                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
+                    libraryLoading = false
+                    return
+                }
+                var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
+                while !more && rows.count < loaded && rows.count < result.total {
+                    let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
+                    let page = try await engine.homeBrowse(PickerWords.language, query: next)
+                    try Task.checkCancellation()
+                    guard !page.rows.isEmpty else { break }
+                    rows += page.rows
+                }
+                guard let self else { return }
+                libraryRows = rows
+                library = result
+                libraryReadError = nil
+                libraryLoading = false
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 libraryReadError = problem(error)
@@ -543,16 +597,14 @@ final class HomeStore: ObservableObject {
     // MARK: Review Changes
 
     /// Reads the Library page beside any job, so it never holds up what the person does next.
-    func readOverview(_ browse: HomeSourceQuery? = nil) {
+    func readOverview() {
         guard model != nil else { return }
-        if browse == nil && section == .library && !editingLibrary { runLibrary() }
         overviewTask?.cancel()
         if overview == nil { messages[.library] = nil }
         let source = libraryFile
-        let query = browse ?? overview?.page?.query
         overviewTask = Task { [weak self, engine] in
             do {
-                let result = try await engine.homeOverview(PickerWords.language, libraryFile: source, browse: query)
+                let result = try await engine.homeOverview(PickerWords.language, libraryFile: source)
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
                     reports[.library] = nil
@@ -563,39 +615,6 @@ final class HomeStore: ObservableObject {
                 overview = nil
                 reports[.library] = nil
                 messages[.library] = problem(error)
-            }
-        }
-    }
-
-    private var editingLibrary: Bool {
-        libraryPage?.buttons.contains { $0.command == .search } == false
-    }
-
-    func runLibrary(_ command: LibraryCommand? = nil) {
-        guard !libraryBusy else { return }
-        let selected = libraryPage?.rows.map(\.id).filter { editorSelection.contains($0) } ?? []
-        let request = HomeLibraryRequest(command: command, language: PickerWords.language,
-                                         revision: libraryPage?.revision ?? 0, selected: selected,
-                                         values: command == nil ? [] : libraryValues)
-        libraryBusy = true
-        editorTask = Task { [weak self, engine] in
-            guard let self else { return }
-            defer { libraryBusy = false }
-            do {
-                let page = try await engine.homeLibrary(request)
-                try Task.checkCancellation()
-                libraryValues = page.fields.map(\.value)
-                editorSelection = Set(page.rows.filter(\.selected).map(\.id))
-                libraryPage = page
-                if command != nil { readLibrary() }
-                if let copy = page.copy {
-                    let token = ibis_native_begin()
-                    if !write(copy, html: nil, rtf: nil, token: token) {
-                        messages[.library] = PickerWords.text(.requestFailed)
-                    }
-                }
-            } catch {
-                if !Task.isCancelled { messages[.library] = problem(error) }
             }
         }
     }
@@ -657,10 +676,6 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
-        case let .copyCitation(item):
-            copy([item], app: nil)
-        case let .openReference(item):
-            openReference(item)
         case .checkLibrary:
             run(.checkLibrary)
         case let .tidyFile(path):
@@ -1017,11 +1032,12 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
-        case let .libraryChanged(item):
-            if let item { librarySelection = item }
-            messages[destination] = answer.status
+        case let .libraryChanged(item, message):
+            chosen = [:]
+            librarySelection = item
+            messages[destination] = message
+            readOverview()
             readLibrary()
-            if !editingLibrary { runLibrary() }
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file

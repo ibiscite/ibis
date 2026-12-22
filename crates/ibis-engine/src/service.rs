@@ -707,7 +707,8 @@ impl Engine {
             snapshot.fingerprints().full.clone(),
         );
         info.objects = snapshot.objects().len();
-        let next = State::replacement(&old, vec![(info, snapshot)], |old| prior.as_ref() == Some(&old.id))?;
+        let mut next = State::replacement(&old, vec![(info, snapshot)], |old| prior.as_ref() == Some(&old.id))?;
+        next.desktop_refs = old.desktop_refs.clone();
         let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
         *state = Arc::new(next);
         self.shared.events.publish(state.library_event(sync));

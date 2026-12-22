@@ -11,8 +11,6 @@ mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
 
-pub(crate) use library::browse;
-
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
@@ -98,12 +96,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             reference_input: words.get("home-reference-input"),
             add_reference: words.get("home-add-reference"),
             history: words.get("home-history"),
-            search_references: words.get("picker-search-label"),
-            year: words.get("peek-year"),
-            all_references: words.get("obsidian-base-all"),
-            previous: words.get("ai-add-review-previous"),
-            next: words.get("ai-add-review-next"),
-            peek: words.get("settings-welcome-tip-peek"),
             history_all: words.get("home-history-all"),
             history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
@@ -141,23 +133,51 @@ fn library_source(
 }
 
 /// The Library destination (`home/overview`).
-pub fn overview(
-    request: HomeOverviewRequest,
-    engine: Engine,
-    settings: PathBuf,
-) -> Result<HomeLibraryOverview, EngineError> {
-    let loaded = settings::load(&settings);
-    let defaults = settings::Settings::default();
-    let saved = loaded.cites().unwrap_or(&defaults);
-    let source = library_source(request.library_file, saved)?;
-    let work = Work::local(&settings, Words(request.language), engine);
-    Ok(work.library_overview(source.as_ref(), saved, request.browse.unwrap_or_default()))
+impl Session {
+    pub(crate) fn overview(
+        &mut self,
+        request: HomeOverviewRequest,
+        engine: Engine,
+        settings: PathBuf,
+    ) -> Result<HomeLibraryOverview, EngineError> {
+        let loaded = settings::load(&settings);
+        let defaults = settings::Settings::default();
+        let saved = loaded.cites().unwrap_or(&defaults);
+        let source = library_source(request.library_file, saved)?;
+        let work = Work::local(&settings, Words(request.language), engine);
+        let overview = work.library_overview(source.as_ref(), saved);
+        self.browse.connected.clear();
+        self.browse.problem = overview.problem.clone();
+        if let Some(source) = source
+            && Some(&source) == saved.portable.library.as_ref()
+            && overview.problem.is_none()
+        {
+            let libraries = work.engine.libraries()?.libraries;
+            // The window can be opened before a picker has observed this source.
+            // Only the configured source may publish, never a one-off file.
+            let accepted = match source {
+                settings::LibrarySetting::Bibtex(_) => work.engine.accept_import(&settings),
+                _ => work.engine.accept_manager(&settings),
+            };
+            if let Err(error) = accepted {
+                self.browse.problem = Some(work.words.error(error));
+            }
+            for info in libraries {
+                let name = work
+                    .engine
+                    .picker_library_name(&info.id)
+                    .unwrap_or_else(|| overview.name.clone());
+                self.browse.connected.insert(info.id.as_str().to_owned(), name);
+            }
+        }
+        Ok(overview)
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) browse: library::Browse,
     pub(crate) checked_documents: CheckedDocuments,
-    pub(crate) library: library::Browser,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -618,8 +638,8 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
         if let LibraryChange { change } = work {
-            let item = self.change_library(change).map_err(|error| self.words.error(error))?;
-            return Ok(HomeResult::LibraryChanged { item });
+            let (item, message) = self.change_library(change).map_err(|error| self.words.error(error))?;
+            return Ok(HomeResult::LibraryChanged { item, message });
         }
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;

@@ -442,9 +442,9 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeShare || self == .homeShareDraft {
                 if self == .homeShareDraft {
-                    store.readOverview(HomeSourceQuery(offset: 0, selected: nil, text: "shore", year: nil))
-                    await waitFor("the draft's references") { store.overview?.page?.query.text == "shore" }
-                    guard let rows = store.overview?.page?.rows, !rows.isEmpty else { exit(1) }
+                    store.setLibraryFilter(\.query, to: "shore")
+                    await waitFor("the draft's references") { store.library?.query.query == "shore" }
+                    guard let rows = store.library?.rows, !rows.isEmpty else { exit(1) }
                     store.setDraft(rows.map(\.item))
                 }
                 if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }

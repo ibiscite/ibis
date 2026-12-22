@@ -183,7 +183,7 @@
                           HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
                 <StackPanel Spacing="{StaticResource GapGroup}">
                     <StackPanel x:Name="LibraryBrowser" Spacing="{StaticResource GapRelated}" />
-                    <StackPanel x:Name="LocalLibrary" Spacing="{StaticResource GapRelated}" />
+                    <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <StackPanel x:Name="LibrarySources" Spacing="{StaticResource GapGroup}" Visibility="Collapsed">
                         <StackPanel x:Name="LibrarySource" Spacing="{StaticResource GapRelated}"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -209,32 +209,6 @@
                             <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <ContentPresenter x:Name="LibraryPreview" />
-                        </StackPanel>
-                    </StackPanel>
-                    <StackPanel x:Name="SourceBrowser" Visibility="Collapsed" Spacing="{StaticResource GapRelated}">
-                        <AutoSuggestBox x:Name="LibrarySearch" QueryIcon="Find" QuerySubmitted="LibrarySearchSubmitted" />
-                        <local:PickerFooter>
-                            <ComboBox x:Name="LibraryYear" SelectionChanged="LibraryYearChanged" />
-                            <TextBlock x:Name="LibraryMatches" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                            <Button x:Name="LibraryPrevious" Click="LibraryPageClicked" />
-                            <Button x:Name="LibraryNext" Click="LibraryPageClicked" />
-                        </local:PickerFooter>
-                        <ListView x:Name="LibraryRows" MaxHeight="270" SelectionChanged="LibraryRowSelected">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="local:HomeSourceRow">
-                                    <StackPanel AutomationProperties.Name="{x:Bind Title}" AutomationProperties.HelpText="{x:Bind Byline}">
-                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{x:Bind Byline}" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-                        <StackPanel x:Name="LibraryPeek" Spacing="{StaticResource GapRelated}">
-                            <TextBlock x:Name="PeekHeading" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="PeekText" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
-                            <local:PickerFooter x:Name="ReferenceActions" />
-                            <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                     </StackPanel>
                     <StackPanel x:Name="LibraryDocuments" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">

@@ -112,16 +112,10 @@ try
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await CheckEarlyPreviewChange(engine, token);
-    var local = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
-    var create = local.Buttons.Single(button => button.Command == LibraryCommand.New);
-    var form = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, local.Revision,
-        [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
-    if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
-        throw new Exception("The local Library command did not open an editor.");
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
     var overview = await engine.ReadHomeOverviewAsync(token);
-    if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
+    if (overview.Path != file)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
@@ -129,9 +123,6 @@ try
     using var provider = new PickerEngine(binary, useDaemon: false);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
-    var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
-    if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
-        throw new Exception("Library lost the selected item in the action round trip.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
@@ -143,6 +134,11 @@ try
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
+    var page = await engine.ReadHomeBrowseAsync(new HomeLibraryQuery(0, "lantern", false), token, true);
+    if (page.Rows is not [var row] || page.Selection.Single().Item != row.Item)
+        throw new Exception("The linked reference was not selected in My Library.");
+    var selected = await engine.ReadHomeBrowseAsync(page.Query with { Selected = row.Item }, token);
+    if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
     if (!rowMenu.Actions.Any(action => action.Id == PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
             group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))

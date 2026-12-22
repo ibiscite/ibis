@@ -8,41 +8,6 @@ pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
     let language = Language::English;
     let overview = s.run(ShellMethod::HomeOverview, json!({"language":language}));
     assert!(overview["problem"].is_null(), "{overview}");
-    let page = s
-        .request::<shell_methods::HomeLibrary>(json!({
-            "language":language,"revision":0,"values":[],"selected":[]
-        }))
-        .unwrap();
-    assert!(page["rows"].as_array().unwrap().is_empty());
-    assert_eq!(
-        s.turn(
-            ShellMethod::HomeLibrary,
-            json!({
-                "language":language,"revision":page["revision"],"command":"apply","values":[],"selected":[]
-            })
-        )
-        .unwrap_err()
-        .code,
-        ErrorCode::BadInput
-    );
-    let values: Vec<_> = page["fields"].as_array().unwrap().iter().map(|f| &f["value"]).collect();
-    let form = s.run(
-        ShellMethod::HomeLibrary,
-        json!({
-            "language":language,"revision":page["revision"],"command":"new","values":values,"selected":[]
-        }),
-    );
-    s.run(
-        ShellMethod::HomeLibrary,
-        json!({
-            "language":language,"revision":form["revision"],"command":"save",
-            "values":["Invented moonlight","Gale","2026","moonlight","",""],"selected":[]
-        }),
-    );
-    let local = s.run(ShellMethod::Open, json!({"language":language}));
-    assert_eq!(local["libraries"][0]["condition"], "ready");
-    let hit = s.run(ShellMethod::Act, json!({"intent":"type","query":"moonlight"}));
-    assert!(hit["highlight"].is_object(), "{hit}");
     preferences(s, root, file);
     let state = picker(s, file);
     delivery(s, file, &state["screen"]["preview"]);
@@ -371,21 +336,6 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             .collect::<Vec<_>>(),
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
-    let item = &before["page"]["rows"][0]["item"];
-    assert_eq!(before["page"]["rows"][0]["title"], "Invented Lantern");
-    let mut query = json!({"text":"lantern","year":"2026","offset":0,"selected":item});
-    let browse = |query: &Value| json!({"language":language,"browse":query});
-    let page = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
-    assert_eq!(page["query"]["selected"], *item);
-    assert!(page["peek"].as_str().unwrap().contains("Lantern"));
-    for (index, command) in ["copy-citation", "open-reference"].into_iter().enumerate() {
-        assert_eq!(page["actions"][index]["target"], json!({"command":command,"item":item}));
-    }
-    query["year"] = json!("2024");
-    let empty = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
-    assert_eq!(empty["rows"], json!([]));
-    assert!(empty["query"]["selected"].is_null() && empty["peek"].is_null());
-    assert_eq!(empty["actions"], json!([]));
     s.case::<HomeStart>();
     let history = job(s, file, json!({"action":"cited"}));
     let opening = job(s, file, json!({"action":"cited-since-opening"}));
@@ -515,7 +465,7 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     let added = change(
         s,
         json!({
-            "action":"add","title":"Synthetic River Survey","author":"Vale, Ada","year":"2024",
+            "action":"add","key":"","venue":"","title":"Synthetic River Survey","author":"Vale, Ada","year":"2024",
             "notes":"First pass\nFollow up near the western bank."
         }),
     );
@@ -536,7 +486,7 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     let edited = change(
         s,
         json!({
-            "action":"edit","item":item,"revision":found["selected"]["revision"],"title":"Synthetic River Survey",
+            "action":"edit","key":"","venue":"","item":item,"revision":found["selected"]["revision"],"title":"Synthetic River Survey",
             "author":"Ada Vale","year":"2024","notes":"Revised prose\nAn unchanged second line."
         }),
     );
@@ -547,14 +497,15 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     let revision = fresh["selected"]["revision"].clone();
     change(
         s,
-        json!({"action":"add-to-collection","item":item,"revision":revision,"collection":collection}),
+        json!({"action":"add-to-collection","items":[{"item":item,"revision":revision}],"collection":collection}),
     );
     query.collection = Some(collection.as_str().unwrap().to_owned());
     assert_eq!(read(s, &query)["rows"][0]["item"], *item);
+    let revision = read(s, &query)["selected"]["revision"].clone();
     let copied = job(s, None, json!({"action":"copy-citation","items":[item]}));
     assert!(!copied["text"].as_str().unwrap().is_empty());
 
-    change(s, json!({"action":"trash","item":item,"revision":revision}));
+    change(s, json!({"action":"trash","items":[{"item":item,"revision":revision}]}));
     assert_eq!(read(s, &query)["rows"], json!([]));
     query.trash = true;
     let trash = read(s, &query);
@@ -562,7 +513,7 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     assert_ne!(trash["selected"]["revision"], revision);
     change(
         s,
-        json!({"action":"restore","item":item,"revision":trash["selected"]["revision"]}),
+        json!({"action":"restore","items":[{"item":item,"revision":trash["selected"]["revision"]}]}),
     );
 
     query.trash = false;

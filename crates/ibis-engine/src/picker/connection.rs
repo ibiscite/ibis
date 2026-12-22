@@ -490,6 +490,8 @@ pub struct Connection<'a> {
     engine: Engine,
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
+    /// The Library's last save taken up here.
+    library_seen: Option<std::time::SystemTime>,
     /// For Settings: the last library read apart from the one open here, as
     /// a reference count or the reason the read failed. A failed open or a
     /// replacement Settings validated sets it; a successful open clears it.
@@ -567,6 +569,7 @@ impl<'a> Connection<'a> {
             settings,
             selection: None,
             retained_failure: None,
+            library_seen: None,
             checked: None,
             target: None,
             target_identity: None,
@@ -1416,13 +1419,11 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
             ShellMethod::HomeBrowse => {
-                answer::<shell_methods::HomeBrowse>(params, |request| crate::home::browse(request, &self.settings))
-            }
-            ShellMethod::HomeLibrary => {
-                answer::<shell_methods::HomeLibrary>(params, |request| self.home.library.turn(&self.settings, request))
+                answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request, &self.settings))
             }
             ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
-                crate::home::overview(request, (self.services.engine)()?, self.settings.clone())
+                self.home
+                    .overview(request, (self.services.engine)()?, self.settings.clone())
             }),
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
@@ -1802,6 +1803,9 @@ impl<'a> Connection<'a> {
                 return Ok(Library::Loading);
             }
             self.take_found(whole);
+            if !selection.explicit {
+                self.engine.refresh_committed(&self.settings, &mut self.library_seen)?;
+            }
             self.start_check(&selection.source, whole);
         } else {
             self.engine.open_committed(&self.settings)?;

@@ -7,7 +7,7 @@ use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeLibraryView, HomeModel,
-    HomeOverviewRequest, HomeReadRequest, HomeSourceQuery, HomeStartRequest, HomeWork,
+    HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
@@ -440,39 +440,19 @@ impl Stream {
         })
     }
 
-    pub fn home_browse(&mut self, query: HomeLibraryQuery) -> io::Result<HomeLibraryView> {
+    pub fn home_browse(&mut self, query: HomeLibraryQuery, select_all: bool) -> io::Result<HomeLibraryView> {
         self.call::<shell_methods::HomeBrowse>(&HomeBrowseRequest {
+            select_all: Some(select_all),
             language: catalogue::language(),
             query,
         })
     }
 
     /// The Library page the window starts on with no document.
-    pub fn home_overview(
-        &mut self,
-        library_file: Option<String>,
-        browse: Option<HomeSourceQuery>,
-    ) -> io::Result<HomeLibraryOverview> {
+    pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
         self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
-            browse,
             language: catalogue::language(),
             library_file,
-        })
-    }
-
-    pub fn home_library(
-        &mut self,
-        command: Option<ibis_core::contract::home::LibraryCommand>,
-        revision: u64,
-        values: Vec<String>,
-        selected: Vec<String>,
-    ) -> io::Result<ibis_core::contract::home::HomeLibraryPage> {
-        self.call::<shell_methods::HomeLibrary>(&ibis_core::contract::home::HomeLibraryRequest {
-            language: catalogue::language(),
-            revision,
-            command,
-            values,
-            selected,
         })
     }
 
