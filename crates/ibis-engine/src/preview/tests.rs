@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("invented.pdf");
+    let original = b"%PDF-1.7\nOpened revision";
+    std::fs::write(&path, original).unwrap();
+    let cancel = Cancellation::default();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let (_, opened) = engine
+        .preview_snapshot(PreviewTarget::File(path.clone()), &cancel)
+        .unwrap();
+    std::fs::write(path, b"%PDF-1.7\nReplacement").unwrap();
+    let PreviewResult::Print(staged) = stage_print(&opened, &cancel).unwrap() else {
+        panic!("expected a private print file");
+    };
+    let staged_path = staged.path().to_owned();
+    assert_eq!(std::fs::read(&staged_path).unwrap(), original);
+    drop(staged);
+    assert!(!staged_path.exists());
+
+    cancel.cancel();
+    assert!(stage_print(&opened, &cancel).is_err());
+}
+
 fn target(attachment: Option<Fingerprint>) -> PreviewTarget {
     PreviewTarget::Item {
         item: ItemSelector::Key("two".into()),

@@ -235,9 +235,14 @@ struct PreviewClient: Sendable {
         return image
     }
 
-    func text(_ page: Int, in doc: PreviewDocumentHandle) async throws -> [PreviewCanvasLine] {
+    func pageText(_ page: Int, in doc: PreviewDocumentHandle) async throws -> PdfRenderPageText {
         guard case .text(let value) = try await request(PreviewTextMethod.self, PreviewWirePageRequest(doc: doc.id, page: UInt64(page)), document: doc)
         else { throw PreviewClientError.invalidReply }
+        return value
+    }
+
+    func text(_ page: Int, in doc: PreviewDocumentHandle) async throws -> [PreviewCanvasLine] {
+        let value = try await pageText(page, in: doc)
         let scalars = Array(value.text.unicodeScalars)
         return value.runs.compactMap { run in
             guard run.start < run.end, run.end <= scalars.count else { return nil }
@@ -247,8 +252,8 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle) async throws -> PreviewMatches {
-        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), query: query)
+    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle, mode: PreviewWireFindMode = .text) async throws -> PreviewMatches {
+        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), mode: mode, query: query)
         guard case .hits(let value) = try await request(PreviewFindMethod.self, params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
@@ -268,7 +273,7 @@ struct PreviewClient: Sendable {
 
     func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
         let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
-                                           page: UInt64(page), selection: selection)
+                                           page: UInt64(page), printPages: nil, selection: selection)
         guard case .effect(let value) = try await request(PreviewActMethod.self, params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return value

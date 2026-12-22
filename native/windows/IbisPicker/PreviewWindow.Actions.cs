@@ -185,7 +185,7 @@ public sealed partial class PreviewWindow
             case "go-to-page": _ = GoToPage(); break;
             case "zoom-in": ZoomTo(Viewport.ZoomFactor * 1.25); break;
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
-            case "zoom-reset": ZoomTo(1); break;
+            case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
             case "cite-through-page" when CanCite: _ = CiteThrough(); break;
             case "sidebar": ToggleSidebar(); break;
@@ -201,7 +201,15 @@ public sealed partial class PreviewWindow
         Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
     }
 
-    private void FitWidth() => ZoomTo((Viewport.ViewportWidth - 2 * PageGap) / PageWidth(place.Page));
+    private void FitWidth()
+    {
+        if (document is null || Viewport.ViewportWidth <= 2 * PageGap)
+            return;
+        var factor = Math.Clamp((Viewport.ViewportWidth - 2 * PageGap) / PageWidth(place.Page), 0.25, 4);
+        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
+        Viewport.ChangeView(x, Math.Max(0, y), (float)factor, disableAnimation: true);
+    }
 
     private void StepPage(int delta)
     {
@@ -396,7 +404,7 @@ public sealed partial class PreviewWindow
         uint searched = 0;
         do
         {
-            var answer = await engine.Find(doc, $"p. {printed}", searched, token);
+            var answer = await engine.Find(doc, printed, searched, token, PreviewWireFindMode.PrintedPage);
             choices.AddRange(answer.Hits.Select(hit => hit.Place));
             if (answer.Done || answer.SearchedPages <= searched)
                 break;
@@ -699,6 +707,34 @@ public sealed partial class PreviewWindow
 
     private Task Share() => RunAction("share");
 
+    private async Task ShowPageText()
+    {
+        if (dialogOpen || document is not { } opened)
+            return;
+        dialogOpen = true;
+        try
+        {
+            var reading = await engine.Text(opened.Doc, place.Page, lifetime.Token);
+            if (document != opened || lifetime.IsCancellationRequested)
+                return;
+            var title = Word("preview-page-text");
+            var field = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 400, Text = reading.Text.Length == 0 ? Word("preview-no-text") : reading.Text };
+            AutomationProperties.SetName(field, title);
+            var dialog = new ContentDialog { Title = title, Content = field,
+                XamlRoot = Layout.XamlRoot, CloseButtonText = Word("closeWindow") };
+            dialog.Opened += (_, _) => field.Focus(FocusState.Programmatic);
+            await dialog.ShowAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            if (!lifetime.IsCancellationRequested)
+                SetNotice(Word("requestFailed"));
+        }
+        finally { dialogOpen = false; }
+    }
+
     private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
@@ -757,6 +793,9 @@ public sealed partial class PreviewWindow
                 case PreviewWireEffectUri link:
                     if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))
                         ShowProblem(Word("requestFailed"));
+                    break;
+                case PreviewWireEffectFile printable when action == "print":
+                    await PrintFile(printable.Path, printable.Name, opened.Pages);
                     break;
                 case PreviewWireEffectFile file:
                     await ShareFile(file.Path, file.Name);

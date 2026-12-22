@@ -8,6 +8,7 @@
 //! is on and removed when it is turned off. The last process to write wins.
 
 use ibis_core::contract::picker::{PickerPdfPlace, PickerPdfPlaceRequest};
+use ibis_core::contract::preview::PreviewPlace;
 use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,15 @@ struct Place {
     page: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     offset: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reader: Option<ReaderPosition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReaderPosition {
+    revision: Fingerprint,
+    place: PreviewPlace,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -79,21 +89,70 @@ impl PdfPlaces {
         answer(key, found.as_ref(), labeled)
     }
 
-    /// Remember the page being read and learn from a typed printed page.
+    pub(crate) fn reader_place(
+        &self,
+        key: &Fingerprint,
+        revision: &Fingerprint,
+    ) -> Option<(PreviewPlace, Option<i32>)> {
+        self.read().places.into_iter().find_map(|saved| {
+            let reader = saved.reader?;
+            (&saved.key == key && &reader.revision == revision).then_some((reader.place, saved.offset))
+        })
+    }
+
+    pub(crate) fn remember_reader(
+        &self,
+        request: &PickerPdfPlaceRequest,
+        labeled: bool,
+        revision: &Fingerprint,
+        place: PreviewPlace,
+    ) -> io::Result<PickerPdfPlace> {
+        self.save(
+            request,
+            labeled,
+            Some(ReaderPosition {
+                revision: revision.clone(),
+                place,
+            }),
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn remember(&self, request: &PickerPdfPlaceRequest, labeled: bool) -> io::Result<PickerPdfPlace> {
+        self.save(request, labeled, None)
+    }
+
+    fn save(
+        &self,
+        request: &PickerPdfPlaceRequest,
+        labeled: bool,
+        reader: Option<ReaderPosition>,
+    ) -> io::Result<PickerPdfPlace> {
         if !(1..=MAX_PAGE).contains(&request.page) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut file = self.read();
-        let at = file.places.iter().position(|place| place.key == request.key);
+        let at = file.places.iter().position(|place| {
+            place.key == request.key
+                && reader.as_ref().is_none_or(|position| {
+                    place
+                        .reader
+                        .as_ref()
+                        .is_some_and(|saved| saved.revision == position.revision)
+                })
+        });
         let mut place = at.map_or_else(
             || Place {
                 key: request.key.clone(),
                 page: None,
                 offset: None,
+                reader: None,
             },
             |at| file.places.remove(at),
         );
+        if let Some(reader) = reader {
+            place.reader = Some(reader);
+        }
         place.page = Some(request.page);
         if !labeled
             && let Some(offset) = request
@@ -175,6 +234,30 @@ mod tests {
             page,
             printed,
         }
+    }
+
+    #[test]
+    fn reader_position_reopens_only_on_its_saved_revision() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("settings.json");
+        let chapter = key(&item("invented-chapter"), "ATTACH01");
+        let revision = Fingerprint::of_bytes(b"invented edition one");
+        let replacement = Fingerprint::of_bytes(b"invented edition two");
+        let position = PreviewPlace { page: 5, y: 72_000 };
+        PdfPlaces::beside(&config)
+            .remember_reader(&request(&chapter, 5, typed(5, "17")), false, &revision, position)
+            .unwrap();
+        let reopened = PdfPlaces::beside(&config);
+        assert_eq!(reopened.reader_place(&chapter, &revision), Some((position, Some(12))));
+        assert_eq!(reopened.reader_place(&chapter, &replacement), None);
+        let beginning = PreviewPlace { page: 1, y: 0 };
+        reopened
+            .remember_reader(&request(&chapter, 1, None), false, &replacement, beginning)
+            .unwrap();
+        assert_eq!(reopened.reader_place(&chapter, &replacement), Some((beginning, None)));
+        assert_eq!(reopened.reader_place(&chapter, &revision), Some((position, Some(12))));
+        reopened.forget().unwrap();
+        assert_eq!(reopened.reader_place(&chapter, &revision), None);
     }
 
     #[test]

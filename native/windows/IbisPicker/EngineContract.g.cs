@@ -4835,10 +4835,11 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("from_page")] ulong? FromPage = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
+    [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Open, Zotero }
+public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, Open, Zotero }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -4849,6 +4850,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
         "cite-selection" => PreviewWireAction.CiteSelection,
         "share" => PreviewWireAction.Share,
+        "print" => PreviewWireAction.Print,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
         _ => null,
@@ -4861,6 +4863,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
         PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.Share => "share",
+        PreviewWireAction.Print => "print",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
@@ -4923,8 +4926,35 @@ public sealed partial record PreviewWireEffectAsk(
     [property: JsonPropertyName("page"), JsonRequired] ulong Page) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
 
+[JsonConverter(typeof(PreviewWireFindModeConverter))]
+public enum PreviewWireFindMode { Text, PrintedPage }
+
+internal sealed class PreviewWireFindModeConverter : JsonConverter<PreviewWireFindMode>
+{
+    internal static PreviewWireFindMode? Parse(string? wire) => wire switch
+    {
+        "text" => PreviewWireFindMode.Text,
+        "printed-page" => PreviewWireFindMode.PrintedPage,
+        _ => null,
+    };
+
+    internal static string Wire(PreviewWireFindMode value) => value switch
+    {
+        PreviewWireFindMode.Text => "text",
+        PreviewWireFindMode.PrintedPage => "printed-page",
+        _ => throw new JsonException($"Unknown PreviewWireFindMode {value}"),
+    };
+
+    public override PreviewWireFindMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireFindMode");
+
+    public override void Write(Utf8JsonWriter writer, PreviewWireFindMode value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PreviewWireFindRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("mode"), JsonRequired] PreviewWireFindMode Mode,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("from")] ulong? From = null);
 
