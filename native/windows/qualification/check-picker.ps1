@@ -10,6 +10,30 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $any = [System.Windows.Automation.Condition]::TrueCondition
         $root = $a::FromHandle([IntPtr]$Handle)
         if (-not $root -or $root.Current.ProcessId -ne $Owner) { return @{ window = $false } }
+        if ($Action -cin @('KeepClipboard', 'RestoreClipboard')) {
+            Add-Type -AssemblyName System.Windows.Forms
+            $clipboard = [System.Windows.Forms.Clipboard]
+            if ($Action -ceq 'KeepClipboard') {
+                $data = $clipboard::GetDataObject()
+                $script:prior = [System.Windows.Forms.DataObject]::new()
+                if ($data) {
+                    foreach ($format in $data.GetFormats($false)) {
+                        if ($format -in 'DataObject', 'Ole Private Data') { continue }
+                        if ($format -notin 'UnicodeText','Text','OEMText','Locale','HTML Format','Rich Text Format',
+                            'CanIncludeInClipboardHistory','CanUploadToCloudClipboard','ExcludeClipboardContentFromMonitorProcessing') {
+                            return @{ ready = $false }
+                        }
+                        $script:prior.SetData($format, $false, $data.GetData($format, $false))
+                    }
+                }
+            } else {
+                if ($clipboard::GetText() -cne $ReviewQuery) { return @{ ready = $false } }
+                if ($script:prior.GetFormats($false).Length) { $clipboard::SetDataObject($script:prior, $true) }
+                else { $clipboard::Clear() }
+                if ($clipboard::GetText() -cne [string]$script:prior.GetData('UnicodeText')) { return @{ ready = $false } }
+            }
+            return @{ ready = $true }
+        }
         function Find-Named($name, $type) {
             $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
             if ($type) {
@@ -53,15 +77,35 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $progress = Find-Id 'Progress'
             if ($progress -and $progress.Current.Name -match 'Step [^0-9]*([123])[^0-9]* of [^0-9]*3') {
-                return @{ step = [int]$Matches[1] }
+                $step = [int]$Matches[1]
+                $page = Find-Id 'PageScroll'
+                $heading = Find-Id 'Heading'
+                $bounds = $root.Current.BoundingRectangle
+                $area = $page.Current.BoundingRectangle
+                $fills = $page -and $heading -and -not $page.Current.IsOffscreen -and -not $heading.Current.IsOffscreen -and
+                    $area.Width -ge $bounds.Width * .85 -and $area.Height -ge $bounds.Height * .55 -and
+                    $heading.Current.BoundingRectangle.Width -ge $bounds.Width * .65
+                return @{ step = $step; fills = [bool]$fills; practiced = [bool](Find-Named 'Try Again') }
             }
             return @{ step = 0 }
+        }
+        if ($Action -ceq 'ReferenceReady') {
+            $name = Find-PopupItem 'Lanterns.bib'
+            return @{ ready = [bool]$name }
+        }
+        if ($Action -ceq 'StartReferences' -and $root.Current.Name -ceq 'Ibis') {
+            $button = Find-PopupItem ('Start a References File' + [char]0x2026) ([System.Windows.Automation.ControlType]::Button)
+            if ($button -and $button.Current.IsEnabled -and $button.Current.ProcessId -eq $Owner) {
+                $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return @{ ready = $true }
+            }
+            return @{ ready = $false }
         }
         if ($Action -cin @('WelcomeNext', 'WelcomeSkip') -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $button = if ($Action -ceq 'WelcomeNext') { Find-Id 'Next' } else { Find-Id 'Alternative' }
             if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
                 $button.SetFocus()
-                return @{ focused = $button.Current.HasKeyboardFocus }
+                return @{ focused = $button.Current.HasKeyboardFocus; ready = $button.Current.HasKeyboardFocus }
             }
             return @{ focused = $false }
         }
@@ -539,8 +583,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             $chosen = [bool]($key -and $key.Current.IsEnabled)
                         }
                     }
-                    'ReadBibliographyPalette' {
-                        $command = Find-Named 'Deliver Bibliography Entry'
+                    { $_ -in 'ReadBibliographyPalette', 'ReadAddPalette' } {
+                        $name = if ($Action -ceq 'ReadAddPalette') { 'Add Reference' + [char]0x2026 } else { 'Deliver Bibliography Entry' }
+                        $command = Find-Named $name
                         $chosen = [bool]($command -and -not $command.Current.IsOffscreen)
                     }
                 }
@@ -630,6 +675,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
+        $format = Find-Id 'FormatChooser'
+        $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'

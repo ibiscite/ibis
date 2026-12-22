@@ -257,7 +257,7 @@ internal sealed class SettingsUpdates
             WorkingDirectory = Path.GetTempPath(),
             ArgumentList = { "__apply_update", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         });
-        Application.Current.Exit();
+        ((App)Application.Current).Quit();
     }
 
     private static PickerEngine Engine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
