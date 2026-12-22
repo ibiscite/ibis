@@ -50,9 +50,10 @@ mode runs the Zotero Quick Copy comparison before every release.
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
-Quick check runs Rust and script tests on Linux. CI builds affected desktop
-apps for shell, shared declaration and build changes. On Mac, Windows and
-Ubuntu, open the picker, search, cite in a text editor and Word, and open
+Quick check runs Rust and script tests on Linux. A pull request also builds
+Windows and GNOME. The Mac app builds on main after each merge, so compile Swift
+changes on a Mac first, and fix a red main before anything else. On Mac, Windows
+and Ubuntu, open the picker, search, cite in a text editor and Word, and open
 Settings. Compare the same screens side by side.
 
 ## Sharing one machine

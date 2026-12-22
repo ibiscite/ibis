@@ -183,15 +183,12 @@ fn citation(
 }
 
 impl PickerSession {
-    pub(super) fn expire_suggestion(&mut self) {
-        if self
-            .suggestion_card
-            .as_ref()
-            .and_then(|card| card.expires)
-            .is_some_and(|end| Instant::now() >= end)
-        {
+    pub(super) fn expire_suggestion(&mut self) -> bool {
+        let expired = self.suggestion_deadline().is_some_and(|end| Instant::now() >= end);
+        if expired {
             self.clear_suggestion();
         }
+        expired
     }
 
     pub(super) fn suggest(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str) {
@@ -441,6 +438,19 @@ fn stale_context_cannot_be_added() {
         assert!(state.citation.is_empty());
         assert!(state.suggestion.is_none());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn expired_context_is_withdrawn_once_without_picker_input() {
+    let (_dir, engine) = crate::picker::tests::two_books();
+    let mut session = crate::picker::tests::session(&engine, "pandoc");
+    session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+    assert!(session.take_suggestion().is_none());
+    session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
+
+    assert!(matches!(session.take_suggestion(), Some((_, None))));
+    assert!(session.take_suggestion().is_none());
 }
 
 #[cfg(test)]
