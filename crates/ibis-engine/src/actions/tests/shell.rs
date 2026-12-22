@@ -415,7 +415,7 @@ fn document(s: &mut Session<'_>, root: &Path) {
         panic!("expected one addition")
     };
     let (label, key, item) = (&action.label, &addition.key, &addition.item);
-    assert_eq!(label, "Add to refs.bib");
+    assert_eq!(crate::catalogue::unmarked(label), "Add to refs.bib");
     assert_eq!(file, &refs);
     assert_eq!(key, "vale2026lantern");
     assert!(item.key.ends_with("lantern2026"));

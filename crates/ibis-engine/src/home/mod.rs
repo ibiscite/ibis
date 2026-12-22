@@ -629,7 +629,7 @@ impl Words {
     }
 
     pub(crate) fn with(self, id: &str, args: &[(&str, &str)]) -> String {
-        catalogue::text_in(self.0, id, None, args).unwrap_or_else(|| id.to_owned())
+        catalogue::say(self.0, id, args)
     }
 
     fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {

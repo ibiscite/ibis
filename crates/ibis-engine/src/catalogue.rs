@@ -150,10 +150,32 @@ enum Marks {
 /// U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE.
 const ISOLATE: (char, char) = ('\u{2068}', '\u{2069}');
 
-/// Interface text without its isolate marks, for what is copied or pasted
+/// U+200F RIGHT-TO-LEFT MARK.
+const RIGHT_TO_LEFT: char = '\u{200F}';
+
+/// A right-to-left sentence that starts with a left-to-right name (`Word`),
+/// opened with a mark. A label takes its direction from its first letter, so
+/// without one its words and full stop would run the wrong way.
+fn opened(language: Language, text: String) -> String {
+    use unicode_bidi::{BidiClass, Direction, bidi_class, get_base_direction};
+    if language.direction() == ibis_core::contract::Direction::RightToLeft
+        && get_base_direction(text.as_str()) == Direction::Ltr
+        && text
+            .chars()
+            .any(|c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL))
+    {
+        format!("{RIGHT_TO_LEFT}{text}")
+    } else {
+        text
+    }
+}
+
+/// Interface text without its direction marks, for what is copied or pasted
 /// and for a check of its wording.
 pub fn unmarked(text: &str) -> String {
-    text.chars().filter(|c| *c != ISOLATE.0 && *c != ISOLATE.1).collect()
+    text.chars()
+        .filter(|c| ![ISOLATE.0, ISOLATE.1, RIGHT_TO_LEFT].contains(c))
+        .collect()
 }
 
 fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
@@ -282,7 +304,12 @@ fn marked_in(
 /// is [`text`].
 pub fn say(language: impl Into<Option<Language>>, id: &str, args: &[(&str, &str)]) -> String {
     let language = language.into().unwrap_or_else(self::language);
-    marked_in(language, id, None, args, Marks::Isolated).unwrap_or_else(|| id.to_owned())
+    said(language, id, args).unwrap_or_else(|| id.to_owned())
+}
+
+/// [`say`], or `None` for a message the catalogue lacks.
+pub(crate) fn said(language: Language, id: &str, args: &[(&str, &str)]) -> Option<String> {
+    marked_in(language, id, None, args, Marks::Isolated)
 }
 
 /// [`text`] with numeric `counts`, so Fluent applies the language's plural
@@ -362,7 +389,11 @@ fn format_in(
             bundle.format_pattern(pattern, Some(&isolated), &mut errors)
         }
     };
-    Some(text.into_owned())
+    let text = text.into_owned();
+    Some(match marks {
+        Marks::Plain => text,
+        Marks::Isolated => opened(language, text),
+    })
 }
 
 /// The variables a pattern selects on, in it or in a message it refers to,
@@ -593,6 +624,22 @@ mod tests {
                 Some(format!("{opening} بتنسيق \u{2068}CSL-JSON\u{2069}."))
             );
         }
+    }
+
+    /// The first letter sets a label's direction, and 90 Arabic messages start
+    /// with a product's name.
+    #[test]
+    fn an_arabic_sentence_that_starts_with_a_latin_name_still_runs_right_to_left() {
+        use unicode_bidi::{Direction, get_base_direction};
+        let id = "reason-zotero-sharing-off";
+        let plain = text_in(Language::Arabic, id, None, &[]).unwrap();
+        assert_eq!(get_base_direction(plain.as_str()), Direction::Ltr);
+        let shown = say(Language::Arabic, id, &[]);
+        assert_eq!(get_base_direction(shown.as_str()), Direction::Rtl);
+        assert_eq!(unmarked(&shown), plain);
+        // A name alone, and every other language, stays as written.
+        assert_eq!(opened(Language::Arabic, "Zotero".to_owned()), "Zotero");
+        assert!(!say(Language::English, id, &[]).contains(RIGHT_TO_LEFT));
     }
 
     #[test]
