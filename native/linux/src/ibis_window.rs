@@ -1913,13 +1913,20 @@ impl Home {
                 .update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
             holder.append(&framed(&self.input, 72));
             let lookup = button(&words.add_reference, true);
-            lookup.set_halign(gtk::Align::Start);
             lookup.set_sensitive(!self.input_blank.get());
             self.on_click(&lookup, |home| {
                 let input = Self::text(&home.input);
                 (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
             });
-            holder.append(&lookup);
+            let actions = buttons();
+            actions.append(&lookup);
+            // With no file to add to, offer to start one.
+            if self.library_file.borrow().is_none() {
+                let start = button(&words.start_references, false);
+                self.on_click(&start, |home| home.start_references());
+                actions.append(&start);
+            }
+            holder.append(&actions);
             self.page.append(&holder);
             if self.focus_input.take() {
                 self.input.grab_focus();
