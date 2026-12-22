@@ -92,7 +92,7 @@ fn document_findings_rank_unicode_swaps_and_break_ties_by_key() {
         HomeTarget::Rename { line: 1, from, to, .. } if from == "øélune" && to == "éølune"
     ));
     assert!(
-        tied.text.contains("Did you mean éølantern, øélanters, aélantemn?"),
+        crate::catalogue::unmarked(&tied.text).contains("Did you mean éølantern, øélanters, aélantemn?"),
         "{}",
         tied.text
     );
@@ -118,7 +118,7 @@ fn document_findings_distinguish_a_damaged_entry_and_keep_the_recovered_one() {
         panic!("expected one finding, found {}", report.findings.len());
     };
     assert!(matches!(damaged.kind, HomeFindingKind::Citation));
-    assert!(damaged.text.contains("The entry for broken can’t be read"));
+    assert!(crate::catalogue::unmarked(&damaged.text).contains("The entry for broken can’t be read"));
     assert_eq!(damaged.place.as_ref().map(|place| place.line), Some(1));
     assert_eq!(report.citations[1].works, ["An Invented Recovery"]);
 }

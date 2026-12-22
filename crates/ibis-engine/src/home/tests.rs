@@ -980,7 +980,10 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
     else {
         panic!("No key change offered: {}", finding.text);
     };
-    assert_eq!((label.as_str(), to.as_str()), ("Use okafor2019", "okafor2019"));
+    assert_eq!(
+        (crate::catalogue::unmarked(label).as_str(), to.as_str()),
+        ("Use okafor2019", "okafor2019")
+    );
 }
 
 #[test]
@@ -1008,7 +1011,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         unreachable!()
     };
     let label = &action.label;
-    assert_eq!(label, "Use lantern2026");
+    assert_eq!(crate::catalogue::unmarked(label), "Use lantern2026");
     assert_eq!((*line, from.as_str(), to.as_str()), (3, "lantern2025", "lantern2026"));
     assert_eq!(before, "As shown [@lantern2025, p. 4].");
     assert_eq!(after, "As shown [@lantern2026, p. 4].");
@@ -1043,7 +1046,10 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         fixed.message
     );
     let undo = fixed.undo.unwrap();
-    assert_eq!(undo.text, "draft.md now cites lantern2026.");
+    assert_eq!(
+        crate::catalogue::unmarked(&undo.text),
+        "draft.md now cites lantern2026."
+    );
 
     // A second rename of the same line finds nothing to change.
     let job = fixture.run(HomeWork::RenameKey {
