@@ -6745,9 +6745,6 @@ enum SettingsPageId: String, Codable, Hashable, Sendable {
     case shortcuts = "shortcuts"
     case ai = "ai"
     case about = "about"
-    case picker = "picker"
-    case permissions = "permissions"
-    case advanced = "advanced"
 }
 
 enum SettingsPreference: String, Codable, Hashable, Sendable {

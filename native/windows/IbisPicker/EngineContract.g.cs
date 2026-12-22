@@ -6380,7 +6380,7 @@ public sealed partial record SettingsLicencesResult(
     [property: JsonPropertyName("text")] string? Text = null);
 
 [JsonConverter(typeof(SettingsPageIdConverter))]
-public enum SettingsPageId { General, Libraries, Citing, Editors, Sync, Shortcuts, Ai, About, Picker, Permissions, Advanced }
+public enum SettingsPageId { General, Libraries, Citing, Editors, Sync, Shortcuts, Ai, About }
 
 internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 {
@@ -6394,9 +6394,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         "shortcuts" => SettingsPageId.Shortcuts,
         "ai" => SettingsPageId.Ai,
         "about" => SettingsPageId.About,
-        "picker" => SettingsPageId.Picker,
-        "permissions" => SettingsPageId.Permissions,
-        "advanced" => SettingsPageId.Advanced,
         _ => null,
     };
 
@@ -6410,9 +6407,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         SettingsPageId.Shortcuts => "shortcuts",
         SettingsPageId.Ai => "ai",
         SettingsPageId.About => "about",
-        SettingsPageId.Picker => "picker",
-        SettingsPageId.Permissions => "permissions",
-        SettingsPageId.Advanced => "advanced",
         _ => throw new JsonException($"Unknown SettingsPageId {value}"),
     };
 
