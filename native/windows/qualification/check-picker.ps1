@@ -601,6 +601,13 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($null -ne $ReviewQuery) {
             $empty = Find-Id 'EmptyTitle'
             $evidence.empty = [bool]($empty -and -not $empty.Current.IsOffscreen)
+            if ($evidence.empty) {
+                foreach ($id in 'EmptyPrimary', 'EmptySecondary') {
+                    $button = Find-Id $id
+                    $evidence[$id] = [bool]($button -and -not $button.Current.IsOffscreen -and
+                        $button.Current.BoundingRectangle.Height -gt 0 -and $button.Current.BoundingRectangle.Width -gt 0)
+                }
+            }
             $included = Find-Named 'In citation'
             $evidence.inCitation = [bool]($included -and -not $included.Current.IsOffscreen)
         }

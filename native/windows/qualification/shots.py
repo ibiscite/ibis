@@ -116,7 +116,8 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     return False
                 if (ready or chosen) and state.get("preview") in (None, "", "unavailable", stale):
                     return False
-                if empty and (not state.get("empty") or state.get("preview") != "unavailable"):
+                if empty and (not state.get("EmptyPrimary") or not state.get("EmptySecondary")
+                              or state.get("preview") != "unavailable"):
                     return False
                 # Tab clears the results. The shelf gains a count badge only with the second item.
                 if chosen is not None and chosen > 1 and state.get("references") != chosen:
