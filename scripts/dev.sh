@@ -130,11 +130,14 @@ case "$system:$command" in
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
         xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
-          --bin ibis-gtk -- --include-ignored --test-threads=1
+          --bin ibis-gtk -- --include-ignored --test-threads=1 \
+          --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
       trap - EXIT
     fi
     gtk=$(build_gtk)
+    # This provider test runs twice beside its own CLI, profile and mock launcher.
+    if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
