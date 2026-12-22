@@ -24,7 +24,8 @@ fn bundled_native_toggle_opens_a_private_request_for_its_app() {
     let bundled = macos.join("ibis");
     fs::copy(standalone, &bundled).unwrap_or_else(|error| panic!("{error}"));
 
-    let output = fixture.command(bundled)
+    let output = fixture
+        .command(bundled)
         .env("PATH", root)
         .env("TMPDIR", root)
         .args(["toggle", "--json"])

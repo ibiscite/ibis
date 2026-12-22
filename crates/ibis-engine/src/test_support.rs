@@ -13,7 +13,11 @@ use tempfile::TempDir;
 pub fn scratch() -> TempDir {
     let root = std::env::temp_dir();
     // Windows would spell the real path in its verbatim form.
-    let root = if cfg!(unix) { root.canonicalize().expect("the scratch root exists") } else { root };
+    let root = if cfg!(unix) {
+        root.canonicalize().expect("the scratch root exists")
+    } else {
+        root
+    };
     tempfile::tempdir_in(root).expect("a scratch folder can be made")
 }
 
