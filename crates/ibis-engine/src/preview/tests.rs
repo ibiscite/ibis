@@ -9,7 +9,7 @@ fn target(attachment: Option<Fingerprint>) -> PreviewTarget {
 
 #[test]
 fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
-    let root = crate::test_support::scratch();
+    let root = crate::test_support::scratch().unwrap();
     let path = root.path().join("two.bib");
     std::fs::write(
         &path,
@@ -67,7 +67,7 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
 #[cfg(unix)]
 #[test]
 fn library_reach_and_standalone_local_file_checks_are_preserved() {
-    let folder = crate::test_support::scratch();
+    let folder = crate::test_support::scratch().unwrap();
     let library = folder.path().join("library");
     std::fs::create_dir(&library).unwrap();
     let external = folder.path().join("external.pdf");
@@ -103,7 +103,7 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
 
 #[test]
 fn stale_jobs_cannot_install_after_switch_cancel_close_or_disconnect() {
-    let root = crate::test_support::scratch();
+    let root = crate::test_support::scratch().unwrap();
     let pool = PreviewPool::new(root.path().join("no-renderer")).unwrap();
     let engine = Engine::new().unwrap();
     let mut first = pool.session(&engine);
@@ -177,7 +177,7 @@ fn eviction_counts_bytes_and_a_lease_survives_retirement() {
 
 #[test]
 fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
-    let root = crate::test_support::scratch();
+    let root = crate::test_support::scratch().unwrap();
     let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();
     let abandoned = root.path().join("ibis-tiles-abandoned");
     std::fs::create_dir(&abandoned).unwrap();

@@ -54,7 +54,10 @@ impl Home {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
-            HomeTarget::CopyCitation { item } => self.run(HomeWork::CopyCitation { items: vec![item], app: None }),
+            HomeTarget::CopyCitation { item } => self.run(HomeWork::CopyCitation {
+                items: vec![item],
+                app: None,
+            }),
             HomeTarget::OpenReference { item } => self.run(HomeWork::OpenReference { item }),
             HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
             HomeTarget::TidyFile { path } => self.preview_library_tool(path, true, false, false),

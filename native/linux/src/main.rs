@@ -678,11 +678,7 @@ impl PickerApplication {
                     state.show_ibis_window(
                         &app,
                         Vec::new(),
-                        Some(if add {
-                            HomeSection::Library
-                        } else {
-                            HomeSection::Cited
-                        }),
+                        Some(if add { HomeSection::Library } else { HomeSection::Cited }),
                     );
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
                         if add {
@@ -1606,6 +1602,7 @@ impl Picker {
             .child(&results)
             .min_content_height(layout_tokens::PICKER_ROW as i32)
             .focusable(false)
+            .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
 
@@ -1702,6 +1699,7 @@ impl Picker {
         let replace_library = gtk::Button::builder()
             .label(word("picker-native-settings-replace-library"))
             .visible(false)
+            .css_classes(["pill"])
             .build();
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
@@ -1927,6 +1925,7 @@ impl Picker {
         // and wrapped actions together are taller than the work area.
         let body = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
             .child(&content)
             .build();
         toolbar.set_content(Some(&body));
@@ -3875,7 +3874,11 @@ impl Picker {
             }
         }
         if let Some(first_open) = picker.first_open.take() {
-            let no_library = opened.libraries.is_empty();
+            // Ibis's own library is always there; nobody has chosen one yet.
+            let no_library = opened
+                .libraries
+                .iter()
+                .all(|library| library.kind == ibis_core::contract::LibraryKind::Snapshot);
             first_open(no_library);
         }
         if completing
@@ -5798,7 +5801,7 @@ impl Picker {
     /// Opening hints for the current state and size preference.
     fn fit_frame(&self) {
         use layout_tokens as layout;
-        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+        let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
             return;
         };
         let preset = self.screen_size.get().unwrap_or_else(|| self.picker_size.get());
@@ -5810,7 +5813,13 @@ impl Picker {
         let height = match preset {
             PickerSize::Large => layout::PICKER_LARGE_HEIGHT,
             _ if self.tall.get() => layout::PICKER_RESULTS_HEIGHT,
-            _ => layout::PICKER_EMPTY_HEIGHT,
+            // A notice or a problem card keeps its buttons in view, at any text size.
+            _ => window
+                .content()
+                .map_or(0, |content| {
+                    content.measure(gtk::Orientation::Vertical, width as i32).1 as u32
+                })
+                .clamp(layout::PICKER_EMPTY_HEIGHT, layout::PICKER_RESULTS_HEIGHT),
         };
         // A preference is an opening size. Let the compositor constrain it
         // and preserve a manual resize while the results change.
