@@ -246,7 +246,7 @@ final class HomeWindowTests: XCTestCase {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let home = fixture.client()
-        let model = try await home.homeModel(.enUS)
+        let model = try await home.requestHomeModel(.init(language: .enUS))
         XCTAssertEqual(model.sections.map(\.section), [.library, .thisDocument, .cited, .addedByAi])
 
         let manuscript = fixture.root.appendingPathComponent("Invented.md")

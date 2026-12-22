@@ -38,7 +38,7 @@ public sealed partial class IbisWindow
         var request = new HomeLibraryRequest(SettingsDeclaration.Language, libraryRevision,
             editorRows.Where(row => row.IsChecked == true).Select(row => (string)row.Tag).ToArray(),
             command is null ? [] : libraryInputs.Select(read => read()).ToArray(), command);
-        var page = await client.CallAsync(EngineMethods.HomeLibrary, request, closing.Token);
+        var page = await client.HomeLibraryAsync(request, closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         if (command is LibraryCommand.Apply or LibraryCommand.Save or LibraryCommand.Trash or
             LibraryCommand.Restore or LibraryCommand.Undo or LibraryCommand.Import)
@@ -159,7 +159,7 @@ public sealed partial class IbisWindow
         var previous = overview;
         try
         {
-            overview = await client.ReadHomeOverviewAsync(closing.Token, browse ?? previous?.Page?.Query);
+            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Browse: browse ?? previous?.Page?.Query), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
         }
         catch

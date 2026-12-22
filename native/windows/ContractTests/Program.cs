@@ -112,15 +112,15 @@ try
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await CheckEarlyPreviewChange(engine, token);
-    var local = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
+    var local = await engine.HomeLibraryAsync(new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
     var create = local.Buttons.Single(button => button.Command == LibraryCommand.New);
-    var form = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, local.Revision,
+    var form = await engine.HomeLibraryAsync(new HomeLibraryRequest(Language.EnUS, local.Revision,
         [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
     if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
         throw new Exception("The local Library command did not open an editor.");
     await engine.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
-    var overview = await engine.ReadHomeOverviewAsync(token);
+    var overview = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage), token);
     if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
@@ -129,7 +129,7 @@ try
     using var provider = new PickerEngine(binary, useDaemon: false);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
-    var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
+    var selected = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage, Browse: page.Query with { Text = "lantern", Selected = row.Item }), token);
     if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
         throw new Exception("Library lost the selected item in the action round trip.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
@@ -194,7 +194,7 @@ try
             throw new Exception("Missing secure account control.");
     }
 
-    var model = await engine.ReadHomeAsync(token);
+    var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
@@ -231,9 +231,9 @@ try
             is not { Target: HomeTargetAdd { Entries: [var entry] } add } action)
         throw new Exception($"Missing Add action in document report: {job.Status}");
     var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], add.File, Revision: action.Revision);
-    if (await engine.BibAsync(request, token) is not BibResultPreview review
-        || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
-        || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
+    if (await engine.BibRunAsync(request, token) is not BibResultPreview review
+        || await engine.BibRunAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
+        || await engine.BibRunAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
     engine.Dispose();
     if (File.ReadAllBytes(pack.Path).Length == 0)
