@@ -250,7 +250,7 @@ struct EngineChangeCursor {
     private func matches(_ change: Change) -> Bool {
         guard change.epoch == epoch else { return false }
         switch change.event {
-        case .opened, .delivery, .job:
+        case .opened, .delivery, .job, .editor, .aiAdditions, .update, .wordSuggestion, .preview, .peek, .suggestion:
             return session != nil && change.session == session
         case .settings, .library:
             return change.session == nil

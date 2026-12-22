@@ -298,7 +298,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
-        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(resume: resume), on: link)
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: nil, resume: resume), on: link)
         let cursor = EngineChangeCursor(snapshot)
         changeCursor = cursor
         for change in snapshot.changes where cursor.contains(change) {
