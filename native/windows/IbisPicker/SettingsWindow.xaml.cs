@@ -102,6 +102,8 @@ public sealed partial class SettingsWindow : Window
     {
         DismissSearch();
         PopDetail();
+        // Hiding the focused Back button can return focus to the previous search.
+        FocusPage();
     }
 
     private void ShowBack(bool visible) => WindowTitleBar.IsBackButtonVisible = visible;
