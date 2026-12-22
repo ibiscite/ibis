@@ -1588,6 +1588,10 @@ settings-welcome-library-line = ابدأ بمكتبة فارغة أو اتصل �
 settings-welcome-library-footer = تابع لاستخدام Ibis دون اتصال. يمكنك ربط مصدر لاحقًا في الإعدادات.
 settings-welcome-office-footer = يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».
 settings-welcome-paste-sentence = كما أظهرت نظرية المعلومات
+<<<<<<< HEAD
+=======
+settings-welcome-intro-note = احتفظ بمراجعك في Ibis أو استشهد من مكتبة تستخدمها بالفعل.
+>>>>>>> pred/land/rl-p1
 settings-welcome-writing-title = أين تكتب؟
 settings-welcome-writing-line = اختر كل ما ينطبق. الأول يحدّد الافتراضي.
 settings-welcome-writing-footer = يبقى كل ما عدا ذلك على بُعد مفتاح واحد في الإعدادات، فلا شيء مقيّد.

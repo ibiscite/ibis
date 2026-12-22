@@ -1461,6 +1461,10 @@ settings-welcome-library-line = 从空文献库开始，或连接其他来源。
 settings-welcome-library-footer = 继续离线使用 Ibis。稍后可以在“设置”中连接来源。
 settings-welcome-office-footer = 你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。
 settings-welcome-paste-sentence = 正如信息论所表明的
+<<<<<<< HEAD
+=======
+settings-welcome-intro-note = 你可以在 Ibis 中保存文献，也可以从已有的文献库中引用。
+>>>>>>> pred/land/rl-p1
 settings-welcome-writing-title = 你在哪里写作？
 settings-welcome-writing-line = 选择所有适用项。第一项将作为你的默认设置。
 settings-welcome-writing-footer = 其他所有选项都可在“设置”中一键切换，不会被锁定。
