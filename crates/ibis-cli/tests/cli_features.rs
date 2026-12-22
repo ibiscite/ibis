@@ -176,7 +176,8 @@ fn color_is_explicit_and_machine_streams_stay_undecorated() -> Result {
         (vec!["--color", "always", "--json"], false, false),
         (vec!["--color", "always", "--keys"], false, false),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
+        let home = ibis_engine::test_support::TestHome::new().unwrap();
+        let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
         command
             .args(["search", "lantern", "--file", &file])
             .args(extra)
