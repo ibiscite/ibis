@@ -1,19 +1,21 @@
 //! A backup is a portable ZIP, independent of settings and source links.
-//! The journal is authoritative. Plain files can be edited separately and
+//! It holds every history and every row of a person's own work: `TABLES` says
+//! which tables those are. The journal is authoritative. Plain files can be edited separately and
 //! offered for review, never silently applied by restore.
 use super::{
     identity::random_id,
     merge::{self, History},
-    store::{LocalLibrary, install_pdf, read_objects, read_pdf, unavailable},
+    store::{Kept, LocalLibrary, TABLES, install_pdf, read_objects, read_pdf, unavailable},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ibis_core::contract::{
     EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, LibraryObject, Note, SnapshotObject,
 };
 use ibis_sources::pdf;
-use rusqlite::TransactionBehavior;
+use rusqlite::{Connection, TransactionBehavior, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Seek, Write},
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -28,6 +30,73 @@ struct Backup {
     version: u8,
     library: LibraryId,
     histories: Vec<History>,
+    /// The rows of every table that is a person's own work, by table name.
+    rows: BTreeMap<String, Vec<Vec<Cell>>>,
+}
+
+/// One stored value, as SQLite holds it.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Cell {
+    Null,
+    Number(i64),
+    Text(String),
+    Bytes(String),
+}
+
+impl Cell {
+    fn read(value: ValueRef<'_>) -> Result<Self> {
+        Ok(match value {
+            ValueRef::Null => Self::Null,
+            ValueRef::Integer(value) => Self::Number(value),
+            ValueRef::Text(value) => Self::Text(String::from_utf8(value.to_vec()).map_err(unavailable)?),
+            ValueRef::Blob(value) => Self::Bytes(BASE64.encode(value)),
+            ValueRef::Real(_) => return Err(ErrorCode::BadInput.into()),
+        })
+    }
+
+    fn stored(&self) -> Result<rusqlite::types::Value> {
+        Ok(match self {
+            Self::Null => rusqlite::types::Value::Null,
+            Self::Number(value) => (*value).into(),
+            Self::Text(value) => value.clone().into(),
+            Self::Bytes(value) => BASE64.decode(value).map_err(|_| ErrorCode::BadInput)?.into(),
+        })
+    }
+}
+
+fn own_tables() -> impl Iterator<Item = &'static str> {
+    TABLES
+        .into_iter()
+        .filter_map(|(name, kept, _)| (kept == Kept::Rows).then_some(name))
+}
+
+fn read_rows(db: &Connection, table: &str) -> Result<Vec<Vec<Cell>>> {
+    let mut statement = db.prepare(&format!("SELECT * FROM {table}")).map_err(unavailable)?;
+    let columns = statement.column_count();
+    let mut rows = statement.query([]).map_err(unavailable)?;
+    let mut read = Vec::new();
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        read.push(
+            (0..columns)
+                .map(|column| Cell::read(row.get_ref(column).map_err(unavailable)?))
+                .collect::<Result<_>>()?,
+        );
+    }
+    Ok(read)
+}
+
+fn write_rows(db: &Connection, table: &str, rows: &[Vec<Cell>]) -> Result<()> {
+    for row in rows {
+        let values = row.iter().map(Cell::stored).collect::<Result<Vec<_>>>()?;
+        let marks = vec!["?"; values.len()].join(",");
+        db.execute(
+            &format!("INSERT INTO {table} VALUES ({marks})"),
+            rusqlite::params_from_iter(values),
+        )
+        .map_err(|_| ErrorCode::BadInput)?;
+    }
+    Ok(())
 }
 
 fn entry<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str, limit: u64) -> Result<Vec<u8>> {
@@ -70,9 +139,12 @@ impl Backup {
 impl LocalLibrary {
     pub fn backup<W: Write + Seek>(&self, output: W) -> Result<W> {
         let backup = Backup {
-            version: 1,
+            version: 2,
             library: self.id.clone(),
             histories: self.histories()?,
+            rows: own_tables()
+                .map(|table| Ok((table.to_owned(), read_rows(&self.db, table)?)))
+                .collect::<Result<_>>()?,
         };
         let mut zip = ZipWriter::new(output);
         let history = serde_json::to_vec(&backup).map_err(unavailable)?;
@@ -107,7 +179,12 @@ impl LocalLibrary {
             return Err(ErrorCode::BadInput.into());
         }
         let backup: Backup = serde_json::from_slice(&raw).map_err(|_| ErrorCode::BadInput)?;
-        if backup.version != 1
+        if backup.version != 2
+            || !backup
+                .rows
+                .keys()
+                .map(String::as_str)
+                .eq(BTreeSet::from_iter(own_tables()))
             || !merge::valid_id(backup.library.as_str())
             || !backup.histories.windows(2).all(|pair| pair[0].item < pair[1].item)
         {
@@ -128,6 +205,9 @@ impl LocalLibrary {
         }
         for h in &backup.histories {
             merge::persist(&tx, h)?;
+        }
+        for (table, rows) in &backup.rows {
+            write_rows(&tx, table, rows)?;
         }
         let view = merge::snapshot(&tx, read_objects(&tx, &backup.library)?)?;
         for (name, hash) in backup.pdfs()? {
