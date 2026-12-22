@@ -124,6 +124,7 @@ pub struct PreviewSelectRequest {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "PreviewWireAction")]
 pub enum PreviewAction {
+    LinkReference,
     Cite,
     Copy,
     CopyWithCitation,
@@ -150,6 +151,26 @@ pub struct PreviewActRequest {
     pub selection: Option<u64>,
     pub note: Option<String>,
     pub review: Option<PreviewReview>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRequest")]
+pub struct PreviewLinkRequest {
+    pub doc: u64,
+    pub turn: u64,
+    pub command: PreviewLinkCommand,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkCommand")]
+pub enum PreviewLinkCommand {
+    Search { query: String },
+    Choose { row: u32 },
+    Create {},
+    Confirm {},
+    Cancel {},
 }
 
 impl PreviewActRequest {

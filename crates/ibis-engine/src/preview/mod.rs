@@ -4,6 +4,7 @@
 mod cache;
 pub mod contract;
 mod jobs;
+mod links;
 pub(crate) mod passages;
 pub(crate) mod shell;
 
@@ -62,7 +63,7 @@ pub struct PreviewSource {
 
 impl PreviewSource {
     pub(crate) fn place_key(&self) -> Fingerprint {
-        if self.reference.is_none() {
+        if self.selected.is_none() {
             // The place store scopes this key to the revision, even when the file moves.
             Fingerprint::of_bytes(b"ibis standalone pdf")
         } else {
@@ -71,7 +72,9 @@ impl PreviewSource {
     }
 }
 
+#[derive(Clone)]
 pub struct PreviewDocument {
+    local: Option<Box<Engine>>,
     pub source: PreviewSource,
     pub revision: Fingerprint,
     pub pages: u32,
@@ -79,6 +82,16 @@ pub struct PreviewDocument {
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
     pub hit: Option<contract::PreviewHit>,
+}
+
+impl PreviewDocument {
+    fn reference_current(&self, engine: &Engine) -> Result<bool, EngineError> {
+        let Some(item) = &self.source.reference else {
+            return Ok(true);
+        };
+        let engine = self.local.as_deref().unwrap_or(engine);
+        Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +124,12 @@ pub enum PreviewWork {
         quote: Option<String>,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
+        settings: Option<PathBuf>,
+    },
+    Link {
+        settings: PathBuf,
+        library: Option<crate::settings::LibrarySetting>,
+        profile: Option<String>,
     },
     Contents,
     ReadPage(u32),
@@ -133,9 +152,17 @@ pub enum PreviewWork {
 
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
+    Link {
+        details: Option<Box<ibis_sources::pdf::PdfDetails>>,
+        local: Option<Box<Engine>>,
+        source_unavailable: bool,
+    },
     Page(PageInfo),
     Outline(Vec<Bookmark>),
-    Contents { entries: Vec<Bookmark>, inferred: bool },
+    Contents {
+        entries: Vec<Bookmark>,
+        inferred: bool,
+    },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     Print(tempfile::NamedTempFile),
@@ -263,6 +290,7 @@ impl Shared {
         Ok((
             document,
             PreviewDocument {
+                local: None,
                 source,
                 revision,
                 pages,
@@ -293,12 +321,38 @@ impl Document {
         if matches!(task, PreviewWork::Print(None)) {
             return stage_print(&self.snapshot, cancel);
         }
+        if let PreviewWork::Link {
+            settings,
+            library,
+            profile,
+        } = task
+        {
+            let source_unavailable = library.is_some_and(|library| {
+                crate::picker::open_library(engine, &library, false, profile.as_deref(), cancel).is_err()
+            });
+            cancel.check()?;
+            let local = links::local_library(&settings)?;
+            let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
+            let details = engine
+                .pdf_reader()
+                .and_then(|reader| reader.snapshot_details(self.snapshot.clone(), &stopped).ok())
+                .map(Box::new);
+            cancel.check()?;
+            return Ok(PreviewResult::Link {
+                details,
+                local,
+                source_unavailable,
+            });
+        }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
-            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::Print(None) => {
+            PreviewWork::Link { .. }
+            | PreviewWork::Open(_)
+            | PreviewWork::OpenConfigured { .. }
+            | PreviewWork::Print(None) => {
                 return Err(PreviewError::Stale);
             }
             PreviewWork::Print(Some(pages)) => {

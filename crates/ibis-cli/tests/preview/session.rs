@@ -59,6 +59,7 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
                 quote: Some("Turning east".into()),
                 library: None,
                 profile: None,
+                settings: None,
             },
         )
         .unwrap();
@@ -152,4 +153,17 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     drop(lease);
     drop(window);
     assert!(!path.exists());
+}
+
+#[test]
+fn reader_link_reads_identifiers_from_the_frozen_pdf() {
+    let bytes = ibis_sources::pdf::read_details::invented_pdf_with_details(
+        &["Invented winds"],
+        &[("Title", "The Red Kite"), ("doi", "10.5555/Kite")],
+        None,
+    );
+    let reader = ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into());
+    let details = reader.snapshot_details(bytes.into(), &|| false).unwrap();
+    assert_eq!(details.title.as_deref(), Some("The Red Kite"));
+    assert_eq!(details.doi.as_deref(), Some("10.5555/kite"));
 }

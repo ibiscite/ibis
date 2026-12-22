@@ -121,39 +121,7 @@ impl Engine {
                         PreviewError::NoPdf
                     });
                 };
-                let title = record
-                    .csl
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .and_then(attachment_title);
-                let authors = record
-                    .csl
-                    .get("author")
-                    .and_then(Value::as_array)
-                    .map(|authors| {
-                        authors
-                            .iter()
-                            .filter_map(|name| {
-                                let word = |key| name.get(key).and_then(Value::as_str);
-                                word("literal").map(str::to_owned).or_else(|| {
-                                    let name = [word("given"), word("family")]
-                                        .into_iter()
-                                        .flatten()
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    (!name.is_empty()).then_some(name)
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .filter(|name| !name.is_empty());
-                let year = record
-                    .csl
-                    .get("issued")
-                    .and_then(|date| date.pointer("/date-parts/0/0"))
-                    .and_then(Value::as_i64)
-                    .map(|year| year.to_string());
+                let (title, authors, year) = reference_details(record);
                 (
                     path.clone(),
                     Some(stamp),
@@ -188,5 +156,55 @@ impl Engine {
         let revision = Fingerprint::of_bytes(&bytes);
         cancel.check()?;
         Ok((source, revision, bytes))
+    }
+}
+
+fn reference_details(record: &ibis_core::contract::Record) -> (Option<String>, Option<String>, Option<String>) {
+    let title = record
+        .csl
+        .get("title")
+        .and_then(Value::as_str)
+        .and_then(attachment_title);
+    let authors = record
+        .csl
+        .get("author")
+        .and_then(Value::as_array)
+        .map(|authors| {
+            authors
+                .iter()
+                .filter_map(|name| {
+                    let word = |key| name.get(key).and_then(Value::as_str);
+                    word("literal").map(str::to_owned).or_else(|| {
+                        let name = [word("given"), word("family")]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        (!name.is_empty()).then_some(name)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|name| !name.is_empty());
+    let year = record
+        .csl
+        .get("issued")
+        .and_then(|date| date.pointer("/date-parts/0/0"))
+        .and_then(Value::as_i64)
+        .map(|year| year.to_string());
+    (title, authors, year)
+}
+
+impl PreviewSource {
+    pub(crate) fn bind(&mut self, engine: &Engine, item: &ItemRef) -> Result<(), EngineError> {
+        let state = engine.state()?;
+        let parent = state.index.snapshot().get(item).ok_or(ErrorCode::NotFound)?;
+        let record = parent.object.as_record().ok_or(ErrorCode::BadInput)?;
+        self.library_revision = Some(library_revision(&state, &record.id.library)?);
+        self.reference = Some(record.id.clone());
+        self.cite = Some(parent.fingerprints.cite.clone());
+        (self.title, self.authors, self.year) = reference_details(record);
+        Ok(())
     }
 }

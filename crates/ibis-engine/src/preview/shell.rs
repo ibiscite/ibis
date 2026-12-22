@@ -1,4 +1,6 @@
 //! Connection-scoped handles for the native preview window and Peek.
+mod link;
+
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
     PreviewEffect as Effect, PreviewFindMode as FindMode, PreviewFindRequest as Find, PreviewHit, PreviewHits,
@@ -46,6 +48,7 @@ enum ReplyTo {
     },
     Select(Select),
     Act(Act),
+    Link,
     ShareRegion,
     Print,
     ReadPage,
@@ -60,6 +63,8 @@ struct Pending {
 #[derive(Default)]
 struct View {
     opening: u64,
+    dialog: Option<Box<link::Dialog>>,
+    link_turn: u64,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
     confirmed: BTreeMap<u32, String>,
@@ -418,10 +423,41 @@ impl Shell {
                     ReplyTo::Select(select),
                 )
             }
+            ShellMethod::PreviewLink => return view.link(decode(params)?, &cx),
             ShellMethod::PreviewAct => {
                 let act: Act = decode(params)?;
                 if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
                     return Err(ErrorCode::BadInput.into());
+                }
+                if matches!(act.action, Action::LinkReference)
+                    || (info.source.reference.is_none()
+                        && matches!(
+                            act.action,
+                            Action::Cite | Action::CiteSelection | Action::CopyWithCitation
+                        ))
+                {
+                    if info.source.reference.is_some()
+                        || self
+                            .pending
+                            .values()
+                            .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link))
+                    {
+                        return Err(ErrorCode::BadInput.into());
+                    }
+                    view.authorize(cx.engine)?;
+                    if view.dialog.is_some() {
+                        return view.link_reply(doc);
+                    }
+                    self.session.as_mut().ok_or_else(unavailable)?.use_engine(cx.engine);
+                    return self.start(
+                        doc,
+                        PreviewWork::Link {
+                            settings: cx.settings.into(),
+                            library: cx.library,
+                            profile: cx.profile,
+                        },
+                        ReplyTo::Link,
+                    );
                 }
                 if matches!(act.action, Action::ReadPage | Action::Print) {
                     view.authorize(cx.engine)?;
@@ -478,7 +514,6 @@ impl Shell {
                         act.action,
                         Action::Cite | Action::CiteSelection | Action::CopyWithCitation | Action::Highlight
                     ) && view.labels.is_none()
-                        && (info.source.reference.is_some() || matches!(act.action, Action::Highlight))
                     {
                         (PreviewWork::Labels, ReplyTo::Act(act))
                     } else {
@@ -559,8 +594,13 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
-            library,
+            library: if standalone_file.is_some() {
+                cx.library.take()
+            } else {
+                library
+            },
             profile: cx.profile.take(),
+            settings: standalone_file.as_ref().map(|_| cx.settings.to_owned()),
         };
         let result = self.start(
             doc,
@@ -798,17 +838,7 @@ impl Shell {
                 if let Ok(first) = &info.first {
                     view.pages.insert(first.page, first.clone());
                 }
-                let zotero = source.reference.as_ref().is_some_and(|item| {
-                    cx.engine
-                        .zotero_link(
-                            &ZoteroLinkRequest {
-                                item: ItemSelector::Id(item.clone()),
-                                target: ZoteroLinkTarget::Reveal {},
-                            },
-                            &Cancellation::default(),
-                        )
-                        .is_ok()
-                });
+                let zotero = can_reveal(cx.engine, source);
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
@@ -817,6 +847,8 @@ impl Shell {
                         authors: source.authors.clone(),
                         year: source.year.clone(),
                         reference: source.reference.clone(),
+                        link_label: source.reference.is_none().then(|| word("preview-link", &[])),
+                        cite_enabled: source.reference.is_some(),
                         pages: info.pages,
                         first: info.first.as_ref().ok().map(|p| view.page(p, info.pages)),
                         anchor,
@@ -925,6 +957,14 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
+            (
+                ReplyTo::Link,
+                PreviewResult::Link {
+                    details,
+                    local,
+                    source_unavailable,
+                },
+            ) => view.begin_link(pending.doc, cx, details.as_deref(), local, source_unavailable),
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
                 view.act(act, cx)
@@ -987,9 +1027,7 @@ impl View {
     fn authorize(&self, engine: &Engine) -> Result<&PreviewDocument, EngineError> {
         let doc = self.info.as_deref().ok_or(ErrorCode::NotFound)?;
         check_snapshot(&doc.source)?;
-        if let Some(item) = &doc.source.reference
-            && doc.source.library_revision.as_ref() != Some(&engine.reader_generation(&item.library)?)
-        {
+        if !doc.reference_current(engine)? {
             return Err(EngineError::because(
                 ErrorCode::SourceUnavailable,
                 ErrorReason::FileChanging,
@@ -1201,7 +1239,12 @@ impl View {
             })
             .transpose()?;
         match act.action {
-            Action::Print | Action::ReadPage | Action::Highlight | Action::Passages | Action::ExportPassages => {
+            Action::LinkReference
+            | Action::Print
+            | Action::ReadPage
+            | Action::Highlight
+            | Action::Passages
+            | Action::ExportPassages => {
                 return Err(ErrorCode::BadInput.into());
             }
             Action::Copy => {
@@ -1259,10 +1302,7 @@ impl View {
             }
             Action::Cite | Action::CiteSelection | Action::CopyWithCitation => {}
         }
-        // A printed page can only complete a citation for a library reference.
-        let Some(item) = info.source.reference.clone() else {
-            return Ok(effect(Effect::None {}));
-        };
+        let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or_else(
             || {
                 let other = act.from_page.unwrap_or(page);
@@ -1284,6 +1324,7 @@ impl View {
         };
         self.authorize(cx.engine)?;
         if !matches!(act.action, Action::CopyWithCitation)
+            && info.local.is_none()
             && let Some(picker) = &mut cx.picker
         {
             picker.stage_preview(cx.engine, &item, locator.clone())?;
@@ -1308,7 +1349,11 @@ impl View {
             input_language: None,
             output_locale: cx.output_locale.clone(),
         };
-        let cite = cx.engine.cite(&request, &Cancellation::default())?;
+        let cite = info
+            .local
+            .as_deref()
+            .unwrap_or(cx.engine)
+            .cite(&request, &Cancellation::default())?;
         if let Some(selection) = selection.filter(|_| matches!(act.action, Action::CopyWithCitation)) {
             let quote = format!("“{}”", selection.text.trim());
             let text = format!("{quote} {}", cite.text);
@@ -1332,6 +1377,20 @@ fn default_output() -> OutputSpec {
     OutputSpec::Csl {
         style: DEFAULT_STYLE.to_owned(),
     }
+}
+
+fn can_reveal(engine: &Engine, source: &PreviewSource) -> bool {
+    source.reference.as_ref().is_some_and(|item| {
+        engine
+            .zotero_link(
+                &ZoteroLinkRequest {
+                    item: ItemSelector::Id(item.clone()),
+                    target: ZoteroLinkTarget::Reveal {},
+                },
+                &Cancellation::default(),
+            )
+            .is_ok()
+    })
 }
 
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
@@ -1593,43 +1652,6 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
     Some(result)
 }
 
-#[test]
-fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
-    let root = crate::test_support::scratch().unwrap();
-    let file = root.path().join("invented.pdf");
-    std::fs::write(&file, b"%PDF-invented").unwrap();
-    let engine = Engine::new().unwrap();
-    let (source, revision, _) = engine
-        .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
-        .unwrap();
-    let mut view = View {
-        info: Some(Arc::new(PreviewDocument {
-            source,
-            revision,
-            pages: 1,
-            first: Err(RenderError::Page),
-            at: None,
-            hit: None,
-        })),
-        ..View::default()
-    };
-    let mut cx = Context {
-        settings: &root.path().join("settings.json"),
-        engine: &engine,
-        picker: None,
-        places: None,
-        library: None,
-        profile: None,
-        output: None,
-        output_locale: None,
-    };
-    let cite = decode(serde_json::json!({"doc": 1, "action": "cite", "page": 1})).unwrap();
-    assert!(matches!(
-        view.act(cite, &mut cx).unwrap(),
-        Reply::Effect { value: Effect::None {} }
-    ));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1685,6 +1707,7 @@ mod tests {
                 .unwrap();
             View {
                 info: Some(Arc::new(PreviewDocument {
+                    local: None,
                     source,
                     revision,
                     pages: 10_000,
@@ -1813,6 +1836,7 @@ mod tests {
         let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
         let mut view = View {
             info: Some(Arc::new(PreviewDocument {
+                local: None,
                 source,
                 revision,
                 pages: 3,

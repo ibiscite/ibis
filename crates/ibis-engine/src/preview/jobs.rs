@@ -137,7 +137,7 @@ impl PreviewSession {
             + if opening
                 || matches!(
                     work,
-                    PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                    PreviewWork::Link { .. } | PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME
@@ -183,19 +183,22 @@ impl PreviewSession {
                 }
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
-                        let (target, printed, quote, library, profile) = match work {
-                            PreviewWork::Open(target) => (target, None, None, None, None),
+                        let (target, printed, quote, library, profile, settings) = match work {
+                            PreviewWork::Open(target) => (target, None, None, None, None, None),
                             PreviewWork::OpenConfigured {
                                 target,
                                 printed,
                                 quote,
                                 library,
                                 profile,
-                            } => (target, printed, quote, library, profile),
+                                settings,
+                            } => (target, printed, quote, library, profile, settings),
                             _ => unreachable!(),
                         };
+                        let file = matches!(target, PreviewTarget::File(_));
                         library
                             .as_ref()
+                            .filter(|_| !file)
                             .map_or(Ok(()), |library| {
                                 crate::picker::open_library(&engine, library, false, profile.as_deref(), &cancel)
                             })
@@ -203,7 +206,18 @@ impl PreviewSession {
                             .and_then(|()| {
                                 shared.open(&engine, target, printed.as_deref(), quote.as_deref(), &cancel, deadline)
                             })
-                            .map(|(document, opened)| {
+                            .map(|(document, mut opened)| {
+                                if file && let Some(settings) = settings {
+                                    // An unavailable library must never prevent reading the file.
+                                    let _ = links::restore(
+                                        &mut opened,
+                                        &settings,
+                                        &engine,
+                                        library.as_ref(),
+                                        profile.as_deref(),
+                                        &cancel,
+                                    );
+                                }
                                 Completion::Opened(Installed {
                                     document,
                                     info: Arc::new(opened),
@@ -248,10 +262,7 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
                 Completion::Opened(doc) => {
-                    let source = &doc.info.source;
-                    if let Some(item) = &source.reference
-                        && Some(&self.engine.reader_generation(&item.library)?) != source.library_revision.as_ref()
-                    {
+                    if !doc.info.reference_current(&self.engine)? {
                         return Err(PreviewError::Stale);
                     }
                     let result = PreviewResult::Opened(doc.info.clone());

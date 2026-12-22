@@ -282,6 +282,9 @@ internal static class EngineMethods
     /// <summary>Cite, copy or open the current page or selection.</summary>
     internal static EngineMethod<PreviewWireActRequest, PreviewWireReply> PreviewAct { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewAct), false, 10000, EngineContractJson.Default.PreviewWireActRequest, EngineReader.For<PreviewWireReply>());
+    /// <summary>Review or confirm the reference for a loose PDF.</summary>
+    internal static EngineMethod<PreviewWireLinkRequest, PreviewWireReply> PreviewLink { get; } =
+        new("preview/link", false, 10000, EngineContractJson.Default.PreviewWireLinkRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Remember the current place or confirm a printed label.</summary>
     internal static EngineMethod<PreviewWirePlaceRequest, PreviewWireReply> PreviewPlace { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewPlace), false, 10000, EngineContractJson.Default.PreviewWirePlaceRequest, EngineReader.For<PreviewWireReply>());
@@ -400,7 +403,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/browse", "home/overview", "home/library", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/link", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/browse", "home/overview", "home/library", "home/start", "home/cancel"];
 }
 
 internal static class EngineRequests
@@ -522,6 +525,8 @@ internal abstract class PreviewRequests
         Call(EngineMethods.PreviewSelect, request, token);
     protected Task<PreviewWireReply> PreviewActAsync(PreviewWireActRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewAct, request, token);
+    protected Task<PreviewWireReply> PreviewLinkAsync(PreviewWireLinkRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewLink, request, token);
     protected Task<PreviewWireReply> PreviewPlaceAsync(PreviewWirePlaceRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewPlace, request, token);
     protected Task<PreviewWireReply> PreviewCloseAsync(PreviewWireDocRequest request, CancellationToken token) =>
@@ -594,6 +599,7 @@ internal abstract class PreviewRequests
 [JsonSerializable(typeof(PreviewWireDocRequest))]
 [JsonSerializable(typeof(PreviewWireFindRequest))]
 [JsonSerializable(typeof(PreviewWireJobRequest))]
+[JsonSerializable(typeof(PreviewWireLinkRequest))]
 [JsonSerializable(typeof(PreviewWireOpenRequest))]
 [JsonSerializable(typeof(PreviewWirePageRequest))]
 [JsonSerializable(typeof(PreviewWirePlaceRequest))]
@@ -667,6 +673,7 @@ internal static class EngineReader
             new Tagged<PickerPracticeRequest>(EngineContractJson.Default.PickerPracticeRequest),
             new Tagged<PickerShelf>(EngineContractJson.Default.PickerShelf),
             new Tagged<PreviewWireEffect>(EngineContractJson.Default.PreviewWireEffect),
+            new Tagged<PreviewWireLinkCommand>(EngineContractJson.Default.PreviewWireLinkCommand),
             new Tagged<PreviewWireReply>(EngineContractJson.Default.PreviewWireReply),
             new Tagged<PreviewWireTargetRequest>(EngineContractJson.Default.PreviewWireTargetRequest),
             new Tagged<SettingsCatalogueRequest>(EngineContractJson.Default.SettingsCatalogueRequest),
@@ -5407,12 +5414,13 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
+public enum PreviewWireAction { LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
     internal static PreviewWireAction? Parse(string? wire) => wire switch
     {
+        "link-reference" => PreviewWireAction.LinkReference,
         "cite" => PreviewWireAction.Cite,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
@@ -5430,6 +5438,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
 
     internal static string Wire(PreviewWireAction value) => value switch
     {
+        PreviewWireAction.LinkReference => "link-reference",
         PreviewWireAction.Cite => "cite",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
@@ -5469,6 +5478,7 @@ public sealed partial record PreviewWireDocRequest(
 
 public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("anchor"), JsonRequired] PreviewWireAnchor Anchor,
+    [property: JsonPropertyName("cite_enabled"), JsonRequired] bool CiteEnabled,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("pages"), JsonRequired] ulong Pages,
@@ -5476,6 +5486,7 @@ public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
     [property: JsonPropertyName("authors")] string? Authors = null,
     [property: JsonPropertyName("first")] PreviewWirePageReply? First = null,
+    [property: JsonPropertyName("link_label")] string? LinkLabel = null,
     [property: JsonPropertyName("peek_open_label")] string? PeekOpenLabel = null,
     [property: JsonPropertyName("reference")] ItemRef? Reference = null,
     [property: JsonPropertyName("requested_missing")] string? RequestedMissing = null,
@@ -5561,6 +5572,49 @@ public sealed partial record PreviewWireHits(
 public sealed partial record PreviewWireJobRequest(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PreviewWireLinkCommandSearch), "search")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandChoose), "choose")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandCreate), "create")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandConfirm), "confirm")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandCancel), "cancel")]
+public abstract partial record PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandSearch(
+    [property: JsonPropertyName("query"), JsonRequired] string Query) : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandChoose(
+    [property: JsonPropertyName("row"), JsonRequired] ulong Row) : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandCreate : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandConfirm : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandCancel : PreviewWireLinkCommand;
+
+public sealed partial record PreviewWireLinkDialog(
+    [property: JsonPropertyName("cancel_label"), JsonRequired] string CancelLabel,
+    [property: JsonPropertyName("confirm_enabled"), JsonRequired] bool ConfirmEnabled,
+    [property: JsonPropertyName("confirm_label"), JsonRequired] string ConfirmLabel,
+    [property: JsonPropertyName("create_enabled"), JsonRequired] bool CreateEnabled,
+    [property: JsonPropertyName("create_label"), JsonRequired] string CreateLabel,
+    [property: JsonPropertyName("create_selected"), JsonRequired] bool CreateSelected,
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("query"), JsonRequired] string Query,
+    [property: JsonPropertyName("rows"), JsonRequired] PreviewWireLinkRow[] Rows,
+    [property: JsonPropertyName("search_label"), JsonRequired] string SearchLabel,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("turn"), JsonRequired] ulong Turn,
+    [property: JsonPropertyName("chosen")] ulong? Chosen = null,
+    [property: JsonPropertyName("empty")] string? Empty = null,
+    [property: JsonPropertyName("notice")] string? Notice = null);
+
+public sealed partial record PreviewWireLinkRequest(
+    [property: JsonPropertyName("command"), JsonRequired] PreviewWireLinkCommand Command,
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("turn"), JsonRequired] ulong Turn);
+
+public sealed partial record PreviewWireLinkRow(
+    [property: JsonPropertyName("byline"), JsonRequired] string Byline,
+    [property: JsonPropertyName("source"), JsonRequired] string Source,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("reason")] string? Reason = null);
+
 public sealed partial record PreviewWireOpenRequest(
     [property: JsonPropertyName("target"), JsonRequired] PreviewWireTargetRequest Target,
     [property: JsonPropertyName("handoff")] PreviewWireAnchor? Handoff = null,
@@ -5605,6 +5659,8 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyCancelled), "cancelled")]
 [JsonDerivedType(typeof(PreviewWireReplyEmpty), "empty")]
 [JsonDerivedType(typeof(PreviewWireReplyFailure), "failure")]
+[JsonDerivedType(typeof(PreviewWireReplyLink), "link")]
+[JsonDerivedType(typeof(PreviewWireReplyLinked), "linked")]
 [JsonDerivedType(typeof(PreviewWireReplyOpen), "open")]
 [JsonDerivedType(typeof(PreviewWireReplyPage), "page")]
 [JsonDerivedType(typeof(PreviewWireReplyTile), "tile")]
@@ -5625,6 +5681,16 @@ public sealed partial record PreviewWireReplyFailure(
     [property: JsonPropertyName("retry"), JsonRequired] bool Retry,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("recovery_uri")] string? RecoveryUri = null) : PreviewWireReply;
+public sealed partial record PreviewWireReplyLink(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireLinkDialog Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyLinked(
+    [property: JsonPropertyName("cite_enabled"), JsonRequired] bool CiteEnabled,
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("reference"), JsonRequired] ItemRef Reference,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
+    [property: JsonPropertyName("authors")] string? Authors = null,
+    [property: JsonPropertyName("year")] string? Year = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyOpen(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireDocument Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyPage(

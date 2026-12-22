@@ -319,6 +319,14 @@ impl PdfReader {
         self.recognize(PdfInput::Snapshot(bytes), page, stop)
     }
 
+    pub fn snapshot_details(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDetails, Refusal> {
+        match self.run(PdfInput::Snapshot(bytes), Ask::Details, Instant::now(), stop)? {
+            Answer::Details(said) => checked_details(*said),
+            Answer::Read(_) => Err(Refusal::Damaged),
+            Answer::Refused(refusal) => Err(child_refusal(refusal)),
+        }
+    }
+
     pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
         let reply = self.run(PdfInput::Snapshot(bytes), Ask::Labels, Instant::now(), stop)?;
         Self::checked_read(reply, "", true)

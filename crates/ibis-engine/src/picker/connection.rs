@@ -1155,6 +1155,7 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewFind
             | ShellMethod::PreviewSelect
             | ShellMethod::PreviewAct
+            | ShellMethod::PreviewLink
             | ShellMethod::PreviewPlace
             | ShellMethod::PreviewClose
             | ShellMethod::PreviewCancel

@@ -919,6 +919,16 @@ enum PickerWord {
     case previewGoToPage
     case previewHighlight
     case previewInferred
+    case previewLink
+    case previewLinkCancel
+    case previewLinkConfirm
+    case previewLinkCreateConfirm
+    case previewLinkEmpty
+    case previewLinkId
+    case previewLinkLocal
+    case previewLinkSearch
+    case previewLinkTitle
+    case previewLinkUnavailable
     case previewLoading
     case previewMatches
     case previewNextMatch
@@ -1945,6 +1955,16 @@ enum PickerWords {
             .previewGoToPage: "انتقل إلى صفحة",
             .previewHighlight: "حفظ التمييز",
             .previewInferred: "مستنتج",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
             .previewNextMatch: "النتيجة التالية",
@@ -2903,6 +2923,16 @@ enum PickerWords {
             .previewGoToPage: "Go to Page",
             .previewHighlight: "Save Highlight",
             .previewInferred: "Inferred",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
             .previewNextMatch: "Next Match",
@@ -3861,6 +3891,16 @@ enum PickerWords {
             .previewGoToPage: "Ir a la página",
             .previewHighlight: "Guardar resaltado",
             .previewInferred: "Inferido",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
             .previewNextMatch: "Coincidencia siguiente",
@@ -4819,6 +4859,16 @@ enum PickerWords {
             .previewGoToPage: "ページに移動",
             .previewHighlight: "ハイライトを保存",
             .previewInferred: "推定",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
             .previewNextMatch: "次の検索結果",
@@ -5777,6 +5827,16 @@ enum PickerWords {
             .previewGoToPage: "前往页面",
             .previewHighlight: "保存高亮",
             .previewInferred: "推断值",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
             .previewNextMatch: "下一个匹配项",
