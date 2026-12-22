@@ -649,12 +649,19 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
     let plain = stand_in("plain", "null");
     assert_eq!(page(&plain, "345", None), None);
     let places = crate::picker::PdfPlaces::beside(&directory.path().join("settings.json"));
-    let files = engine.reference_pdf_files(&item, &Cancellation::default()).unwrap();
-    let key = crate::picker::pdf_places::key(&item, &files[0].key);
+    let (shown, _, _) = engine
+        .preview_snapshot(
+            crate::preview::PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
     places
         .remember(
             &ibis_core::contract::picker::PickerPdfPlaceRequest {
-                key,
+                key: shown.identity,
                 page: 3,
                 printed: Some(ibis_core::contract::picker::PickerPrintedPage {
                     page: 3,
@@ -666,6 +673,8 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
         .unwrap();
     assert_eq!(page(&plain, "345", Some(&places)), Some(1));
     assert_eq!(page(&plain, "300", Some(&places)), None);
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nReplacement\n").unwrap();
+    assert_eq!(page(&plain, "345", Some(&places)), None);
 }
 
 #[test]

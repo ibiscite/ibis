@@ -266,6 +266,8 @@ fn each_answer_comes_only_from_a_library_the_person_named() {
 /// PDF or not, as an embedded resource with no path; without it, nothing.
 #[test]
 fn attachment_file_sends_the_file_itself_only_with_permission() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern."], None);
@@ -324,7 +326,13 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
         let resource = &sent["result"]["content"][1]["resource"];
         assert_eq!(resource["mimeType"], media_type);
         assert!(resource["uri"].as_str().unwrap().starts_with("ibis://attachment/att"));
-        assert!(!resource["blob"].as_str().unwrap().is_empty());
+        let blob = resource["blob"].as_str().unwrap();
+        assert_eq!(STANDARD.decode(blob).unwrap(), bytes);
+        assert_eq!(blob.len(), bytes.len().div_ceil(3) * 4);
+        assert_eq!(
+            blob.bytes().rev().take_while(|&byte| byte == b'=').count(),
+            (3 - bytes.len() % 3) % 3
+        );
         assert!(!sent.to_string().contains(root.to_str().unwrap()));
     }
 

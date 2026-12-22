@@ -11,6 +11,9 @@ private struct PageText: Encodable {
     let text: [String]
 }
 
+private let maxPDFBytes = 256 * 1024 * 1024
+private let maxPNGBytes = 8 * 1024 * 1024
+
 /// The page on white, its longest side 2400 pixels, or exactly `wide`
 /// pixels wide and at most eight times as tall, in colour.
 private func image(of page: CGPDFPage, wide: Int? = nil) -> CGImage? {
@@ -48,7 +51,15 @@ private func image(of page: CGPDFPage, wide: Int? = nil) -> CGImage? {
 
 private func page() -> CGPDFPage? {
     guard let number = Int(CommandLine.arguments[1]), number > 0 else { return nil }
-    let bytes = FileHandle.standardInput.readDataToEndOfFile()
+    var bytes = Data()
+    do {
+        while let chunk = try FileHandle.standardInput.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            guard chunk.count <= maxPDFBytes - bytes.count else { return nil }
+            bytes.append(chunk)
+        }
+    } catch {
+        return nil
+    }
     guard let provider = CGDataProvider(data: bytes as CFData),
           let document = CGPDFDocument(provider) else { return nil }
     return document.page(at: number)
@@ -60,14 +71,11 @@ private func drawn(width: Int) -> Data? {
     let png = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(destination, bitmap, nil)
-    return CGImageDestinationFinalize(destination) ? png as Data : nil
+    return CGImageDestinationFinalize(destination) && png.length <= maxPNGBytes ? png as Data : nil
 }
 
-private func recognize() throws -> String? {
+private func recognize(_ request: VNRecognizeTextRequest) throws -> String? {
     guard let page = page(), let bitmap = image(of: page) else { return nil }
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .accurate
-    request.automaticallyDetectsLanguage = true
     try VNImageRequestHandler(cgImage: bitmap, options: [:]).perform([request])
     let ordered = request.results?.sorted { a, b in
         let rowA = Int((a.boundingBox.midY * 180).rounded())
@@ -86,7 +94,14 @@ if CommandLine.arguments.count == 3 {
 }
 guard CommandLine.arguments.count == 2 else { exit(1) }
 do {
-    if let text = try recognize() {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.automaticallyDetectsLanguage = true
+    guard let languages = try? request.supportedRecognitionLanguages(), !languages.isEmpty else {
+        try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(["refused": "unavailable"]))
+        exit(0)
+    }
+    if let text = try recognize(request) {
         try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(["read": PageText(text: [text])]))
     } else {
         exit(1)

@@ -40,10 +40,10 @@ pub struct PreviewAttachment {
     pub availability: TextAvailability,
 }
 
-/// Identity stays stable across edits. The content digest below identifies the
-/// bytes in the child. Neither is an attachment ID suitable for quoting.
+/// Reading places are scoped to this attachment and its verified bytes.
 #[derive(Debug, Clone)]
 pub struct PreviewSource {
+    /// Identity of this revision for reading places.
     pub identity: Fingerprint,
     /// Switcher token for this library revision. A standalone file has none.
     pub selected: Option<Fingerprint>,
@@ -177,8 +177,7 @@ impl Shared {
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, bytes) = engine.preview_snapshot(target, cancel)?;
-        let revision = Fingerprint::of_bytes(&bytes);
+        let (source, revision, bytes) = engine.preview_snapshot(target, cancel)?;
         if stopped() {
             cancel.check()?;
             return Err(RenderError::Timeout.into());

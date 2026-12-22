@@ -46,6 +46,11 @@ pub(crate) fn key(item: &ItemRef, attachment: &str) -> Fingerprint {
     Fingerprint::of_bytes(format!("ibis pdf place\0{}\0{}\0{attachment}", item.library.as_str(), item.key).as_bytes())
 }
 
+/// Keep the old page and offset with the bytes on which they were learned.
+pub(crate) fn revision_key(attachment: &Fingerprint, content: &Fingerprint) -> Fingerprint {
+    Fingerprint::of_bytes(format!("ibis pdf revision\0{}\0{}", attachment.as_str(), content.as_str()).as_bytes())
+}
+
 /// The offset a printed page typed on PDF page `page` (from 1) teaches: only a
 /// whole number does. Roman numerals and words leave the offset as it was.
 pub(crate) fn learned_offset(page: u32, printed: &str) -> Option<i32> {
@@ -243,9 +248,10 @@ mod tests {
     fn the_last_page_and_offset_outlive_the_session_and_stay_bounded() {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
-        let chapter = key(&item("invented-chapter"), "ATTACH01");
-        let other = key(&item("invented-chapter"), "ATTACH02");
-        assert_ne!(chapter, other, "each attachment has its own place");
+        let bytes = Fingerprint::of_bytes(b"%PDF-invented common bytes");
+        let chapter = revision_key(&key(&item("invented-chapter"), "ATTACH01"), &bytes);
+        let other = revision_key(&key(&item("another-chapter"), "ATTACH01"), &bytes);
+        assert_ne!(chapter, other, "shared PDF bytes still have a place per reference");
         PdfPlaces::beside(&settings)
             .remember(&request(&chapter, 7, typed(7, "221")), false)
             .unwrap();

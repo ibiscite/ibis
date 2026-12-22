@@ -228,7 +228,7 @@ pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Fail
     let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
     let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
     let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
-    let languages = languages(&installed, language);
+    let languages = ibis_os::tools::tesseract_languages(&installed, language).ok_or(Failure::NoReader)?;
     let image = image.to_str().ok_or(Failure::NoReader)?;
     let text = run(&[tesseract, image, "stdout", "-l", &languages])
         .await
@@ -247,27 +247,6 @@ async fn run(arguments: &[&str]) -> Option<String> {
     process.is_successful().then_some(output?.to_string())
 }
 
-/// Tesseract's names for the interface languages Ibis speaks.
-fn tesseract_name(language: &str) -> Option<&'static str> {
-    Some(match language.split(['-', '_']).next()? {
-        "ar" => "ara",
-        "es" => "spa",
-        "ja" => "jpn",
-        "zh" => "chi_sim",
-        _ => return None,
-    })
-}
-
-/// `eng`, plus the interface language when `tesseract --list-langs` names it.
-fn languages(installed: &str, language: &str) -> String {
-    let installed: Vec<&str> = installed.lines().skip(1).map(str::trim).collect();
-    let mut chosen = vec!["eng"];
-    if let Some(name) = tesseract_name(language).filter(|name| installed.contains(name)) {
-        chosen.push(name);
-    }
-    chosen.join("+")
-}
-
 fn lines(text: &str) -> Vec<String> {
     text.lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -278,14 +257,6 @@ fn lines(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_the_interface_language_when_installed() {
-        let installed = "List of available languages in \"/usr/share/tesseract-ocr/5/tessdata/\" (3):\neng\njpn\nosd\n";
-        assert_eq!(languages(installed, "ja"), "eng+jpn");
-        assert_eq!(languages(installed, "es-ES"), "eng");
-        assert_eq!(languages(installed, "en-US"), "eng");
-    }
 
     #[test]
     fn maps_a_drag_to_screenshot_pixels() {

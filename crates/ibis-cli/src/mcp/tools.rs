@@ -422,6 +422,18 @@ fn media(data: &mut Value) -> Option<Value> {
     }}))
 }
 
+#[test]
+fn a_page_image_preserves_png_bytes_in_its_typed_content() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let png = include_bytes!("../../../../brand/exports/png/favicon-48.png");
+    let mut answer = json!({"pdf_page": 1, "png_base64": STANDARD.encode(png)});
+    let block = media(&mut answer).unwrap();
+    assert_eq!(answer, json!({"pdf_page": 1}));
+    assert_eq!(block["type"], "image");
+    assert_eq!(block["mimeType"], "image/png");
+    assert_eq!(STANDARD.decode(block["data"].as_str().unwrap()).unwrap(), png);
+}
+
 pub(super) fn call(
     engine: &Engine,
     session: &super::Session,

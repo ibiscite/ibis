@@ -26,6 +26,25 @@ pub fn find(name: &str) -> Option<PathBuf> {
     find_in(folders(), name)
 }
 
+/// Installed Tesseract packs for screen text and PDF scans. Prefer the
+/// interface language when present, with English available for mixed text.
+pub fn tesseract_languages(installed: &str, language: &str) -> Option<String> {
+    let preferred = match language.split(['-', '_']).next()? {
+        "ar" => "ara",
+        "es" => "spa",
+        "ja" => "jpn",
+        "zh" => "chi_sim",
+        _ => "eng",
+    };
+    let has = |name| installed.lines().any(|line| line.trim() == name);
+    match (has("eng"), preferred != "eng" && has(preferred)) {
+        (true, true) => Some(format!("eng+{preferred}")),
+        (true, false) => Some("eng".into()),
+        (false, true) => Some(preferred.into()),
+        (false, false) => None,
+    }
+}
+
 fn find_in<'a>(folders: impl IntoIterator<Item = &'a str>, name: &str) -> Option<PathBuf> {
     if name.is_empty() || name.contains('/') {
         return None;
@@ -39,6 +58,24 @@ fn find_in<'a>(folders: impl IntoIterator<Item = &'a str>, name: &str) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ocr_only_requests_installed_recognition_packs() {
+        for (installed, language, want) in [
+            (
+                "List of available languages (3):\neng\njpn\nosd\n",
+                "ja",
+                Some("eng+jpn"),
+            ),
+            ("eng\njpn\nosd", "es-ES", Some("eng")),
+            ("eng\njpn\nosd", "en-US", Some("eng")),
+            ("List of available languages (1):\njpn\n", "ja", Some("jpn")),
+            ("osd\nscript/Japanese\n", "ja", None),
+            ("", "en-US", None),
+        ] {
+            assert_eq!(tesseract_languages(installed, language).as_deref(), want);
+        }
+    }
 
     #[test]
     fn the_first_folder_that_has_it_wins() {

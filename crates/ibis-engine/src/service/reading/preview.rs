@@ -8,7 +8,7 @@ impl Engine {
         &self,
         target: PreviewTarget,
         cancel: &Cancellation,
-    ) -> Result<(PreviewSource, Vec<u8>), PreviewError> {
+    ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
@@ -17,7 +17,7 @@ impl Engine {
             PreviewTarget::File(path) => {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
                 let title = path.file_name().and_then(|s| s.to_str()).map(String::from);
-                let identity = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+                let identity = Fingerprint::of_bytes(b"ibis standalone pdf");
                 (
                     path.clone(),
                     None,
@@ -184,8 +184,10 @@ impl Engine {
         {
             return Err(PreviewError::Stale);
         }
-        cancel.check()?;
         source.stamp = Some(stamp);
-        Ok((source, bytes))
+        let revision = Fingerprint::of_bytes(&bytes);
+        source.identity = crate::picker::pdf_places::revision_key(&source.identity, &revision);
+        cancel.check()?;
+        Ok((source, revision, bytes))
     }
 }
