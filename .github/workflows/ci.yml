@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ibis looks references up online by default; checks never reach a real server.
@@ -93,6 +93,9 @@ jobs:
     name: Build Mac
     needs: scope
     if: needs.scope.outputs.mac == 'true'
+    # On main a waiting Mac build gives way to the newer one. Nothing else waits for it.
+    concurrency:
+      group: mac-${{ github.event.pull_request.number || github.ref }}
     runs-on: xcode-27
     timeout-minutes: 30
     env:
