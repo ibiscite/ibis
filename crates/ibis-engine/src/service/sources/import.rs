@@ -589,9 +589,11 @@ impl Engine {
                 None => local.apply(&provider(&state)?, None, view, cancel)?,
             };
             let mut next = (*state).clone();
+            if matches!(view, App | Document) {
+                next.bind_desktop_refs(&refs);
+            }
             if view == App {
                 let children = Snapshot::new(children(state.index.snapshot(), &refs)).map_err(unavailable)?;
-                next.bind_desktop_refs(&refs);
                 next.manager = Arc::new(
                     refs.into_iter()
                         .flat_map(|(a, b)| [(a.clone(), b.clone()), (b, a)])
