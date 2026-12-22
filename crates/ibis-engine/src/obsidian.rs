@@ -10,6 +10,7 @@
 //! records in its own settings folder. Obsidian's list of vaults is read for
 //! their names alone, so a vault in Documents, Desktop or iCloud Drive that
 //! the person never chose is never opened and never asks for access.
+use crate::settings::without_bom;
 use ibis_core::contract::ErrorCode;
 use serde::Serialize;
 use serde_json::Value;
@@ -196,7 +197,7 @@ fn listed(profile: Option<&Path>) -> Vec<(PathBuf, bool)> {
     let Some(text) = profile.and_then(|profile| fs::read_to_string(profile.join("obsidian.json")).ok()) else {
         return Vec::new();
     };
-    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) else {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(without_bom(&text)) else {
         return Vec::new();
     };
     let Some(Value::Object(vaults)) = root.get("vaults") else {
@@ -266,7 +267,7 @@ fn chosen_file() -> Option<PathBuf> {
 fn chosen() -> Vec<PathBuf> {
     chosen_file()
         .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(&text).ok())
+        .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(without_bom(&text)).ok())
         .unwrap_or_default()
         .into_iter()
         .filter(|path| path.is_absolute())
@@ -315,7 +316,7 @@ fn describe(vault: &Path, open: bool) -> Vault {
 /// Whether the copy in `folder` names a later version than the plugin this Ibis carries.
 fn newer(folder: &Path) -> bool {
     let version = |text: &str| -> Option<Vec<u64>> {
-        let Value::Object(manifest) = serde_json::from_str::<Value>(text).ok()? else {
+        let Value::Object(manifest) = serde_json::from_str::<Value>(without_bom(text)).ok()? else {
             return None;
         };
         let version = manifest.get("version")?.as_str()?;
@@ -393,7 +394,7 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
         return Err(enabled_list_failure(vault));
     }
     match fs::read_to_string(enabled_list_path(vault)) {
-        Ok(text) => serde_json::from_str(&text).map_err(|_| enabled_list_failure(vault)),
+        Ok(text) => serde_json::from_str(without_bom(&text)).map_err(|_| enabled_list_failure(vault)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(_) => Err(enabled_list_failure(vault)),
     }
@@ -432,6 +433,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn setup_reads_windows_utf8_files_and_keeps_other_plugins() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path().join("Paper Ocean");
+        fs::create_dir_all(vault.join(".obsidian"))?;
+        let registry = serde_json::json!({"vaults":{"one":{"path":vault,"open":true}}});
+        fs::write(temp.path().join("obsidian.json"), format!("\u{feff}{registry}"))?;
+        assert_eq!(listed(Some(temp.path())), [(vault.clone(), true)]);
+        fs::write(enabled_list_path(&vault), "\u{feff}[\"other\"]")?;
+        change_plugin(&vault, true).unwrap();
+        assert_eq!(enabled_list(&vault).unwrap(), ["other", ID]);
+        Ok(())
+    }
+
+    #[test]
     fn setup_does_not_replace_a_community_install_or_follow_relative_vaults() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let vault = temp.path();
@@ -457,7 +472,7 @@ mod tests {
         }
 
         let list = enabled_list_path(vault);
-        for invalid in ["[", r#"{"ibis":true}"#, r#"["other-plugin",42]"#] {
+        for invalid in ["[", "\u{feff}[", r#"{"ibis":true}"#, r#"["other-plugin",42]"#] {
             fs::write(&list, invalid)?;
             for result in [
                 change_plugin(vault, true),
