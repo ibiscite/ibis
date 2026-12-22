@@ -59,14 +59,20 @@ pub fn status() -> Status {
 }
 
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
-pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
-    let program = program().ok_or((ErrorCode::NotFound, "LibreOffice is not installed here."))?;
+pub fn setup() -> Result<(), (ErrorCode, String)> {
+    let program = program().ok_or_else(|| (ErrorCode::NotFound, "LibreOffice is not installed here.".to_owned()))?;
     if lacks_python(&program) {
-        return Err((ErrorCode::NotFound, NEEDS_PYTHON));
+        return Err((
+            ErrorCode::NotFound,
+            crate::catalogue::text(NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default(),
+        ));
     }
-    let file = save_extension()?;
+    let file = save_extension().map_err(|(code, message)| (code, message.to_owned()))?;
     if !run(&program, &[&file.to_string_lossy()]) {
-        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+        return Err((
+            ErrorCode::Internal,
+            "LibreOffice did not open the Ibis add-on.".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -349,8 +355,8 @@ fn program() -> Option<PathBuf> {
     places.into_iter().find(|path| path.is_file())
 }
 
-/// What the command line says when LibreOffice has no Python support.
-pub const NEEDS_PYTHON: &str = "LibreOffice's Python support is not installed. On Ubuntu and Debian, install libreoffice-script-provider-python, then restart LibreOffice.";
+/// The message shown when LibreOffice has no Python support.
+pub const NEEDS_PYTHON_MESSAGE: &str = "settings-libreoffice-python";
 
 /// Debian and Ubuntu package LibreOffice's Python support separately, and
 /// LibreOffice refuses the add-on without it. Only a real program folder can
