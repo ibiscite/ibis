@@ -609,11 +609,10 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     let citations = opened["report"]["citations"].as_array().unwrap();
     assert_eq!(citations.len(), 2);
     assert_eq!(citations[0]["items"], json!([item]));
-    assert!(
-        citations[1]["items"][0]["key"]
-            .as_str()
-            .unwrap()
-            .ends_with("harbor2026")
+    assert_eq!(citations[1]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        citations[1]["items"][0]["library"], item["library"],
+        "The file joins My Library"
     );
 
     let pdf = root.join("Invented tidal notes.pdf");
