@@ -4360,9 +4360,7 @@ impl Picker {
                         if same_presentation && hid && (accepted || sent) {
                             picker.reopen_pinned();
                         }
-                        if same_presentation
-                            && receipt.show
-                        {
+                        if same_presentation && receipt.show {
                             if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {

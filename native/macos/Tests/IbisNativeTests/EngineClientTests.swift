@@ -336,9 +336,11 @@ final class EngineClientTests: XCTestCase {
         try FileManager.default.moveItem(at: fixture.library, to: missing)
         let moved = try await settings.readSettings()
         XCTAssertEqual(moved.libraries.first?.missing, true)
-        // The picker reads the moved file as missing from the open error, so it offers to find it.
+        // The Library keeps the moved file's references, and the picker offers to find the file.
         let lost = try await fixture.client().openWhenRead(opening)
-        XCTAssertEqual(lost.libraries.first?.condition, .missing)
+        XCTAssertEqual(lost.libraries.first?.condition, .ready)
+        XCTAssertEqual(lost.state.screen.notice?.status?.cause, .libraryMissing)
+        XCTAssertEqual(lost.state.screen.notice?.status?.fix, .locateLibrary)
         let recovered = try await settings.chooseLibrary(missing)
         XCTAssertEqual(recovered.libraries.first?.name, missing.lastPathComponent)
         let reopened = try await fixture.client().openWhenRead(opening)

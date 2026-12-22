@@ -921,6 +921,7 @@ def first_run(binary):
                 click(welcome, say("settings-welcome-try-open"))
 
                 def picker_frame():
+                    # The Library behind Welcome has the same title and search label.
                     return next((node for node in walk(desktop)
                                  if node.getRole() == pyatspi.ROLE_FRAME
                                  and node.getState().contains(pyatspi.STATE_SHOWING)

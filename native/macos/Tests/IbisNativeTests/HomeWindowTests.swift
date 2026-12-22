@@ -38,7 +38,7 @@ final class HomeWindowTests: XCTestCase {
         _ = try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
-                              defaults: TestDefaults(), noteRecentDocument: { _ in })
+                              noteRecentDocument: { _ in })
         defer { store.close() }
         await store.load()
         try await eventually { store.library != nil }
@@ -65,8 +65,7 @@ final class HomeWindowTests: XCTestCase {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
-                              defaults: TestDefaults())
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
         defer { store.close() }
         await store.load()
         try await eventually { store.library != nil }
@@ -101,7 +100,7 @@ final class HomeWindowTests: XCTestCase {
         var requests: [HomeStartRequest] = []
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in XCTFail("Expected a Library import") },
-                              lookup: { _ in }, defaults: TestDefaults(), startHome: { request in
+                              lookup: { _ in }, startHome: { request in
                                   requests.append(request)
                                   if request.work == addition { return held.stream }
                                   return try await engine.startHome(request)

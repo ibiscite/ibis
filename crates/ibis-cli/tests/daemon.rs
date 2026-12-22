@@ -1643,8 +1643,14 @@ impl PrivateEngine {
             &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
         )
         .unwrap();
-        let Some(mut response) = read_response_frame(&mut self.output).unwrap() else {
-            panic!("the engine ended during {method}: {:?}", self.child.wait());
+        // A change can be sent before the reply.
+        let mut response = loop {
+            let Some(frame) = read_response_frame(&mut self.output).unwrap() else {
+                panic!("the engine ended during {method}: {:?}", self.child.wait());
+            };
+            if frame["method"] != "ibis/changed" {
+                break frame;
+            }
         };
         assert_eq!(response["id"], id, "{response}");
         if method == "library/open" && response["result"]["libraries"][0]["condition"] == "loading" {

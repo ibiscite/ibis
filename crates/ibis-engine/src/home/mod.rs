@@ -618,24 +618,37 @@ impl Work {
                 | CitedSinceOpening {}
                 | CheckLibrary {}
         );
-        let committed = local
-            .then(|| self.engine.open_committed(&self.settings))
-            .transpose()
-            .map_err(|error| self.words.error(error))?;
+        let picked = match &work {
+            CopyCitation { items, .. }
+            | ReviewBibliography { items, .. }
+            | ExportReferences { items, .. }
+            | Share {
+                source: HomePackSource::Selection { items },
+                ..
+            } => items.as_slice(),
+            OpenReference { item } => std::slice::from_ref(item),
+            _ => &[],
+        };
         // Actions on My Library rows work offline. Document jobs and actions on
         // references from configured sources still need the selected source.
-        let committed_only = committed.as_ref().is_some_and(|library| match &work {
-            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => {
-                items.iter().all(|item| &item.library == library)
-            }
-            OpenReference { item } => &item.library == library,
-            _ => false,
-        });
+        // A file named for one job is read alone: beside the Library's copy,
+        // each of its citation keys would name two references.
+        let committed_only = local
+            && !picked.is_empty()
+            && crate::library::store::LocalLibrary::connect(
+                &settings::library_root(&self.settings).map_err(|error| self.words.error(error))?,
+            )
+            .map(|library| picked.iter().all(|item| item.library == library.id))
+            .map_err(|error| self.words.error(error))?;
+        let open_committed = || self.engine.open_committed(&self.settings);
+        let source = source.filter(|_| !committed_only);
+        if local && source.is_none() {
+            open_committed().map_err(|error| self.words.error(error))?;
+        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
         ) && let Some(source) = &source
-            && (explicit || !committed_only)
         {
             self.phase("home-loading-library")?;
             let read = crate::picker::open_library(
@@ -645,18 +658,30 @@ impl Work {
                 saved.device.zotero_profile.as_deref(),
                 &self.cancel,
             );
-            if let Err(error) = read {
+            match read {
+                // The saved source joins the Library, as it does in the picker.
+                // One the Library cannot take, such as a file with duplicate
+                // keys, is still read alone, so its problems can be checked.
+                Ok(()) if local && !explicit => {
+                    let _ = match source {
+                        settings::LibrarySetting::Bibtex(_) => self.engine.accept_import(&self.settings),
+                        _ => self.engine.accept_manager(&self.settings),
+                    };
+                }
+                Ok(()) => {}
                 // A missing default file must not block opening a manuscript
                 // against the committed references still available offline.
-                let can_read_locally = !explicit
-                    && matches!(work, OpenDocument { .. } | CheckDocumentLocal { .. })
-                    && error.reason == Some(ErrorReason::MissingFile)
-                    && self
-                        .engine
-                        .snapshot()
-                        .is_ok_and(|snapshot| snapshot.objects().iter().any(|row| row.object.as_record().is_some()));
-                if !can_read_locally {
-                    return Err(self.words.error(error));
+                Err(error) => {
+                    let can_read_locally = !explicit
+                        && matches!(work, OpenDocument { .. } | CheckDocumentLocal { .. })
+                        && error.reason == Some(ErrorReason::MissingFile)
+                        && open_committed().is_ok()
+                        && self.engine.snapshot().is_ok_and(|snapshot| {
+                            snapshot.objects().iter().any(|row| row.object.as_record().is_some())
+                        });
+                    if !can_read_locally {
+                        return Err(self.words.error(error));
+                    }
                 }
             }
         }

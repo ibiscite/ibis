@@ -54,6 +54,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
+        refreshFacts()
     }
 
     var answersShortcut: Bool {
@@ -73,10 +74,13 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     func recordShortcut() { shortcuts.beginRecording() }
 
-    func windowDidBecomeKey(_ notification: Notification) {
+    /// Also as the window opens: behind another app it never becomes key.
+    private func refreshFacts() {
         loginItem.refresh()
         model.read()
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
 
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     override func cancelOperation(_ sender: Any?) { close() }
