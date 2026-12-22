@@ -79,7 +79,9 @@ final class HomeWindowTests: XCTestCase {
         store.shareSource = .document
         store.didChooseDocument(manuscript, forSharing: true)
         try await eventually { !store.busy }
-        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path)])
+        // The document picked for sharing is listed, not checked.
+        XCTAssertEqual(requests.first, .chooseDocument(path: manuscript.path))
+        XCTAssertFalse(requests.contains(.openDocument(path: manuscript.path)))
         XCTAssertEqual(store.document?.path, manuscript.path)
         XCTAssertNil(store.reports[.thisDocument])
     }

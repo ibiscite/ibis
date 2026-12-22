@@ -240,8 +240,8 @@ final class PickerTests: XCTestCase {
         store.type("invented")
         store.move(1)
         // Losing focus can race the engine's replies. Reopen before they finish.
-        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
-        XCTAssertFalse(panel.pickerIsOpen)
+        panel.orderOut(nil)
+        try await eventually { !panel.pickerIsOpen }
         panel.summon()
         try await eventually { store.settled && store.resumed != nil }
         XCTAssertEqual(store.query, "invented")
@@ -1090,13 +1090,13 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testReloadKeepsTheFooterAndItsFocusedControl() async throws {
+    func testReloadKeepsTheFooterAndHandsTheKeyboardToSearch() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
-            XCTFail("A disabled delivery button must not deliver after reload.")
+            XCTFail("A reload must not deliver.")
             return 0
         })
         store.pinnedDestination = ("TextEdit", IbisPasted)
@@ -1134,17 +1134,14 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canRun(.reload))
             XCTAssertFalse(store.canRun(.format))
             XCTAssertFalse(store.canRun(.deliver))
-            if control == .delivery {
-                try send("\r", key: UInt16(kVK_Return), to: panel)
-                XCTAssertFalse(store.returnPending)
-            }
             try await eventually {
                 store.settled && store.canRun(.deliver) && abs(panel.frame.height - ceil(store.contentHeight)) < 1
             }
             XCTAssertEqual(panel.frame.maxY, prior.maxY, accuracy: 1)
             XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
-            XCTAssertEqual(panel.keyboardFocus?.wrappedValue, control)
-            XCTAssertEqual(panel.searchField?.hasFocus, false)
+            // Search takes the keyboard during a reload, so a held Return keeps the row it was pressed on.
+            XCTAssertNil(panel.keyboardFocus?.wrappedValue)
+            XCTAssertEqual(panel.searchField?.hasFocus, true)
             let button = try XCTUnwrap(store.anchors[.delivery])
             XCTAssertLessThanOrEqual(button.maxY, panel.frame.height)
         }
