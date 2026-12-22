@@ -62,13 +62,11 @@ public sealed partial class PickerWindow
         if (!registerDesktopActions)
             return;
 
-        // The default until the saved shortcut arrives with the settings.
         WindowSubclass subclass = PopupWindowMessage;
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
-            UseOpeningShortcut(OpeningShortcut.Default);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
         }

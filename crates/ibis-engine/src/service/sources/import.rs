@@ -9,7 +9,7 @@ use crate::library::{
 };
 use ibis_core::identifier::record_doi;
 use rusqlite::{TransactionBehavior, params};
-use std::collections::HashMap;
+use std::{collections::HashMap, time::SystemTime};
 
 fn review(reason: ErrorReason) -> EngineError {
     EngineError::because(ErrorCode::BadInput, reason)
@@ -425,6 +425,26 @@ impl Engine {
         let snapshot = merge::committed(&local.db, &local.id)?;
         self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
         Ok(local.id)
+    }
+
+    /// Take up what the Library saved since a picker read its source, so one
+    /// record answers in both. The new publication retires a source read that
+    /// began before it. `seen` is the last save this picker took up.
+    pub(crate) fn refresh_committed(&self, settings: &Path, seen: &mut Option<SystemTime>) -> Result<(), EngineError> {
+        let root = crate::settings::library_root(settings)?;
+        let saved = LocalLibrary::saved_at(&root);
+        if saved.is_none() || saved == *seen {
+            return Ok(());
+        }
+        let local = LocalLibrary::connect(&root)?;
+        if let Some(shown) = self.state()?.libraries.get(&local.id) {
+            let snapshot = merge::committed(&local.db, &local.id)?;
+            if shown.revision != snapshot.fingerprints().full {
+                self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
+            }
+        }
+        *seen = saved;
+        Ok(())
     }
 
     /// Attach provider handles to the publication, never to the identity

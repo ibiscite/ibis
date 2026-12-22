@@ -88,7 +88,7 @@ pub(super) fn text(value: &Value) -> Option<String> {
 
 /// One person: `Family, Given`, or exactly two words as `Given Family`;
 /// anything else is kept as written so no part is guessed.
-pub(super) fn person(name: &str) -> Option<Value> {
+pub(crate) fn person(name: &str) -> Option<Value> {
     let name = name.trim();
     if name.is_empty() {
         return None;

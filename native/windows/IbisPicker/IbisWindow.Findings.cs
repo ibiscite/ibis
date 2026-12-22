@@ -38,13 +38,6 @@ public sealed partial class IbisWindow
     {
         switch (action.Target)
         {
-            case HomeTargetCopyCitation copy:
-                await CopyCitationAsync(client, copy.Item, null, LibraryStatus);
-                break;
-            case HomeTargetOpenReference reference:
-                if (await JobAsync(client, new HomeWorkOpenReference(reference.Item)) is HomeResultOpen opened)
-                    await OpenLinkAsync(opened.Uri);
-                break;
             case HomeTargetCheckDocument check:
                 DrawReport(await JobAsync(client, new HomeWorkCheckDocument(check.Path)));
                 break;

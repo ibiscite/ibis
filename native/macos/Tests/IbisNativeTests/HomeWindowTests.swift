@@ -44,7 +44,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library != nil }
 
         let title = "Invented marsh clocks"
-        store.changeLibrary(.add(author: "Rin Fen", notes: "", title: title, year: "2025"))
+        store.changeLibrary(.add(author: "Rin Fen", key: "", notes: "", title: title, venue: "", year: "2025"))
         try await eventually { !store.busy && store.library?.selected?.title == title }
         let row = try XCTUnwrap(store.library?.selected)
 
@@ -70,8 +70,8 @@ final class HomeWindowTests: XCTestCase {
         await store.load()
         try await eventually { store.library != nil }
 
-        let saved = HomeLibraryQuery(collection: nil, pdf: .without, query: "Invented reeds",
-                                     savedSearch: nil, selected: nil, sort: .title, trash: true)
+        let saved = HomeLibraryQuery(collection: nil, offset: 0, pdf: .without, query: "Invented reeds",
+                                     savedSearch: nil, selected: nil, sort: .title, source: nil, trash: true, year: nil)
         store.changeLibrary(.saveSearch(name: "Invented discarded reeds", query: saved))
         try await eventually { !store.busy && store.library?.savedSearches.count == 1 }
         let id = try XCTUnwrap(store.library?.savedSearches.first?.id)
@@ -114,7 +114,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
 
         held.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
-                                            result: .libraryChanged(item: nil), running: false, status: ""))
+                                            result: .libraryChanged(item: nil, message: ""), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
         XCTAssertEqual(requests.last?.work, .libraryChange(change: .importFiles(paths: [fixture.library.path])))
@@ -220,7 +220,7 @@ final class HomeWindowTests: XCTestCase {
         let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
                                     running: true, status: "Checking citations…")
         let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
-                                     running: false, status: "Cancelled.")
+                                     running: false, status: "Canceled.")
         let changes = EngineClient.HomeJobs.makeStream()
         var remembered: [URL] = []
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},

@@ -8,8 +8,6 @@ impl Words {
     pub(crate) fn action(self, revision: u64, target: HomeTarget) -> HomeAction {
         use HomeTarget::*;
         let (id, help, consent) = match &target {
-            CopyCitation { .. } => ("home-recopy", "home-recopy", Direct),
-            OpenReference { .. } => ("home-open-reference", "home-open-reference", Direct),
             CheckDocument { .. } => ("home-check-document", "home-check-document-help", Direct),
             OpenDocument { .. } => ("home-open-document", "setup-open-file-help", Direct),
             Reveal { .. } => ("home-reveal-file", "home-reveal-file-help", Direct),

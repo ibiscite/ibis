@@ -552,17 +552,21 @@ impl PickerApplication {
             }
         ));
         app.add_action(&welcome);
-        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
+        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", Some(&bool::static_variant_type()));
         configure_shortcut.connect_activate(glib::clone!(
             #[weak]
             app,
             #[weak(rename_to = state)]
             self,
-            move |_, _| {
+            move |_, configure| {
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
                 {
-                    state.configure_shortcut(&app, welcome.window());
+                    if configure.and_then(glib::Variant::get::<bool>) == Some(true) {
+                        state.configure_shortcut(&app, welcome.window());
+                    } else {
+                        state.start_shortcut(&app, welcome.window());
+                    }
                 }
             }
         ));
@@ -1277,8 +1281,12 @@ impl PickerApplication {
                 window.window.connect_map({
                     let owner = Rc::downgrade(self);
                     let app = app.downgrade();
+                    let picker = Rc::downgrade(&window.picker);
                     move |window| {
-                        if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                        if let (Some(owner), Some(app), Some(picker)) =
+                            (owner.upgrade(), app.upgrade(), picker.upgrade())
+                            && picker.welcome.get().is_none_or(|welcome| !welcome.is_visible())
+                        {
                             owner.start_shortcut(&app, window);
                         }
                     }

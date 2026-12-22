@@ -85,7 +85,7 @@ pub enum FormatError {
     UnsupportedStyle,
     #[error("unsupported output locale")]
     InvalidLocale,
-    #[error("formatting cancelled")]
+    #[error("formatting canceled")]
     Cancelled,
     #[error("formatting time limit exceeded")]
     TimedOut,

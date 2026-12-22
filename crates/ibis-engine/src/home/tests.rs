@@ -138,7 +138,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     };
     assert!(!job.running && job.result.is_none());
     assert_eq!(job.opened_document.as_ref().unwrap().path, "first.md");
-    assert_eq!(job.status, "Cancelled.");
+    assert_eq!(job.status, "Canceled.");
 
     session.next = 2;
     let old = pending(2);
@@ -674,7 +674,7 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
     fixture.jobs.cancel(job.id).unwrap();
     job = fixture.wait_for(job.id, |job| !job.running);
     assert!(job.result.is_none());
-    assert_eq!(job.status, "Cancelled.");
+    assert_eq!(job.status, "Canceled.");
     assert_eq!(job.opened_document.unwrap().path, path);
 }
 
@@ -691,79 +691,6 @@ fn starts_an_empty_bibliography() {
         started.status
     );
     assert!(fs::read_to_string(destination).unwrap().is_empty());
-}
-
-#[test]
-fn switching_to_the_local_library_drops_the_external_page_and_its_actions() {
-    let fixture = Fixture::new();
-    let engine = Fixture::engine().unwrap();
-    let read = |library_file, browse| {
-        overview(
-            HomeOverviewRequest {
-                language: Language::English,
-                library_file,
-                browse,
-            },
-            engine.clone(),
-            fixture.settings.clone(),
-        )
-        .unwrap()
-    };
-    let page = read(Some(fixture.library.to_str().unwrap().into()), None).page.unwrap();
-    let local = read(
-        None,
-        Some(HomeSourceQuery {
-            selected: Some(page.rows[0].item.clone()),
-            ..page.query
-        }),
-    );
-    assert!(local.problem.is_none());
-    assert!(local.page.is_none() && local.path.is_none());
-    assert_eq!(
-        local.references,
-        Some(Words(Language::English).counted("home-library-references", &[("count", 0)]))
-    );
-    assert_eq!(local.actions.len(), 1);
-    assert!(matches!(local.actions[0].target, HomeTarget::CheckLibrary {}));
-}
-
-#[test]
-fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_items() {
-    let fixture = Fixture::new();
-    let read = |browse| {
-        overview(
-            HomeOverviewRequest {
-                language: Language::English,
-                library_file: Some(fixture.library.to_str().unwrap().into()),
-                browse,
-            },
-            Fixture::engine().unwrap(),
-            fixture.settings.clone(),
-        )
-        .unwrap()
-        .page
-        .unwrap()
-    };
-    let first = read(None);
-    let selected = first.rows[0].item.clone();
-    let others = (0..38)
-        .map(|n| format!("@book{{k{n},title={{A Beacon {n:02}}},year={{2025}}}}\n"))
-        .collect::<String>();
-    fs::write(&fixture.library, format!("{others}{LIBRARY}")).unwrap();
-    let moved = read(Some(HomeSourceQuery {
-        selected: Some(selected.clone()),
-        ..first.query
-    }));
-    assert_eq!(moved.query.selected.as_ref(), Some(&selected));
-    assert!(moved.rows.iter().any(|row| row.item == selected));
-    let previous = read(Some(HomeSourceQuery {
-        offset: moved.previous.unwrap(),
-        ..Default::default()
-    }));
-    assert_eq!(previous.next, Some(moved.query.offset));
-    fs::write(&fixture.library, others).unwrap();
-    let removed = read(Some(moved.query));
-    assert!(removed.query.selected.is_none() && removed.peek.is_none() && removed.actions.is_empty());
 }
 
 #[test]

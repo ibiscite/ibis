@@ -2656,11 +2656,6 @@ fn shell_replies_are_captured_for_the_shells() {
     let manuscript = home.0.path().join("invented.md");
     std::fs::write(&manuscript, "Read [@lantern] and [@missing].\n").unwrap();
     let mut window = shell_turn(engine, "home/model", json!({"language":"en-US"}));
-    window.extend(shell_turn(
-        engine,
-        "home/browse",
-        json!({"language":"en-US", "query":{"query":"","trash":false}}),
-    ));
     let overview = shell_turn(
         engine,
         "home/overview",
@@ -2675,19 +2670,23 @@ fn shell_replies_are_captured_for_the_shells() {
             .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
         "{result}"
     );
-    let selected = reply(&overview)["result"]["page"]["rows"][0]["item"].clone();
-    assert!(selected.is_object(), "expected a selectable Library row");
     window.extend(overview);
+    let browse = shell_turn(
+        engine,
+        "home/browse",
+        json!({"language":"en-US","select_all":true,
+        "query":{"query":"lantern","trash":false,"offset":0}}),
+    );
+    let page = reply(&browse);
+    assert_eq!(page["result"]["total"], 1, "{page}");
+    let selected = &page["result"]["selection"][0]["item"];
+    assert_eq!(*selected, page["result"]["rows"][0]["item"]);
+    window.extend(browse);
     window.extend(shell_turn(
         engine,
-        "home/overview",
-        json!({"language":"en-US", "library_file":library,
-            "browse":{"text":"","offset":0,"selected":selected}}),
-    ));
-    window.extend(shell_turn(
-        engine,
-        "home/library",
-        json!({"language":"en-US","revision":0,"values":[],"selected":[]}),
+        "home/browse",
+        json!({"language":"en-US",
+        "query":{"query":"","trash":false,"offset":0,"selected":selected}}),
     ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));

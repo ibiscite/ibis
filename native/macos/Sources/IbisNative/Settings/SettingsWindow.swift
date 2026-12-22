@@ -25,7 +25,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         self.loginItem = loginItem
         let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
                                   updates: updates, openFile: openFile) { [weak shortcuts] saved in
-            shortcuts?.restore(saved.shortcut)
+            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun)
             applied(saved)
         }
         self.model = model

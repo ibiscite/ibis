@@ -70,6 +70,13 @@ impl LocalLibrary {
         .map_err(unavailable)
     }
 
+    /// When any process last saved here. SQLite writes the file itself on every
+    /// commit, and asking needs no lock.
+    pub(crate) fn saved_at(base: &Path) -> Option<std::time::SystemTime> {
+        let file = base.join(paths::PROFILE).join("library.sqlite");
+        fs::metadata(file).ok()?.modified().ok()
+    }
+
     pub(crate) fn existing(base: &Path) -> Result<Option<Connection>> {
         // SQLite refuses a path through a link, and a home folder can be one.
         let root = match base.join(paths::PROFILE).canonicalize() {
@@ -138,6 +145,7 @@ impl LocalLibrary {
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
              );
+             CREATE TABLE IF NOT EXISTS library_undo (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS saved_searches (
                  id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL
              );",
@@ -191,7 +199,7 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None, None)
+        self.save(None, fields, key, hash, None)
     }
 
     /// Save offline and enqueue the chosen one-time copy in the same commit.
@@ -203,23 +211,13 @@ impl LocalLibrary {
         target: ibis_core::zotero::WebLibrary,
     ) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None, Some(target))
+        self.save(None, fields, key, hash, Some(target))
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None, None, None)
-    }
-
-    pub(crate) fn edit_reviewed(
-        &mut self,
-        item: &ItemRef,
-        expected: &Fingerprint,
-        history: &Fingerprint,
-        fields: Csl,
-    ) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, None, None, Some(history), None)
+        self.save(Some((item, expected)), fields, key, None, None)
     }
 
     fn save(
@@ -228,7 +226,6 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
-        history: Option<&Fingerprint>,
         target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
@@ -236,15 +233,6 @@ impl LocalLibrary {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
-        if let Some(((item, _), history)) = edit.zip(history) {
-            let review = merge::review(&tx, &self.id)?;
-            if review.resolve(item) != Some(item) || review.revision(item) != Some(history) {
-                return Err(EngineError::because(
-                    ErrorCode::BadInput,
-                    ibis_core::contract::ErrorReason::AdditionChanged,
-                ));
-            }
-        }
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
         if let Some(target) = target {

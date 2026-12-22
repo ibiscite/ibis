@@ -15,7 +15,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          tryPractice: @escaping () -> Void, startCiting: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
-            shortcuts?.restore(saved.shortcut)
+            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun)
             applied(saved)
         }
         self.model = model
@@ -88,7 +88,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.firstRun }
     func loadForReview() -> Bool { !model.busy && model.saved != nil }
     var reviewAnchors: [PickerStore.Anchor: CGRect] { setup.reviewAnchors }
 }
@@ -165,7 +164,7 @@ private struct WelcomeView: View {
                 }
                 switch setup.step {
                 case .library: library
-                case .practice: practicePage
+                case .practice: practicePage.onAppear { shortcuts.enableRegistration() }
                 case .writing: writing
                 }
                 if let problem = model.problem ?? libraries.replacementMessage {
