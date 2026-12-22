@@ -5127,6 +5127,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let noMatchActions: [PickerAction]
     let notice: PickerNotice?
     let peekTarget: PickerRow?
+    let pendingTypedAdd: PickerKeyChord?
     let preview: PickerPreviewResult?
     let previewPending: Bool?
     let referenceList: PickerReferenceList?
@@ -5168,6 +5169,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case noMatchActions = "no_match_actions"
         case notice = "notice"
         case peekTarget = "peek_target"
+        case pendingTypedAdd = "pending_typed_add"
         case preview = "preview"
         case previewPending = "preview_pending"
         case referenceList = "reference_list"
