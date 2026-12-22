@@ -571,6 +571,8 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
     request.style = Some("chicago-notes-bibliography".into());
     let restyled = answer(&engine, &request);
     assert!(restyled.notes);
+    // c2 is already in a note. The bibliography stays in the body.
+    assert_eq!(restyled.move_fields, ["c1"]);
     assert_eq!(
         Field::document_style(&restyled.prefs, FieldsApp::Word).as_deref(),
         Some("chicago-notes-bibliography")
@@ -578,6 +580,7 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
     // With no citation yet, the preferences follow the style.
     request.fields.retain(|field| field.id == "bib");
     let notes = answer(&engine, &request);
+    assert!(notes.move_fields.is_empty());
     assert!(notes.notes && notes.prefs.contains(r#"<pref name="noteType" value="1"/>"#));
     request.prefs = Some(notes.prefs);
     request.style = Some("apa".into());

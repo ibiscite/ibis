@@ -264,15 +264,15 @@ class Writer:
         cursor.ParaStyleName = "Standard"
         return cursor
 
-    def convert(self, notes):
+    def convert(self, notes, ids):
         # Move marks in reading order. Keep other text in a shared note.
         self.check()
         with self.without_tracking():
-            self.move_marks(notes)
+            self.move_marks(notes, set(ids))
 
-    def move_marks(self, notes):
+    def move_marks(self, notes, ids):
         for field, obj in list(self.fields()):
-            if not field["code"].startswith(CITATION) or bool(field["note"]) == notes:
+            if field["id"] not in ids:
                 continue
             anchor = obj.getAnchor()
             source = anchor.getText()

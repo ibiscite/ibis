@@ -31259,6 +31259,13 @@
                 },
                 "type": "array"
               },
+              "move_fields": {
+                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "notes": {
                 "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
@@ -35734,6 +35741,13 @@
                 "description": "Fields left as they are, and why.",
                 "items": {
                   "$ref": "#/$defs/KeptField"
+                },
+                "type": "array"
+              },
+              "move_fields": {
+                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "items": {
+                  "type": "string"
                 },
                 "type": "array"
               },

@@ -52,6 +52,16 @@ impl Snapshot {
         }
     }
 
+    fn check(&self, now: &Self) -> Result<(), Problem> {
+        if now.name != self.name {
+            return Err(Problem::Switched);
+        }
+        if now.shape() != self.shape() {
+            return Err(Problem::Changed);
+        }
+        Ok(())
+    }
+
     /// What a write must find unchanged: the preferences, and each field's
     /// id, code, text and note, but not where it sits.
     fn shape(&self) -> Shape<'_> {
@@ -239,19 +249,10 @@ pub(crate) trait Document {
     /// Moves every citation into a footnote at its place when `notes`, or out
     /// of its note to the note's reference otherwise, as Zotero does when a
     /// document changes between note and in-text styles. A note left empty goes.
-    fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) {}
-}
-
-/// Whether a citation sits on the other side of the text/notes line from where
-/// the style puts it.
-fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
-    snapshot
-        .fields
-        .iter()
-        .any(|field| field.code.contains("ZOTERO_ITEM") && (field.note != 0) != notes)
 }
 
 /// What a command asks of the document.
@@ -391,10 +392,13 @@ fn run_steps(
                 }
                 result => result?,
             };
-            if !misplaced(&snapshot, answer.notes) {
+            if answer.move_fields.is_empty() {
                 return store(document, &snapshot, &answer, None);
             }
-            document.convert(answer.notes)?;
+            // Field numbers are positions. A newly inserted field must never
+            // inherit a move intended for the previous occupant.
+            snapshot.check(&document.read()?)?;
+            document.convert(answer.notes, &answer.move_fields)?;
             let moved = document.read()?;
             if moved.name != snapshot.name {
                 return Err(Problem::Switched);
@@ -482,13 +486,7 @@ fn store(
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
-    let now = document.read()?;
-    if now.name != snapshot.name {
-        return Err(Problem::Switched);
-    }
-    if now.shape() != snapshot.shape() {
-        return Err(Problem::Changed);
-    }
+    snapshot.check(&document.read()?)?;
     let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
     let edits: Vec<Edit> = answer
         .edits

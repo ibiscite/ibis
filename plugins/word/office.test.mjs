@@ -29,6 +29,16 @@ function ibis(params) {
   return fields(executable, ["--file", library], params);
 }
 
+test("a bibliography mentioning ZOTERO_ITEM is never moved into a note", async () => {
+  const fields = [{ id: "b1", code: ' ADDIN ZOTERO_BIBL {"custom":["ZOTERO_ITEM"]} CSL_BIBLIOGRAPHY ', note: 0 }];
+  const doc = {
+    read: async () => ({ fields }),
+    apply: async () => ({}),
+    convert: () => assert.fail("a bibliography is not a citation"),
+  };
+  await run("refresh", {}, doc, async () => ({ outcome: "refreshed", notes: true, edits: [] }));
+});
+
 test("a Zotero decision applies only to the fields shown when the pane asked", async () => {
   let text = "Initial";
   let writes = 0;
