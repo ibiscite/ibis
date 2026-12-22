@@ -23,19 +23,24 @@ while the installed app is open. They share the picker, and cites fall back to
    .deb separately.
 2. Open Ibis. Mac only: follow [first-run.md](first-run.md) for the one-time
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
-3. Welcome shows. Check every step:
-   - Where you write (LaTeX, Word, others) and the order it implies.
-   - Libraries: the test Zotero library and a .bib file are found on their own.
-     With no library, the sample library is offered.
-   - Shortcut: shown, and Change works. On GNOME the system shortcut prompt
-     appears once and the picker then shows the assigned keys.
-   - Open at Login: on by default; turning it off sticks.
-   - Paste access: the system prompt appears once (Mac Accessibility, GNOME
-     remote desktop portal); Ibis says what it is for.
-   - Office and Obsidian steps: offered only when the app or a vault exists;
-     with none found, the page says so instead of going blank.
-4. Close Welcome early on a second fresh run: Ibis still works and Open at
-   Login is still on.
+3. With a fresh test profile, check that My Library is usable behind Welcome.
+   Opening or closing the guide must not request access or start login.
+   Capture the three steps at large text and a narrow width in both themes.
+   Keep Back, step count and Close reachable while scrolling.
+   - On step 1, cancel the file chooser. Try Go to Library. Reopen from Help.
+   - On step 2, use Paste Here to Try, search for Shannon, add a work with
+     Tab, then press Enter. Check the actual citation in the sentence and
+     capture it. Check the clipboard, history, documents and library are
+     unchanged. Try again, then Back. Repeat using Skip Practice.
+   - On step 3, pick Markdown before LaTeX and check the resulting key format.
+     Compare shortcut and login with the OS. Change history and Online Actions.
+     Close, reopen and check the saved values in Settings. Try no writing
+     choices and no shortcut. Follow the launcher hint. Start Citing opens
+     the normal picker.
+4. Deny shortcut, login, screen and paste access when explicitly requested.
+   Verify the effective state and a usable fallback. On Mac open Accessibility
+   in System Settings, return without granting, then grant and return. Check
+   that the row refreshes and no helper window remains.
 
 ## 2. Cite in each place you write
 
@@ -76,7 +81,7 @@ Then, on each system:
 
 ## 3. Word (Mac and Windows)
 
-1. Settings > Word > Set Up Word. Confirm the system security prompt. The row
+1. Settings > Editors > Word > Set Up Word. Confirm the system security prompt. The row
    says Ready.
 2. Open Word. Click Ibis on the Home tab (or the References tab). If it is not
    there, open it once from Add-ins > Developer Add-ins.
@@ -91,7 +96,7 @@ Then, on each system:
 7. Save the .docx, open it on a computer with Zotero's Word plugin: Zotero
    reads and refreshes the citations.
 8. Unlink Citations asks first and leaves plain text.
-9. End the pane server's process while Ibis runs: Settings > Word starts it
+9. End the pane server's process while Ibis runs: Settings > Editors > Word starts it
    again or shows Stopped, and Restart fixes it without a security prompt.
 10. PowerPoint and Excel: the pane inserts plain-text citations.
 
@@ -130,13 +135,38 @@ With the test Zotero profile:
 
 ## 6. Settings
 
-- Search finds every row by its words.
+- Open General. Search by label, synonym, help and setting key. Use arrows
+  then Enter on a folded result. Verify the actual control gets focus, even
+  with similar labels on another page. Clear a search with no matches.
+- Read named appearance options with the screen reader. Change density,
+  text size and result details. Compare the single sample with picker results.
+- Check the same editor in Welcome and Editors before setup, after cancellation
+  or refusal, after handing off a file, and after restarting the editor.
+  Verify readiness by citing in the real host. Check repair and removal.
+- Check About shows the creator, mission, version, build and channel once.
+  Compare Copy Version, follow the links and open the project licence.
+  Find a notice by package, version and licence, then read its text.
+- Dismiss the picker after delivery. Check for no routine desktop banner.
+  With notifications disabled, locate Copy or Undo by keyboard and screen
+  reader and run it. Verify a failed paste still explains how to recover.
+- Refuse a settings write. The previous value returns. Reset General with
+  login off and confirm system grants remain unchanged.
 - Change a setting, quit and reopen: it stuck. The settings file is readable
   TOML with comments, and an edit made in the file shows in Settings.
 - Reset a row, reset a page, Reset All, and Undo within the time shown.
 - Keyboard only: every row reachable with Tab, every control usable.
 - Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
 - Language: switch to Japanese and Arabic; text fits and Arabic runs right to left.
+
+### Windows native checks
+
+- **Dialogs**. Open a file, choose a folder and save from each owning window.
+  Check modality, focus on return, filters, existing paths, no Recent entry,
+  Cancel and both overwrite answers using disposable files. Repeat after
+  closing and reopening the owner. Check for leaked handles and COM errors.
+- **Tray**. Check Unicode labels, keyboard and pointer menus, DPI changes,
+  Explorer restart, activation and shutdown. Check for duplicate icons,
+  stale callbacks and leaked handles separately from the dialog run.
 
 ## 7. Command line and AI apps
 
@@ -148,7 +178,7 @@ With the test Zotero profile:
 
 ## 8. Update
 
-- Check the channel and Check Now in Settings > Updates. A system-managed
+- Check the channel and Check Now in Settings > General > Updates. A system-managed
   copy names its package manager.
 - Install the previous Nightly and leave automatic updates on. Check that
   Ibis waits until idle to restart and keeps settings, library choices and Word
@@ -156,12 +186,12 @@ With the test Zotero profile:
 
 ## 9. Remove
 
-- Settings > Word > Remove takes the add-in and certificate out; Word no
+- Settings > Editors > Word > Remove takes the add-in and certificate out; Word no
   longer lists Ibis.
-- Use Settings > Advanced > Repair Ibis to restore a missing per-user launcher.
+- Use Settings > General > More Options > Repair Ibis to restore a missing per-user launcher.
   After deleting the Obsidian plugin folder by hand, check that Repair lists
   that vault and puts the plugin back.
-- Settings > Advanced > Remove Ibis lists what it will take out, including
+- Settings > General > More Options > Remove Ibis lists what it will take out, including
   the Writer add-on if installed. Check that the per-user installation, launcher
   and CLI entry are gone. Check Windows Installed apps and the user PATH.
 - For a Mac bundle, move the revealed app to the Bin. For MSIX or a Debian

@@ -130,6 +130,16 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
+                for step, action in enumerate(("WelcomeNext", "WelcomeSkip", None), 1):
+                    wait(process, lambda: read(window, action="ReadWelcome").get("step") == step,
+                         f"Welcome step {step}")
+                    name = "welcome" if step == 1 else f"welcome-{step}"
+                    capture_window(window, process.pid, output / theme / f"{name}.png")
+                    print(f"{theme}/{name}.png", flush=True)
+                    if action:
+                        wait(process, lambda: read(window, action=action).get("focused"), action)
+                        press(check.ENTER)
+                return
             elif identifier == "missing-library":
                 window = show_window(driver, process, "Ibis Picker")
                 wait(process, lambda: read(window).get("focus") == "EmptyPrimary", "the library recovery action")

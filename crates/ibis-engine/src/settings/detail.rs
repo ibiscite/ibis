@@ -1688,6 +1688,44 @@ fn navigate(target: Target) -> Effect {
     Effect::Navigate { target }
 }
 
+#[test]
+fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_licence() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = super::Owner::open(directory.path().join("settings.json"));
+    let engine = crate::Engine::new().unwrap();
+    let page = |target, query| {
+        let saved = super::native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        read(
+            SettingsDetailRequest { target, query },
+            saved,
+            &[],
+            &engine,
+            || unreachable!(),
+        )
+        .unwrap()
+    };
+    let about = page(Target::AboutVersion {}, None);
+    let version = &about.groups[0].rows[0];
+    assert!(
+        matches!(&version.controls[0], Control::Button { action: Effect::Copy { text }, .. }
+        if !text.is_empty() && Some(text) == version.value.as_ref())
+    );
+
+    let list = page(Target::Licences {}, None);
+    let item = &list.groups[0].rows[0];
+    let query = format!("{} {}", item.label.to_uppercase(), item.help.as_deref().unwrap());
+    let matches = page(Target::Licences {}, Some(query));
+    let found = matches.groups[0].rows.iter().find(|row| row.id == item.id).unwrap();
+    let notice = page(Target::ComponentLicence { id: found.id.clone() }, None);
+    assert_eq!(notice.title, item.label);
+    assert!(
+        notice.groups[0].rows[0]
+            .value
+            .as_ref()
+            .is_some_and(|text| !text.is_empty())
+    );
+}
+
 #[cfg(test)]
 mod better_bibtex_tests {
     use super::{BetterBibtex, auto_export, kept};

@@ -866,7 +866,7 @@ final class EngineClient: @unchecked Sendable {
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
                     self.deliveries.record(app: app, result: nil)
-                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed, fix: nil, show: true,
+                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed, fix: nil, needsAttention: true, show: true,
                                            text: PickerWords.text(.wordInsertFailed))
                 }
                 // Only this connection owns the fence. Never repeat a native
@@ -893,7 +893,7 @@ final class EngineClient: @unchecked Sendable {
                     case (_, .unknown): word = .deliveryPartialInput
                     case (false, .writeFailed): throw error
                     }
-                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: facts.effect, fix: nil, show: true,
+                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: facts.effect, fix: nil, needsAttention: true, show: true,
                                            text: PickerWords.text(word))
                 }
             } catch let error as Rejected {

@@ -1357,11 +1357,8 @@ fn an_empty_service_selection_survives_cli_writes_and_restart() {
     let mut picker = PrivateEngine::start(&home);
     let saved = picker.call("settings/read", json!({"operation":"read"}));
     assert_eq!(saved["online_services"], json!([]));
-    let applied = picker.call("settings/change", json!({"operation":"use-recommended","on":true}));
-    let lookups = json!(ibis_core::contract::settings::OnlineService::LOOKUP);
-    assert_eq!(applied["online_services"], lookups);
     picker.close();
-    assert_eq!(cli(&["get", "online_services"]), lookups.to_string());
+    assert_eq!(cli(&["get", "online_services"]), "[]");
 }
 
 #[test]
@@ -4535,13 +4532,19 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert!(shorthand["state"]["reads_as"].is_null());
         assert!(entry["details"]["locator"].is_null());
         assert_eq!(shorthand["preview"]["text"], preview["text"]);
-        let grouped = engine.call("picker/practice", json!({"action":"type","query":"shannon; darwin"}));
+        assert_eq!(typed["state"]["screen"]["typed_add"]["key"], "Tab");
+        let staged = engine.call("picker/practice", json!({"action":"add"}));
+        assert_eq!(staged["state"]["query"], "");
+        assert_eq!(staged["state"]["citation"][0]["added"], true);
+        let grouped = engine.call("picker/practice", json!({"action":"type","query":"darwin"}));
         let entries = grouped["state"]["citation"].as_array().unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0]["row"]["id"], grouped["state"]["highlight"]);
-        assert_eq!(grouped["preview"]["text"], "(Darwin, 1859) [Sample]");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1]["row"]["id"], grouped["state"]["highlight"]);
         let completed = engine.call("picker/practice", json!({"action":"complete"}));
         assert_eq!(completed["completed"], grouped["preview"]["text"]);
+        let text = completed["completed"].as_str().unwrap();
+        assert!(text.contains("Shannon") && text.contains("Darwin") && text.ends_with("[Sample]"));
+        assert!(completed["state"]["screen"]["preview"].is_null());
 
         let mut external = deliver(&normal_preview);
         external["intent"] = json!({"action":"return","shown":"paste"});

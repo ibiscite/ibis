@@ -23,7 +23,6 @@ use std::{borrow::Cow, collections::BTreeMap};
 pub struct Page {
     pub id: PageId,
     pub title: &'static str,
-    pub parent: Option<PageId>,
     pub reset: &'static str,
     pub changed_marker: &'static str,
     /// An SF Symbol on the Mac, a WinUI `Symbol` on Windows, an icon name on Linux.
@@ -156,14 +155,6 @@ pub struct StatusAction {
 pub enum ChoiceStyle {
     Menu,
     Segmented,
-    /// A colour swatch per option, as system accent pickers show: the system's
-    /// own accent, then Ibis's scarlet.
-    Swatches,
-    /// A small picture per option of what it gives: the window light, dark, or
-    /// half of each for following the system; or result rows at each density.
-    Thumbnails,
-    /// "Aa" per option, at the size of text it gives.
-    Samples,
 }
 
 /// Where a row's value lives: a saved preference, a fact the shell owns, or an action.
@@ -1006,6 +997,15 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     row(Preference::SearchLibrary),
                 ],
             ),
+            section(
+                "online",
+                "settings-online-services",
+                vec![
+                    row(Preference::OnlineActions),
+                    online_services_row(),
+                    unpaywall_email_row(),
+                ],
+            ),
             more(vec![
                 detail(
                     R::KeptBib,
@@ -1158,66 +1158,15 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 ]),
             ]
         }
-        PageId::Connections => vec![
-            section(
-                "writing",
-                "settings-connection-writing",
-                destinations::rows()
-                    .map(|row| {
-                        if row.id == R::WordPane {
-                            Row {
-                                capability: Capability::WordPane,
-                                ..link(R::ConnectionWord, PageId::Word, row.help_line)
-                            }
-                        } else {
-                            row
-                        }
-                    })
-                    .chain([link(R::ConnectionEditors, PageId::Editors, "citations-editor-line")])
-                    .collect(),
-            ),
-            section(
-                "services",
-                "settings-connection-services",
-                vec![
-                    link(R::ConnectionAi, PageId::Ai, "settings-permission-ai-line"),
-                    link(R::ConnectionOnline, PageId::Online, "settings-online-actions-help"),
-                ],
-            ),
-        ],
-        PageId::Word => {
-            let mut rows = vec![destinations::word_row()];
-            if matches!(platform, Platform::MacOS | Platform::Windows) {
-                rows.push(row(Preference::WordFields));
+        PageId::Editors => {
+            let mut rows = integrations(platform);
+            if platform.supports(Capability::WordPane) {
+                rows.insert(1, row(Preference::WordFields));
             }
-            vec![group("word", None, rows)]
+            vec![group("writing", None, rows), group("editor", None, vec![editor_row()])]
         }
-        PageId::Editors => vec![group("editor", None, vec![editor_row()])],
+        PageId::Sync => vec![],
         PageId::Ai => vec![group("ai-apps", None, vec![ai_row()])],
-        PageId::Online => vec![group(
-            "online",
-            None,
-            vec![
-                row(Preference::OnlineActions),
-                online_services_row(),
-                unpaywall_email_row(),
-                link(R::ConnectionDoi, PageId::Doi, "settings-doi-line"),
-                link(
-                    R::ConnectionRetractions,
-                    PageId::Retractions,
-                    "settings-retractions-line",
-                ),
-                link(R::ConnectionLinks, PageId::Links, "settings-links-line"),
-            ],
-        )],
-        PageId::Doi | PageId::Retractions | PageId::Links => {
-            let (id, line) = match page {
-                PageId::Doi => (R::ConnectionDoi, "settings-doi-line"),
-                PageId::Retractions => (R::ConnectionRetractions, "settings-retractions-line"),
-                _ => (R::ConnectionLinks, "settings-links-line"),
-            };
-            vec![group("service", None, vec![link(id, PageId::Online, line)])]
-        }
         PageId::Shortcuts => shortcut_groups(platform),
         PageId::Permissions => vec![
             section(
@@ -1603,17 +1552,10 @@ fn command_row(id: RowId, label: &'static str, line: &'static str, control: Cont
     }
 }
 
-fn link(id: RowId, target: PageId, line: &'static str) -> Row {
-    Row {
-        target: Some(target),
-        ..action(
-            id,
-            page_title(target),
-            line,
-            "settings-connection-open",
-            Action::OpenPage,
-        )
-    }
+fn integrations(platform: Platform) -> Vec<Row> {
+    destinations::rows()
+        .filter(|row| platform.supports(row.capability))
+        .collect()
 }
 
 /// The label of the row a saved key belongs to on this system, as Settings shows it.
@@ -1969,71 +1911,6 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
-/// The settings most people want, offered as one choice: `rows` are on in
-/// the bundle and `extras` are off, each with its reason as the help line.
-/// `settings/change` `use-recommended` applies the bundle or clears it, and
-/// the settings result's `recommended` names its state. A row bound to a
-/// native setting (Open at Login) is the shell's to change with it.
-#[derive(Serialize, JsonSchema)]
-#[schemars(rename = "SettingsRecommended")]
-pub struct Recommended {
-    pub title: &'static str,
-    pub line: &'static str,
-    pub rows: Vec<Row>,
-    /// Under "Not needed for most people".
-    pub extras_title: &'static str,
-    pub extras: Vec<Row>,
-}
-
-/// The bundle's engine-held switches: on in the bundle, off when it is cleared.
-pub const RECOMMENDED_ON: [Preference; 3] = [
-    Preference::OnlineActions,
-    Preference::RecentCitations,
-    Preference::LearnSearch,
-];
-
-/// The extras' switches, off in the bundle.
-pub const RECOMMENDED_OFF: [Preference; 4] = [
-    Preference::RowDoi,
-    Preference::RowTags,
-    Preference::RememberSearch,
-    Preference::PreviewPanel,
-];
-
-fn recommended(platform: Platform) -> Recommended {
-    let why = |preference, help_line| Row {
-        help_line,
-        ..row(preference)
-    };
-    let mut rows = vec![
-        why(Preference::OnlineActions, "recommended-why-online"),
-        why(Preference::RecentCitations, "recommended-why-recent"),
-        why(Preference::LearnSearch, "recommended-why-learn"),
-    ];
-    if platform.supports(Capability::LoginItem) {
-        rows.push(Row {
-            help_line: "recommended-why-login",
-            ..login_row()
-        });
-    }
-    Recommended {
-        title: "recommended-title",
-        line: "recommended-line",
-        rows,
-        extras_title: "recommended-extras",
-        extras: vec![
-            Row {
-                help_line: "recommended-why-services",
-                ..online_services_row()
-            },
-            why(Preference::RowDoi, "recommended-why-rows"),
-            why(Preference::RowTags, "recommended-why-rows"),
-            why(Preference::RememberSearch, "recommended-why-remember"),
-            why(Preference::PreviewPanel, "recommended-why-preview"),
-        ],
-    }
-}
-
 /// One place in the menu bar or tray menu. Every system lists them in this
 /// order, with a separator before each group; a place with nothing to show at
 /// the moment (no recent citations, no AI additions) is left out, and so is a
@@ -2174,46 +2051,14 @@ pub struct Onboarding {
     pub title: &'static str,
     pub library: Row,
     pub shortcut: Row,
-    pub zotero: &'static str,
-    /// zotero.org without the Zotero app: opens Settings at its page.
-    pub zotero_web: &'static str,
-    pub zotero_web_line: &'static str,
     pub file: &'static str,
     pub sample: &'static str,
-    pub create: &'static str,
-    /// The line under Use Zotero when Ibis found it: "on this Mac" or "on this computer".
-    pub zotero_found: &'static str,
-    /// Use Zotero's line while Ibis opens the library, which can take a few seconds.
-    pub zotero_opening: &'static str,
-    pub change: &'static str,
-    pub open: &'static str,
     pub done: &'static str,
-    /// A single button in Writing's teaching column opens these Settings rows.
+    pub quick_settings: Vec<Row>,
     pub integrations: Vec<Row>,
     pub integrations_title: &'static str,
-    /// The recommended settings, offered on the Settings page as one switch.
-    pub recommended: Recommended,
-    /// Welcome's pages in order, the same on every system, in three parts:
-    /// set up (hello, library), practice (first citation, more moves) and
-    /// make it yours (where you write, settings, ready).
     pub steps: Vec<OnboardingStep>,
-    /// The parts' names, in order, for the header that says where the person is.
-    pub parts: Vec<OnboardingPartWords>,
-    /// Hello's three facts: what Ibis is and is not.
-    pub facts: Vec<OnboardingFact>,
-    /// The first citation's steps, numbered; each ticks as it happens.
-    /// The first takes the opening shortcut as `{ $value }`.
-    pub try_steps: Vec<&'static str>,
-    /// The first step when no shortcut is set.
-    pub try_step_button: &'static str,
-    /// Skips both practice pages, to Where you write.
     pub skip_practice: &'static str,
-    /// Ready's keys to keep, after the opening shortcut.
-    pub keep: Vec<OnboardingTip>,
-    /// Under Ready's keys: Welcome stays in Help.
-    pub ready_help: &'static str,
-    /// Under the bird on the first page when Zotero is found on this computer.
-    pub hello_found: &'static str,
     /// The Try it page: a practice line in Welcome, filled by the real picker over sample references.
     pub try_sentence: &'static str,
     pub try_open: &'static str,
@@ -2223,70 +2068,28 @@ pub struct Onboarding {
     /// sets the key format.
     pub writing_footer: &'static str,
     pub writing: Vec<OnboardingWriting>,
-    /// More moves: what to try in the practice picker after the first citation,
-    /// each with its key here.
+    /// Additional actions available in practice.
     pub moves: Vec<OnboardingTip>,
     /// Where Ibis waits on this system, under the tour.
     pub home: &'static str,
-    pub finish: &'static str,
     /// The Demo window, opened from Welcome and the Help menu.
     pub demo: crate::demo::Demo,
 }
 
-/// One Welcome page: its id, which each shell draws, its part and its words.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingStep {
     pub id: OnboardingStepId,
-    pub part: OnboardingPart,
     pub title: &'static str,
     pub line: &'static str,
-    /// Practice pages can be skipped; the rest have defaults, so Continue always works.
-    pub skippable: bool,
+    pub next: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnboardingStepId {
-    Hello,
     Library,
     Practice,
-    Moves,
     Writing,
-    Settings,
-    Ready,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnboardingPart {
-    SetUp,
-    Practice,
-    Yours,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingPartWords {
-    pub id: OnboardingPart,
-    pub title: &'static str,
-}
-
-/// One of Hello's facts. Each shell draws the id with its own symbol.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingFact {
-    pub id: OnboardingFactId,
-    pub title: &'static str,
-    pub line: &'static str,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnboardingFactId {
-    /// Cites from the library the person already keeps.
-    Library,
-    /// One key, in any app.
-    Anywhere,
-    /// The library stays on this computer.
-    Local,
 }
 
 /// One key on the tour. The command is platform-neutral: each shell draws it
@@ -2303,6 +2106,7 @@ pub struct OnboardingTip {
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingWriting {
     pub id: WritingPlace,
+    pub key_format: Option<&'static str>,
     pub title: &'static str,
     /// What it means when there is no citation to show.
     pub line: Option<&'static str>,
@@ -2315,79 +2119,51 @@ fn onboarding(platform: Platform) -> Onboarding {
         title: "onboarding-title",
         library: library_row(),
         shortcut: shortcut_row(platform),
-        zotero: "picker-use-zotero",
-        zotero_web: "settings-zotero-web-welcome",
-        zotero_web_line: "settings-zotero-web-welcome-line",
         file: "settings-welcome-file",
         sample: "setup-samples",
-        create: "settings-welcome-create",
-        zotero_found: match platform {
-            Platform::MacOS => "settings-welcome-zotero-found",
-            _ => "settings-welcome-zotero-found-here",
-        },
-        zotero_opening: "settings-welcome-zotero-opening",
-        change: "settings-welcome-change",
-        open: "picker-native-open",
         done: "settings-welcome-done",
         integrations_title: "settings-connection-writing",
-        integrations: destinations::rows()
-            .filter(|row| platform.supports(row.capability))
-            .collect(),
-        recommended: recommended(platform),
-        steps: steps(),
-        hello_found: "settings-welcome-hello-found",
+        integrations: integrations(platform),
+        quick_settings: [
+            login_row(),
+            row(Preference::RecentCitations),
+            row(Preference::OnlineActions),
+        ]
+        .into_iter()
+        .filter(|row| platform.supports(row.capability))
+        .collect(),
+        steps: vec![
+            OnboardingStep {
+                id: OnboardingStepId::Library,
+                title: "settings-welcome-setup",
+                line: "settings-welcome-library-line",
+                next: "settings-welcome-try-citation",
+            },
+            OnboardingStep {
+                id: OnboardingStepId::Practice,
+                title: "settings-welcome-try-title",
+                line: "settings-welcome-try-line",
+                next: "onboarding-next",
+            },
+            OnboardingStep {
+                id: OnboardingStepId::Writing,
+                title: "settings-welcome-writing-title",
+                line: "settings-welcome-writing-line",
+                next: "settings-welcome-finish",
+            },
+        ],
         try_sentence: "settings-welcome-paste-sentence",
         try_open: "settings-welcome-try-open",
         try_done_button: "settings-welcome-try-again",
         writing_footer: "settings-welcome-writing-footer",
         writing: writing(),
-        parts: vec![
-            OnboardingPartWords {
-                id: OnboardingPart::SetUp,
-                title: "onboarding-part-set-up",
-            },
-            OnboardingPartWords {
-                id: OnboardingPart::Practice,
-                title: "onboarding-part-practice",
-            },
-            OnboardingPartWords {
-                id: OnboardingPart::Yours,
-                title: "onboarding-part-yours",
-            },
-        ],
-        facts: vec![
-            OnboardingFact {
-                id: OnboardingFactId::Library,
-                title: "settings-welcome-fact-library",
-                line: "settings-welcome-fact-library-line",
-            },
-            OnboardingFact {
-                id: OnboardingFactId::Anywhere,
-                title: "settings-welcome-fact-anywhere",
-                line: "settings-welcome-fact-anywhere-line",
-            },
-            OnboardingFact {
-                id: OnboardingFactId::Local,
-                title: "settings-welcome-fact-local",
-                line: "settings-welcome-fact-local-line",
-            },
-        ],
-        try_steps: vec![
-            "settings-welcome-try-step-open",
-            "settings-welcome-try-step-type",
-            "settings-welcome-try-step-return",
-        ],
-        try_step_button: "settings-welcome-try-step-button",
         skip_practice: "settings-welcome-skip-practice",
         moves: moves(platform),
-        keep: keep(platform),
-        ready_help: "settings-welcome-ready-help",
         home: match platform {
             Platform::MacOS => "settings-welcome-home-mac",
             Platform::Windows => "settings-welcome-home-windows",
             Platform::Linux => "settings-welcome-home-linux",
         },
-        finish: "settings-welcome-finish",
         demo: crate::demo::demo(platform.system()),
     }
 }
@@ -2407,6 +2183,7 @@ fn writing() -> Vec<OnboardingWriting> {
     let example = |id: &str| crate::outputs::find(id).and_then(|entry| entry.example.clone());
     let place = |id, title, line| OnboardingWriting {
         id,
+        key_format: key_format(id),
         title,
         line,
         example: match id {
@@ -2431,66 +2208,6 @@ fn writing() -> Vec<OnboardingWriting> {
     ]
 }
 
-/// Content order is shared. Each shell measures the translated rows.
-fn steps() -> Vec<OnboardingStep> {
-    use OnboardingPart::{SetUp, Yours};
-    use OnboardingStepId::*;
-    let practice = OnboardingPart::Practice;
-    let step = |id, part, title, line, skippable| OnboardingStep {
-        id,
-        part,
-        title,
-        line,
-        skippable,
-    };
-    vec![
-        step(Hello, SetUp, "onboarding-title", "about-mission", false),
-        step(
-            Library,
-            SetUp,
-            "settings-welcome-setup",
-            "settings-welcome-library-line",
-            false,
-        ),
-        step(
-            Practice,
-            practice,
-            "settings-welcome-try-title",
-            "settings-welcome-try-line",
-            true,
-        ),
-        step(
-            Moves,
-            practice,
-            "settings-welcome-moves-title",
-            "settings-welcome-moves-line",
-            true,
-        ),
-        step(
-            Writing,
-            Yours,
-            "settings-welcome-writing-title",
-            "settings-welcome-writing-line",
-            false,
-        ),
-        step(
-            Settings,
-            Yours,
-            "settings-welcome-settings-title",
-            "settings-welcome-settings-line",
-            false,
-        ),
-        step(
-            Ready,
-            Yours,
-            "settings-welcome-ready-title",
-            "settings-welcome-ready-line",
-            false,
-        ),
-    ]
-}
-
-/// The everyday switches, each at the value that suits most people; Settings has the rest.
 /// One key as this system writes it, with its default key here.
 fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
     let system = platform.system();
@@ -2538,25 +2255,6 @@ fn moves(platform: Platform) -> Vec<OnboardingTip> {
             Actions,
             "settings-welcome-tip-commands",
             "settings-welcome-tip-commands-line",
-        ),
-    ]
-}
-
-/// The keys worth keeping after Welcome closes, beside the opening shortcut.
-fn keep(platform: Platform) -> Vec<OnboardingTip> {
-    use PickerActionId::*;
-    vec![
-        tip(
-            platform,
-            Actions,
-            "settings-welcome-tip-commands",
-            "settings-welcome-tip-commands-line",
-        ),
-        tip(
-            platform,
-            ReopenLast,
-            "settings-welcome-tip-again",
-            "settings-welcome-tip-again-line",
         ),
     ]
 }
@@ -2813,26 +2511,13 @@ fn page_title(page: PageId) -> &'static str {
         PageId::Libraries => "settings-libraries",
         PageId::Citing => "settings-citing",
         PageId::Picker => "picker-native-settings-picker",
-        PageId::Connections => "settings-connections",
-        PageId::Word => "settings-word-title",
+        PageId::Sync => "settings-sync",
         PageId::Editors => "settings-editor-title",
         PageId::Ai => "settings-ai-apps",
-        PageId::Online => "settings-online",
-        PageId::Doi => "settings-doi",
-        PageId::Retractions => "settings-retractions",
-        PageId::Links => "settings-links",
         PageId::Shortcuts => "settings-shortcuts",
         PageId::Permissions => "settings-permissions",
         PageId::Advanced => "settings-advanced-title",
         PageId::About => "settings-about-title",
-    }
-}
-
-fn parent(page: PageId) -> Option<PageId> {
-    match page {
-        PageId::Word | PageId::Editors | PageId::Ai | PageId::Online => Some(PageId::Connections),
-        PageId::Doi | PageId::Retractions | PageId::Links => Some(PageId::Online),
-        _ => None,
     }
 }
 
@@ -2844,7 +2529,7 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
         PageId::Libraries => 3,
         PageId::Shortcuts => 5,
         PageId::Permissions => 6,
-        PageId::Advanced => 7,
+        PageId::Advanced | PageId::Sync => 7,
         PageId::About => 8,
         _ => 4,
     };
@@ -2858,7 +2543,7 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
             "puzzlepiece.extension",
             "keyboard",
             "hand.raised",
-            "slider.horizontal.3",
+            "arrow.triangle.2.circlepath",
             "info.circle",
         ][index],
         Platform::Windows => [
@@ -2869,7 +2554,7 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
             "World",
             "Keyboard",
             "Permissions",
-            "Repair",
+            "Sync",
             "Help",
         ][index],
         Platform::Linux => [
@@ -2880,7 +2565,7 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
             "application-x-addon-symbolic",
             "input-keyboard-symbolic",
             "security-high-symbolic",
-            "preferences-other-symbolic",
+            "view-refresh-symbolic",
             "dialog-information-symbolic",
         ][index],
     }
@@ -2888,24 +2573,7 @@ fn symbol(page: PageId, platform: Platform) -> &'static str {
 
 /// The panes a system shows: the rows it can offer, in groups and panes that are not empty.
 pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
-    let mut order = PageId::ALL;
-    // One sidebar order on every system; About is pinned below the rest.
-    {
-        let rank = |id: PageId| {
-            [
-                PageId::General,
-                PageId::Libraries,
-                PageId::Citing,
-                PageId::Shortcuts,
-                PageId::Ai,
-            ]
-            .iter()
-            .position(|page| *page == id)
-            .unwrap_or(usize::MAX)
-        };
-        order.sort_by_key(|id| rank(*id));
-    }
-    order
+    PageId::ALL
         .into_iter()
         .filter_map(|id| {
             let groups: Vec<_> = folded_groups(id, platform)
@@ -2916,15 +2584,11 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     group.collapsed = matches!(group.id, "more" | "row-fields");
                     for row in &mut group.rows {
                         row.settings_key = settings_key(row, platform);
-                        // One control per kind of choice: a look is shown, two or three words sit
-                        // side by side, more wait in a menu.
                         if let Control::Choice { options, style, .. } = &mut row.control {
-                            *style = match row.id {
-                                RowId::Accent => ChoiceStyle::Swatches,
-                                RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
-                                RowId::TextSize => ChoiceStyle::Samples,
-                                _ if options.len() <= 3 => ChoiceStyle::Segmented,
-                                _ => ChoiceStyle::Menu,
+                            *style = if options.len() == 2 {
+                                ChoiceStyle::Segmented
+                            } else {
+                                ChoiceStyle::Menu
                             };
                         }
                     }
@@ -2934,11 +2598,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             (!groups.is_empty()).then(|| Page {
                 id,
                 title: page_title(id),
-                parent: match (platform, id) {
-                    (_, PageId::Shortcuts | PageId::Ai) => None,
-                    (_, PageId::Word | PageId::Editors) => Some(PageId::Citing),
-                    _ => parent(id),
-                },
                 reset: "settings-reset-page",
                 changed_marker: "settings-changed",
                 symbol: symbol(id, platform),
@@ -2948,9 +2607,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
         .collect()
 }
 
-/// Six panes on every system, like the Mac's System Settings: General,
-/// Libraries, Citing, Shortcuts, AI Apps and About. Picker, Connections,
-/// Permissions and Advanced fold into them; Word and Editors open from Citing.
+/// Place related settings together without duplicating controls.
 fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
     use PageId::*;
     use RowId as R;
@@ -2994,16 +2651,18 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 })
                 .collect();
             visible.push(group("privacy", Some("settings-privacy"), privacy));
-            // Backup and sync stays open; the settings file, the command line and
-            // troubleshooting are rare, so they wait under More options.
-            let (backup, rare): (Vec<_>, Vec<_>) = groups(Advanced, platform)
+            let rare = groups(Advanced, platform)
                 .into_iter()
-                .filter(|group| matches!(group.id, "backup" | "file" | "troubleshooting"))
-                .partition(|group| group.id == "backup");
-            visible.extend(backup);
-            let rare = rare.into_iter().flat_map(|group| group.rows).collect();
+                .filter(|group| group.id != "backup")
+                .flat_map(|group| group.rows)
+                .collect();
             visible.push(group("more", Some("settings-more"), rare));
         }
+        Sync => visible.extend(
+            groups(Advanced, platform)
+                .into_iter()
+                .filter(|group| group.id == "backup"),
+        ),
         // General's own shortcut row opens Ibis; Shortcuts keeps the picker's keys.
         Shortcuts => visible.retain(|group| group.id != "opening"),
         Libraries => {
@@ -3013,17 +2672,6 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     group.rows.retain(|row| row.id != R::SearchLibrary);
                 }
             }
-            if let Some(source) = visible.first_mut() {
-                source.rows.push(row(Preference::OnlineActions));
-            }
-            visible.insert(
-                1,
-                group(
-                    "online",
-                    Some("settings-online-services"),
-                    vec![online_services_row(), unpaywall_email_row()],
-                ),
-            );
         }
         Citing => {
             let mut behaviour = picker("behaviour");
@@ -3032,14 +2680,11 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
             if let Some(behaviour) = &mut behaviour {
                 behaviour.rows.extend(peek);
             }
-            let writing = groups(Connections, platform)
-                .into_iter()
-                .filter(|group| group.id == "writing");
             let at = visible
                 .iter()
                 .position(|group| group.id == "more")
                 .unwrap_or(visible.len());
-            visible.splice(at..at, picker("row-fields").into_iter().chain(behaviour).chain(writing));
+            visible.splice(at..at, picker("row-fields").into_iter().chain(behaviour));
             if let Some(group) = visible.iter_mut().find(|group| group.id == "more") {
                 group.rows.extend(more);
             }
@@ -3076,7 +2721,7 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group.rows.retain(|row| row.id != R::AboutUpdates);
             }
         }
-        Picker | Connections | Advanced | Permissions | Online | Doi | Retractions | Links => {
+        Picker | Advanced | Permissions => {
             return Vec::new();
         }
         _ => {}
@@ -3115,21 +2760,16 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.title,
-        onboarding.zotero,
-        onboarding.zotero_web,
-        onboarding.zotero_web_line,
         onboarding.file,
         onboarding.sample,
-        onboarding.create,
-        onboarding.zotero_found,
-        onboarding.zotero_opening,
-        onboarding.change,
-        onboarding.open,
         onboarding.done,
-        onboarding.create,
+        "settings-welcome-connect",
+        "shortcuts-configure",
+        "settings-welcome-library-button",
+        "settings-matching",
+        "settings-clear-query",
+        "onboarding-card-close",
         onboarding.integrations_title,
-        "settings-welcome-practice-prompt",
-        "settings-welcome-filename",
         "settings-doi-field",
         "settings-doi-lookup",
         "settings-doi-enable",
@@ -3183,18 +2823,9 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-import-confirm-line",
         "settings-permission-editor-unavailable",
         "settings-welcome-setup",
-        "settings-welcome-start",
-        "settings-welcome-recommended",
-        "settings-welcome-get-started",
-        "settings-welcome-zotero-found",
         "settings-found-title",
         "settings-use-found",
-        "settings-welcome-file-line",
-        "settings-welcome-create-line",
-        "settings-welcome-sample-line",
-        "settings-welcome-shortcut-change",
         "settings-welcome-library-line",
-        "settings-welcome-library-footer",
         "setup-open-without-shortcut",
         "about-fact-thoth",
         "about-fact-scarlet",
@@ -3205,7 +2836,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "onboarding-progress",
         "onboarding-back",
         "onboarding-next",
-        "settings-welcome-shortcut-card-done",
         "settings-practice-done",
     ] {
         add(id)?;
@@ -3230,48 +2860,28 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for row in [&onboarding.library, &onboarding.shortcut]
         .into_iter()
         .chain(&onboarding.integrations)
+        .chain(&onboarding.quick_settings)
     {
-        row_words(row).into_iter().try_for_each(&mut add)?;
-    }
-    let recommended = &onboarding.recommended;
-    for id in [recommended.title, recommended.line, recommended.extras_title] {
-        add(id)?;
-    }
-    for row in recommended.rows.iter().chain(&recommended.extras) {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for step in &onboarding.steps {
         add(step.title)?;
         add(step.line)?;
+        add(step.next)?;
     }
     for id in [
-        onboarding.hello_found,
+        onboarding.skip_practice,
         onboarding.try_sentence,
         onboarding.try_open,
         onboarding.try_done_button,
         onboarding.writing_footer,
         onboarding.home,
-        onboarding.finish,
     ] {
         add(id)?;
     }
-    for tip in onboarding.moves.iter().chain(&onboarding.keep) {
+    for tip in &onboarding.moves {
         add(tip.title)?;
         add(tip.line)?;
-    }
-    for part in &onboarding.parts {
-        add(part.title)?;
-    }
-    for fact in &onboarding.facts {
-        add(fact.title)?;
-        add(fact.line)?;
-    }
-    for id in onboarding.try_steps.iter().copied().chain([
-        onboarding.try_step_button,
-        onboarding.skip_practice,
-        onboarding.ready_help,
-    ]) {
-        add(id)?;
     }
     for place in &onboarding.writing {
         add(place.title)?;
@@ -3334,8 +2944,7 @@ mod tests {
         for row in rows(declaration)
             .chain([&welcome.library, &welcome.shortcut])
             .chain(&welcome.integrations)
-            .chain(&welcome.recommended.rows)
-            .chain(&welcome.recommended.extras)
+            .chain(&welcome.quick_settings)
         {
             assert_eq!(
                 matches!(row.binding, Binding::Action { .. } | Binding::OpenLink { .. }),
@@ -3449,16 +3058,13 @@ mod tests {
     fn settings_and_welcome(platform: Platform, declaration: &Declaration) {
         use std::collections::HashSet;
         assert_eq!(
-            declaration
-                .pages
-                .iter()
-                .filter(|page| page.parent.is_none())
-                .map(|page| page.id)
-                .collect::<Vec<_>>(),
+            declaration.pages.iter().map(|page| page.id).collect::<Vec<_>>(),
             [
                 PageId::General,
                 PageId::Libraries,
                 PageId::Citing,
+                PageId::Editors,
+                PageId::Sync,
                 PageId::Shortcuts,
                 PageId::Ai,
                 PageId::About,
@@ -3466,14 +3072,6 @@ mod tests {
         );
         let row_ids: Vec<_> = rows(declaration).map(|row| row.id).collect();
         {
-            // Word (where the system has it) and Editors open from Citing.
-            assert!(
-                declaration
-                    .pages
-                    .iter()
-                    .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
-                    .all(|page| page.parent == Some(PageId::Citing))
-            );
             assert_eq!(
                 rows(declaration)
                     .filter(|row| matches!(
@@ -3485,15 +3083,12 @@ mod tests {
                     .count(),
                 1
             );
-            assert!(declaration.pages.iter().all(|page| !matches!(
-                page.id,
-                PageId::Advanced
-                    | PageId::Permissions
-                    | PageId::Online
-                    | PageId::Doi
-                    | PageId::Retractions
-                    | PageId::Links
-            )));
+            assert!(
+                declaration
+                    .pages
+                    .iter()
+                    .all(|page| !matches!(page.id, PageId::Advanced | PageId::Permissions))
+            );
         }
         let picker_keys = rows(declaration)
             .filter_map(|row| match row.binding {
@@ -3683,10 +3278,10 @@ mod tests {
                 assert!(matches!(row.control, Control::Action { .. }));
             }
 
-            let online = page(PageId::Libraries).groups[0].rows.last().unwrap();
+            let online = &page(PageId::Libraries).groups[1].rows[0];
             assert!(matches!(online.control, Control::Toggle { .. }));
             assert_eq!(online.help_line, "settings-permission-online-line");
-            let editors = &page(PageId::Editors).groups[0].rows[0];
+            let editors = &page(PageId::Editors).groups[1].rows[0];
             assert!(matches!(editors.control, Control::EditorEndpoint));
             assert_eq!(editors.help_line, "settings-permission-editor-line");
             let ai = &page(PageId::Ai).groups[0].rows[0];
@@ -3702,21 +3297,22 @@ mod tests {
     }
 
     #[test]
-    fn welcome_groups_steps_and_only_practice_can_be_skipped() {
+    fn welcome_offers_one_optional_practice_and_editors_are_directly_searchable() {
+        use OnboardingStepId::*;
         for platform in Platform::ALL {
-            let welcome = onboarding(platform);
-            let parts = welcome.steps.iter().map(|step| step.part).collect::<Vec<_>>();
-            let mut runs = parts.clone();
-            runs.dedup();
-            let named = welcome.parts.iter().map(|part| part.id).collect::<Vec<_>>();
+            let declaration = compile(platform, Language::English).unwrap();
+            let welcome = &declaration.onboarding;
             assert_eq!(
-                runs, named,
-                "{platform:?}: each part's pages sit together, in the header's order"
+                welcome.steps.iter().map(|step| step.id).collect::<Vec<_>>(),
+                [Library, Practice, Writing]
             );
-            for step in &welcome.steps {
-                // Only practice can be skipped; every other page has a default, so Continue works.
-                assert_eq!(step.skippable, step.part == OnboardingPart::Practice, "{platform:?}");
-            }
+            assert_eq!(
+                declaration.search("Google Docs")[0],
+                Hit {
+                    page: PageId::Editors,
+                    row: RowId::ConnectionGoogleDocs
+                }
+            );
             let add = welcome
                 .moves
                 .iter()
@@ -3732,8 +3328,7 @@ mod tests {
             );
             assert!(
                 welcome
-                    .recommended
-                    .rows
+                    .quick_settings
                     .iter()
                     .all(|row| platform.supports(row.capability))
             );

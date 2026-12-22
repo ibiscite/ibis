@@ -10,41 +10,31 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsPageId {
     General,
-    Picker,
-    Citing,
     Libraries,
-    Connections,
+    Citing,
+    Editors,
+    Sync,
     Shortcuts,
+    Ai,
+    About,
+    Picker,
     Permissions,
     Advanced,
-    About,
-    Word,
-    Editors,
-    Ai,
-    Online,
-    Doi,
-    Retractions,
-    Links,
 }
 
 impl SettingsPageId {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
-        Self::Picker,
-        Self::Citing,
         Self::Libraries,
-        Self::Connections,
+        Self::Citing,
+        Self::Editors,
+        Self::Sync,
         Self::Shortcuts,
+        Self::Ai,
+        Self::About,
+        Self::Picker,
         Self::Permissions,
         Self::Advanced,
-        Self::About,
-        Self::Word,
-        Self::Editors,
-        Self::Ai,
-        Self::Online,
-        Self::Doi,
-        Self::Retractions,
-        Self::Links,
     ];
 }
 
@@ -122,15 +112,8 @@ pub enum SettingsRowId {
     ScreenAccess,
     PauseAi,
     InstallCli,
-    ConnectionWord,
     ConnectionLibreOffice,
     ConnectionGoogleDocs,
-    ConnectionEditors,
-    ConnectionAi,
-    ConnectionOnline,
-    ConnectionDoi,
-    ConnectionRetractions,
-    ConnectionLinks,
     OnlineServices,
     UnpaywallEmail,
     PreviewPanel,
@@ -742,9 +725,6 @@ pub enum SettingsChangeRequest {
     KeepBib {
         file: Option<String>,
     },
-    CreateFile {
-        file: String,
-    },
     RestoreNightly {},
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.
@@ -818,12 +798,6 @@ pub enum SettingsChangeRequest {
     /// place that takes keys sets the key format; nothing else changes.
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
-    },
-    /// Applies the recommended settings (on) or clears them (off). Applying
-    /// turns the bundle's switches on, its extras off and the online services
-    /// back to the basic lookups; clearing turns the bundle's switches off.
-    UseRecommended {
-        on: bool,
     },
     SetCitationLocale {
         locale: Option<String>,
@@ -1218,23 +1192,6 @@ pub struct SettingsFolderChange {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct SettingsRecommendedState {
-    /// The shell selects the outcome for the actual OS login registration.
-    pub login_on: RecommendedState,
-    pub login_off: RecommendedState,
-    pub login_unconfirmed: RecommendedState,
-    pub customised_text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum RecommendedState {
-    On,
-    Customised,
-    Off,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsRowState {
     pub row: SettingsRowId,
     pub text: String,
@@ -1242,6 +1199,8 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    /// An invented reference rendered with the current picker fields.
+    pub appearance_sample: super::picker::PickerRow,
     pub tray_library: super::picker::TrayLibrary,
     pub tray_paste: super::picker::TrayPaste,
     /// Citation and bibliography commands for confirmed deliveries, newest first.
@@ -1290,8 +1249,6 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
-    /// Whether the recommended settings are on, customised or off, with the word to show.
-    pub recommended: SettingsRecommendedState,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.

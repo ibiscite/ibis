@@ -196,6 +196,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
+    private var offeredWelcome = false
 
     private var welcome: WelcomeWindow {
         if let welcomeWindow { return welcomeWindow }
@@ -203,11 +204,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            zoteroWeb: { [weak self] in self?.showZoteroWeb() },
+            connectSource: { [weak self] in
+                self?.activateAppWindow()
+                self?.settings.show(.libraries)
+            },
+            openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
+            startCiting: { [weak self] in self?.showPicker(for: .reopen) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -439,8 +445,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return false
     }
 
-    /// Ibis opened by itself: the Welcome window on first run, when no library is
-    /// saved yet, and the picker otherwise. A library file given at launch is a library.
     private func open(for request: PickerOpening) {
         guard request.shouldShow else { return }
         guard launch.file == nil else { return showPicker(for: request) }
@@ -450,22 +454,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // A toggle while the engine answered has already opened or closed Ibis.
             guard toggles == toggleCount else { return }
             if let saved { store.pickerPlacement = saved.preferences.pickerPlacement }
-            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
-                loginItem.applyDefaultOnce()
+            if let saved, !offeredWelcome, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
+                offeredWelcome = true
+                showHome(section: .library)
                 showWelcome()
             } else { showPicker(for: request) }
         }
     }
 
     @objc private func showWelcome() {
-        presentWelcome()
-    }
-
-    private func presentWelcome(recordingShortcut: Bool = false) {
         guard !updates.restarting else { return }
         activateAppWindow()
         welcome.showWindow(nil)
-        if recordingShortcut { welcome.recordShortcut() }
     }
 
     private func showPicker(for request: PickerOpening) {
@@ -873,7 +873,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func showSettings() {
         activateAppWindow()
-        settings.showWindow(nil)
+        settings.show(.general)
     }
 
     /// Settings at the zotero.org page: the key, its libraries and sync.
@@ -1004,14 +1004,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // On Welcome's practice pages, the shortcut opens the practice picker over sample papers.
-        if let welcomeWindow, welcomeWindow.answersShortcut {
-            if panel.pickerIsOpen {
-                panel.dismiss()
-            } else {
-                welcomeWindow.practiceOpened()
-                panel.summonPractice()
-            }
+        // On Welcome's practice step the shortcut opens the isolated sample picker.
+        if welcomeWindow?.answersShortcut == true {
+            panel.summonPractice()
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

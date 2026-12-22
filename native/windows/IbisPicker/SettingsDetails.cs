@@ -35,10 +35,6 @@ public sealed partial class SettingsWindow
             else
                 DisplayDetail();
         }
-        else if (SettingsDeclaration.Pages.First(page => page.Id == activePage).Parent is { } parent)
-        {
-            SelectPage(parent);
-        }
     }
 
     private void DisplayDetail()
@@ -242,6 +238,9 @@ public sealed partial class SettingsWindow
         {
             switch (control)
             {
+                case SettingsDetailControlButton { Action: SettingsDetailActionOpenLink link } open:
+                    controls.Children.Add(new HyperlinkButton { Content = open.Label, NavigateUri = new Uri(link.Url) });
+                    break;
                 case SettingsDetailControlButton press:
                     var button = new Button { Content = press.Label };
                     // Only the page's main action takes the accent, as Windows Settings marks it.
