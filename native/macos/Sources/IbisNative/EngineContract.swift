@@ -5485,6 +5485,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     let first: PreviewWirePageReply?
     let identity: Fingerprint
     let pages: UInt64
+    let peekOpenLabel: String?
     let reference: ItemRef?
     let requestedMissing: String?
     let title: String
@@ -5498,6 +5499,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
         case first = "first"
         case identity = "identity"
         case pages = "pages"
+        case peekOpenLabel = "peek_open_label"
         case reference = "reference"
         case requestedMissing = "requested_missing"
         case title = "title"

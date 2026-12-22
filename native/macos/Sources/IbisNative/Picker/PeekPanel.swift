@@ -63,8 +63,8 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     }
 
     func openReader() {
-        guard let reader = engineReader, let anchor = reader.document?.anchor else { return }
-        expandPreview?(PreviewOpenRequest(target: reader.request.target, peek: reader.request.peek, handoff: anchor))
+        guard let reader = engineReader, let document = reader.document, document.peekOpenLabel != nil else { return }
+        expandPreview?(PreviewOpenRequest(target: reader.request.target, peek: reader.request.peek, handoff: document.anchor))
     }
 
     func hide() {
@@ -361,7 +361,7 @@ private struct PeekEngineView: View {
                         Text(quote).font(.callout).textSelection(.enabled)
                     }
                     HStack {
-                        Button(reader.word("open"), action: openPreview)
+                        if let label = document.peekOpenLabel { Button(label, action: openPreview) }
                         Button(reader.word("cite-page")) { reader.act(.cite) }.disabled(!reader.canCite)
                         Menu(PickerWords.text(.actionsTitle)) {
                             if document.zotero { Button(reader.word("open-zotero")) { reader.act(.zotero) } }

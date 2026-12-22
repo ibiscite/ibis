@@ -29,7 +29,7 @@ public sealed partial class PreviewWindow : Window
     private readonly Action? stopWatchingContrast;
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, cite, citeThrough, share, original, zotero;
+    private readonly AppBarButton backButton, forwardButton, indicator, findButton, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
     internal string? ActiveTitle => opening ? null : document?.Title;
     private WinPreviewPage? page;
@@ -76,7 +76,7 @@ public sealed partial class PreviewWindow : Window
         backButton = Button("preview-back", Symbol.Back, () => MoveHistory(back, forward));
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
-        Button("reader-find", Symbol.Find, ShowFind);
+        findButton = Button("preview-find", Symbol.Find, () => ShowFind());
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
@@ -92,7 +92,7 @@ public sealed partial class PreviewWindow : Window
         Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
         Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);
         Button("preview-zoom-reset", Symbol.Zoom, FitWidth, secondary: true);
-        FindField.PlaceholderText = Word("reader-find");
+        FindField.PlaceholderText = Word("preview-find");
         AutomationProperties.SetName(FindField, FindField.PlaceholderText);
         AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
         AutomationProperties.SetName(NextMatch, Word("reader-next-match"));
@@ -124,8 +124,6 @@ public sealed partial class PreviewWindow : Window
         UpdateContrast();
     }
 
-    internal void SetReaderTheme(ElementTheme theme) => Layout.RequestedTheme = theme;
-
     private static string Word(string id) => SettingsDeclaration.Text(id);
 
     private AppBarButton Button(string key, Symbol symbol, Action clicked, bool secondary = false)
@@ -150,6 +148,9 @@ public sealed partial class PreviewWindow : Window
         {
             var previous = document;
             document = null;
+            if (FindBar.Visibility == Visibility.Visible)
+                HideFind();
+            UpdateActions();
             if (previous is { Doc: > 0 })
                 await engine.Close(previous.Doc, lifetime.Token);
             var opened = await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff);
@@ -185,11 +186,8 @@ public sealed partial class PreviewWindow : Window
             }
             _ = LoadOutline(opened);
             _ = RunAction("passages", quiet: true);
-            if (!string.IsNullOrWhiteSpace(initialFind))
-            {
-                ShowFind();
+            if (!string.IsNullOrWhiteSpace(initialFind) && ShowFind())
                 FindField.Text = initialFind;
-            }
         }
         catch (OperationCanceledException)
         {
@@ -294,9 +292,8 @@ public sealed partial class PreviewWindow : Window
                     if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
                         await Navigate(destination, jump: true);
                 }
-                if (!string.IsNullOrWhiteSpace(request.Find))
+                if (!string.IsNullOrWhiteSpace(request.Find) && ShowFind())
                 {
-                    ShowFind();
                     if (FindField.Text == request.Find && hits.Count > 0)
                         MoveMatch(-matchIndex);
                     else
@@ -369,6 +366,7 @@ public sealed partial class PreviewWindow : Window
     private void UpdateActions()
     {
         indicator.IsEnabled = document is { Pages: > 0 };
+        findButton.IsEnabled = document is not null;
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
         cite.IsEnabled = citeThrough.IsEnabled = CanCite;
