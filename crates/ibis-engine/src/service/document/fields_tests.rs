@@ -7,7 +7,7 @@ const LIBRARY: &str = "\
 ";
 
 fn open(library: Option<&str>) -> (Engine, tempfile::TempDir) {
-    let folder = crate::test_support::scratch();
+    let folder = crate::test_support::scratch().unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
     if let Some(library) = library {
         let path = folder.path().canonicalize().unwrap().join("refs.bib");
