@@ -63,11 +63,8 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
         if self.desk.generation() != self.ticket.target.presentation.wrapping_add(1) || !self.desk.picker_hidden() {
             return Err(CopyReason::TargetChanged);
         }
-        match self.desk.clipboard_sequence() {
-            None => Err(CopyReason::PasteUnavailable),
-            Some(sequence) if i64::from(sequence) != self.ticket.clipboard => Err(CopyReason::ClipboardChanged),
-            Some(_) => Ok(()),
-        }
+        let sequence = self.desk.clipboard_sequence().ok_or(CopyReason::PasteUnavailable)?;
+        super::check_clipboard(self.ticket.clipboard, Some(i64::from(sequence)))
     }
 
     fn in_front(&self) -> bool {
@@ -179,8 +176,8 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         // re-querying mutable evidence and inventing a different refusal reason.
         let refused = std::cell::Cell::new(None);
         let last = || {
-            let unchanged = self.desk.clipboard_sequence().map(i64::from) == Some(self.ticket.clipboard);
-            let result = if !unchanged {
+            let sequence = self.desk.clipboard_sequence().map(i64::from);
+            let result = if super::check_clipboard(self.ticket.clipboard, sequence).is_err() {
                 Some(PostResult::ClipboardChanged)
             } else if !self.in_front() {
                 Some(PostResult::TargetChanged)
