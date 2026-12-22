@@ -7,7 +7,6 @@ mod readiness;
 mod shell_replies;
 
 use ibis::daemon::{Connection, Endpoint};
-use ibis_core::contract::Language;
 use ibis_engine::actions::{ActionId, Route};
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::{Cancellation, Engine, Method};
