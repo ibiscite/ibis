@@ -146,19 +146,24 @@ impl Content {
                     while let Some(child) = rows.first_child() {
                         rows.remove(&child);
                     }
-                    if result.brand_mark {
-                        let logo = gtk::Image::from_icon_name(crate::application_id());
-                        logo.set_pixel_size(64);
-                        logo.set_halign(gtk::Align::Start);
-                        rows.append(&logo);
-                    }
+                    let mut logo = result.brand_mark.then(|| {
+                        gtk::Image::builder()
+                            .icon_name(crate::application_id())
+                            .pixel_size(64)
+                            .accessible_role(gtk::AccessibleRole::Presentation)
+                            .build()
+                    });
                     for group in result.groups {
                         let section = adw::PreferencesGroup::new();
                         if let Some(title) = group.title {
                             section.set_title(&title);
                         }
                         for row in group.rows {
-                            section.add(&content.row(row));
+                            let row = content.row(row);
+                            if let Some(logo) = logo.take() {
+                                row.add_prefix(&logo);
+                            }
+                            section.add(&row);
                         }
                         rows.append(&section);
                     }
@@ -175,7 +180,10 @@ impl Content {
         }
     }
 
-    fn row(self: &Rc<Self>, row: SettingsDetailRow) -> adw::ActionRow {
+    fn row(self: &Rc<Self>, mut row: SettingsDetailRow) -> adw::ActionRow {
+        // GNOME puts the main action last, at the end of the row.
+        row.controls
+            .sort_by_key(|control| matches!(control, Control::Button { main: true, .. }));
         let time = row
             .timestamp
             .and_then(|time| glib::DateTime::from_unix_local(time as i64).ok())

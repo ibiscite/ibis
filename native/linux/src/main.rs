@@ -1702,6 +1702,7 @@ impl Picker {
         let replace_library = gtk::Button::builder()
             .label(word("picker-native-settings-replace-library"))
             .visible(false)
+            .css_classes(["pill"])
             .build();
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
