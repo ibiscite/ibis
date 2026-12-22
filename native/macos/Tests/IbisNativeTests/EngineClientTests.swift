@@ -116,9 +116,9 @@ final class EngineClientTests: XCTestCase {
         let fd = pipe.fileHandleForWriting.fileDescriptor
         XCTAssertEqual(fcntl(fd, F_SETFL, O_NONBLOCK), 0)
         let frames = Frames(input: pipe.fileHandleForReading.fileDescriptor, output: fd)
-        frames.deadline = .now + .milliseconds(50)
+        let deadline = ContinuousClock.now + .milliseconds(50)
         try withExtendedLifetime(pipe) {
-            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024))) {
+            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024), until: deadline)) {
                 XCTAssertEqual($0 as? LinkError, .timedOut)
             }
         }
