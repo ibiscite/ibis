@@ -16,6 +16,7 @@ final class OpeningShortcuts: ObservableObject {
     private let updateMenu: (OpeningShortcut?) -> Void
     private var savedBinding: String?
     private var didLoad = false
+    private var registrationEnabled = false
     private var layoutChangedDuringSave = false
 
     init(engine: EngineClient, action: @escaping () -> Void, updateMenu: @escaping (OpeningShortcut?) -> Void) {
@@ -25,19 +26,26 @@ final class OpeningShortcuts: ObservableObject {
     }
 
     func start(didReadSettings: @escaping (SettingsResult) -> Void) {
-        registerSavedShortcut()
         Task {
             guard let saved = try? await engine.readSettings() else { return }
-            if !didLoad { restore(saved.shortcut) }
+            if !didLoad { restore(saved.shortcut, firstRun: saved.firstRun) }
             didReadSettings(saved)
         }
     }
 
-    func restore(_ binding: String?) {
-        guard !saving, !didLoad || binding != savedBinding else { return }
+    func restore(_ binding: String?, firstRun: Bool = false) {
+        let enable = !firstRun && !registrationEnabled
+        guard !saving, enable || !didLoad || binding != savedBinding else { return }
         didLoad = true
         savedBinding = binding
         hasCustomShortcut = binding != nil
+        registrationEnabled = registrationEnabled || enable
+        registerSavedShortcut()
+    }
+
+    func enableRegistration() {
+        guard !registrationEnabled else { return }
+        registrationEnabled = true
         registerSavedShortcut()
     }
 
@@ -52,6 +60,7 @@ final class OpeningShortcuts: ObservableObject {
     }
 
     private func registerSavedShortcut() {
+        guard registrationEnabled else { return }
         let fallback = OpeningShortcut.repoDefault
         let wanted = self.wanted
         if let wanted {
@@ -109,6 +118,7 @@ final class OpeningShortcuts: ObservableObject {
             issue = .shortcutInUse
             return
         }
+        registrationEnabled = true
         saving = true
         issue = nil
         Task {

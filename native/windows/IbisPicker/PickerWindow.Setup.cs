@@ -134,7 +134,7 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            WelcomePractice, () => ShowSettingsPage(SettingsPageId.Libraries),
+            EnableWelcomeShortcut, WelcomePractice, () => ShowSettingsPage(SettingsPageId.Libraries),
             () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
         welcomeWindow = window;
         ApplyAppearance(window);
@@ -478,7 +478,8 @@ public sealed partial class PickerWindow
             peekOverride = null;
             UpdatePeek();
         }
-        UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
+        if (!state.FirstRun || openingTried is not null || ShortcutRegistered)
+            UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
             settingsReadProblem = null;
@@ -487,6 +488,12 @@ public sealed partial class PickerWindow
         }
         UpdateSettingsRows(discovered: firstSnapshot && libraryDiscovery is not null);
         TellNewerSettings(state);
+    }
+
+    private void EnableWelcomeShortcut()
+    {
+        UseOpeningShortcut(savedSettings?.Shortcut ?? OpeningShortcut.Default);
+        UpdateSettingsRows();
     }
 
     // Newer settings in the backup folder are only offered, never applied: say so
