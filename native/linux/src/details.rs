@@ -6,6 +6,34 @@ use ibis_core::contract::picker::{PickerEntry, PickerForm, PickerIntent, PickerL
 use ibis_core::contract::{CitationForm, ItemRef, Locator};
 use std::rc::Rc;
 
+/// Reserve the buttons' width so the byline stays in place when the actions are revealed.
+fn reveal_row_actions(row: &gtk::ListBoxRow, actions: &gtk::Box) -> gtk::Stack {
+    let stack = gtk::Stack::new();
+    stack.add_named(&gtk::Box::new(gtk::Orientation::Horizontal, 0), Some("space"));
+    stack.add_named(actions, Some("actions"));
+    let hover = gtk::EventControllerMotion::new();
+    let update = glib::clone!(
+        #[weak]
+        row,
+        #[weak]
+        stack,
+        #[weak]
+        hover,
+        move || {
+            stack.set_visible_child_name(if row.is_selected() || hover.contains_pointer() {
+                "actions"
+            } else {
+                "space"
+            });
+        }
+    );
+    let hover_update = update.clone();
+    hover.connect_contains_pointer_notify(move |_| hover_update());
+    row.connect_state_flags_changed(move |_, _| update());
+    row.add_controller(hover);
+    stack
+}
+
 /// The opened shelf's references. The row edits its locator, with occurrence-specific
 /// removal on the row and the other edit actions in its context menu.
 pub fn references(
@@ -49,7 +77,7 @@ pub fn references(
             button.connect_clicked(move |_| remove());
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             actions.append(&button);
-            trailing.append(&crate::reveal_row_actions(&row, &actions));
+            trailing.append(&reveal_row_actions(&row, &actions));
         }
 
         let edit_row = Rc::clone(&edit);
