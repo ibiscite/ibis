@@ -1384,110 +1384,32 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
 /// with none wait under More options, so the page stays short while every
 /// command in Actions can still take a key.
 fn shortcut_groups(platform: Platform) -> Vec<Group> {
-    use PickerActionId::*;
+    use crate::picker::commands::{Section, command};
     let system = platform.system();
-    let commands: &[(&str, &str, &[PickerActionId])] = &[
-        (
-            "citing",
-            "settings-keys-citing",
-            &[
-                Page,
-                Format,
-                WhyFormat,
-                KeepOrder,
-                Copy,
-                DeliverBibliography,
-                ReferenceList,
-                CitationDetails,
-                Undo,
-                Redo,
-                StartOver,
-                ReopenLast,
-            ],
-        ),
-        (
-            "navigation",
-            "settings-keys-navigation",
-            &[ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice],
-        ),
-        (
-            "library",
-            "settings-keys-library",
-            &[
-                OpenSource,
-                LocateLibrary,
-                ChooseLibrary,
-                Reload,
-                AddReference,
-                QuickLookPdf,
-                SortRelevance,
-                SortYear,
-                SortDateAdded,
-                CitedSinceOpening,
-            ],
-        ),
-        (
-            "online",
-            "settings-online-actions",
-            &[
-                LookupOnline,
-                RetractionCheck,
-                FindFreeCopy,
-                DeadLinkCheck,
-                ArchiveLink,
-                SaveArchiveLink,
-                CopyOnlineResult,
-            ],
-        ),
-        (
-            "word",
-            "settings-keys-word",
-            &[WordBibliography, WordRefresh, WordRestyle],
-        ),
-        (
-            "view",
-            "settings-keys-view",
-            &[
-                Peek,
-                LargerText,
-                SmallerText,
-                ResetTextSize,
-                LargerPicker,
-                KeepOpen,
-                ResetPosition,
-            ],
-        ),
-        (
-            "help",
-            "settings-keys-help",
-            &[
-                Actions,
-                Settings,
-                KeyboardHelp,
-                OpenIbisWindow,
-                ShareReferences,
-                VerifyCitations,
-                Practice,
-            ],
-        ),
+    let sections = [
+        (Section::Citing, "citing", "settings-keys-citing"),
+        (Section::Navigation, "navigation", "settings-keys-navigation"),
+        (Section::Library, "library", "settings-keys-library"),
+        (Section::Online, "online", "settings-online-actions"),
+        (Section::Word, "word", "settings-keys-word"),
+        (Section::View, "view", "settings-keys-view"),
+        (Section::Help, "help", "settings-keys-help"),
     ];
-    let key_row = |command| {
-        Some(Row {
-            id: RowId::key(command)?,
-            label: crate::keys::label_id(command),
-            help_line: "settings-key-line",
-            help: "settings-key-help",
-            search_words: &["settings-key-words"],
-            control: Control::Shortcut {
-                recordable: true,
-                unavailable: None,
-            },
-            binding: Binding::PickerKey { command },
-            enabled_when: None,
-            capability: Capability::Always,
-            settings_key: None,
-            target: None,
-        })
+    let key_row = |(command, id)| Row {
+        id,
+        label: crate::keys::label_id(command),
+        help_line: "settings-key-line",
+        help: "settings-key-help",
+        search_words: &["settings-key-words"],
+        control: Control::Shortcut {
+            recordable: true,
+            unavailable: None,
+        },
+        binding: Binding::PickerKey { command },
+        enabled_when: None,
+        capability: Capability::Always,
+        settings_key: None,
+        target: None,
     };
     let mut groups = vec![group(
         "opening",
@@ -1495,14 +1417,19 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
         vec![shortcut_row(platform)],
     )];
     let mut unkeyed = Vec::new();
-    for &(id, title, commands) in commands {
-        let (keyed, rest): (Vec<_>, Vec<_>) = commands
+    let mut shortcuts: Vec<_> = crate::keys::COMMANDS
+        .into_iter()
+        .filter(|&id| crate::keys::available(id, system))
+        .filter_map(|id| Some((id, command(id).shortcut?)))
+        .collect();
+    shortcuts.sort_by_key(|(_, (group, rank, _))| (*group, *rank));
+    for (section, id, title) in sections {
+        let (keyed, rest): (Vec<_>, Vec<_>) = shortcuts
             .iter()
-            .copied()
-            .filter(|&command| crate::keys::rebindable(command, system))
-            .partition(|&command| !crate::keys::defaults(command, system).is_empty());
-        unkeyed.extend(rest.into_iter().filter_map(key_row));
-        let rows: Vec<_> = keyed.into_iter().filter_map(key_row).collect();
+            .filter_map(|&(cmd, (group, _, row))| (group == section).then_some((cmd, row)))
+            .partition(|&(cmd, _)| !crate::keys::defaults(cmd, system).is_empty());
+        unkeyed.extend(rest.into_iter().map(key_row));
+        let rows: Vec<_> = keyed.into_iter().map(key_row).collect();
         if !rows.is_empty() {
             groups.push(group(id, Some(title), rows));
         }

@@ -125,7 +125,10 @@ public sealed partial class PickerWindow
         // Wait for a queued highlight, then let Shift+F10 finish before showing its flyout.
         Enqueue(_ =>
         {
-            dispatcher.TryEnqueue(() =>
+            // Returning from Commands replaces the result containers. Finish the resize
+            // before anchoring a flyout, or WinUI dismisses it on the next layout pass.
+            Layout.UpdateLayout();
+            dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 if (IsCurrent(source, input) && !InputPending && AppWindow.IsVisible && mode == PickerMode.Results &&
                     palette is null && CanRun(PickerActionId.RowMenu) && screen?.RowMenuTarget is { } item &&
@@ -142,9 +145,8 @@ public sealed partial class PickerWindow
             state.Screen.RowMenus.FirstOrDefault(menu => menu.Items.Contains(item)) is not { } menu)
             return;
         rowMenu.Items.Clear();
-        foreach (var id in menu.Actions)
-            if (Action(id) is { Enabled: true } action)
-                rowMenu.Items.Add(CommandItem(action, item, state.Revision));
+        foreach (var entry in menu.Actions)
+            rowMenu.Items.Add(CommandItem(state.Screen.Action(entry.Id) with { Label = entry.Label }, item, state.Revision));
         foreach (var group in menu.Groups)
         {
             var submenu = group.Label is { } label ? new MenuFlyoutSubItem { Text = label } : null;

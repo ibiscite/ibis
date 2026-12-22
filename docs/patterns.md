@@ -508,7 +508,7 @@ case fails to build until all three show it.
 | What | Declared in | Kept honest by |
 | --- | --- | --- |
 | Words, in every language | `locales/*.ftl` | Catalogue tests and generation checks for literal native lookups |
-| Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
+| Picker commands, their keys and where each runs | `contract/picker_commands.rs` evaluated by `picker/commands.rs` | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
 | Welcome's steps, parts and keys | `declaration::onboarding` | Same |
 | Help (and where feedback goes) | `declaration::help` | Order test in the engine, exhaustive `HelpCommand` handling and five-language native menu tests |

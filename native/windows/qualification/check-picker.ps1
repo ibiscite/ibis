@@ -489,7 +489,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             }
                         }
                     }
-                    { $_ -in 'FormatOnce', 'DetailsAdd', 'CitationPreviewButton', 'CitationOptions' } {
+                    { $_ -in 'FormatOnce', 'DetailsAdd', 'CitationPreviewButton', 'CitationOptions', 'ActionsButton' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -555,21 +555,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             if (-not $card) { $card = Find-Id 'CitationPreviewButton' }
                             if ($card -and -not $card.Current.IsOffscreen) {
                                 $card.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                            }
-                        }
-                    }
-                    { $_ -cin @('StartOver', 'Deliver Bibliography Entry', 'Reference Actions') } {
-                        $label = if ($Action -ceq 'StartOver') { 'Start Over' } else { $Action }
-                        $item = Find-PopupItem $label ([System.Windows.Automation.ControlType]::MenuItem)
-                        $invoke = $null
-                        if ($item -and $item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
-                            $invoke.Invoke()
-                            $chosen = $true
-                        } elseif (-not $item) {
-                            # The Commands button opens the menu. Ctrl+K opens the search palette.
-                            $commands = Find-Id 'ActionsButton'
-                            if ($commands -and $commands.Current.IsEnabled -and -not $commands.Current.IsOffscreen) {
-                                $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
                     }
@@ -646,7 +631,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $evidence.search = $true
             $pattern = $null
             if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller', 'reference actions')) {
+                if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller', 'reference actions', 'start over', 'deliver bibliography entry')) {
                     $evidence.query = $pattern.Current.Value
                 }
                 if ($null -ne $ReviewQuery) {
@@ -677,7 +662,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
-        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions')
+        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

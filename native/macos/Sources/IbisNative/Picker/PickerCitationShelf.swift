@@ -182,13 +182,13 @@ struct PickerCitationDetails: View {
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
             if store.action(.keepOrder)?.enabled == true {
-                let kept = store.state?.keepOrder == true
+                let kept = store.action(.keepOrder)?.checked == true
                 HStack {
                     Text(PickerWords.text(kept ? .orderKept : .orderStyle))
                         .macTextStyle(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                     Toggle(store.title(.keepOrder), isOn: Binding(
-                        get: { store.state?.keepOrder == true }, set: { store.send(.keepOrder(on: $0)) }
+                        get: { store.action(.keepOrder)?.checked == true }, set: { _ in store.run(.keepOrder) }
                     ))
                     .toggleStyle(.checkbox)
                     .disabled(!store.canRun(.keepOrder))

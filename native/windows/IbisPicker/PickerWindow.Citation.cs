@@ -168,8 +168,8 @@ public sealed partial class PickerWindow
     private void ShowCitationMenu()
     {
         citationMenu.Items.Clear();
-        foreach (var id in new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo })
-            if (CanRun(id) && Action(id) is { } action)
+        foreach (var action in screen?.Actions ?? [])
+            if (action.CitationMenu && action.Enabled)
                 citationMenu.Items.Add(CommandItem(action));
         CitationOptions.Visibility = citationMenu.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

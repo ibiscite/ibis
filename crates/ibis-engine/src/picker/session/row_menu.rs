@@ -1,4 +1,5 @@
 use super::*;
+use crate::picker::commands::command;
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
 use crate::service::Reach;
 use ibis_core::contract::diagnostics::ZoteroRead;
@@ -72,7 +73,11 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     let has_link = link(record).is_some();
     [
         (OpenPreview, "preview-open", pdf),
-        (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
+        (
+            OpenAtPage,
+            command(PickerActionId::OpenAtPage).label,
+            pdf && page.is_some(),
+        ),
         (OpenLink, "picker-row-open-link", has_link),
         (CopyCitation, crate::keys::label_id(PickerActionId::Copy), copy_citation),
         (CopyEntry, "picker-copy-entry", true),
@@ -88,11 +93,11 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         (CopyCslJson, "picker-row-copy-csl-json", true),
         (OpenPdf, "picker-row-open-pdf", pdf),
         (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
-        (QuickLookPdf, "picker-row-quick-look-pdf", quick_look),
+        (QuickLookPdf, command(PickerActionId::QuickLookPdf).label, quick_look),
         (SavePdfCopy, "picker-row-save-pdf-copy", pdf),
         (RevealPdf, REVEAL_PDF, pdf),
         (CopyPdfPath, "picker-row-copy-pdf-path", pdf),
-        (RevealInZotero, "palette-reveal-in-zotero", zotero),
+        (RevealInZotero, command(PickerActionId::RevealInZotero).label, zotero),
         (
             ShowInBibdesk,
             "picker-row-show-in-bibdesk",
@@ -112,14 +117,6 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
         OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => Some("picker-row-files"),
         OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
         | OpenFlagged => None,
-    }
-}
-
-fn save_lookup(action: PickerRowAction) -> Option<PickerActionId> {
-    match action {
-        PickerRowAction::AddLookupBibtex => Some(PickerActionId::AddLookupBibtex),
-        PickerRowAction::AddLookupZotero => Some(PickerActionId::AddLookupZotero),
-        _ => None,
     }
 }
 
@@ -250,7 +247,12 @@ impl PickerSession {
         })
     }
 
-    pub(super) fn row_menus(&self, engine: &Engine, sections: &[PickerSection]) -> Vec<PickerRowMenu> {
+    pub(super) fn row_menus(
+        &self,
+        engine: &Engine,
+        sections: &[PickerSection],
+        actions: &[PickerAction],
+    ) -> Vec<PickerRowMenu> {
         let Ok(snapshot) = engine.snapshot() else {
             return Vec::new();
         };
@@ -263,7 +265,7 @@ impl PickerSession {
                 .filter_map(|object| pdf_parent(&object.object))
                 .collect()
         };
-        self.row_menus_with_pdfs(engine, &snapshot, sections, |item| pdfs.contains(item))
+        self.row_menus_with_pdfs(engine, &snapshot, sections, actions, |item| pdfs.contains(item))
     }
 
     fn row_menus_with_pdfs(
@@ -271,6 +273,7 @@ impl PickerSession {
         engine: &Engine,
         snapshot: &Snapshot,
         sections: &[PickerSection],
+        actions: &[PickerAction],
         has_pdf: impl Fn(&ItemRef) -> bool,
     ) -> Vec<PickerRowMenu> {
         let zotero = self.zotero_rows();
@@ -279,6 +282,8 @@ impl PickerSession {
         let copy_citation = !self.is_editor() && self.format().is_some();
         let mut menus: Vec<PickerRowMenu> = Vec::new();
 
+        let selected = self.reference_target().map(|row| &row.id);
+        let menu_actions: Vec<_> = actions.iter().filter(|a| a.enabled && command(a.id).menu).collect();
         let selected_on_shelf = self.reference_target().filter(|row| !self.visible_result(&row.id));
         let rows = sections
             .iter()
@@ -293,11 +298,11 @@ impl PickerSession {
                     pdfs.available && pdfs.item == row.id && std::ptr::eq(pdfs.snapshot.as_ref(), snapshot)
                 });
                 let pdf = lookup.is_none() && (zotero || has_pdf(&row.id));
-                let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
-                    .into_iter()
-                    .filter_map(|id| {
-                        let action = save_lookup(id)?;
-                        (lookup.is_some() && online.contains(&action)).then_some((id, crate::keys::label_id(action)))
+                let commands = online
+                    .iter()
+                    .filter_map(|&id| {
+                        let spec = command(id);
+                        lookup.and(spec.destination).map(|action| (action, spec.label))
                     })
                     .chain(commands(
                         row,
@@ -330,13 +335,37 @@ impl PickerSession {
 
                 (!groups.is_empty()).then(|| (row.id.clone(), groups))
             });
-        use PickerActionId::{OpenSource, Page, Peek, Toggle};
         for (item, groups) in rows {
-            match menus.iter_mut().find(|menu| menu.groups == groups) {
+            // A context click need not change the selection (AppKit). Offer
+            // only edits bound to this row, keeping the screen's revision.
+            let actions: Vec<_> = menu_actions
+                .iter()
+                .filter(|a| a.edit_target.as_ref().is_none_or(|target| target.item == item))
+                .map(|action| {
+                    let spec = command(action.id);
+                    let label = match spec.remove {
+                        Some(remove) if selected != Some(&item) => crate::catalogue::say(
+                            self.language,
+                            if self.added_index(&item, None).is_some() {
+                                remove
+                            } else {
+                                spec.label
+                            },
+                            &[],
+                        ),
+                        _ => action.label.clone(),
+                    };
+                    PickerMenuAction { id: action.id, label }
+                })
+                .collect();
+            match menus
+                .iter_mut()
+                .find(|menu| menu.groups == groups && menu.actions == actions)
+            {
                 Some(menu) => menu.items.push(item),
                 None => menus.push(PickerRowMenu {
                     items: vec![item],
-                    actions: vec![Toggle, Page, Peek, OpenSource],
+                    actions,
                     groups,
                 }),
             }
@@ -361,7 +390,11 @@ impl PickerSession {
             .ok_or(ErrorCode::NotFound)?;
         let snapshot = engine.snapshot()?;
         let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(item));
-        if let Some(command) = save_lookup(action) {
+        if let Some(command) = crate::picker::commands::ALL
+            .iter()
+            .copied()
+            .find(|&id| command(id).destination == Some(action))
+        {
             if lookup.is_none() || !self.offered_online(engine).contains(&command) {
                 return Err(ErrorCode::BadInput.into());
             }
