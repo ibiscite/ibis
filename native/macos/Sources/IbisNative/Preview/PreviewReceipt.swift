@@ -25,7 +25,8 @@ final class PreviewReceipt {
         let suffix = name.dropFirst("ibis-preview-".count)
         let components = suffix.split(separator: "-", omittingEmptySubsequences: false)
         guard url.pathExtension == Self.fileExtension,
-              url.deletingLastPathComponent().resolvingSymlinksInPath().path == "/private/tmp",
+              // Resolving drops "/private", whichever way the path was written.
+              url.deletingLastPathComponent().resolvingSymlinksInPath().path == "/tmp",
               name.hasPrefix("ibis-preview-"), components.count == 2,
               UInt32(components[0]) != nil, !components[1].isEmpty,
               components[1].utf8.allSatisfy({ (48...57).contains($0) })
