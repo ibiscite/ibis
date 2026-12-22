@@ -83,14 +83,45 @@ fn window(reply: &[u8]) -> Option<Window> {
 }
 
 /// Press Ctrl+V if the window named by its address still has focus.
-pub fn paste_into(address: &str) -> bool {
-    socket().is_some_and(|socket| paste_at(&socket, address))
+pub async fn paste_into(
+    address: &str,
+    check: impl FnOnce() -> Result<(), ibis_core::destination::CopyReason>,
+) -> super::desktop_focus::Paste {
+    paste_at(socket(), address, check).await
 }
 
-fn paste_at(socket: &Path, address: &str) -> bool {
-    shortcut_request(address)
-        .and_then(|request| ask(socket, &request))
-        .is_some_and(|reply| reply.trim() == "ok")
+async fn paste_at(
+    path: Option<PathBuf>,
+    address: &str,
+    check: impl FnOnce() -> Result<(), ibis_core::destination::CopyReason>,
+) -> super::desktop_focus::Paste {
+    use super::desktop_focus::Paste;
+    use ibis_core::destination::CopyReason;
+    let unavailable = Paste::Refused(CopyReason::PasteUnavailable);
+    let Some(request) = shortcut_request(address) else {
+        return unavailable;
+    };
+    let Ok(Some(mut stream)) = gtk::gio::spawn_blocking(move || connect(&path?)).await else {
+        return unavailable;
+    };
+    // Return to the GTK thread after the potentially slow connect. No worker
+    // queue or await separates the ownership check from the dispatch.
+    if let Err(reason) = check() {
+        return Paste::Refused(reason);
+    }
+    if stream.set_nonblocking(true).is_err() || stream.write(request.as_bytes()).ok() != Some(request.len()) {
+        return unavailable;
+    }
+    let reply = gtk::gio::spawn_blocking(move || {
+        stream.set_nonblocking(false).ok()?;
+        read_reply(stream)
+    })
+    .await;
+    if matches!(reply, Ok(Some(text)) if text.trim() == "ok") {
+        Paste::Sent
+    } else {
+        unavailable
+    }
 }
 
 fn shortcut_request(address: &str) -> Option<String> {
@@ -114,10 +145,19 @@ fn shortcut_request(address: &str) -> Option<String> {
 
 /// One request and its reply; Hyprland answers one request per connection.
 fn ask(socket: &Path, request: &str) -> Option<String> {
-    let mut stream = UnixStream::connect(socket).ok()?;
+    let mut stream = connect(socket)?;
+    stream.write_all(request.as_bytes()).ok()?;
+    read_reply(stream)
+}
+
+fn connect(socket: &Path) -> Option<UnixStream> {
+    let stream = UnixStream::connect(socket).ok()?;
     stream.set_read_timeout(Some(TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(TIMEOUT)).ok()?;
-    stream.write_all(request.as_bytes()).ok()?;
+    Some(stream)
+}
+
+fn read_reply(stream: UnixStream) -> Option<String> {
     let mut reply = Vec::new();
     stream.take(MAX_REPLY).read_to_end(&mut reply).ok()?;
     String::from_utf8(reply).ok()
@@ -211,6 +251,8 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let server = std::thread::spawn(move || {
             let request = shortcut_request("0xabc").unwrap();
+            let (mut refused, _) = listener.accept().unwrap();
+            assert_eq!(refused.read(&mut [0]).unwrap(), 0, "lost ownership before dispatch");
             for reply in ["Ibis paste target changed", "ok"] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut received = vec![0; request.len()];
@@ -219,13 +261,19 @@ mod tests {
                 stream.write_all(reply.as_bytes()).unwrap();
             }
         });
-        assert!(!paste_at(&socket, "0xabc"));
-        assert!(paste_at(&socket, "0xabc"));
+        use crate::desktop_focus::Paste;
+        use ibis_core::destination::CopyReason;
+        gtk::glib::MainContext::new().block_on(async {
+            let dispatch = |address: &'static str, check| paste_at(Some(socket.clone()), address, move || check);
+            assert_eq!(
+                dispatch("0xabc", Err(CopyReason::ClipboardChanged)).await,
+                Paste::Refused(CopyReason::ClipboardChanged)
+            );
+            assert_ne!(dispatch("0xabc", Ok(())).await, Paste::Sent);
+            assert_eq!(dispatch("0xabc", Ok(())).await, Paste::Sent);
+            assert_ne!(dispatch("not an address", Ok(())).await, Paste::Sent);
+        });
         server.join().unwrap();
-        assert!(
-            !paste_at(&socket, "not an address"),
-            "nothing is sent for a bad address"
-        );
         std::fs::remove_dir_all(runtime).unwrap();
     }
 }

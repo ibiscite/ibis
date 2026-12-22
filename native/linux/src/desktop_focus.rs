@@ -111,6 +111,10 @@ impl Focus {
         let (target, pid, class) = match Compositor::current() {
             Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
+                    // Only offer a paste if the server can identify the client
+                    // owning the clipboard at key dispatch, even across sandboxes.
+                    x11rb::connection::RequestConnection::extension_information(&connection, res::X11_EXTENSION_NAME)
+                        .ok()??;
                     let target = current_x11(&connection)?;
                     Some((target, pid_x11(&connection, target)))
                 })
@@ -266,16 +270,13 @@ impl Focus {
                 // Hyprland dispatcher checks the same address again when it runs.
                 while still_hidden() && Instant::now() < until {
                     if crate::hyprland::active().is_some_and(|front| front.address == *address) {
-                        if let Err(reason) = still_ours() {
-                            return Paste::Refused(reason);
-                        }
-                        let address = address.clone();
-                        let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
-                        return if sent.unwrap_or(false) {
-                            Paste::Sent
-                        } else {
-                            Paste::Refused(CopyReason::PasteUnavailable)
-                        };
+                        return crate::hyprland::paste_into(address, || {
+                            if !still_hidden() || Instant::now() >= until {
+                                return Err(CopyReason::TargetChanged);
+                            }
+                            still_ours()
+                        })
+                        .await;
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }

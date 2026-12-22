@@ -118,6 +118,9 @@ def clipboard_handoff(executable, environment):
     driver = module.Windows()
     if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
         raise Refused("The handoff check needs its own Notepad")
+    gate = Path(environment["HOME"]) / "handoff"
+    gate.touch()
+    environment["IBIS_CHECK_HANDOFF"] = str(gate)
     with open_picker(executable, environment, module, driver) as (process, automation):
         read = picker_snapshot(process, automation)
         picker = show_window(driver, process, "Ibis Picker")
@@ -150,7 +153,10 @@ def clipboard_handoff(executable, environment):
                     driver.message(editor.edit, 0xB1, 0, 3)  # EM_SETSEL
                     driver.message(editor.edit, 0x301)  # WM_COPY
                     driver.message(editor.edit, 0xB1, -1, -1)
-                    sleep(1.6)  # Beyond the 1.5 s paste deadline.
+                    gate.unlink()
+                    result = gate.with_suffix(".result")
+                    wait(process, lambda: result.exists() and result.stat().st_size, "paste decision")
+                    assert result.read_text() == "ClipboardChanged", "wrong refusal"
                     assert driver.owner(driver.user32.GetClipboardOwner()) == editor.process.pid, "copy did not take"
                     assert editor.matches() and not driver.message(editor.edit, 0xB8), "unexpected paste"
                     editor.press(CTRL, 0x23)  # Ctrl+End
