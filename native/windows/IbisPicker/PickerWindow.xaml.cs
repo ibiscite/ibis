@@ -372,7 +372,7 @@ public sealed partial class PickerWindow : Window
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
     private async Task<PickerState> PresentWithoutLibrary(PickerEngine client, PickerPresentation presentation)
     {
-        var sources = await client.ReadSettingsAsync(closing.Token, discover: true);
+        var sources = await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token);
         return await client.PickerActAsync(new PickerIntentPresentation(presentation with {
             HasPreviousZotero = sources.PreviousNightlyZotero is not null, ZoteroPresence = sources.ZoteroPresence
         }), closing.Token);

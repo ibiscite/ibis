@@ -24,7 +24,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                done.TrySetResult((await client.DiagnosticsAsync(facts, closing.Token)).Text);
+                done.TrySetResult((await client.DiagnosticsReportAsync(new(facts), closing.Token)).Text);
             }
             catch (PickerRequestException)
             {
@@ -113,7 +113,7 @@ public sealed partial class PickerWindow
             {
                 try
                 {
-                    done.TrySetResult((await client.FeedbackAsync(request, closing.Token)).Url);
+                    done.TrySetResult((await client.AppFeedbackAsync(request, closing.Token)).Url);
                 }
                 catch (PickerRequestException)
                 {
