@@ -341,21 +341,17 @@ private struct ResultsList: View {
     @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
     private var layout: PickerResultsLayout { store.resultsLayout }
-    private var selection: Binding<ItemRef?> {
-        Binding(get: { store.highlight }, set: { item in
-            guard let item else { return }
-            if !store.inPalette, !store.practicing, NSApp.currentEvent?.modifierFlags.contains(.command) == true {
-                store.toggle(item)
-            } else {
-                store.highlight(item)
-            }
-            store.focusSearch(caretAtEnd: false)
-        })
+    private var emphasizesSelection: Bool {
+        store.isKey && !store.formatMenuOpen
+            && store.explainingFormat == nil && store.editing == nil && !store.citationDetailsOpen
     }
+    @State private var position = ScrollPosition()
 
     var body: some View {
-        ScrollViewReader { scroll in
-            List(selection: selection) {
+        ScrollView(.vertical) {
+            // The engine bounds the results. A regular stack gives the scroll
+            // view exact offsets even when headings and rows differ in height.
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(store.resultSections.enumerated()), id: \.offset) { _, section in
                     // The engine says which sections stand under a heading: never a lone list of matches.
                     if section.heading != true {
@@ -363,34 +359,41 @@ private struct ResultsList: View {
                     } else if let title = section.title {
                         // Commands stand under their job's heading while browsing; a looked-up work says
                         // whether it is already in a library.
-                        SectionHeading(title: title).pickerTextColumn().selectionDisabled()
+                        SectionHeading(title: title).pickerTextColumn()
                     } else {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
                                        overflowCount: layout.maximumOffset > 0 && section.kind.countsMatches
                                            ? section.rows.count : nil)
-                            .pickerTextColumn().selectionDisabled()
+                            .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in
-                        resultRow(row).tag(row.id).id(row.id).anchor(.referenceRow(row.id))
+                        resultRow(row).anchor(.referenceRow(row.id))
                     }
                 }
                 if let tip = store.tipNotice {
-                    PickerTipCard(notice: tip, store: store).padding(.vertical, scale.spacing).selectionDisabled()
+                    PickerTipCard(notice: tip, store: store).padding(.vertical, scale.spacing)
                 }
                 if let detail = store.screen?.referenceList?.detail {
-                    ReferenceListRow(store: store, detail: detail).selectionDisabled()
+                    ReferenceListRow(store: store, detail: detail)
                 }
             }
-            .listStyle(.plain)
-            .onScrollGeometryChange(for: CGRect.self) { geometry in
-                CGRect(origin: geometry.visibleRect.origin, size: geometry.contentSize)
-            } action: { _, geometry in
-                store.updateResultsGeometry(geometry)
-            }
-            .onChange(of: store.highlight, initial: true) { _, item in
-                if let item, !layout.visibleRows.contains(item) { scroll.scrollTo(item) }
-            }
+            .anchor(.resultsContent)
+            .background { PickerOverlayScroller().allowsHitTesting(false) }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollIndicators(.automatic)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            let maximumOffset = max(0, geometry.contentSize.height - geometry.containerSize.height)
+            return min(max(0, geometry.visibleRect.minY), maximumOffset)
+        } action: { _, offset in
+            store.updateResultsOffset(offset, byUser: position.isPositionedByUser)
+        }
+        .onChange(of: store.revealRequest.map { min($0, layout.maximumOffset) }, initial: true) { _, target in
+            guard let target else { return }
+            position.scrollTo(y: target)
+            if target == layout.offset { store.updateResultsOffset(target) }
         }
         .accessibilityLabel(PickerWords.text(store.inPalette ? .actionsTitle : .references))
     }
@@ -398,8 +401,8 @@ private struct ResultsList: View {
     @ViewBuilder private func resultRow(_ row: PickerRow) -> some View {
         let highlighted = row.id == store.highlight
         if let command = row.command, let action = store.action(command) {
-            PickerPaletteRow(action: action, highlighted: highlighted, isKey: store.isKey)
-                .onTapGesture { _ = store.runPalette(row: row.id) }
+            PickerPaletteRow(action: action, highlighted: highlighted, isKey: emphasizesSelection)
+                .onTapGesture { click(row) }
                 .accessibilityAction { if action.enabled { _ = store.runPalette(row: row.id) } }
                 .anchor(.selectedRow, if: highlighted)
         } else {
@@ -410,7 +413,7 @@ private struct ResultsList: View {
     private func referenceRow(_ row: PickerRow, highlighted: Bool) -> some View {
         let added = store.isAdded(row.id)
         let referenceActions = !store.practicing
-        return ResultRow(row: row, highlighted: highlighted, emphasized: false,
+        return ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && emphasizesSelection,
                          added: added, note: store.entry(row.id)?.note,
                          number: store.numbers ? layout.number(for: row.id) : nil,
                          density: store.density, showItemType: store.showItemType,
@@ -422,15 +425,27 @@ private struct ResultsList: View {
                             }, peek: { store.togglePeek(row.id) }, page: added ? { store.edit(row.id) } : nil,
                             toggleKey: store.key(for: .toggle), peekKey: store.key(for: .peek),
                             fileDrag: store.offersReferenceFile(row.id) ? { store.referenceFileDrag(row.id) } : nil) : RowActions())
-            .simultaneousGesture(TapGesture(count: 2).onEnded {
-                if store.doubleClickSends { store.deliverRow(row.id) }
-            })
-            .accessibilityAction { store.highlight(row.id) }
+            .onTapGesture { click(row) }
+            .accessibilityAction { click(row) }
             .onDrag { [revision = store.state?.revision] in store.citationDrag(item: row.id, revision: revision) }
             .contextMenu { if referenceActions { ReferenceMenu(store: store, item: row.id) } }
             .anchor(.selectedRow, if: highlighted)
     }
 
+    private func click(_ row: PickerRow) {
+        let event = NSApp.currentEvent
+        if store.inPalette {
+            _ = store.runPalette(row: row.id)
+        } else if !store.practicing, event?.modifierFlags.contains(.command) == true {
+            store.toggle(row.id)
+        } else if store.doubleClickSends, (event?.clickCount ?? 1) >= 2 {
+            store.deliverRow(row.id)
+            return
+        } else {
+            store.highlight(row.id)
+        }
+        store.focusSearch(caretAtEnd: false)
+    }
 }
 
 /// A scrollbar in the picker can come and go without moving the result rails.
@@ -517,7 +532,7 @@ private struct PickerPaletteRow: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .pickerRow(compact: true)
+        .pickerRow(fill: highlighted ? MacLayout.selection(isKey) : .clear, compact: true)
         .contentShape(Rectangle())
         .help(action.refusal?.text ?? action.description)
         .accessibilityElement(children: .ignore)
@@ -682,7 +697,7 @@ struct ResultRow: View {
     }
 
     private var fill: Color {
-        if highlighted && actions.removes { return MacLayout.selection(emphasized) }
+        if highlighted { return MacLayout.selection(emphasized) }
         return hovered ? Color.primary.opacity(MacLayout.hoverOpacity) : .clear
     }
 

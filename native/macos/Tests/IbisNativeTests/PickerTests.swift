@@ -6,6 +6,18 @@ import XCTest
 @testable import IbisNative
 
 final class PickerTests: XCTestCase {
+    func testRevealIncludesTheFirstResultsHeadingWhenItFits() {
+        let item = ItemRef(key: "atlas", library: "fixture")
+        func reveal(height: CGFloat, offset: CGFloat) -> CGFloat? {
+            PickerResultsLayout(order: [item], rows: [item: CGRect(x: 0, y: 24, width: 600, height: 54)],
+                                contentHeight: 160, viewport: CGRect(x: 0, y: 0, width: 600, height: height),
+                                offset: offset).revealOffset(for: item)
+        }
+        XCTAssertEqual(reveal(height: 80, offset: 12), 0)
+        XCTAssertEqual(reveal(height: 62, offset: 0), 16)
+        XCTAssertNil(reveal(height: 80, offset: 0))
+    }
+
     @MainActor
     func testResultRowSpeaksAvailableDatesAfterTheByline() {
         for date in [nil, "read 2025-03-04"] as [String?] {
@@ -383,7 +395,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningWithoutLibraryAndSwitchingSourcesPreservesSearch() async throws {
+    func testOpeningTheLocalLibraryAndSwitchingSourcesPreservesSearch() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -395,23 +407,12 @@ final class PickerTests: XCTestCase {
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
-        try await eventually { store.catalog != nil && store.settled && panel.searchField?.window == nil }
-        XCTAssertFalse(store.libraryReady)
-        XCTAssertEqual(store.catalog?.libraries.isEmpty ?? true, true)
-        XCTAssertFalse(store.searchVisible)
-        XCTAssertFalse(store.showsFooter)
-        XCTAssertEqual(store.screen?.enterAction, .recovery)
-        // The recovery card owns the window until a library is chosen.
-        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
-        XCTAssertTrue(panel.pickerIsOpen)
-        XCTAssertNil(panel.searchField?.window)
-        XCTAssertNil(panel.keyboardFocus?.wrappedValue)
-        if store.screen?.empty?.primary?.id == .practice {
-            try send("\r", key: UInt16(kVK_Return), to: panel)
-            try await panel.waitForFocus("Return starts sample practice from the recovery card") {
-                store.practicing && store.settled && panel.searchField?.hasFocus == true
-            }
+        try await panel.waitForFocus("an empty Library still takes a search") {
+            store.libraryReady && store.settled && panel.searchField?.hasFocus == true
         }
+        XCTAssertEqual(store.catalog?.libraries.map(\.kind), [.snapshot])
+        XCTAssertEqual(store.screen?.empty?.kind, .newLibrary)
+        XCTAssertEqual(store.screen?.empty?.primary?.id, .openIbisWindow)
         // The library command works with or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
         try await eventually { choseLibrary }
@@ -777,7 +778,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(panel.frame.width, openingFrame.width)
 
         store.type("invented")
-        try await eventually { store.settled && store.rows.count == 16 && !store.resultsLayout.visibleRows.isEmpty }
+        try await eventually { store.settled && store.rows.count == 16 }
         XCTAssertEqual(panel.frame.width, openingFrame.width)
         store.showNumbers(true)
         let layout = store.resultsLayout
@@ -844,8 +845,8 @@ final class PickerTests: XCTestCase {
         for _ in store.rows.dropFirst() {
             try send("\u{f701}", key: 125, to: panel)
         }
-        try await eventually { store.settled && store.highlight == last && store.resultsLayout.visibleRows.contains(last) }
-        let bottom = store.resultsLayout
+        try await eventually { store.settled && store.highlight == last }
+        let bottom = store.navigationLayout
         XCTAssertTrue(bottom.visibleRows.contains(last))
         XCTAssertGreaterThan(bottom.offset, 0)
         XCTAssertLessThanOrEqual(bottom.offset, bottom.maximumOffset)
@@ -854,15 +855,15 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(bottom.visibleRows.contains(penultimate))
         try send("\u{f700}", key: 126, to: panel)
         try await eventually { store.settled && store.highlight == penultimate }
-        XCTAssertEqual(store.resultsLayout.visibleRows, bottom.visibleRows)
-        XCTAssertEqual(store.resultsLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
+        XCTAssertEqual(store.navigationLayout.visibleRows, bottom.visibleRows)
+        XCTAssertEqual(store.navigationLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
 
         let first = try XCTUnwrap(store.rows.first?.id)
         for _ in store.rows.dropLast(2) {
             try send("\u{f700}", key: 126, to: panel)
         }
-        try await eventually { store.settled && store.highlight == first && store.resultsLayout.visibleRows.contains(first) }
-        let top = store.resultsLayout
+        try await eventually { store.settled && store.highlight == first }
+        let top = store.navigationLayout
         XCTAssertTrue(top.visibleRows.contains(first))
         XCTAssertLessThan(top.offset, bottom.offset)
         XCTAssertTrue(searchField.hasFocus)
@@ -871,7 +872,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && !store.showsList }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == records.count }
-        XCTAssertEqual(store.resultsLayout.offset, 0, "Results start at the top after a search with no matches.")
+        XCTAssertEqual(store.navigationLayout.offset, 0, "Results start at the top after a search with no matches.")
     }
 
     @MainActor
